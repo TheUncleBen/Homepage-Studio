@@ -29,6 +29,25 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
+// Every blob at HEAD with its path, read in one batch instead of one git process per file.
+function readTree(top) {
+  const entries = git(top, ['ls-tree', '-r', '-z', 'HEAD']).split('\0').filter(Boolean).map(entry => {
+    const tab = entry.indexOf('\t');
+    const [, type, sha] = entry.slice(0, tab).split(' ');
+    return { type, sha, file: entry.slice(tab + 1) };
+  }).filter(entry => entry.type === 'blob');
+  const out = execFileSync('git', ['cat-file', '--batch'], { cwd: top, input: entries.map(entry => entry.sha).join('\n') + '\n', maxBuffer: 2 * 1024 * 1024 * 1024 });
+  const files = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const headerEnd = out.indexOf(10, offset);
+    const size = Number(out.subarray(offset, headerEnd).toString('utf8').split(' ')[2]);
+    files.push({ file: entry.file, bytes: out.subarray(headerEnd + 1, headerEnd + 1 + size) });
+    offset = headerEnd + 1 + size + 1;
+  }
+  return files;
+}
+
 function isInside(child, parent) {
   const relative = path.relative(parent, child);
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
@@ -48,14 +67,11 @@ export function checkRepository({ cwd, termsFile, base }) {
   if (isInside(termsPath, top)) throw new Error('Keep the term list outside the repository; it must never be committed.');
   const terms = parseTerms(fs.readFileSync(termsPath, 'utf8'));
   const hits = [];
-  // 1. Every tracked text file at HEAD.
-  const files = git(top, ['ls-tree', '-r', '-z', '--name-only', 'HEAD']).split('\0').filter(Boolean);
-  for (const file of files) {
-    let bytes;
-    try { bytes = git(top, ['show', `HEAD:${file}`]); } catch { continue; }
-    if (bytes.includes('\0')) continue; // binary
-    hits.push(...scanText(bytes, terms, index => `tree ${file}:${index + 1}`));
+  // 1. Every tracked text file at HEAD, read in one `git cat-file --batch` call.
+  for (const { file, bytes } of readTree(top)) {
     hits.push(...scanText(file, terms, () => `tree path ${file}`));
+    if (bytes.includes(0)) continue; // binary
+    hits.push(...scanText(bytes.toString('utf8'), terms, index => `tree ${file}:${index + 1}`));
   }
   if (base) {
     const mergeBase = git(top, ['merge-base', base, 'HEAD']).trim();

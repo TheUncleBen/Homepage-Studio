@@ -1,10 +1,18 @@
 # Versions: candidates and official releases
 
 Homepage Studio has two kinds of build you can deploy. You always deploy one
-exact image, pinned by its digest, from a bundle that says what it is. The only
-moving names are the `main` branch and the `latest` image tag, and both point
-only at the newest owner-approved official release, never at a candidate.
-Deploying by digest is still the recommended way.
+exact image, pinned by its digest, from a bundle that says what it is. Once
+the first official release exists, the `main` branch and the `latest` image
+tag will point at the newest owner-approved official release, never at a
+candidate. No official release exists yet, so neither `main` nor `latest`
+exists today, and pulling `:latest` fails: deploy a candidate by its digest.
+The templates always pin the digest, and updating means changing that digest
+([UPGRADING.md](UPGRADING.md)).
+
+The repository's default branch, `implementation/native-dashboard`, is the
+development branch, so the pages you see there describe the newest
+development work. After the first release, the stable code and docs will be
+on the `main` branch and under each version tag.
 
 | What | Named by | Where you get it | Who decides it exists |
 | --- | --- | --- | --- |
@@ -37,8 +45,8 @@ An official release has the same templates, environment example, source,
 report and manifests as release assets, plus `release-manifest.json` (the
 approved date, who approved it and when, and the hashes it binds together) and its own `SHA256SUMS`. The image is
 also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD` and becomes
-`latest`, but the templates still pin the digest, and that is what you should
-deploy. Every earlier release keeps its own version tag.
+`latest` (for pulls outside the templates). The templates still pin the
+digest, and that is what you should deploy. Every earlier release keeps its own version tag.
 
 ## Checking a bundle
 

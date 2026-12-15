@@ -69,3 +69,26 @@ test('a term list inside the repository is refused, and a missing list is a usag
   const run = spawnSync(process.execPath, [script], { cwd: r.repo, encoding: 'utf8', env: { ...process.env, STUDIO_PRIVATE_TERMS_FILE: '' } });
   assert.equal(run.status, 2);
 });
+
+test('the tree is read in one batch: every file and line is attributed correctly, binaries are skipped', async t => {
+  const r = await repository(t);
+  await fs.writeFile(path.join(r.repo, 'a.bin'), Buffer.from([0, 1, 2, 0x0a, 0x65, 0, 0x0a]));
+  await fs.writeFile(path.join(r.repo, 'b.md'), 'one\ntwo\nthree example-private-host\n');
+  await fs.writeFile(path.join(r.repo, 'c.md'), '');
+  await fs.mkdir(path.join(r.repo, 'node-9.internal'));
+  await fs.writeFile(path.join(r.repo, 'node-9.internal', 'd.txt'), 'clean\n');
+  await fs.writeFile(path.join(r.repo, 'e.md'), 'x\nNODE-3.internal\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Mixed files');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms }).filter(hit => hit.startsWith('tree'));
+  assert.deepEqual(hits.sort(), ['tree b.md:3: matches term #1', 'tree e.md:2: matches term #2', 'tree path node-9.internal/d.txt: matches term #2'].sort());
+});
+
+test('a large tree is checked quickly enough to run before every push', async t => {
+  const r = await repository(t);
+  for (let index = 0; index < 2000; index += 1) await fs.writeFile(path.join(r.repo, `f${index}.txt`), `line ${index}\n`);
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Many files');
+  const started = Date.now();
+  assert.deepEqual(checkRepository({ cwd: r.repo, termsFile: r.terms }), []);
+  // One git process per file took about 30 ms each in CI-like containers (about 60 s for 2,000 files).
+  assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+});

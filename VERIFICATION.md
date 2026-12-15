@@ -143,7 +143,10 @@ test setup only and never become product mounts.
 Chromium runs the full production suite, including scoped dashboards, touch
 holds and swipes on panel bodies, stack page dots, and hostile names and text
 (long unbroken, right-to-left, emoji and markup) on the dashboard, editor and
-Dashboards page at desktop and 320 px widths.
+Dashboards page at desktop width, and on the dashboard and Dashboards page at
+320 px.
+Which surfaces each review must cover, and when a review loop ends, are listed
+in [review coverage](docs/REVIEW-COVERAGE.md).
 Firefox and WebKit run the `@cross-engine` desktop scenarios. A headed browser
 checks real hidden-document timer suspension. The full suite has a 15-minute
 aggregate budget and a 16-minute parent deadline, individual test and action
@@ -190,8 +193,7 @@ image needs its own scan.
 ## Current limitations
 
 - The in-place update test starts from the previous delivered candidate only,
-  not from every earlier release. Review coverage and the two-clean-rounds rule
-  are listed in [review coverage](docs/REVIEW-COVERAGE.md).
+  not from every earlier release.
 - A local process run is not container acceptance, and a YAML parse is not
   Portainer execution. Container, Swarm, Portainer, Firefox/WebKit and arm64
   results come only from the hosted workflows.

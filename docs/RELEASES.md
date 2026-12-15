@@ -1,8 +1,8 @@
 # Release and artifact policy
 
-Official versions use `YYYY.MM.DD`, the UTC date of the approved publication (global standard GS-007). A second official release on the same UTC day is `YYYY.MM.DD.1`, the next `YYYY.MM.DD.2`, and so on; promotion refuses a `.N` whose predecessor does not exist yet. Readiness and owner acceptance determine when a version ships. Every version tag is immutable and is never overwritten.
+Official versions use `YYYY.MM.DD`, the UTC date of the approved publication. A second official release on the same UTC day is `YYYY.MM.DD.1`, the next `YYYY.MM.DD.2`, and so on; promotion refuses a `.N` whose predecessor does not exist yet. Readiness and owner acceptance determine when a version ships. Every version tag is immutable and is never overwritten.
 
-The `main` branch is the release branch (GS-006): it always holds the newest accepted stable release. Development and candidates live on the default branch `implementation/native-dashboard`; promotion refuses to run when the default branch is `main`. Earlier releases stay reachable through their version tags.
+The `main` branch is the release branch: it always holds the newest accepted stable release. Development and candidates live on the default branch `implementation/native-dashboard`; promotion refuses to run when the default branch is `main`. Earlier releases stay reachable through their version tags.
 
 The public Git repository contains source and build definitions. OCI images belong in GHCR and are associated with the repository through their source labels. The sole application image is `ghcr.io/theuncleben/homepage-studio`. The repository name alone is not evidence of a published package. GitHub documents image storage, repository linkage, digest pulls and package visibility in its [Container registry guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). A public repository does not automatically make a new GHCR package public.
 
@@ -10,7 +10,7 @@ The public Git repository contains source and build definitions. OCI images belo
 
 1. **Source qualification.** Ordinary default-branch pushes and pull requests run the full two-architecture validation. A required native source checks job (audit, lint, unit tests, redirect check) gates both architecture image builds, and the complete application image runs in disposable CI. Ordinary source changes create no image publication, official date tags or releases.
 2. **A candidate for human testing.** An explicit `[deliver-candidate]` marker in a trusted default-branch head commit, or a deliberate manual candidate dispatch, requests retention of the tested images. The complete set includes source commit, both architectures' immutable image identities, deployment assets, corresponding source, verification evidence, rollback instructions and a concise human checklist. Candidate delivery requires no owner-only workflow initiation or candidate environment approval. Images go directly to the project GHCR package with unique source/run tags. There is no moving preview channel.
-3. **Owner-approved official promotion.** After human testing and approval identify the exact candidate and official date, apply the date tag to those existing artifacts and publish the reviewed release assets. Do not rebuild the images after approval. The in-image version stays the immutable build/source identity; an external release manifest associates it with the approved date, including when acceptance occurs on a later day.
+3. **Owner-approved official promotion.** After human testing and approval identify the exact candidate and official version (`YYYY.MM.DD`, or `YYYY.MM.DD.N` for a later release the same UTC day), apply the version tag to those existing artifacts, publish the reviewed release assets, then point the `latest` image tag and the `main` branch at that release. Do not rebuild the images after approval. The in-image version stays the immutable build/source identity; an external release manifest associates it with the approved date, including when acceptance occurs on a later day.
 
 The active definitions are `.github/workflows/candidate-approved.yml` and `.github/workflows/promote-approved.yml`. [Candidate delivery](CANDIDATES.md) covers complete native qualification, direct GHCR image retention, actual anonymous access and the Portainer handoff. First-use package visibility is a one-time account setting if needed; it does not require approving each build or rebuilding the images. A completed image build is distinct from a verified public handoff.
 
@@ -23,7 +23,7 @@ GitHub requires a manually dispatched workflow to exist on the [default branch](
 - The full accepted source commit and pinned Homepage commit.
 - The GHCR application image index digest, its build revision and `linux/amd64` plus `linux/arm64` coverage.
 - Hashes of automated verification evidence and the owner's human acceptance record.
-- The exact `YYYY.MM.DD` version, owner identity, timezone-qualified approval timestamp, and a fingerprint binding the source, images, version and verification set.
+- The exact `YYYY.MM.DD` or `YYYY.MM.DD.N` version, owner identity, timezone-qualified approval timestamp, and a fingerprint binding the source, images, version and verification set.
 
 `scripts/release-manifest.mjs` validates that these fields are mutually consistent. It checks that the version's date is the UTC date of the owner's approval, rejects missing approval/testing fields, tags such as `latest`, a missing architecture or changed build/image identity, and refuses to overwrite an existing release-output directory. It can then generate Portainer templates with the application image pinned by digest:
 

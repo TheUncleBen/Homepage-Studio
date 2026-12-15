@@ -103,7 +103,7 @@ export async function promoteRelease(candidate, release, assets, {
   const previous = previousSameDayVersion(release.version);
   if (previous !== null && await api(`/git/ref/tags/${previous}`, { absent: true }) === null) throw new Error(`Release ${release.version} needs ${previous} published first; same-day numbers have no gaps.`);
   const defaultBranch = environment.GITHUB_REF.slice('refs/heads/'.length);
-  if (defaultBranch === RELEASE_BRANCH) throw new Error('main holds only accepted stable releases (GS-006); develop and deliver candidates from another default branch.');
+  if (defaultBranch === RELEASE_BRANCH) throw new Error('main holds only accepted stable releases; develop and deliver candidates from another default branch.');
   // Main may only fast-forward to the accepted source. Prove it before the first write.
   const mainRef = await api(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
   const mainSha = mainRef?.object?.sha;
@@ -172,7 +172,7 @@ export async function promoteRelease(candidate, release, assets, {
     const latest = await readers[name]('manifests', 'latest');
     if (`${repository}@sha256:${sha256(latest)}` !== candidate.images[name].reference) throw new Error(`Release ${release.version} is published, but the latest image tag readback differs; inspect before retrying.`);
   }
-  const branchFailure = `Release ${release.version} is published and verified, but main was not moved. Fast-forward main to tag ${release.version} with an owner credential (GS-006).`;
+  const branchFailure = `Release ${release.version} is published and verified, but main was not moved. Fast-forward main to tag ${release.version} with an owner credential.`;
   let mainResult;
   try {
     mainResult = mainRef === null

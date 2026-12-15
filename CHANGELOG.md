@@ -2,12 +2,23 @@
 
 Notable changes for people who run or use Homepage Studio. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Official releases
-are named by date, `YYYY.MM.DD`, and exist only once the owner has approved
+are named by UTC date, `YYYY.MM.DD` (`YYYY.MM.DD.1`, `.2` for later releases
+the same day), and exist only once the owner has approved
 an exact candidate; until then, changes are listed under **Unreleased** and a
 build is identified by its source commit and image digest
 ([docs/VERSIONS.md](docs/VERSIONS.md)).
 
 ## [Unreleased]
+
+### Releases and checks
+
+- **Release names.** Official releases use the UTC date, `YYYY.MM.DD`, with
+  `.1`, `.2` for later releases the same day. Promotion also moves the
+  `latest` image tag and the `main` branch to the new release; neither
+  exists until the first official release.
+- **New candidate checks.** Every candidate is now also tested as an
+  in-place update from the previous delivered candidate, and the browser
+  suite checks hostile names and text (long, right-to-left, emoji, markup).
 
 ### Audit fixes (continuous audit of cf02529)
 

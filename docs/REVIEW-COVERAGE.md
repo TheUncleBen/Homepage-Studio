@@ -21,10 +21,11 @@ the change that removes it.
 | Editor | Arrange, add, resize and move on desktop, tablet and phone layouts; widget dialog and live preview; stacks; pages; Undo and Redo; Done and autosave; saved widgets library; image library |
 | Dashboards page | Create, duplicate, rename or change address, archive, restore, permanent delete after retention |
 | Dashboard settings | Appearance (mode, accent, base colours, backgrounds, card styles), logo, layout, search engine, custom CSS and JavaScript, raw files, import and export |
-| Administration | People, groups, invitations, grants, sign-in policy, single sign-on, mail, audit, sessions, backups and restore, trusted certificates, connections, maintenance |
+| Administration | Each section as it appears on screen: **People** (invitations, roles, sessions, sign-in methods), **Groups** (including identity-provider groups), **Dashboard access**, **Session policies**, **Sign-in settings** (deployment, sign-in methods, single sign-on), **Appearance** (deployment name, logo, default look, platform CSS), **Saved items**, **Trusted certificates**, **Monitoring and logs** (shown when Operations is available), **Backups** (create, download, restore), **Activity** |
 | Account | Profile, password, passkeys, authenticator app and backup codes, linked sign-in, sessions, default dashboard, preferences |
 | Sign-in | First administrator setup, password, passkey, authenticator, backup codes, single sign-on, recovery command, step-up confirmation |
 | Operations | Monitors, incidents, metrics, log search and the Investigate sheet, notifications, per-dashboard isolation |
+| When something is wrong | Not-ready and unavailable pages (including an upgrade the data refuses), sign-in errors, not found, Operations needing sign-in |
 | Email | Every template in `server/auth/mail.mjs` (invitation, password reset, sign-in code, monitoring notification, security alert) |
 
 ## Backend surfaces
@@ -37,6 +38,7 @@ the change that removes it.
 | Observability | Checks, monitors, maintenance, metrics, log intake (HTTPS and syslog), redaction, query worker, notifications, storage and retention |
 | Upgrades | Data versioning, automatic migrations, pre-upgrade backup, in-place update from the previous candidate |
 | Packaging and release | Dockerfile, deployment templates, candidate delivery, promotion, release guard, private-term check |
+| Public documentation | README, every page under `docs/`, the two Portainer templates (`portainer-swarm.yml`, `portainer-compose.yml`), `portainer.env.example`, the bundle's READ-ME-FIRST text, CHANGELOG |
 
 ## Hostile data
 
