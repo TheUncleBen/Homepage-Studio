@@ -1,0 +1,5 @@
+{
+  "comment": "The previously delivered candidate. CI upgrades a deployment of this exact image in place to the image under test (docs/UPGRADING.md). After each candidate delivery, set these two values to that candidate's image digest and source commit.",
+  "image": "ghcr.io/theuncleben/homepage-studio@sha256:6aa5711eb7a438abcdf4f4c4c7d7164fb09b51e90b40d2038a29fa329344e6a1",
+  "sourceCommit": "a5dc1e9eb5f3659d87f73a3d7cd53ad338c440cf"
+}

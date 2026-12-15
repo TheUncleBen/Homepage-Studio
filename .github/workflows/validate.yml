@@ -108,6 +108,12 @@ jobs:
           STUDIO_IMAGE: homepage-studio-ci:application
           STUDIO_EXPECTED_REVISION: ${{ github.sha }}
         run: node scripts/container-acceptance.mjs
+      - name: Update the previous candidate in place to this image
+        env:
+          STUDIO_TEST_CONTAINERS: "1"
+          STUDIO_IMAGE: homepage-studio-ci:application
+          STUDIO_EXPECTED_REVISION: ${{ github.sha }}
+        run: node scripts/upgrade-acceptance.mjs
       - name: Qualify both templates through pinned Portainer CE
         env:
           STUDIO_TEST_CONTAINERS: "1"
