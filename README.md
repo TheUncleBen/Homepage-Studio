@@ -62,8 +62,8 @@ piece can be swapped, and the guide links to the alternatives.
 
 1. Get a **candidate bundle** or an **official release** and check it
    ([docs/VERSIONS.md](docs/VERSIONS.md)). It contains the deployment
-   templates with the image already pinned by digest. There is no `latest`
-   tag to pull.
+   templates with the image already pinned by digest. Deploy that digest
+   rather than a moving tag.
 2. Work through [docs/DEPLOY.md](docs/DEPLOY.md) top to bottom: the shared
    proxy network, storage, the optional identity provider, three Docker
    secrets, the environment file, the Portainer stack, the reverse proxy and
@@ -177,8 +177,9 @@ piece can be swapped, and the guide links to the alternatives.
 
 There is no official release yet. Builds are delivered as candidates
 identified by their source commit and image digest; an official `YYYY.MM.DD`
-release is made only after the owner has tested and approved an exact
-candidate ([docs/VERSIONS.md](docs/VERSIONS.md)).
+release (UTC date, `.1`, `.2` for later releases the same day) is made only
+after the owner has tested and approved an exact candidate, and the `main`
+branch then holds that release ([docs/VERSIONS.md](docs/VERSIONS.md)).
 
 | Area | State |
 | --- | --- |

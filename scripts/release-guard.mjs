@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { artifactFingerprint, validateReleaseManifest } from './release-manifest.mjs';
+import { artifactFingerprint, validateReleaseManifest, utcDate, versionDate } from './release-manifest.mjs';
 import { matchCandidateToRelease, validateQualificationReport, isCommit } from './candidate-manifest.mjs';
 
 export const RELEASE_REPOSITORY = 'TheUncleBen/Homepage-Studio';
@@ -11,6 +11,8 @@ export const RELEASE_OWNER = 'TheUncleBen';
 export const RELEASE_ENVIRONMENT = 'official-release';
 export const RELEASE_WORKFLOW = '.github/workflows/promote-approved.yml';
 export const CANDIDATE_WORKFLOW = '.github/workflows/candidate-approved.yml';
+// GS-006: main always holds the latest accepted stable release; development uses the default branch.
+export const RELEASE_BRANCH = 'main';
 const matchingWorkflowPath = (actual, expected, branch) => actual === expected || actual === `${expected}@${branch}`;
 
 export function approvalStatement(candidate, release) {
@@ -35,7 +37,9 @@ export async function boundedResponse(response, maximum = 4 * 1024 * 1024) {
 export function githubApi(token, fetcher = fetch) {
   if (!token || typeof token !== 'string') throw new Error('A GitHub Actions token is required for trusted release verification.');
   return async (suffix, { method = 'GET', body, absent = false } = {}) => {
-    if ((suffix !== '' && !/^\/[A-Za-z0-9_./%?=&-]+$/.test(suffix)) || suffix.includes('..') || suffix.includes('//')) throw new Error('Invalid repository API path.');
+    // The only permitted '..' is the exact commit comparison used to prove main can fast-forward.
+    const comparison = /^\/compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}$/.test(suffix);
+    if (!comparison && ((suffix !== '' && !/^\/[A-Za-z0-9_./%?=&-]+$/.test(suffix)) || suffix.includes('..') || suffix.includes('//'))) throw new Error('Invalid repository API path.');
     const response = await fetcher(`https://api.github.com/repos/${RELEASE_REPOSITORY}${suffix}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2026-03-10', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -47,10 +51,6 @@ export function githubApi(token, fetcher = fetch) {
   };
 }
 
-export function chicagoDate(now) {
-  const fields = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now).map(part => [part.type, part.value]));
-  return `${fields.year}.${fields.month}.${fields.day}`;
-}
 
 export async function verifyCandidateRun({ environment = process.env, request } = {}) {
   const context = environment;
@@ -93,7 +93,7 @@ export async function verifyOwnerGate({ workflowPath, environmentName, approvalC
 export async function verifyTrustedApproval(candidate, release, { environment = process.env, request, now = new Date() } = {}) {
   matchCandidateToRelease(candidate, release);
   validateReleaseManifest(release);
-  if (chicagoDate(now) !== release.version || new Date(release.approval.approvedAt).getTime() > now.getTime()) throw new Error('The official publication date must be today in America/Chicago with an already-recorded approval.');
+  if (utcDate(now) !== versionDate(release.version) || new Date(release.approval.approvedAt).getTime() > now.getTime()) throw new Error('The official publication date must be today (UTC) with an already-recorded approval.');
   const authorization = await verifyOwnerGate({ workflowPath: RELEASE_WORKFLOW, environmentName: RELEASE_ENVIRONMENT, approvalComment: approvalStatement(candidate, release) }, { environment, request });
   return {
     ...authorization,

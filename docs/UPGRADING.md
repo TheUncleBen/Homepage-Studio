@@ -2,8 +2,8 @@
 
 An update is changing the image digest on your stack's `image:` line to the
 new bundle's, and deploying. Your values and volumes stay. Studio never
-updates itself, and since there's no `latest` tag, nothing changes until you
-deploy a new digest.
+updates itself, and because the templates pin a digest, nothing changes until
+you deploy a new one.
 
 **What stays as it is:** both volumes (every dashboard, layout and snapshot),
 your environment values, your Docker secrets and network, your proxy. **What

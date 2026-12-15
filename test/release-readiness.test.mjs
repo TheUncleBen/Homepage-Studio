@@ -6,7 +6,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { UPSTREAM_COMMIT } from '../scripts/healthcheck.mjs';
-import { artifactFingerprint } from '../scripts/release-manifest.mjs';
+import { artifactFingerprint, previousSameDayVersion } from '../scripts/release-manifest.mjs';
 import { IMAGE_REPOSITORIES, PLATFORMS, TEMPLATE_FILES, QUALIFICATION_CHECKS, sha256, candidateFingerprint, validateCandidateManifest, validateQualificationReport, materializeCandidate, matchCandidateToRelease } from '../scripts/candidate-manifest.mjs';
 import { inspectImageIndex, inspectImageDirectory } from '../scripts/inspect-image-set.mjs';
 import { approvalStatement, verifyTrustedApproval, githubApi, boundedResponse } from '../scripts/release-guard.mjs';
@@ -19,6 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const commit = 'a'.repeat(40);
 const tree = 'f'.repeat(40);
 const clone = value => structuredClone(value);
+const DEV = 'implementation/native-dashboard';
 const json = value => Buffer.from(JSON.stringify(value));
 const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
@@ -48,7 +49,7 @@ function imageFixture(name, change = () => {}) {
   return { index, indexBytes: json(index), blobs, add };
 }
 
-async function fixture() {
+async function fixture({ version = '2026.10.21' } = {}) {
   const images = {};
   for (const name of Object.keys(IMAGE_REPOSITORIES)) {
     const item = imageFixture(name);
@@ -72,7 +73,7 @@ async function fixture() {
   };
   candidate.artifactSetSha256 = candidateFingerprint(candidate);
   const release = {
-    schemaVersion: 1, status: 'owner-approved', version: '2026.10.20', sourceCommit: commit, upstreamCommit: UPSTREAM_COMMIT,
+    schemaVersion: 1, status: 'owner-approved', version, sourceCommit: commit, upstreamCommit: UPSTREAM_COMMIT,
     images: Object.fromEntries(Object.entries(images).map(([name, image]) => [name, { reference: image.reference, buildRevision: image.buildRevision, platforms: image.platforms }])),
     verification: { automated: 'passed', human: 'passed', reportSha256: candidate.verification.reportSha256, humanAcceptanceSha256: 'b'.repeat(64) },
     approval: { actor: 'TheUncleBen', approvedAt: '2026-10-21T03:00:00Z' },
@@ -85,12 +86,12 @@ function approvedContext(candidate, release) {
   const environment = {
     GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'TheUncleBen/Homepage-Studio', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_ACTOR: 'TheUncleBen', GITHUB_TRIGGERING_ACTOR: 'TheUncleBen', GITHUB_RUN_ATTEMPT: '1', GITHUB_RUN_ID: '123',
-    GITHUB_SHA: 'd'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'TheUncleBen/Homepage-Studio/.github/workflows/promote-approved.yml@refs/heads/main',
+    GITHUB_SHA: 'd'.repeat(40), GITHUB_REF: `refs/heads/${DEV}`, GITHUB_WORKFLOW_REF: `TheUncleBen/Homepage-Studio/.github/workflows/promote-approved.yml@refs/heads/${DEV}`,
   };
   const responses = {
-    '': { full_name: 'TheUncleBen/Homepage-Studio', private: false, default_branch: 'main' },
-    '/actions/runs/123': { id: 123, run_attempt: 1, event: 'workflow_dispatch', status: 'in_progress', head_branch: 'main', head_sha: environment.GITHUB_SHA, actor: { login: 'TheUncleBen' }, triggering_actor: { login: 'TheUncleBen' }, repository: { full_name: 'TheUncleBen/Homepage-Studio' }, path: '.github/workflows/promote-approved.yml' },
-    '/actions/runs/456': { id: 456, run_attempt: 1, event: 'workflow_dispatch', status: 'completed', conclusion: 'success', head_branch: 'main', head_sha: commit, actor: { login: 'TheUncleBen' }, triggering_actor: { login: 'TheUncleBen' }, repository: { full_name: 'TheUncleBen/Homepage-Studio' }, path: '.github/workflows/candidate-approved.yml' },
+    '': { full_name: 'TheUncleBen/Homepage-Studio', private: false, default_branch: DEV },
+    '/actions/runs/123': { id: 123, run_attempt: 1, event: 'workflow_dispatch', status: 'in_progress', head_branch: DEV, head_sha: environment.GITHUB_SHA, actor: { login: 'TheUncleBen' }, triggering_actor: { login: 'TheUncleBen' }, repository: { full_name: 'TheUncleBen/Homepage-Studio' }, path: '.github/workflows/promote-approved.yml' },
+    '/actions/runs/456': { id: 456, run_attempt: 1, event: 'workflow_dispatch', status: 'completed', conclusion: 'success', head_branch: DEV, head_sha: commit, actor: { login: 'TheUncleBen' }, triggering_actor: { login: 'TheUncleBen' }, repository: { full_name: 'TheUncleBen/Homepage-Studio' }, path: '.github/workflows/candidate-approved.yml' },
     '/environments/official-release': { id: 55, name: 'official-release', protection_rules: [{ type: 'required_reviewers', prevent_self_review: false, reviewers: [{ type: 'User', reviewer: { login: 'TheUncleBen' } }] }] },
     '/actions/runs/123/approvals': [{ state: 'approved', comment: approvalStatement(candidate, release), environments: [{ id: 55, name: 'official-release' }], user: { login: 'TheUncleBen' } }],
   };
@@ -218,7 +219,7 @@ test('trusted guard rejects absent protections, bypass, replay, wrong owner/defa
     value => { value.environment.GITHUB_RUN_ATTEMPT = '2'; },
     value => { value.environment.GITHUB_ACTOR = 'another-user'; },
     value => { value.environment.GITHUB_REF = 'refs/heads/unreviewed'; },
-    value => { value.environment.GITHUB_WORKFLOW_REF = 'another/repository/.github/workflows/promote-approved.yml@refs/heads/main'; },
+    value => { value.environment.GITHUB_WORKFLOW_REF = `another/repository/.github/workflows/promote-approved.yml@refs/heads/${DEV}`; },
     value => { value.responses['/actions/runs/123'].head_sha = 'f'.repeat(40); },
     value => { value.responses['/actions/runs/123'].event = 'pull_request'; },
     value => { value.responses['/environments/official-release'].protection_rules = []; },
@@ -229,7 +230,7 @@ test('trusted guard rejects absent protections, bypass, replay, wrong owner/defa
     value => { value.responses['/actions/runs/123/approvals'][0].comment = 'Approved'; },
     value => { value.responses['/actions/runs/123/approvals'][0].environments[0].id = 99; },
     value => { value.responses['/actions/runs/123/approvals'].push(clone(value.responses['/actions/runs/123/approvals'][0])); },
-    value => { value.now = new Date('2026-10-21T05:01:00Z'); },
+    value => { value.now = new Date('2026-10-22T00:01:00Z'); },
   ]) {
     const context = approvedContext(candidate, release); mutate(context);
     await assert.rejects(verifyTrustedApproval(candidate, release, context));
@@ -286,8 +287,8 @@ test('anonymous GHCR readback follows only the exact pull challenge and drops au
   assert.equal(await missingReader('manifests', '2026.10.20', { absent: true }), null);
 });
 
-async function publicationFixture(t) {
-  const { candidate, release, files } = await fixture();
+async function publicationFixture(t, options = {}) {
+  const { candidate, release, files } = await fixture(options);
   const context = approvedContext(candidate, release);
   context.environment.GITHUB_TOKEN = 'synthetic-token';
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-promotion-fixture-')); t.after(() => fs.rm(temp, { recursive: true, force: true }));
@@ -298,29 +299,35 @@ async function publicationFixture(t) {
   for (const name of QUALIFIED_BUNDLE_FILES) await fs.writeFile(path.join(bundleDirectory, name), assets[name]);
   const qualifiedBundle = await loadQualifiedCandidateBundle(bundleDirectory);
   const templateSources = Object.fromEntries(await Promise.all(TEMPLATE_FILES.map(async name => [name, await fs.readFile(path.join(root, name))])));
-  const state = { writes: [], docker: [], uploads: [], layerReads: [], tagged: new Set(), ref: null, existingTag: false, existingRef: false, badUpload: false, badPromotion: false, workflowMismatch: false };
+  const state = { writes: [], docker: [], uploads: [], layerReads: [], tagged: new Set(), ref: null, existingTag: false, existingRef: false, badUpload: false, badPromotion: false, workflowMismatch: false, main: 'e'.repeat(40), mainComparison: 'ahead', sameDayTags: false, latest: new Set(), badLatest: false };
   const request = async (suffix, options = {}) => {
     if (!options.method || options.method === 'GET') {
       if (Object.hasOwn(context.responses, suffix)) return context.responses[suffix];
       if (suffix === `/git/ref/tags/${release.version}`) return state.existingRef ? { ref: 'existing' } : state.ref;
       if (suffix === `/releases/tags/${release.version}`) return null;
       if (suffix === `/git/commits/${commit}`) return { sha: commit, tree: { sha: tree } };
-      if (suffix === '/git/ref/heads/main') return { object: { type: 'commit', sha: state.workflowMismatch ? 'd'.repeat(40) : commit } };
+      if (suffix === `/git/ref/heads/${encodeURIComponent(DEV)}`) return { object: { type: 'commit', sha: state.workflowMismatch ? 'd'.repeat(40) : commit } };
+      if (suffix === '/git/ref/heads/main') return state.main === null ? null : { object: { type: 'commit', sha: state.main } };
+      if (suffix === `/compare/${state.main}...${commit}`) return { status: state.mainComparison };
+      if (suffix === `/git/ref/tags/2026.10.21`) return state.sameDayTags ? { object: { sha: 'c'.repeat(40) } } : null;
       if (suffix === `/git/commits/${'d'.repeat(40)}`) return { sha: 'd'.repeat(40), tree: { sha: 'b'.repeat(40) } };
       if (suffix.startsWith('/git/trees/')) return { tree: [{ path: '.github/workflows', type: 'tree', sha: suffix.includes(tree) ? '1'.repeat(40) : '2'.repeat(40) }], truncated: false };
       if (suffix === '/releases/999/assets?per_page=100') return state.uploads;
       throw new Error('Unexpected fixture read: ' + suffix);
     }
     state.writes.push({ suffix, ...options });
+    if (suffix === '/git/refs' && options.method === 'POST' && options.body.ref === 'refs/heads/main') { state.main = options.body.sha; return { ref: options.body.ref, object: { sha: options.body.sha } }; }
     if (suffix === '/git/refs' && options.method === 'POST') { state.ref = { ref: options.body.ref, object: { sha: options.body.sha } }; return state.ref; }
     if (suffix === '/releases' && options.method === 'POST') return { id: 999, draft: true, tag_name: release.version };
     if (suffix === '/releases/999' && options.method === 'PATCH') return { id: 999, draft: false, tag_name: release.version, target_commitish: commit, immutable: false };
+    if (suffix === '/git/refs/heads/main' && options.method === 'PATCH') { assert.equal(options.body.force, false); state.main = options.body.sha; return { ref: 'refs/heads/main', object: { sha: options.body.sha } }; }
     throw new Error('Unexpected fixture write: ' + suffix);
   };
   const imageFixtures = Object.fromEntries(Object.keys(IMAGE_REPOSITORIES).map(name => [name, imageFixture(name)]));
   const registry = name => {
     const read = async (kind, reference, options = {}) => {
       const item = imageFixtures[name];
+      if (reference === 'latest') { assert.ok(state.latest.has(name)); return state.badLatest ? Buffer.from('other bytes') : item.indexBytes; }
       if (reference === release.version) {
         if (options.absent && !state.tagged.has(name)) return state.existingTag ? item.indexBytes : null;
         assert.ok(state.tagged.has(name));
@@ -341,6 +348,8 @@ async function publicationFixture(t) {
     state.docker.push(args);
     if (args[0] === 'login') { assert.equal(input, 'synthetic-token\n'); return; }
     assert.deepEqual(args.slice(0, 4), ['buildx', 'imagetools', 'create', '--tag']);
+    const latest = Object.keys(IMAGE_REPOSITORIES).find(name => args[4] === `${IMAGE_REPOSITORIES[name]}:latest`);
+    if (latest) { assert.ok(state.tagged.has(latest), 'latest moves only after the version tag exists'); assert.equal(args[5], candidate.images[latest].reference); state.latest.add(latest); return; }
     const name = Object.keys(IMAGE_REPOSITORIES).find(name => args[4] === `${IMAGE_REPOSITORIES[name]}:${release.version}`);
     assert.ok(name); assert.equal(args[5], candidate.images[name].reference); assert.equal(args.length, 6);
     state.tagged.add(name);
@@ -355,15 +364,57 @@ async function publicationFixture(t) {
 
 test('official promotion preserves image bytes, creates one fresh ref and publishes only after every asset hash matches', async t => {
   const f = await publicationFixture(t);
-  f.context.responses['/actions/runs/456'].path += '@main'; // Documented REST representation; bare paths are also returned.
+  f.context.responses['/actions/runs/456'].path += `@${DEV}`; // Documented REST representation; bare paths are also returned.
   const receipt = await promoteRelease(f.candidate, f.release, f.assets, f.options);
   assert.equal(receipt.releaseId, 999);
   assert.equal(receipt.githubImmutable, false, 'GitHub optional immutability is not fabricated or required.');
-  assert.equal(f.state.docker.length, 2);
+  assert.equal(f.state.docker.length, 3, 'login, the version tag, then latest');
   assert.equal(f.state.uploads.length, 8);
   assert.equal(f.state.layerReads.length, 1, 'Shared layers are verified once within the application repository.');
-  assert.deepEqual(f.state.writes.map(item => [item.method, item.suffix]), [['POST', '/git/refs'], ['POST', '/releases'], ['PATCH', '/releases/999']]);
-  assert.equal(f.state.writes.at(-1).body.draft, false);
+  assert.deepEqual(f.state.writes.map(item => [item.method, item.suffix]), [['POST', '/git/refs'], ['POST', '/releases'], ['PATCH', '/releases/999'], ['PATCH', '/git/refs/heads/main']]);
+  assert.equal(f.state.writes[2].body.draft, false);
+  assert.equal(f.state.writes[2].body.make_latest, 'true');
+  assert.equal(f.state.main, commit, 'main fast-forwards to the accepted release (GS-006)');
+  assert.equal(receipt.mainBranch, commit);
+});
+
+test('official promotion creates main on the first release and accepts a same-day .N version after its predecessor', async t => {
+  const first = await publicationFixture(t);
+  first.state.main = null;
+  await promoteRelease(first.candidate, first.release, first.assets, first.options);
+  assert.deepEqual(first.state.writes.at(-1), { suffix: '/git/refs', method: 'POST', body: { ref: 'refs/heads/main', sha: commit } });
+  assert.equal(previousSameDayVersion('2026.10.21.1'), '2026.10.21');
+  assert.equal(previousSameDayVersion('2026.10.21.3'), '2026.10.21.2');
+  assert.equal(previousSameDayVersion('2026.10.21'), null);
+});
+
+test('official promotion refuses a main that cannot fast-forward, a main default branch and same-day gaps before any write', async t => {
+  for (const change of [
+    f => { f.state.mainComparison = 'diverged'; },
+    f => { f.state.mainComparison = 'behind'; },
+    f => { f.context.environment.GITHUB_REF = 'refs/heads/main'; },
+  ]) {
+    const f = await publicationFixture(t); change(f);
+    await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options));
+    assert.deepEqual(f.state.writes, []);
+    assert.deepEqual(f.state.docker, []);
+  }
+});
+
+test('a same-day .N release needs its predecessor tag; otherwise nothing is written', async t => {
+  const gap = await publicationFixture(t, { version: '2026.10.21.1' });
+  await assert.rejects(promoteRelease(gap.candidate, gap.release, gap.assets, gap.options), /needs 2026\.10\.21 published first/);
+  assert.deepEqual(gap.state.writes, []);
+  const next = await publicationFixture(t, { version: '2026.10.21.1' });
+  next.state.sameDayTags = true;
+  await promoteRelease(next.candidate, next.release, next.assets, next.options);
+  assert.equal(next.state.main, commit);
+});
+
+test('a latest-tag mismatch after publication is reported and main is not moved', async t => {
+  const f = await publicationFixture(t); f.state.badLatest = true;
+  await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options), /published, but the latest image tag/);
+  assert.ok(!f.state.writes.some(item => item.suffix === '/git/refs/heads/main'));
 });
 
 test('official promotion stops before any write when anonymous runtime layers are unavailable despite valid metadata', async t => {
@@ -428,7 +479,7 @@ test('partial registry or upload failure never publishes a release, retries, ove
 async function candidatePipelineFixture({ event = 'push', publicAccess = false } = {}) {
   const f = await fixture();
   const context = approvedContext(f.candidate, f.release);
-  Object.assign(context.environment, { GITHUB_TOKEN: 'synthetic-token', GITHUB_EVENT_NAME: event, GITHUB_ACTOR: 'delivery-integration', GITHUB_TRIGGERING_ACTOR: 'delivery-integration', GITHUB_SHA: commit, STUDIO_CANDIDATE_SOURCE: commit, GITHUB_WORKFLOW_REF: 'TheUncleBen/Homepage-Studio/.github/workflows/candidate-approved.yml@refs/heads/main' });
+  Object.assign(context.environment, { GITHUB_TOKEN: 'synthetic-token', GITHUB_EVENT_NAME: event, GITHUB_ACTOR: 'delivery-integration', GITHUB_TRIGGERING_ACTOR: 'delivery-integration', GITHUB_SHA: commit, STUDIO_CANDIDATE_SOURCE: commit, GITHUB_WORKFLOW_REF: `TheUncleBen/Homepage-Studio/.github/workflows/candidate-approved.yml@refs/heads/${DEV}` });
   Object.assign(context.responses['/actions/runs/123'], { event, head_sha: commit, path: '.github/workflows/candidate-approved.yml', actor: { login: 'delivery-integration' }, triggering_actor: { login: 'delivery-integration' }, head_commit: { message: 'Prepare tested containers [deliver-candidate]' } });
   const calls = [];
   context.request = async suffix => {
@@ -738,7 +789,10 @@ test('workflow contracts run full native qualification once per push and retain 
   const direct = steps.findIndex(step => step.run === 'node scripts/container-acceptance.mjs');
   const portainer = steps.findIndex(step => step.run === 'node scripts/portainer-acceptance.mjs');
   const stage = steps.findIndex(step => step.run?.includes('candidate-pipeline.mjs stage'));
-  assert.ok(direct > 0 && portainer > direct && stage > portainer);
+  const upgrade = steps.findIndex(step => step.run === 'node scripts/upgrade-acceptance.mjs');
+  assert.ok(direct > 0 && upgrade > direct && portainer > upgrade && stage > portainer, 'every candidate is also qualified as an in-place update of the previous one');
+  const validateSteps = parse(await fs.readFile(path.join(root, '.github/workflows/validate.yml'), 'utf8')).jobs.qualify.steps;
+  assert.ok(validateSteps.some(step => step.run === 'node scripts/upgrade-acceptance.mjs'), 'pull requests run the in-place update test too');
   assert.equal(steps[direct].env.STUDIO_BROWSER_TESTS, '1');
   assert.equal(steps[portainer].env.STUDIO_PORTAINER_TESTS, '1');
   const request = "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deliver-candidate]')";

@@ -1,14 +1,15 @@
 # Versions: candidates and official releases
 
-Homepage Studio has two kinds of build you can deploy, and no moving tag.
-There is no `latest` image and no "always the newest" channel: you always
-deploy one exact image, pinned by its digest, from a bundle that says what it
-is.
+Homepage Studio has two kinds of build you can deploy. You always deploy one
+exact image, pinned by its digest, from a bundle that says what it is. The only
+moving names are the `main` branch and the `latest` image tag, and both point
+only at the newest owner-approved official release, never at a candidate.
+Deploying by digest is still the recommended way.
 
 | What | Named by | Where you get it | Who decides it exists |
 | --- | --- | --- | --- |
 | **Candidate** | Its source commit and image digest | A bundle attached to a run of the **Validate and prepare deployment candidate** workflow, under **Actions** on GitHub | The CI, when a candidate is requested and every check passes |
-| **Official release** | A date, `YYYY.MM.DD` (for example `2026.11.02`) | **Releases** on GitHub, with the same files as assets | The owner, after testing that exact candidate |
+| **Official release** | The UTC date, `YYYY.MM.DD` (for example `2026.11.02`); a second release the same day is `YYYY.MM.DD.1`, then `.2` | **Releases** on GitHub, with the same files as assets; the `main` branch holds the newest one | The owner, after testing that exact candidate |
 
 An official release is a candidate that the owner has tested and approved,
 published under a date. Its image bytes are the candidate's, unchanged: it is
@@ -35,8 +36,9 @@ workflow run's **Artifacts**) contains:
 An official release has the same templates, environment example, source,
 report and manifests as release assets, plus `release-manifest.json` (the
 approved date, who approved it and when, and the hashes it binds together) and its own `SHA256SUMS`. The image is
-also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD`, but the
-templates still pin the digest, and that is what you should deploy.
+also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD` and becomes
+`latest`, but the templates still pin the digest, and that is what you should
+deploy. Every earlier release keeps its own version tag.
 
 ## Checking a bundle
 
@@ -89,6 +91,7 @@ For the people who maintain the project:
 - A push whose head commit message contains `[deliver-candidate]`, or a manual
   run of the candidate workflow, keeps the tested image and produces the
   bundle. Details: [CANDIDATES.md](CANDIDATES.md).
-- An owner-approved candidate is promoted to `YYYY.MM.DD` by a separate
-  workflow that needs the owner's approval in GitHub and never rebuilds the
-  image. Details: [RELEASES.md](RELEASES.md).
+- An owner-approved candidate is promoted to `YYYY.MM.DD` (or `.1`, `.2` for
+  later releases the same UTC day) by a separate workflow that needs the
+  owner's approval in GitHub and never rebuilds the image. It then moves
+  `latest` and fast-forwards `main` to that release. Details: [RELEASES.md](RELEASES.md).

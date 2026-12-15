@@ -9,7 +9,7 @@ on:
         type: string
         required: true
       release_manifest:
-        description: Exact accepted release manifest JSON, including Chicago date
+        description: Exact accepted release manifest JSON, including the UTC release date
         type: string
         required: true
       qualification_report:

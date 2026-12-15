@@ -64,7 +64,7 @@ For an existing stack, review the single `studio` service definition, both named
 
 The remaining human review concerns the owner's real host/network resolution and storage, actual service credentials and data, phone gesture feel, and theme/readability on their displays. Known engineering failures, missing browser checks, generic Portainer deployment or registry delivery checks are completed before that handoff. Record human results against the candidate fingerprint.
 
-Keep the previous application image and matching configuration/state backup for rollback; restore the application image and matching data together. The bundle includes a concise handoff and rollback note (`READ-ME-FIRST.txt`). After human acceptance, [official promotion](RELEASES.md#controlled-official-promotion) associates these same image bytes with an approved `YYYY.MM.DD` version in `America/Chicago`.
+Keep the previous application image and matching configuration/state backup for rollback; restore the application image and matching data together. The bundle includes a concise handoff and rollback note (`READ-ME-FIRST.txt`). After human acceptance, [official promotion](RELEASES.md#controlled-official-promotion) associates these same image bytes with an approved `YYYY.MM.DD` version (UTC date; `.1`, `.2` for later releases the same day).
 
 ## Operating rules
 

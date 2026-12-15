@@ -251,7 +251,7 @@ function acceptedFixture() {
   // Synthetic structure only. These digests do not identify released images.
   const sourceCommit = 'a'.repeat(40);
   const value = {
-    schemaVersion: 1, status: 'owner-approved', version: '2026.10.20', sourceCommit, upstreamCommit: UPSTREAM_COMMIT,
+    schemaVersion: 1, status: 'owner-approved', version: '2026.10.21', sourceCommit, upstreamCommit: UPSTREAM_COMMIT,
     images: {
       studio: { reference: `ghcr.io/theuncleben/homepage-studio@sha256:${'b'.repeat(64)}`, buildRevision: sourceCommit, platforms: ['linux/amd64', 'linux/arm64'] },
     },
@@ -262,13 +262,18 @@ function acceptedFixture() {
   return value;
 }
 
-test('release manifests bind the exact artifacts and Chicago approval date without enforcing a daily cadence', () => {
+test('release manifests bind the exact artifacts and the UTC approval date, with .N for later releases the same day', () => {
   const accepted = acceptedFixture();
-  assert.equal(validateReleaseManifest(accepted).version, '2026.10.20');
+  assert.equal(validateReleaseManifest(accepted).version, '2026.10.21');
+  const second = structuredClone(accepted); second.version = '2026.10.21.1'; second.approval.artifactSetSha256 = artifactFingerprint(second);
+  assert.equal(validateReleaseManifest(second).version, '2026.10.21.1');
   for (const modify of [
     value => { value.status = 'unapproved'; },
-    value => { value.version = '2026.10.21'; },
+    value => { value.version = '2026.10.20'; },
     value => { value.version = '2026.02.30'; },
+    value => { value.version = '2026.10.21.0'; },
+    value => { value.version = '2026.10.21.01'; },
+    value => { value.version = '2026.10.21-1'; },
     value => { value.images.studio.reference = 'ghcr.io/theuncleben/homepage-studio:latest'; },
     value => { value.images.studio.buildRevision = 'f'.repeat(40); },
     value => { value.images.studio.platforms.pop(); },
