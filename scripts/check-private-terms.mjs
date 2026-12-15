@@ -35,17 +35,21 @@ function readTree(top) {
     const tab = entry.indexOf('\t');
     const [, type, sha] = entry.slice(0, tab).split(' ');
     return { type, sha, file: entry.slice(tab + 1) };
-  }).filter(entry => entry.type === 'blob');
-  const out = execFileSync('git', ['cat-file', '--batch'], { cwd: top, input: entries.map(entry => entry.sha).join('\n') + '\n', maxBuffer: 2 * 1024 * 1024 * 1024 });
+  });
+  const skipped = entries.filter(entry => entry.type !== 'blob').map(entry => entry.file);
+  const blobs = entries.filter(entry => entry.type === 'blob');
+  const out = execFileSync('git', ['cat-file', '--batch'], { cwd: top, input: blobs.map(entry => entry.sha).join('\n') + '\n', maxBuffer: 2 * 1024 * 1024 * 1024 });
   const files = [];
   let offset = 0;
-  for (const entry of entries) {
+  for (const entry of blobs) {
     const headerEnd = out.indexOf(10, offset);
-    const size = Number(out.subarray(offset, headerEnd).toString('utf8').split(' ')[2]);
+    const [sha, type, rawSize] = out.subarray(offset, headerEnd).toString('utf8').split(' ');
+    const size = Number(rawSize);
+    if (sha !== entry.sha || type !== 'blob' || !Number.isSafeInteger(size)) throw new Error('git cat-file returned an unexpected object; nothing was skipped silently.');
     files.push({ file: entry.file, bytes: out.subarray(headerEnd + 1, headerEnd + 1 + size) });
     offset = headerEnd + 1 + size + 1;
   }
-  return files;
+  return { files, skipped };
 }
 
 function isInside(child, parent) {
@@ -61,50 +65,99 @@ export function scanText(text, terms, where) {
   return hits;
 }
 
+// A path is itself text: when it matches, print where to find it, never the path.
+function pathLabel(file, terms, hidden) {
+  return terms.some(term => term.pattern.test(file)) ? hidden : file;
+}
+
+// Text with NUL bytes is binary unless it carries a UTF-16 byte-order mark.
+function decode(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
+  return bytes.includes(0) ? null : bytes.toString('utf8');
+}
+
+// Scans a `git log -p` patch. Header lines (diff --git, index, ---, +++) come
+// only before a file's first hunk; inside hunks every '+' line is added text,
+// even one that itself starts with "++ ".
+function scanPatch(patch, terms) {
+  const hits = [];
+  let commit = '', file = '', inHunk = false;
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('commit ')) { commit = line.slice(7, 19); inHunk = false; continue; }
+    if (line.startsWith('diff --git ')) { inHunk = false; file = ''; continue; }
+    if (!inHunk) {
+      if (line.startsWith('+++ ')) file = line.slice(4).replace(/^b\//, '');
+      if (line.startsWith('@@')) inHunk = true;
+      continue;
+    }
+    if (line.startsWith('@@')) continue;
+    if (line.startsWith('+')) hits.push(...scanText(line.slice(1), terms, () => `history ${commit} ${pathLabel(file, terms, '(a file whose path matches; see its path hits)')}`));
+  }
+  return hits;
+}
+
 export function checkRepository({ cwd, termsFile, base }) {
   const top = fs.realpathSync(git(cwd, ['rev-parse', '--show-toplevel']).trim());
   const termsPath = fs.realpathSync(path.resolve(termsFile));
   if (isInside(termsPath, top)) throw new Error('Keep the term list outside the repository; it must never be committed.');
   const terms = parseTerms(fs.readFileSync(termsPath, 'utf8'));
   const hits = [];
-  // 1. Every tracked text file at HEAD, read in one `git cat-file --batch` call.
-  for (const { file, bytes } of readTree(top)) {
-    hits.push(...scanText(file, terms, () => `tree path ${file}`));
-    if (bytes.includes(0)) continue; // binary
-    hits.push(...scanText(bytes.toString('utf8'), terms, index => `tree ${file}:${index + 1}`));
+  const notes = [];
+  const binaries = [];
+  // 1. Every tracked file at HEAD, read in one `git cat-file --batch` call.
+  const { files, skipped } = readTree(top);
+  for (const [index, { file, bytes }] of files.entries()) {
+    hits.push(...scanText(file, terms, () => `tree path of entry ${index + 1} (git ls-tree -r HEAD)`));
+    const text = decode(bytes);
+    if (text === null) { binaries.push(pathLabel(file, terms, `tree entry ${index + 1}`)); continue; }
+    hits.push(...scanText(text, terms, line => `tree ${pathLabel(file, terms, `entry ${index + 1}`)}:${line + 1}`));
   }
+  for (const file of skipped) notes.push(`not scanned (submodule): ${pathLabel(file, terms, 'a submodule whose path matches')}`);
   if (base) {
     const mergeBase = git(top, ['merge-base', base, 'HEAD']).trim();
-    // 2. Lines added since the base (catches text that a later commit removed again).
-    const patch = git(top, ['log', '-p', '--no-color', '--format=commit %H', `${mergeBase}..HEAD`]);
-    let commit = '', file = '';
-    for (const line of patch.split('\n')) {
-      if (line.startsWith('commit ')) { commit = line.slice(7, 19); continue; }
-      if (line.startsWith('+++ ')) { file = line.slice(4).replace(/^b\//, ''); continue; }
-      if (line.startsWith('+') && !line.startsWith('+++')) hits.push(...scanText(line.slice(1), terms, () => `history ${commit} ${file}`));
+    const range = `${mergeBase}..HEAD`;
+    if (!git(top, ['rev-list', range]).trim()) notes.push('no commits since the base: only the tree was checked');
+    // 2. Lines added since the base (catches text that a later commit removed
+    // again). -m also shows each merge against each parent, so text added while
+    // resolving a merge is scanned too.
+    hits.push(...scanPatch(git(top, ['log', '-p', '-m', '--no-color', '--no-ext-diff', '--text', '--format=commit %H', range]), terms));
+    // 3. Every path added, renamed or kept in a commit since the base, including merges.
+    const names = git(top, ['log', '-m', '--no-renames', '--name-only', '-z', '--format=%x01%H', range]);
+    for (const block of names.split('\x01').filter(Boolean)) {
+      const [header, ...paths] = block.split('\0');
+      const sha = header.trim().slice(0, 12);
+      for (const file of paths.map(item => item.replace(/^\n/, '')).filter(Boolean)) hits.push(...scanText(file, terms, () => `history ${sha} file path`));
     }
-    // 3. Commit messages and author identities since the base.
-    const messages = git(top, ['log', '--format=%H%x00%an <%ae>%x00%cn <%ce>%x00%B%x1e', `${mergeBase}..HEAD`]);
+    // 4. Commit messages and author identities since the base.
+    const messages = git(top, ['log', '--format=%H%x00%an <%ae>%x00%cn <%ce>%x00%B%x1e', range]);
     for (const entry of messages.split('\x1e').map(item => item.trim()).filter(Boolean)) {
       const [sha, ...rest] = entry.split('\0');
       hits.push(...scanText(rest.join('\n'), terms, () => `commit ${sha.slice(0, 12)} message or identity`));
     }
-  }
-  return [...new Set(hits)];
+  } else notes.push('no --base: only the tree was checked, not history, commit messages or identities');
+  const result = [...new Set(hits)];
+  if (binaries.length) notes.unshift(`not scanned: ${binaries.length} binary file(s) (images, archives and other files without text; list them with --list-binary)`);
+  Object.defineProperty(result, 'notes', { value: notes });
+  Object.defineProperty(result, 'binaries', { value: binaries });
+  return result;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const value = flag => { const index = args.indexOf(flag); return index >= 0 ? args[index + 1] : undefined; };
   const termsFile = value('--terms') || process.env.STUDIO_PRIVATE_TERMS_FILE;
-  if (!termsFile) { console.error('Usage: node scripts/check-private-terms.mjs --terms <file outside the repository> [--base <ref>]'); process.exit(2); }
+  if (!termsFile) { console.error('Usage: node scripts/check-private-terms.mjs --terms <file outside the repository> [--base <ref>] [--list-binary]'); process.exit(2); }
   try {
     const hits = checkRepository({ cwd: process.cwd(), termsFile, base: value('--base') });
     if (hits.length) {
       console.error(`Private term check FAILED: ${hits.length} match(es). Remove them before pushing.`);
       for (const hit of hits) console.error(`  ${hit}`);
+      for (const note of hits.notes) console.error(`Note: ${note}`);
       process.exit(1);
     }
-    console.log('Private term check passed.');
+    for (const note of hits.notes) console.log(`Note: ${note}`);
+    if (args.includes('--list-binary')) for (const file of hits.binaries) console.log(`  binary, not scanned: ${file}`);
+    console.log(hits.notes.some(note => note.includes('only the tree')) ? 'Private term check passed for the tree only.' : 'Private term check passed.');
   } catch (error) { console.error(`Private term check could not run: ${error.message}`); process.exit(2); }
 }

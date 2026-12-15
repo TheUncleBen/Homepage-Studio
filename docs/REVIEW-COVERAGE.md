@@ -27,6 +27,7 @@ the change that removes it.
 | Operations | Monitors, incidents, metrics, log search and the Investigate sheet, notifications, per-dashboard isolation |
 | When something is wrong | Not-ready and unavailable pages (including an upgrade the data refuses), sign-in errors, not found, Operations needing sign-in |
 | Email | Every template in `server/auth/mail.mjs` (invitation, password reset, sign-in code, monitoring notification, security alert) |
+| Public documentation | README, every page under `docs/`, the two Portainer templates (`portainer-swarm.yml`, `portainer-compose.yml`), `portainer.env.example`, the bundle's READ-ME-FIRST text, CHANGELOG |
 
 ## Backend surfaces
 
@@ -38,7 +39,6 @@ the change that removes it.
 | Observability | Checks, monitors, maintenance, metrics, log intake (HTTPS and syslog), redaction, query worker, notifications, storage and retention |
 | Upgrades | Data versioning, automatic migrations, pre-upgrade backup, in-place update from the previous candidate |
 | Packaging and release | Dockerfile, deployment templates, candidate delivery, promotion, release guard, private-term check |
-| Public documentation | README, every page under `docs/`, the two Portainer templates (`portainer-swarm.yml`, `portainer-compose.yml`), `portainer.env.example`, the bundle's READ-ME-FIRST text, CHANGELOG |
 
 ## Hostile data
 
@@ -46,6 +46,7 @@ Every surface that shows text an administrator, an import or an integration
 supplies is checked with hostile values: very long unbroken text, right-to-left
 and bidirectional override text, emoji and combining marks, and markup or script
 text. The value must show as plain text, never run, and never widen the page.
-`browser/specs/hostile-data.spec.mjs` covers dashboard names and service and
-widget text on the dashboard, the editor and the Dashboards page; other
+`browser/specs/hostile-data.spec.mjs` covers dashboard names, service and
+widget text, and `javascript:` and `data:` service and bookmark links on the
+dashboard, the editor and the Dashboards page; other
 surfaces are covered by review until they have a test.

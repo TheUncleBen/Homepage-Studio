@@ -9,10 +9,9 @@ exists today, and pulling `:latest` fails: deploy a candidate by its digest.
 The templates always pin the digest, and updating means changing that digest
 ([UPGRADING.md](UPGRADING.md)).
 
-The repository's default branch, `implementation/native-dashboard`, is the
-development branch, so the pages you see there describe the newest
-development work. After the first release, the stable code and docs will be
-on the `main` branch and under each version tag.
+The repository's default branch, `implementation/native-dashboard`, holds
+development work and candidates. The `main` branch holds the newest official
+release once one exists, and every release also has its own version tag.
 
 | What | Named by | Where you get it | Who decides it exists |
 | --- | --- | --- | --- |

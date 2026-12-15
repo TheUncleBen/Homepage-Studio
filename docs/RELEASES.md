@@ -48,7 +48,9 @@ The official asset set is the candidate and release manifests, digest-pinned Com
 
 The workflow serializes official publication and rejects existing Git tags, image date tags and release names. It never deletes, replaces or automatically retries a partially published set. A failure after reservation leaves the concrete tag/image/draft state for owner review; it is not an approved reason to overwrite a date. GitHub's optional immutable-release feature can add protection, but this implementation does not invent an administration credential or treat that feature as the authorization gate.
 
-GitHub may require additional workflow-write authorization when tagging source whose workflow tree differs from the current default branch. The publisher checks this before writing and stops rather than assuming a broader token. Keeping the candidate and promotion definitions in the reviewed source before freezing a candidate avoids an unnecessary workflow-tree difference. No credential expansion is automatic.
+Before the candidate meant for the first official release is built, update the sentences that say no release exists yet (README **Status**, the opening of [VERSIONS.md](VERSIONS.md) and the CHANGELOG), because that candidate's commit becomes the release and `main`.
+
+GitHub may require additional workflow-write authorization when tagging source whose workflow tree differs from the current default branch. The publisher checks this before writing and stops rather than assuming a broader token. Keeping the candidate and promotion definitions in the reviewed source before freezing a candidate avoids an unnecessary workflow-tree difference. No credential expansion is automatic. Moving `main` across commits that changed `.github/workflows` may need the same authorization; GitHub's documentation does not say, so this is not checked before writing. If GitHub refuses, the release stays published and the run names the step left: fast-forward `main` to the version tag with an owner credential.
 
 ## Required promotion checks
 

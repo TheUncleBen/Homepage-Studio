@@ -349,7 +349,7 @@ async function publicationFixture(t, options = {}) {
     if (args[0] === 'login') { assert.equal(input, 'synthetic-token\n'); return; }
     assert.deepEqual(args.slice(0, 4), ['buildx', 'imagetools', 'create', '--tag']);
     const latest = Object.keys(IMAGE_REPOSITORIES).find(name => args[4] === `${IMAGE_REPOSITORIES[name]}:latest`);
-    if (latest) { assert.ok(state.tagged.has(latest), 'latest moves only after the version tag exists'); assert.equal(args[5], candidate.images[latest].reference); state.latest.add(latest); return; }
+    if (latest) { if (state.failLatestDocker) throw new Error('Docker publication command failed.'); assert.ok(state.tagged.has(latest), 'latest moves only after the version tag exists'); assert.equal(args[5], candidate.images[latest].reference); state.latest.add(latest); return; }
     const name = Object.keys(IMAGE_REPOSITORIES).find(name => args[4] === `${IMAGE_REPOSITORIES[name]}:${release.version}`);
     assert.ok(name); assert.equal(args[5], candidate.images[name].reference); assert.equal(args.length, 6);
     state.tagged.add(name);
@@ -414,6 +414,12 @@ test('a same-day .N release needs its predecessor tag; otherwise nothing is writ
 test('a latest-tag mismatch after publication is reported and main is not moved', async t => {
   const f = await publicationFixture(t); f.state.badLatest = true;
   await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options), /published, but the latest image tag/);
+  assert.ok(!f.state.writes.some(item => item.suffix === '/git/refs/heads/main'));
+});
+
+test('a failed latest move after publication says the release is public and what is left to do', async t => {
+  const f = await publicationFixture(t); f.state.failLatestDocker = true;
+  await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options), /is published and verified, but the latest image tag of .* was not moved .* main was not moved\. Point latest at .*fast-forward main to tag/);
   assert.ok(!f.state.writes.some(item => item.suffix === '/git/refs/heads/main'));
 });
 

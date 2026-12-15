@@ -168,8 +168,13 @@ export async function promoteRelease(candidate, release, assets, {
   if (finalRef.object?.sha !== candidate.sourceCommit) throw new Error('Final tag readback differs from the accepted source.');
   // The release is complete and verified. Point the stable channels at it (GS-006/GS-007).
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
-    await docker(['buildx', 'imagetools', 'create', '--tag', `${repository}:latest`, candidate.images[name].reference]);
-    const latest = await readers[name]('manifests', 'latest');
+    let latest;
+    try {
+      await docker(['buildx', 'imagetools', 'create', '--tag', `${repository}:latest`, candidate.images[name].reference]);
+      latest = await readers[name]('manifests', 'latest');
+    } catch (error) {
+      throw new Error(`Release ${release.version} is published and verified, but the latest image tag of ${repository} was not moved or could not be read back, and main was not moved. Point latest at ${candidate.images[name].reference}, then fast-forward main to tag ${release.version}, with an owner credential. (${error.message})`);
+    }
     if (`${repository}@sha256:${sha256(latest)}` !== candidate.images[name].reference) throw new Error(`Release ${release.version} is published, but the latest image tag readback differs; inspect before retrying.`);
   }
   const branchFailure = `Release ${release.version} is published and verified, but main was not moved. Fast-forward main to tag ${release.version} with an owner credential.`;

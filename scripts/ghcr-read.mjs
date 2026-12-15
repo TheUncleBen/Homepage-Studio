@@ -27,7 +27,10 @@ export function registryReader(imageRepository, { fetcher = fetch, credential } 
   const repository = imageRepository.slice('ghcr.io/'.length);
   let token;
   async function responseFor(kind, reference, { absent = false, timeout = 20000 } = {}) {
-    if (!['manifests', 'blobs'].includes(kind) || !/^(?:sha256:[a-f0-9]{64}|\d{4}\.\d{2}\.\d{2}|build-[a-f0-9]{40}-[1-9][0-9]*(?:-(?:amd64|arm64|index))?)$/.test(reference)) throw new Error('Only immutable digests or exact official/build identities may be read.');
+    // Official versions are YYYY.MM.DD or YYYY.MM.DD.N (release-manifest.mjs).
+    // `latest` is only read back as a manifest, right after promotion moves it.
+    const identity = /^(?:sha256:[a-f0-9]{64}|\d{4}\.\d{2}\.\d{2}(?:\.[1-9][0-9]{0,2})?|build-[a-f0-9]{40}-[1-9][0-9]*(?:-(?:amd64|arm64|index))?)$/.test(reference) || (kind === 'manifests' && reference === 'latest');
+    if (!['manifests', 'blobs'].includes(kind) || !identity) throw new Error('Only immutable digests, exact official/build identities or the latest manifest may be read.');
     const url = `https://ghcr.io/v2/${repository}/${kind}/${reference}`;
     const get = () => fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(timeout), headers: { accept: mediaTypes.join(', '), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
     let response = await get();

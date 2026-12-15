@@ -80,7 +80,7 @@ test('the tree is read in one batch: every file and line is attributed correctly
   await fs.writeFile(path.join(r.repo, 'e.md'), 'x\nNODE-3.internal\n');
   r.git('add', '.'); r.git('commit', '-q', '-m', 'Mixed files');
   const hits = checkRepository({ cwd: r.repo, termsFile: r.terms }).filter(hit => hit.startsWith('tree'));
-  assert.deepEqual(hits.sort(), ['tree b.md:3: matches term #1', 'tree e.md:2: matches term #2', 'tree path node-9.internal/d.txt: matches term #2'].sort());
+  assert.deepEqual(hits.sort(), ['tree b.md:3: matches term #1', 'tree e.md:2: matches term #2', 'tree path of entry 6 (git ls-tree -r HEAD): matches term #2'].sort());
 });
 
 test('a large tree is checked quickly enough to run before every push', async t => {
@@ -91,4 +91,70 @@ test('a large tree is checked quickly enough to run before every push', async t 
   assert.deepEqual(checkRepository({ cwd: r.repo, termsFile: r.terms }), []);
   // One git process per file took about 30 ms each in CI-like containers (about 60 s for 2,000 files).
   assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+});
+
+test('a path that held a term and was removed again is still found in history', async t => {
+  const r = await repository(t);
+  await fs.writeFile(path.join(r.repo, 'example-private-host.md'), 'clean\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Add');
+  r.git('rm', '-q', 'example-private-host.md'); r.git('commit', '-q', '-m', 'Remove');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms, base: 'base' });
+  assert.ok(hits.some(hit => hit.includes('file path') && hit.includes('term #1')), hits.join('\n'));
+});
+
+test('text added only while resolving a merge, and removed later, is found', async t => {
+  const r = await repository(t);
+  await fs.writeFile(path.join(r.repo, 'a.md'), 'one\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'A');
+  r.git('checkout', '-q', '-b', 'side', 'base');
+  await fs.writeFile(path.join(r.repo, 'b.md'), 'two\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'B');
+  r.git('checkout', '-q', 'work');
+  r.git('merge', '-q', '--no-commit', '--no-ff', 'side');
+  await fs.writeFile(path.join(r.repo, 'a.md'), 'one\nexample-private-host\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Merge side');
+  await fs.writeFile(path.join(r.repo, 'a.md'), 'one\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Clean');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms, base: 'base' });
+  assert.ok(hits.some(hit => hit.startsWith('history ') && hit.includes('a.md') && hit.includes('term #1')), hits.join('\n'));
+});
+
+test('an added line that starts with "++ " is scanned, not taken for a file header', async t => {
+  const r = await repository(t);
+  await fs.writeFile(path.join(r.repo, 'notes.md'), '++ example-private-host\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Notes');
+  await fs.writeFile(path.join(r.repo, 'notes.md'), 'clean\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Clean');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms, base: 'base' });
+  assert.ok(hits.some(hit => hit.startsWith('history ') && hit.includes('notes.md') && hit.includes('term #1')), hits.join('\n'));
+});
+
+test('output never prints a path that itself matches', async t => {
+  const r = await repository(t);
+  await fs.mkdir(path.join(r.repo, 'example-private-host'));
+  await fs.writeFile(path.join(r.repo, 'example-private-host', 'notes.md'), 'NODE-1.internal\n');
+  await fs.writeFile(path.join(r.repo, 'NODE-2.internal.bin'), Buffer.from([0, 1]));
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Notes');
+  const run = spawnSync(process.execPath, [script, '--terms', r.terms, '--base', 'base'], { cwd: r.repo, encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.doesNotMatch(run.stdout + run.stderr, /example-private-host|NODE-\d/i);
+});
+
+test('UTF-16 text is scanned, and binary files and a tree-only run are reported, not passed silently', async t => {
+  const r = await repository(t);
+  await fs.writeFile(path.join(r.repo, 'wide.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('see example-private-host\n', 'utf16le')]));
+  await fs.writeFile(path.join(r.repo, 'image.bin'), Buffer.from([0, 1, 2]));
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Files');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms });
+  assert.deepEqual([...hits], ['tree wide.txt:1: matches term #1']);
+  assert.deepEqual(hits.binaries, ['image.bin']);
+  assert.ok(hits.notes.some(note => note.includes('1 binary file')));
+  assert.ok(hits.notes.some(note => note.includes('only the tree')));
+  await fs.writeFile(path.join(r.repo, 'wide.txt'), 'clean\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Clean');
+  const run = spawnSync(process.execPath, [script, '--terms', r.terms, '--list-binary'], { cwd: r.repo, encoding: 'utf8' });
+  assert.equal(run.status, 0);
+  assert.match(run.stdout, /passed for the tree only/);
+  assert.match(run.stdout, /Note: not scanned: 1 binary file/);
+  assert.match(run.stdout, /binary, not scanned: image\.bin/);
 });

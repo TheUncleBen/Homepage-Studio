@@ -21,7 +21,11 @@ python3 scripts/pack-candidate-source.py --source . --commit "$(git rev-parse HE
 
 Before every push, check the branch against the owner's private term list, kept
 outside the repository (exit code 0 passes, 1 means a term matched, 2 is an
-error; only locations and term numbers are printed):
+error). It checks the tree, every line and file path added since the base
+(merges included), and commit messages and identities. Only locations and term
+numbers are printed; a path that itself matches is shown by its position, not
+its text. Binary files are counted (`--list-binary` lists them), UTF-16 text is
+scanned, and a run without `--base` says that it checked the tree only:
 
 ```sh
 node scripts/check-private-terms.mjs --terms /path/outside/repo/PRIVATE-TERMS.txt \
@@ -144,7 +148,8 @@ Chromium runs the full production suite, including scoped dashboards, touch
 holds and swipes on panel bodies, stack page dots, and hostile names and text
 (long unbroken, right-to-left, emoji and markup) on the dashboard, editor and
 Dashboards page at desktop width, and on the dashboard and Dashboards page at
-320 px.
+320 px; it also follows `javascript:` and `data:` service and bookmark links
+and checks that nothing runs.
 Which surfaces each review must cover, and when a review loop ends, are listed
 in [review coverage](docs/REVIEW-COVERAGE.md).
 Firefox and WebKit run the `@cross-engine` desktop scenarios. A headed browser
@@ -193,7 +198,9 @@ image needs its own scan.
 ## Current limitations
 
 - The in-place update test starts from the previous delivered candidate only,
-  not from every earlier release.
+  not from every earlier release, and runs with sign-in off, so accounts,
+  sessions, dashboard access and monitoring data are not carried through it;
+  their migrations are covered by the unit tests and by review.
 - A local process run is not container acceptance, and a YAML parse is not
   Portainer execution. Container, Swarm, Portainer, Firefox/WebKit and arm64
   results come only from the hosted workflows.
