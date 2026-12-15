@@ -57,7 +57,13 @@ test('hostile names and text show as plain text without running or widening the 
       const popup = page.waitForEvent('popup', { timeout: 1500 }).catch(() => null);
       await link.click({ modifiers: [] }).catch(() => {});
       const opened = await popup;
-      await opened?.close();
+      if (opened) {
+        // A link that opens a new window would run there: check that window too.
+        await opened.waitForLoadState().catch(() => {});
+        expect(await opened.evaluate(() => window.__studioHostile), `${name} ${kind} runs nothing in the window it opens`).toBeUndefined();
+        expect(opened.url(), `${name} ${kind} never opens a data: page`).not.toMatch(/^data:/);
+        await opened.close();
+      }
       if (!page.url().endsWith(HOME)) await page.goto(HOME);
       await expectNoScriptRan(page);
     }
