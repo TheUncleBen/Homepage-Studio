@@ -300,7 +300,7 @@ breaks later, [command-line recovery](AUTHENTICATION.md#lost-access-command-line
 still works.
 
 More on roles, sharing dashboards with Authentik groups and linking accounts:
-[AUTHENTICATION.md](AUTHENTICATION.md#single-sign-on-with-authentik-or-another-provider).
+[AUTHENTICATION.md](AUTHENTICATION.md#single-sign-on-with-an-identity-provider).
 
 ## 8. Check the sign-in
 

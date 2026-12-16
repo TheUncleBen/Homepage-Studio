@@ -121,7 +121,7 @@ sign-in itself is covered by `server/auth/*.test.mjs` (in `npm test`), the
 editor gating test in the native suite, and the sign-in phase.
 
 [`candidate-approved.yml`](.github/workflows/candidate-approved.yml) runs the same
-qualification, including the required native source checks job, on default-branch
+qualification, including the required native source checks job, on `implementation/native-dashboard`
 pushes and for an explicitly requested candidate. It then keeps the tested
 images under unique build tags, assembles the multi-architecture image, and
 saves the digest-pinned templates, corresponding source and verification report.
