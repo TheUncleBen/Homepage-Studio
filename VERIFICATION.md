@@ -19,6 +19,19 @@ node --test test/swarm-parser.mjs                 # real Docker CLI Swarm parser
 python3 scripts/pack-candidate-source.py --source . --commit "$(git rev-parse HEAD)" --check
 ```
 
+Before every push, check the branch against the owner's private term list, kept
+outside the repository (exit code 0 passes, 1 means a term matched, 2 is an
+error). It checks the tree, every line and file path added since the base
+(merges included), and commit messages and identities. Only locations and term
+numbers are printed; a path that itself matches is shown by its position, not
+its text. Binary files are counted (`--list-binary` lists them), UTF-16 text is
+scanned, and a run without `--base` says that it checked the tree only:
+
+```sh
+node scripts/check-private-terms.mjs --terms /path/outside/repo/PRIVATE-TERMS.txt \
+  --base origin/implementation/native-dashboard
+```
+
 Native Homepage checks run from `homepage/` with the pinned pnpm version from
 `upstream.lock.json`:
 
@@ -52,6 +65,9 @@ STUDIO_TEST_CONTAINERS=1 STUDIO_BROWSER_TESTS=1 \
   STUDIO_IMAGE=homepage-studio-ci:application \
   STUDIO_EXPECTED_REVISION="$(git rev-parse HEAD)" \
   node scripts/container-acceptance.mjs
+STUDIO_TEST_CONTAINERS=1 STUDIO_IMAGE=homepage-studio-ci:application \
+  STUDIO_EXPECTED_REVISION="$(git rev-parse HEAD)" \
+  node scripts/upgrade-acceptance.mjs
 STUDIO_TEST_CONTAINERS=1 STUDIO_PORTAINER_TESTS=1 \
   STUDIO_IMAGE=homepage-studio-ci:application \
   STUDIO_EXPECTED_REVISION="$(git rev-parse HEAD)" \
@@ -81,6 +97,11 @@ runs natively:
 - container acceptance on that image: fresh volumes, edits, snapshots, restarts,
   container replacement, standalone Compose, a one-node Swarm, Chromium, Firefox
   and WebKit, and real hidden-document timing;
+- an in-place update: the previous delivered candidate named in
+  `test/acceptance/upgrade-from.json` runs with seeded dashboards, is replaced
+  by this image on the same volumes, and must keep every dashboard, reach the
+  current data version (with its pre-upgrade backup when the version changed)
+  and survive a restart;
 - both deployment templates through a pinned Portainer CE;
 - the same image with Studio sign-in on: dashboards locked behind
   first-administrator setup, the Docker health check still healthy, the
@@ -100,7 +121,7 @@ sign-in itself is covered by `server/auth/*.test.mjs` (in `npm test`), the
 editor gating test in the native suite, and the sign-in phase.
 
 [`candidate-approved.yml`](.github/workflows/candidate-approved.yml) runs the same
-qualification, including the required native source checks job, on default-branch
+qualification, including the required native source checks job, on `implementation/native-dashboard`
 pushes and for an explicitly requested candidate. It then keeps the tested
 images under unique build tags, assembles the multi-architecture image, and
 saves the digest-pinned templates, corresponding source and verification report.
@@ -124,7 +145,13 @@ Their temporary loopback registry and Docker socket belong to the disposable
 test setup only and never become product mounts.
 
 Chromium runs the full production suite, including scoped dashboards, touch
-holds and swipes on panel bodies, and stack page dots.
+holds and swipes on panel bodies, stack page dots, and hostile names and text
+(long unbroken, right-to-left, emoji and markup) on the dashboard, editor and
+Dashboards page at desktop width, and on the dashboard and Dashboards page at
+320 px; it also follows `javascript:` and `data:` service and bookmark links
+and checks that nothing runs.
+Which surfaces each review must cover, and when a review loop ends, are listed
+in [review coverage](docs/REVIEW-COVERAGE.md).
 Firefox and WebKit run the `@cross-engine` desktop scenarios. A headed browser
 checks real hidden-document timer suspension. The full suite has a 15-minute
 aggregate budget and a 16-minute parent deadline, individual test and action
@@ -170,6 +197,10 @@ image needs its own scan.
 
 ## Current limitations
 
+- The in-place update test starts from the previous delivered candidate only,
+  not from every earlier release, and runs with sign-in off, so accounts,
+  sessions, dashboard access and monitoring data are not carried through it;
+  their migrations are covered by the unit tests and by review.
 - A local process run is not container acceptance, and a YAML parse is not
   Portainer execution. Container, Swarm, Portainer, Firefox/WebKit and arm64
   results come only from the hosted workflows.

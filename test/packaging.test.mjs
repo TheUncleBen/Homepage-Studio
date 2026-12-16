@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { runtimeHost } from '../scripts/runtime-host.mjs';
 import { UPSTREAM_COMMIT, checkHealth } from '../scripts/healthcheck.mjs';
-import { artifactFingerprint, validateReleaseManifest, materializeRelease, bundleEnvExample } from '../scripts/release-manifest.mjs';
+import { artifactFingerprint, validateReleaseManifest, materializeRelease, bundleEnvExample, LATEST_IMAGE } from '../scripts/release-manifest.mjs';
+import { IMAGE_REPOSITORIES } from '../scripts/candidate-manifest.mjs';
 import { createStudioServer } from '../server/index.mjs';
 
 const execute = promisify(execFile);
@@ -163,7 +164,8 @@ test('every deployment setting is in both templates, the example values and the 
   for (const name of swarmVariables) assert.ok(docs.includes('`' + name + '`'), `${name} is not documented`);
   for (const secret of Object.values(SECRETS)) assert.ok(docs.includes('`' + secret + '`'), `${secret} is not documented`);
   const bundled = await bundleEnvExample();
-  assert.doesNotMatch(bundled, /^#? ?STUDIO_IMAGE=/m);
+  assert.doesNotMatch(bundled, /^STUDIO_IMAGE=/m, 'a bundle runs its pinned digest unless the operator sets STUDIO_IMAGE');
+  assert.match(bundled, /^# STUDIO_IMAGE=ghcr\.io\/theuncleben\/homepage-studio:latest$/m);
   assert.equal(bundled.replace(/^# --- Image -+\n(?:#.*\n)*/m, ''), example.replace(/^# --- Image -+\n(?:#.*\n)*STUDIO_IMAGE=.*\n/m, ''));
 });
 
@@ -251,7 +253,7 @@ function acceptedFixture() {
   // Synthetic structure only. These digests do not identify released images.
   const sourceCommit = 'a'.repeat(40);
   const value = {
-    schemaVersion: 1, status: 'owner-approved', version: '2026.10.20', sourceCommit, upstreamCommit: UPSTREAM_COMMIT,
+    schemaVersion: 1, status: 'owner-approved', version: '2026.10.21', sourceCommit, upstreamCommit: UPSTREAM_COMMIT,
     images: {
       studio: { reference: `ghcr.io/theuncleben/homepage-studio@sha256:${'b'.repeat(64)}`, buildRevision: sourceCommit, platforms: ['linux/amd64', 'linux/arm64'] },
     },
@@ -262,13 +264,18 @@ function acceptedFixture() {
   return value;
 }
 
-test('release manifests bind the exact artifacts and Chicago approval date without enforcing a daily cadence', () => {
+test('release manifests bind the exact artifacts and the UTC approval date, with .N for later releases the same day', () => {
   const accepted = acceptedFixture();
-  assert.equal(validateReleaseManifest(accepted).version, '2026.10.20');
+  assert.equal(validateReleaseManifest(accepted).version, '2026.10.21');
+  const second = structuredClone(accepted); second.version = '2026.10.21.1'; second.approval.artifactSetSha256 = artifactFingerprint(second);
+  assert.equal(validateReleaseManifest(second).version, '2026.10.21.1');
   for (const modify of [
     value => { value.status = 'unapproved'; },
-    value => { value.version = '2026.10.21'; },
+    value => { value.version = '2026.10.20'; },
     value => { value.version = '2026.02.30'; },
+    value => { value.version = '2026.10.21.0'; },
+    value => { value.version = '2026.10.21.01'; },
+    value => { value.version = '2026.10.21-1'; },
     value => { value.images.studio.reference = 'ghcr.io/theuncleben/homepage-studio:latest'; },
     value => { value.images.studio.buildRevision = 'f'.repeat(40); },
     value => { value.images.studio.platforms.pop(); },
@@ -283,15 +290,19 @@ test('release manifests bind the exact artifacts and Chicago approval date witho
   }
 });
 
-test('release materialization pins both templates by digest and refuses overwriting artifacts', async t => {
+test('release materialization pins both templates by digest, lets STUDIO_IMAGE follow latest and refuses overwriting artifacts', async t => {
   const dirs = await directories(t);
   const output = path.join(dirs.temp, 'official-fixture');
   const accepted = acceptedFixture();
   await materializeRelease(accepted, output);
   for (const file of ['portainer-compose.yml', 'portainer-swarm.yml']) {
     const template = parse(await fs.readFile(path.join(output, file), 'utf8'));
-    for (const name of ['studio']) assert.equal(template.services[name].image, accepted.images[name].reference);
+    for (const name of ['studio']) assert.equal(template.services[name].image, `\${STUDIO_IMAGE:-${accepted.images[name].reference}}`);
   }
+  const bundledExample = await fs.readFile(path.join(output, 'portainer.env.example'), 'utf8');
+  assert.doesNotMatch(bundledExample, /^STUDIO_IMAGE=/m, 'unset by default: the pinned digest runs');
+  assert.match(bundledExample, /^# STUDIO_IMAGE=ghcr\.io\/theuncleben\/homepage-studio:latest$/m);
+  assert.equal(LATEST_IMAGE, `${IMAGE_REPOSITORIES.studio}:latest`);
   await assert.rejects(materializeRelease(accepted, output), /already exists/);
   const example = JSON.parse(await fs.readFile(path.join(root, 'release-manifest.example.json'), 'utf8'));
   assert.throws(() => validateReleaseManifest(example), /owner-approved/);

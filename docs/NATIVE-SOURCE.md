@@ -33,9 +33,18 @@ dashboard routing/context and cookie/cache scoping. The reviewed
 
 Later reviewed corrections to the baseline:
 
-- `next` is `^16.4.2` (locked 16.4.2, from 16.3.8) for GHSA-2464-fhr4-w9xw,
-  GHSA-673q-mjm6-r5xr and GHSA-p3m5-59mp-jv5r. `eslint-config-next` stays at
-  16.3.3; it is development-only and has no advisory.
+- `next` is `~16.4.5` (locked 16.4.6) for GHSA-mfr8-8qww-v76h,
+  GHSA-vc7v-qv4w-wrv8, GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2,
+  GHSA-pc58-hwjq-p385, GHSA-rhh4-g77r-r9qj and GHSA-vvgp-ww4w-46vf (earlier
+  16.4.2, from 16.3.8, for GHSA-2464-fhr4-w9xw, GHSA-673q-mjm6-r5xr and
+  GHSA-p3m5-59mp-jv5r). The tilde keeps it on the 16.4 line. `eslint-config-next`
+  stays at 16.3.3; it is development-only and has no advisory.
+- `ws` is `^8.23.0` (locked 8.23.2) for GHSA-37g9-w4hg-h9qr.
+- `pnpm-workspace.yaml` overrides `fast-xml-parser` to `^5.12.1` (through
+  `gamedig`), `protobufjs` to `^7.6.6` (through `dockerode`) and `semver` 6 to
+  `^6.3.2` (through `next` > `styled-jsx` > `@babel/core`) for
+  GHSA-7cfw-w2rf-f3jc, GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q and
+  GHSA-rfgr-cjwv-66j6.
 - `pnpm-workspace.yaml` overrides `ip-address` to `^10.7.4` (locked 10.7.4) for
   GHSA-rxp7-6hxx-x8q5, reached through `@kubernetes/client-node` > `socks`.
 - `allowBuilds` is the single build-script policy, and it keeps the

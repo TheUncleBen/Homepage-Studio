@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { artifactFingerprint, validateReleaseManifest } from './release-manifest.mjs';
+import { artifactFingerprint, validateReleaseManifest, utcDate, versionDate } from './release-manifest.mjs';
 import { matchCandidateToRelease, validateQualificationReport, isCommit } from './candidate-manifest.mjs';
 
 export const RELEASE_REPOSITORY = 'TheUncleBen/Homepage-Studio';
@@ -11,6 +11,11 @@ export const RELEASE_OWNER = 'TheUncleBen';
 export const RELEASE_ENVIRONMENT = 'official-release';
 export const RELEASE_WORKFLOW = '.github/workflows/promote-approved.yml';
 export const CANDIDATE_WORKFLOW = '.github/workflows/candidate-approved.yml';
+// GS-006: main always holds the latest accepted stable release. Development, candidates
+// and the promotion run use the development branch, whichever branch is the default.
+export const RELEASE_BRANCH = 'main';
+export const DEVELOPMENT_BRANCH = 'implementation/native-dashboard';
+const DEVELOPMENT_REF = `refs/heads/${DEVELOPMENT_BRANCH}`;
 const matchingWorkflowPath = (actual, expected, branch) => actual === expected || actual === `${expected}@${branch}`;
 
 export function approvalStatement(candidate, release) {
@@ -35,7 +40,9 @@ export async function boundedResponse(response, maximum = 4 * 1024 * 1024) {
 export function githubApi(token, fetcher = fetch) {
   if (!token || typeof token !== 'string') throw new Error('A GitHub Actions token is required for trusted release verification.');
   return async (suffix, { method = 'GET', body, absent = false } = {}) => {
-    if ((suffix !== '' && !/^\/[A-Za-z0-9_./%?=&-]+$/.test(suffix)) || suffix.includes('..') || suffix.includes('//')) throw new Error('Invalid repository API path.');
+    // The only permitted '..' is the exact commit comparison used to prove main can fast-forward.
+    const comparison = /^\/compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}$/.test(suffix);
+    if (!comparison && ((suffix !== '' && !/^\/[A-Za-z0-9_./%?=&-]+$/.test(suffix)) || suffix.includes('..') || suffix.includes('//'))) throw new Error('Invalid repository API path.');
     const response = await fetcher(`https://api.github.com/repos/${RELEASE_REPOSITORY}${suffix}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2026-03-10', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -47,21 +54,17 @@ export function githubApi(token, fetcher = fetch) {
   };
 }
 
-export function chicagoDate(now) {
-  const fields = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now).map(part => [part.type, part.value]));
-  return `${fields.year}.${fields.month}.${fields.day}`;
-}
 
 export async function verifyCandidateRun({ environment = process.env, request } = {}) {
   const context = environment;
-  if (context.GITHUB_ACTIONS !== 'true' || context.GITHUB_REPOSITORY !== RELEASE_REPOSITORY || !['push', 'workflow_dispatch'].includes(context.GITHUB_EVENT_NAME) || context.GITHUB_RUN_ATTEMPT !== '1' || !/^[1-9][0-9]*$/.test(context.GITHUB_RUN_ID || '') || !isCommit(context.GITHUB_SHA)) throw new Error('Candidate delivery requires a fresh default-branch push or manual run in the intended repository.');
+  if (context.GITHUB_ACTIONS !== 'true' || context.GITHUB_REPOSITORY !== RELEASE_REPOSITORY || !['push', 'workflow_dispatch'].includes(context.GITHUB_EVENT_NAME) || context.GITHUB_RUN_ATTEMPT !== '1' || !/^[1-9][0-9]*$/.test(context.GITHUB_RUN_ID || '') || !isCommit(context.GITHUB_SHA)) throw new Error('Candidate delivery requires a fresh development-branch push or manual run in the intended repository.');
   const api = request || githubApi(context.GITHUB_TOKEN);
   const repository = await api('');
-  const ref = `refs/heads/${repository.default_branch}`;
-  if (repository.full_name !== RELEASE_REPOSITORY || repository.private !== false || !repository.default_branch || context.GITHUB_REF !== ref || context.GITHUB_WORKFLOW_REF !== `${RELEASE_REPOSITORY}/${CANDIDATE_WORKFLOW}@${ref}`) throw new Error('Run the candidate workflow from this public repository’s default branch.');
+  const ref = DEVELOPMENT_REF;
+  if (repository.full_name !== RELEASE_REPOSITORY || repository.private !== false || !repository.default_branch || context.GITHUB_REF !== ref || context.GITHUB_WORKFLOW_REF !== `${RELEASE_REPOSITORY}/${CANDIDATE_WORKFLOW}@${ref}`) throw new Error(`Run the candidate workflow from this public repository’s ${DEVELOPMENT_BRANCH} branch.`);
   const run = await api(`/actions/runs/${context.GITHUB_RUN_ID}`);
-  if (String(run.id) !== context.GITHUB_RUN_ID || run.run_attempt !== 1 || run.event !== context.GITHUB_EVENT_NAME || run.status !== 'in_progress' || run.head_branch !== repository.default_branch || run.head_sha !== context.GITHUB_SHA || run.repository?.full_name !== RELEASE_REPOSITORY || !matchingWorkflowPath(run.path, CANDIDATE_WORKFLOW, repository.default_branch)) throw new Error('The authenticated GitHub run does not match this candidate source and workflow.');
-  if (run.event === 'push' && !run.head_commit?.message?.includes('[deliver-candidate]')) throw new Error('A default-branch push must explicitly request [deliver-candidate] before retaining images.');
+  if (String(run.id) !== context.GITHUB_RUN_ID || run.run_attempt !== 1 || run.event !== context.GITHUB_EVENT_NAME || run.status !== 'in_progress' || run.head_branch !== DEVELOPMENT_BRANCH || run.head_sha !== context.GITHUB_SHA || run.repository?.full_name !== RELEASE_REPOSITORY || !matchingWorkflowPath(run.path, CANDIDATE_WORKFLOW, DEVELOPMENT_BRANCH)) throw new Error('The authenticated GitHub run does not match this candidate source and workflow.');
+  if (run.event === 'push' && !run.head_commit?.message?.includes('[deliver-candidate]')) throw new Error('A development-branch push must explicitly request [deliver-candidate] before retaining images.');
   return { schemaVersion: 1, repository: RELEASE_REPOSITORY, runId: context.GITHUB_RUN_ID, workflowCommit: context.GITHUB_SHA, event: run.event };
 }
 
@@ -70,10 +73,10 @@ export async function verifyOwnerRun(workflowPath, { environment = process.env, 
   if (context.GITHUB_ACTIONS !== 'true' || context.GITHUB_REPOSITORY !== RELEASE_REPOSITORY || context.GITHUB_EVENT_NAME !== 'workflow_dispatch' || context.GITHUB_ACTOR !== RELEASE_OWNER || context.GITHUB_TRIGGERING_ACTOR !== RELEASE_OWNER || context.GITHUB_RUN_ATTEMPT !== '1' || !/^[1-9][0-9]*$/.test(context.GITHUB_RUN_ID || '') || !isCommit(context.GITHUB_SHA)) throw new Error('Controlled delivery requires a fresh, owner-initiated manual run in the intended repository.');
   const api = request || githubApi(context.GITHUB_TOKEN);
   const repository = await api('');
-  const ref = `refs/heads/${repository.default_branch}`;
-  if (repository.full_name !== RELEASE_REPOSITORY || repository.private !== false || !repository.default_branch || context.GITHUB_REF !== ref || context.GITHUB_WORKFLOW_REF !== `${RELEASE_REPOSITORY}/${workflowPath}@${ref}`) throw new Error('Run the reviewed promotion workflow from this public repository’s default branch.');
+  const ref = DEVELOPMENT_REF;
+  if (repository.full_name !== RELEASE_REPOSITORY || repository.private !== false || !repository.default_branch || context.GITHUB_REF !== ref || context.GITHUB_WORKFLOW_REF !== `${RELEASE_REPOSITORY}/${workflowPath}@${ref}`) throw new Error(`Run the reviewed promotion workflow from this public repository’s ${DEVELOPMENT_BRANCH} branch.`);
   const run = await api(`/actions/runs/${context.GITHUB_RUN_ID}`);
-  if (String(run.id) !== context.GITHUB_RUN_ID || run.run_attempt !== 1 || run.event !== 'workflow_dispatch' || run.status !== 'in_progress' || run.head_branch !== repository.default_branch || run.head_sha !== context.GITHUB_SHA || run.actor?.login !== RELEASE_OWNER || run.triggering_actor?.login !== RELEASE_OWNER || run.repository?.full_name !== RELEASE_REPOSITORY || !matchingWorkflowPath(run.path, workflowPath, repository.default_branch)) throw new Error('The authenticated GitHub run does not match this owner-initiated promotion.');
+  if (String(run.id) !== context.GITHUB_RUN_ID || run.run_attempt !== 1 || run.event !== 'workflow_dispatch' || run.status !== 'in_progress' || run.head_branch !== DEVELOPMENT_BRANCH || run.head_sha !== context.GITHUB_SHA || run.actor?.login !== RELEASE_OWNER || run.triggering_actor?.login !== RELEASE_OWNER || run.repository?.full_name !== RELEASE_REPOSITORY || !matchingWorkflowPath(run.path, workflowPath, DEVELOPMENT_BRANCH)) throw new Error('The authenticated GitHub run does not match this owner-initiated promotion.');
   return { schemaVersion: 1, repository: RELEASE_REPOSITORY, runId: context.GITHUB_RUN_ID, workflowCommit: context.GITHUB_SHA, actor: RELEASE_OWNER };
 }
 
@@ -93,7 +96,7 @@ export async function verifyOwnerGate({ workflowPath, environmentName, approvalC
 export async function verifyTrustedApproval(candidate, release, { environment = process.env, request, now = new Date() } = {}) {
   matchCandidateToRelease(candidate, release);
   validateReleaseManifest(release);
-  if (chicagoDate(now) !== release.version || new Date(release.approval.approvedAt).getTime() > now.getTime()) throw new Error('The official publication date must be today in America/Chicago with an already-recorded approval.');
+  if (utcDate(now) !== versionDate(release.version) || new Date(release.approval.approvedAt).getTime() > now.getTime()) throw new Error('The official publication date must be today (UTC) with an already-recorded approval.');
   const authorization = await verifyOwnerGate({ workflowPath: RELEASE_WORKFLOW, environmentName: RELEASE_ENVIRONMENT, approvalComment: approvalStatement(candidate, release) }, { environment, request });
   return {
     ...authorization,
@@ -107,7 +110,7 @@ export async function verifyQualifiedCandidateRun(report, candidate, { environme
   const api = request || githubApi(environment.GITHUB_TOKEN);
   const repository = await api('');
   const run = await api(`/actions/runs/${report.workflowRun.runId}`);
-  if (repository.full_name !== RELEASE_REPOSITORY || repository.private !== false || !repository.default_branch || String(run.id) !== report.workflowRun.runId || run.run_attempt !== 1 || !['push', 'workflow_dispatch'].includes(run.event) || (run.event === 'push' && !run.head_commit?.message?.includes('[deliver-candidate]')) || run.status !== 'completed' || run.conclusion !== 'success' || run.head_branch !== repository.default_branch || run.head_sha !== candidate.sourceCommit || run.repository?.full_name !== RELEASE_REPOSITORY || !matchingWorkflowPath(run.path, CANDIDATE_WORKFLOW, repository.default_branch)) throw new Error('The exact candidate workflow must have completed successfully for this source, deliberate delivery request and first attempt before official promotion.');
+  if (repository.full_name !== RELEASE_REPOSITORY || repository.private !== false || !repository.default_branch || String(run.id) !== report.workflowRun.runId || run.run_attempt !== 1 || !['push', 'workflow_dispatch'].includes(run.event) || (run.event === 'push' && !run.head_commit?.message?.includes('[deliver-candidate]')) || run.status !== 'completed' || run.conclusion !== 'success' || run.head_branch !== DEVELOPMENT_BRANCH || run.head_sha !== candidate.sourceCommit || run.repository?.full_name !== RELEASE_REPOSITORY || !matchingWorkflowPath(run.path, CANDIDATE_WORKFLOW, DEVELOPMENT_BRANCH)) throw new Error('The exact candidate workflow must have completed successfully for this source, deliberate delivery request and first attempt before official promotion.');
   return { runId: report.workflowRun.runId, sourceCommit: candidate.sourceCommit };
 }
 

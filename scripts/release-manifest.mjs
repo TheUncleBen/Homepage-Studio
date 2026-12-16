@@ -33,12 +33,28 @@ export function artifactFingerprint(manifest) {
   }));
 }
 
+// Global standard GS-007: the UTC date of the official release, plus .1, .2 …
+// for further official releases on the same day.
+export const OFFICIAL_VERSION = /^\d{4}\.\d{2}\.\d{2}(?:\.[1-9][0-9]{0,2})?$/;
+export function versionDate(version) { return String(version).split('.').slice(0, 3).join('.'); }
+export function versionSequence(version) { const part = String(version).split('.')[3]; return part === undefined ? 0 : Number(part); }
+export function utcDate(when) {
+  const iso = new Date(when).toISOString();
+  return `${iso.slice(0, 4)}.${iso.slice(5, 7)}.${iso.slice(8, 10)}`;
+}
+// The official name that must already exist before this one may be published.
+export function previousSameDayVersion(version) {
+  const sequence = versionSequence(version);
+  if (sequence === 0) return null;
+  return sequence === 1 ? versionDate(version) : `${versionDate(version)}.${sequence - 1}`;
+}
+
 export function validateReleaseManifest(manifest) {
   if (!object(manifest) || manifest.schemaVersion !== 1 || manifest.status !== 'owner-approved') throw new Error('Only a recorded, owner-approved exact artifact set can be materialized.');
   if (!/^[a-f0-9]{40}$/.test(manifest.sourceCommit || '') || /^0+$/.test(manifest.sourceCommit)) throw new Error('The full accepted source commit is required.');
   if (manifest.upstreamCommit !== UPSTREAM_COMMIT) throw new Error('The native upstream pin does not match this build definition.');
-  if (!/^\d{4}\.\d{2}\.\d{2}$/.test(manifest.version || '')) throw new Error('Official version tags use exactly YYYY.MM.DD.');
-  const [year, month, day] = manifest.version.split('.').map(Number);
+  if (!OFFICIAL_VERSION.test(manifest.version || '')) throw new Error('Official version tags use YYYY.MM.DD, or YYYY.MM.DD.N for another release the same UTC day.');
+  const [year, month, day] = versionDate(manifest.version).split('.').map(Number);
   const calendar = new Date(Date.UTC(year, month - 1, day));
   if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) throw new Error('The version must be a valid calendar date.');
   if (!object(manifest.images) || Object.keys(manifest.images).sort().join(',') !== 'studio') throw new Error('Only the complete application image is required.');
@@ -57,21 +73,30 @@ export function validateReleaseManifest(manifest) {
   const [stampYear, stampMonth, stampDay] = approval.approvedAt.slice(0, 10).split('-').map(Number);
   const stampCalendar = new Date(Date.UTC(stampYear, stampMonth - 1, stampDay));
   if (stampCalendar.getUTCFullYear() !== stampYear || stampCalendar.getUTCMonth() !== stampMonth - 1 || stampCalendar.getUTCDate() !== stampDay) throw new Error('The approval timestamp contains an invalid calendar date.');
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(when);
-  const values = Object.fromEntries(parts.map(item => [item.type, item.value]));
-  if (manifest.version !== `${values.year}.${values.month}.${values.day}`) throw new Error('The official date must match owner approval in America/Chicago.');
+  if (versionDate(manifest.version) !== utcDate(when)) throw new Error('The official date must match the UTC date of owner approval.');
   const fingerprint = artifactFingerprint(manifest);
   if (approval.artifactSetSha256 !== fingerprint) throw new Error('Approval does not identify this exact source, image, version and verification set.');
   return { version: manifest.version, artifactSetSha256: fingerprint };
 }
 
 // The bundle's example values come from the repository's portainer.env.example,
-// minus STUDIO_IMAGE: bundle templates already carry the image digest.
+// minus STUDIO_IMAGE: bundle templates already carry the image digest as the
+// default. Candidate and release bundles render the image line identically, so
+// a release publishes the very templates its candidate was tested with, and
+// setting STUDIO_IMAGE (for example to `latest`) replaces the pinned digest.
+export const LATEST_IMAGE = 'ghcr.io/theuncleben/homepage-studio:latest';
+export const bundleImageLine = reference => `\${STUDIO_IMAGE:-${reference}}`;
+const BUNDLE_IMAGE_SECTION = `# --- Image -------------------------------------------------------------------
+# Leave this unset to run the image this bundle pins by digest. Once official
+# releases exist, setting it to ${LATEST_IMAGE}
+# follows the newest one instead (docs/UPGRADING.md, Following latest).
+# STUDIO_IMAGE=${LATEST_IMAGE}
+`;
 export async function bundleEnvExample(sourceRoot = root) {
   const text = await fs.readFile(path.join(sourceRoot, 'portainer.env.example'), 'utf8');
   const image = /^# --- Image -+\n(?:#.*\n)*STUDIO_IMAGE=.*\n/gm;
   if ([...text.matchAll(image)].length !== 1) throw new Error('portainer.env.example needs exactly one Image section ending in STUDIO_IMAGE.');
-  const result = text.replace(image, "# --- Image -------------------------------------------------------------------\n# Nothing to set: this bundle's templates already pin the image by digest.\n");
+  const result = text.replace(image, () => BUNDLE_IMAGE_SECTION);
   if (/^STUDIO_IMAGE=/m.test(result)) throw new Error('portainer.env.example sets STUDIO_IMAGE outside its Image section.');
   return result;
 }
@@ -89,7 +114,7 @@ export async function materializeRelease(manifest, outputDirectory, sourceRoot =
       for (const [variable, imageName] of [['STUDIO_IMAGE', 'studio']]) {
         const expression = new RegExp(`\\$\\{${variable}:\\?[^}]+\\}`, 'g');
         if ([...contents.matchAll(expression)].length !== 1) throw new Error('The reviewed deployment template has changed; review its image substitution.');
-        contents = contents.replace(expression, manifest.images[imageName].reference);
+        contents = contents.replace(expression, () => bundleImageLine(manifest.images[imageName].reference));
       }
       await fs.writeFile(path.join(temporary, name), contents, { mode: 0o644 });
     }

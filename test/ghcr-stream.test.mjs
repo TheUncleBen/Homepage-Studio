@@ -158,3 +158,13 @@ test('metadata reading remains bounded and only explicit manifest 404 is absent'
   const huge = registryReader(repository, { fetcher: async () => new Response('metadata', { headers: { 'content-length': String(4 * 1024 * 1024 + 1) } }) });
   await assert.rejects(huge('manifests', digestOf('metadata')), /metadata exceeds/);
 });
+
+test('official same-day versions and the latest manifest can be read back; latest is never a blob', async () => {
+  const requested = [];
+  const read = registryReader(repository, { fetcher: async url => { requested.push(url); return new Response('{}'); } });
+  for (const reference of ['2026.12.15', '2026.12.15.1', '2026.12.15.12', 'latest']) await read('manifests', reference);
+  assert.deepEqual(requested.map(url => url.split('/manifests/')[1]), ['2026.12.15', '2026.12.15.1', '2026.12.15.12', 'latest']);
+  for (const reference of ['2026.12.15.0', '2026.12.15.1234', 'latest-1', 'Latest', 'main']) await assert.rejects(read('manifests', reference), /may be read/);
+  await assert.rejects(read('blobs', 'latest'), /may be read/);
+  assert.equal(requested.length, 4);
+});

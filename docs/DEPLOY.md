@@ -62,8 +62,9 @@ Download a candidate bundle or an official release and check it, as in
 files:
 
 - `portainer-swarm.yml`, the stack. You use it **unchanged**: its `image:`
-  line is already the exact digest, for example
-  `ghcr.io/theuncleben/homepage-studio@sha256:...`.
+  line already holds the exact digest, for example
+  `${STUDIO_IMAGE:-ghcr.io/theuncleben/homepage-studio@sha256:...}`, which
+  runs that digest while `STUDIO_IMAGE` is unset.
 - `portainer.env.example`, the settings you fill in at step 6.
 
 If `delivery-receipt.json` says `package-access-pending`, the image can't be
@@ -374,8 +375,9 @@ IP address, another hostname) is refused. Sign-in needs `https://`.
 3. Under **Environment variables**, either click **Load variables from .env
    file** and pick `homepage.env`, or switch to **Advanced mode** and paste the
    file's contents. Check the list Portainer shows: each variable once, with
-   the value you expect. There's no `STUDIO_IMAGE` to set; the stack already
-   has the image.
+   the value you expect. Leave `STUDIO_IMAGE` out: the stack already has the
+   image. (Set it only to follow `latest`, see
+   [UPGRADING.md](UPGRADING.md#following-latest).)
 4. Click **Deploy the stack**.
 
 The first start takes up to a couple of minutes (the health check allows 120
@@ -429,9 +431,10 @@ Updating is changing the image digest; your data stays. In Portainer:
 new bundle's (`…@sha256:…`), then **Update the stack**. If the new bundle's
 [CHANGELOG](../CHANGELOG.md) section says its template changed, paste its
 `portainer-swarm.yml` over the whole text instead (it carries the new digest)
-and keep your environment variables. `STUDIO_IMAGE` isn't used by the bundle's
-template, so changing it does nothing. Your secrets, network and volumes stay
-as they are.
+and keep your environment variables. If `STUDIO_IMAGE` is set, it replaces
+the digest on that line: remove it unless you follow `latest`
+([UPGRADING.md](UPGRADING.md#following-latest)). Your secrets, network and
+volumes stay as they are.
 
 At its first start the new version brings your data up to date by itself. If
 anything needs converting, it first saves everything as a backup named

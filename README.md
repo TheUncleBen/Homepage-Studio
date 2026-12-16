@@ -2,6 +2,12 @@
 
 **[Overview](#overview) · [Quick start](#quick-start) · [Documentation](#documentation) · [Features](#features) · [How it works](#how-it-works) · [Security](#security-model) · [Repository](#repository-layout) · [Development](#development) · [License](#license)**
 
+Branches: `implementation/native-dashboard` holds development work and
+candidates, and is the default until the first official release; `main` then
+becomes the default and holds the newest official release, which the `latest`
+image tag follows. Every release also has its own version tag
+([versions](docs/VERSIONS.md)).
+
 A self-hosted dashboard you arrange by hand. Homepage Studio is built on
 [Homepage](https://gethomepage.dev/) and keeps its native service widgets,
 information widgets, bookmarks and Docker/Kubernetes discovery, but you edit
@@ -62,8 +68,8 @@ piece can be swapped, and the guide links to the alternatives.
 
 1. Get a **candidate bundle** or an **official release** and check it
    ([docs/VERSIONS.md](docs/VERSIONS.md)). It contains the deployment
-   templates with the image already pinned by digest. There is no `latest`
-   tag to pull.
+   templates with the image already pinned by digest. Deploy that digest
+   rather than a moving tag.
 2. Work through [docs/DEPLOY.md](docs/DEPLOY.md) top to bottom: the shared
    proxy network, storage, the optional identity provider, three Docker
    secrets, the environment file, the Portainer stack, the reverse proxy and
@@ -108,6 +114,7 @@ piece can be swapped, and the guide links to the alternatives.
 | [FEATURE-ACCEPTANCE.md](docs/FEATURE-ACCEPTANCE.md) | Contributors | Every required behavior and the tests that cover it |
 | [VERIFICATION.md](VERIFICATION.md) | Contributors | How to verify a build locally and what CI checks |
 | [CANDIDATES.md](docs/CANDIDATES.md), [RELEASES.md](docs/RELEASES.md) | Maintainers | How the CI produces a candidate and how an approved candidate is promoted |
+| [REVIEW-COVERAGE.md](docs/REVIEW-COVERAGE.md) | Maintainers | Every surface a review must cover, and when a review loop ends |
 | [NATIVE-SOURCE.md](docs/NATIVE-SOURCE.md) | Contributors | The Homepage fork in `homepage/`, its provenance, dependency corrections and corresponding source |
 
 ## Features
@@ -177,8 +184,10 @@ piece can be swapped, and the guide links to the alternatives.
 
 There is no official release yet. Builds are delivered as candidates
 identified by their source commit and image digest; an official `YYYY.MM.DD`
-release is made only after the owner has tested and approved an exact
-candidate ([docs/VERSIONS.md](docs/VERSIONS.md)).
+release (UTC date, `.1`, `.2` for later releases the same day) is made only
+after the owner has tested and approved an exact candidate, and the `main`
+branch then holds that release ([docs/VERSIONS.md](docs/VERSIONS.md)).
+The stable code and docs will be on `main` after that first release.
 
 | Area | State |
 | --- | --- |

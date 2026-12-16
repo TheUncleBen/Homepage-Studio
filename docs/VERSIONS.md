@@ -1,14 +1,24 @@
 # Versions: candidates and official releases
 
-Homepage Studio has two kinds of build you can deploy, and no moving tag.
-There is no `latest` image and no "always the newest" channel: you always
-deploy one exact image, pinned by its digest, from a bundle that says what it
-is.
+Homepage Studio has two kinds of build you can deploy. You always deploy one
+exact image, pinned by its digest, from a bundle that says what it is. Once
+the first official release exists, the `main` branch and the `latest` image
+tag will point at the newest owner-approved official release, never at a
+candidate. No official release exists yet, so neither `main` nor `latest`
+exists today, and pulling `:latest` fails: deploy a candidate by its digest.
+The templates pin the digest, and updating means changing that digest; once
+releases exist, setting `STUDIO_IMAGE` to `latest` follows them instead
+([UPGRADING.md](UPGRADING.md#following-latest)).
+
+`implementation/native-dashboard` holds development work and candidates, and
+is the repository's default branch until the first official release; after
+it, `main` becomes the default. The `main` branch holds the newest official
+release once one exists, and every release also has its own version tag.
 
 | What | Named by | Where you get it | Who decides it exists |
 | --- | --- | --- | --- |
 | **Candidate** | Its source commit and image digest | A bundle attached to a run of the **Validate and prepare deployment candidate** workflow, under **Actions** on GitHub | The CI, when a candidate is requested and every check passes |
-| **Official release** | A date, `YYYY.MM.DD` (for example `2026.11.02`) | **Releases** on GitHub, with the same files as assets | The owner, after testing that exact candidate |
+| **Official release** | The UTC date, `YYYY.MM.DD` (for example `2026.11.02`); a second release the same day is `YYYY.MM.DD.1`, then `.2` | **Releases** on GitHub, with the same files as assets; the `main` branch holds the newest one | The owner, after testing that exact candidate |
 
 An official release is a candidate that the owner has tested and approved,
 published under a date. Its image bytes are the candidate's, unchanged: it is
@@ -22,7 +32,7 @@ workflow run's **Artifacts**) contains:
 
 | File | What it is |
 | --- | --- |
-| `portainer-swarm.yml` | The Swarm stack, with the image already pinned as `ghcr.io/theuncleben/homepage-studio@sha256:...` |
+| `portainer-swarm.yml` | The Swarm stack, with the image already pinned: `${STUDIO_IMAGE:-ghcr.io/theuncleben/homepage-studio@sha256:...}` runs that digest unless you set `STUDIO_IMAGE` |
 | `portainer-compose.yml` | The same for standalone Docker Compose |
 | `portainer.env.example` | The values you set: origin, port, Swarm node and the optional limits |
 | `READ-ME-FIRST.txt` | The source commit, the artifact set fingerprint, and a short handoff and rollback note |
@@ -35,8 +45,10 @@ workflow run's **Artifacts**) contains:
 An official release has the same templates, environment example, source,
 report and manifests as release assets, plus `release-manifest.json` (the
 approved date, who approved it and when, and the hashes it binds together) and its own `SHA256SUMS`. The image is
-also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD`, but the
-templates still pin the digest, and that is what you should deploy.
+also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD` and becomes
+`latest`. The templates, unchanged from the candidate, pin the digest unless
+you set `STUDIO_IMAGE`, for example to `latest` to follow every new release
+([Following latest](UPGRADING.md#following-latest)). Every earlier release keeps its own version tag.
 
 ## Checking a bundle
 
@@ -84,11 +96,12 @@ shows *Studio build* and the first eight characters of the source commit, and
 
 For the people who maintain the project:
 
-- Pull requests and ordinary pushes to the default branch run the full
+- Pull requests and ordinary pushes to `implementation/native-dashboard` run the full
   two-architecture qualification and publish nothing.
 - A push whose head commit message contains `[deliver-candidate]`, or a manual
   run of the candidate workflow, keeps the tested image and produces the
   bundle. Details: [CANDIDATES.md](CANDIDATES.md).
-- An owner-approved candidate is promoted to `YYYY.MM.DD` by a separate
-  workflow that needs the owner's approval in GitHub and never rebuilds the
-  image. Details: [RELEASES.md](RELEASES.md).
+- An owner-approved candidate is promoted to `YYYY.MM.DD` (or `.1`, `.2` for
+  later releases the same UTC day) by a separate workflow that needs the
+  owner's approval in GitHub and never rebuilds the image. It then moves
+  `latest` and fast-forwards `main` to that release. Details: [RELEASES.md](RELEASES.md).

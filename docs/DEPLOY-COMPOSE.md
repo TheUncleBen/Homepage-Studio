@@ -27,8 +27,9 @@ Placeholders used below:
 
 Download a candidate bundle or an official release and check it
 ([VERSIONS.md](VERSIONS.md#checking-a-bundle)). You need
-`portainer-compose.yml`, used **unchanged** (its `image:` line is already the
-exact digest), and `portainer.env.example`.
+`portainer-compose.yml`, used **unchanged** (its `image:` line already holds
+the exact digest, used while `STUDIO_IMAGE` is unset), and
+`portainer.env.example`.
 
 ## 2. Shared proxy network
 
@@ -180,7 +181,9 @@ bundle's file in its place), keep your `.env` and secrets folder, and run the
 same `up -d`. The old container stops and the new one starts on the same
 volumes. Your data stays: the new version converts what it needs at its first
 start, after saving a `…-before-upgrade` backup. [UPGRADING.md](UPGRADING.md)
-has the details and how to go back.
+has the details and how to go back. Leave `STUDIO_IMAGE` out of `.env`, since
+it replaces the digest, unless you follow `latest`
+([UPGRADING.md](UPGRADING.md#following-latest)).
 
 ## Moving to Swarm later
 

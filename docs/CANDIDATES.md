@@ -2,7 +2,7 @@
 
 A candidate is one complete controller/native application image for `linux/amd64` and `linux/arm64`, with matching source, verification evidence and digest-pinned deployment templates. Candidate delivery is engineering work and requires no owner-only dispatch, candidate review environment or second approval before image publication. Official `YYYY.MM.DD` releases still require the owner's later acceptance of the exact candidate.
 
-The active workflow is **Validate and prepare deployment candidate**, at `.github/workflows/candidate-approved.yml`. The filename is retained for workflow identity. Ordinary default-branch pushes run the complete native qualification without retaining images. An explicit `[deliver-candidate]` marker in the pushed head commit message, or a deliberate manual dispatch from the default branch, requests candidate delivery. Pull requests use the separate nonpublishing validation workflow, so a default-branch push runs one native matrix rather than duplicating that work.
+The active workflow is **Validate and prepare deployment candidate**, at `.github/workflows/candidate-approved.yml`. The filename is retained for workflow identity. Ordinary `implementation/native-dashboard` pushes run the complete native qualification without retaining images. An explicit `[deliver-candidate]` marker in the pushed head commit message, or a deliberate manual dispatch from `implementation/native-dashboard`, requests candidate delivery. Pull requests use the separate nonpublishing validation workflow, so a push runs one native matrix rather than duplicating that work.
 
 ## Images and access
 
@@ -18,7 +18,7 @@ GitHub documents that [new GHCR packages start private](https://docs.github.com/
 
 ## What qualification and delivery do
 
-The delivery guard binds the live GitHub run to this repository, the trusted default branch, the exact source and the expected workflow. It accepts the supported push or manual event, requires a fresh run, and does not require the initiating actor to be the repository owner. Forks, other branches, mismatched source and a reused run are rejected.
+The delivery guard binds the live GitHub run to this repository, the trusted `implementation/native-dashboard` branch, the exact source and the expected workflow. It accepts the supported push or manual event, requires a fresh run, and does not require the initiating actor to be the repository owner. Forks, other branches, mismatched source and a reused run are rejected.
 
 A required native source checks job runs first, once on AMD64: it installs the frozen native lockfile with the verified pinned pnpm, checks the redirect security fix, runs the blocking production dependency audit, native lint and the complete native unit suite, and verifies the Firefox/WebKit scenario selection. These source checks are architecture-independent. Two native GitHub-hosted jobs then run on AMD64 and ARM64; neither starts unless the source checks passed. Each installs the locked controller dependencies, executes controller audit/source/writer/packaging checks, checks the tracked controlled Homepage source and builds the complete application image locally (frozen install, production build and compression only). That image undergoes actual production-browser, Compose, Swarm and Portainer lifecycle checks. Portainer qualification exercises both unchanged templates through the real API, including replacement, persistence, restore and cleanup. Unit fixtures do not satisfy that gate.
 
@@ -64,7 +64,7 @@ For an existing stack, review the single `studio` service definition, both named
 
 The remaining human review concerns the owner's real host/network resolution and storage, actual service credentials and data, phone gesture feel, and theme/readability on their displays. Known engineering failures, missing browser checks, generic Portainer deployment or registry delivery checks are completed before that handoff. Record human results against the candidate fingerprint.
 
-Keep the previous application image and matching configuration/state backup for rollback; restore the application image and matching data together. The bundle includes a concise handoff and rollback note (`READ-ME-FIRST.txt`). After human acceptance, [official promotion](RELEASES.md#controlled-official-promotion) associates these same image bytes with an approved `YYYY.MM.DD` version in `America/Chicago`.
+Keep the previous application image and matching configuration/state backup for rollback; restore the application image and matching data together. The bundle includes a concise handoff and rollback note (`READ-ME-FIRST.txt`). After human acceptance, [official promotion](RELEASES.md#controlled-official-promotion) associates these same image bytes with an approved `YYYY.MM.DD` version (UTC date; `.1`, `.2` for later releases the same day).
 
 ## Operating rules
 

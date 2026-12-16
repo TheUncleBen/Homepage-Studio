@@ -34,6 +34,16 @@ async function expectListHeadingsInsidePanel(list) {
   }
 }
 
+// A click that lands before the native calendar has hydrated does nothing
+// (seen once in WebKit on 16 Dec 2026). Click again only while the month has
+// not changed, so a late first click can never skip a month.
+async function nextMonth(calendar, from, to) {
+  await expect(async () => {
+    if (await calendar.getByRole('button', { name: from, exact: true }).isVisible()) await calendar.getByRole('button', { name: '>', exact: true }).click();
+    await expect(calendar.getByRole('button', { name: to, exact: true })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10000 });
+}
+
 test('native calendar, chart and process list fit their minima at desktop and narrow widths without losing local state', { tag: '@cross-engine' }, async ({ page, request }, testInfo) => {
   const fixture = await installDenseResponses(page);
   const seeded = await seedDenseContent(request);
@@ -57,8 +67,7 @@ test('native calendar, chart and process list fit their minima at desktop and na
   await expect(chart.locator('svg.recharts-surface')).toBeVisible();
   await page.clock.pauseAt(new Date('2026-10-20T13:00:00Z'));
   const chartNode = await chart.locator('svg.recharts-surface').elementHandle();
-  await calendar.getByRole('button', { name: '>', exact: true }).click();
-  await expect(calendar.getByRole('button', { name: 'November 2026', exact: true })).toBeVisible();
+  await nextMonth(calendar, 'October 2026', 'November 2026');
   await page.getByRole('button', { name: `Move ${calendarSource.title}. Use arrow keys; Shift and arrow keys resize.`, exact: true }).press('ArrowDown');
   await page.getByRole('button', { name: `Resize ${chartSource.title}. Use arrow keys.`, exact: true }).first().press('ArrowRight');
   await expect(calendar.getByRole('button', { name: 'November 2026', exact: true })).toBeVisible();
@@ -68,8 +77,7 @@ test('native calendar, chart and process list fit their minima at desktop and na
   await page.clock.resume();
   await page.goto('/dashboard');
   await expect(calendar.getByRole('button', { name: 'October 2026', exact: true })).toBeVisible();
-  await calendar.getByRole('button', { name: '>', exact: true }).click();
-  await expect(calendar.getByRole('button', { name: 'November 2026', exact: true })).toBeVisible();
+  await nextMonth(calendar, 'October 2026', 'November 2026');
   await expectPageFits(page);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });

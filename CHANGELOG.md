@@ -2,12 +2,43 @@
 
 Notable changes for people who run or use Homepage Studio. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Official releases
-are named by date, `YYYY.MM.DD`, and exist only once the owner has approved
+are named by UTC date, `YYYY.MM.DD` (`YYYY.MM.DD.1`, `.2` for later releases
+the same day), and exist only once the owner has approved
 an exact candidate; until then, changes are listed under **Unreleased** and a
 build is identified by its source commit and image digest
 ([docs/VERSIONS.md](docs/VERSIONS.md)).
 
 ## [Unreleased]
+
+### Security updates
+
+- **Dependencies.** Next.js 16.4.6, `ws` 8.23.2, and `fast-xml-parser` 5.12.1,
+  `protobufjs` 7.6.6 and `semver` 6.3.2 through overrides, for the advisories
+  published after the last candidate (details in
+  [docs/NATIVE-SOURCE.md](docs/NATIVE-SOURCE.md)).
+
+### Releases and checks
+
+- **Release names.** Official releases use the UTC date, `YYYY.MM.DD`, with
+  `.1`, `.2` for later releases the same day. Promotion also moves the
+  `latest` image tag and the `main` branch to the new release; neither
+  exists until the first official release.
+- **Following latest.** A bundle's templates run the digest they pin, or
+  the image `STUDIO_IMAGE` names, such as
+  `ghcr.io/theuncleben/homepage-studio:latest` to follow official releases;
+  updating is then a redeploy with the image re-pulled
+  ([docs/UPGRADING.md](docs/UPGRADING.md#following-latest)). If an older setup
+  still sets `STUDIO_IMAGE`, that value now wins over the pinned digest: check
+  it before updating.
+- **Promotion.** GitHub refuses the workflow token a tag or branch move that
+  changes workflow files, so the version tag and `main` are written with a
+  release credential set up once by the owner; promotion stops before
+  publishing anything if it is missing ([docs/RELEASES.md](docs/RELEASES.md#the-release-credential)).
+  Candidates and promotion run on `implementation/native-dashboard`, so `main`
+  can become the default branch after the first release.
+- **New candidate checks.** Every candidate is now also tested as an
+  in-place update from the previous delivered candidate, and the browser
+  suite checks hostile names and text (long, right-to-left, emoji, markup).
 
 ### Audit fixes (continuous audit of cf02529)
 
