@@ -23,12 +23,13 @@ build is identified by its source commit and image digest
   `.1`, `.2` for later releases the same day. Promotion also moves the
   `latest` image tag and the `main` branch to the new release; neither
   exists until the first official release.
-- **Following latest.** An official release's templates run the digest they
-  pin, or `latest` when `STUDIO_IMAGE` is set to
-  `ghcr.io/theuncleben/homepage-studio:latest`; updating is then a redeploy
-  with the image re-pulled ([docs/UPGRADING.md](docs/UPGRADING.md#following-latest)).
-  If an older setup still sets `STUDIO_IMAGE`, that value wins over a
-  release bundle's pinned digest.
+- **Following latest.** A bundle's templates run the digest they pin, or
+  the image `STUDIO_IMAGE` names, such as
+  `ghcr.io/theuncleben/homepage-studio:latest` to follow official releases;
+  updating is then a redeploy with the image re-pulled
+  ([docs/UPGRADING.md](docs/UPGRADING.md#following-latest)). If an older setup
+  still sets `STUDIO_IMAGE`, that value now wins over the pinned digest: check
+  it before updating.
 - **Promotion.** GitHub refuses the workflow token a tag or branch move that
   changes workflow files, so the version tag and `main` are written with a
   release credential set up once by the owner; promotion stops before

@@ -12,15 +12,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
-import { materializeRelease, previousSameDayVersion, releaseImageLine } from './release-manifest.mjs';
+import { materializeRelease, previousSameDayVersion, bundleImageLine } from './release-manifest.mjs';
 import { IMAGE_REPOSITORIES, CANDIDATE_FILES, TEMPLATE_FILES, sha256, matchCandidateToRelease, validateQualificationReport } from './candidate-manifest.mjs';
 import { verifyPublicCandidate } from './candidate-pipeline.mjs';
 import { RELEASE_REPOSITORY, RELEASE_OWNER, RELEASE_BRANCH, verifyTrustedApproval, verifyQualifiedCandidateRun, githubApi, boundedResponse } from './release-guard.mjs';
 import { publicRegistry } from './ghcr-read.mjs';
 
+// Docker never needs the release credential; it is not passed on.
+export const dockerEnvironment = (environment = process.env) => Object.fromEntries(Object.entries(environment).filter(([name]) => name !== 'STUDIO_RELEASE_REF_TOKEN'));
+
 async function runDocker(args, input) {
   await new Promise((resolve, reject) => {
-    const child = spawn('docker', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    const child = spawn('docker', args, { stdio: ['pipe', 'ignore', 'pipe'], env: dockerEnvironment() });
     child.stderr.resume();
     child.on('error', () => reject(new Error('Docker publication command could not start.')));
     child.on('close', code => code === 0 ? resolve() : reject(new Error(`Docker publication command failed (${code}); inspect the runner without retrying publication blindly.`)));
@@ -87,7 +90,7 @@ export async function promoteRelease(candidate, release, assets, {
     for (const [variable, image] of [['STUDIO_IMAGE', 'studio']]) {
       const pattern = new RegExp(`\\$\\{${variable}:\\?[^}]+\\}`, 'g');
       if ([...rendered.matchAll(pattern)].length !== 1) throw new Error('Accepted template image substitution is ambiguous.');
-      rendered = rendered.replace(pattern, () => releaseImageLine(candidate.images[image].reference));
+      rendered = rendered.replace(pattern, () => bundleImageLine(candidate.images[image].reference));
     }
     if (!assets[name].equals(Buffer.from(rendered))) throw new Error('Prepared Portainer asset differs from the accepted template and application image.');
   }
@@ -126,6 +129,14 @@ export async function promoteRelease(candidate, release, assets, {
     credentialMain = await refApi(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
   } catch (error) { throw new Error(`The release credential cannot read this repository; renew or correct it (docs/RELEASES.md). Nothing was published. (${error.message})`); }
   if (credentialRepository?.full_name !== RELEASE_REPOSITORY || (credentialMain?.object?.sha ?? null) !== (mainSha ?? null)) throw new Error('The release credential does not reach this repository or sees a different main. Nothing was published.');
+  // GitHub refuses a token without Workflows write even an unreferenced tree that
+  // holds a workflow path, so this proves the permission without changing any
+  // branch, tag or release. The tree is never referenced and GitHub discards it.
+  let workflowCheck;
+  try {
+    workflowCheck = await refApi('/git/trees', { method: 'POST', body: { tree: [{ path: '.github/workflows/release-credential-check.yml', mode: '100644', type: 'blob', content: 'name: Release credential check\n' }] } });
+  } catch (error) { throw new Error(`The release credential cannot write workflow files; it needs Contents and Workflows write (docs/RELEASES.md). Nothing was published. (${error.message})`); }
+  if (!/^[a-f0-9]{40}$/.test(workflowCheck?.sha || '')) throw new Error('The release credential check returned no tree. Nothing was published.');
 
   // Creating the new ref is an atomic reservation. A partial failure is left for
   // explicit operator recovery; this code never deletes or overwrites anything.
@@ -175,11 +186,11 @@ export async function promoteRelease(candidate, release, assets, {
       await docker(['buildx', 'imagetools', 'create', '--tag', `${repository}:latest`, candidate.images[name].reference]);
       latest = await readers[name]('manifests', 'latest');
     } catch (error) {
-      throw new Error(`Release ${release.version} is published and verified, but the latest image tag of ${repository} was not moved or could not be read back, and main was not moved. Point latest at ${candidate.images[name].reference}, then fast-forward main to tag ${release.version}, with an owner credential. (${error.message})`);
+      throw new Error(`Release ${release.version} is published and verified, but the latest image tag of ${repository} was not moved or could not be read back, and main was not moved. Point latest at ${candidate.images[name].reference}, then fast-forward main to tag ${release.version}, as an owner (docs/RELEASES.md, If moving latest or main fails); this version cannot be promoted again. (${error.message})`);
     }
     if (`${repository}@sha256:${sha256(latest)}` !== candidate.images[name].reference) throw new Error(`Release ${release.version} is published, but the latest image tag readback differs; inspect before retrying.`);
   }
-  const branchFailure = `Release ${release.version} is published and verified, but main was not moved. Fast-forward main to tag ${release.version} with an owner credential.`;
+  const branchFailure = `Release ${release.version} is published and verified, but main was not moved. Fast-forward main to tag ${release.version} as an owner (docs/RELEASES.md, If moving latest or main fails); this version cannot be promoted again.`;
   let mainResult;
   try {
     mainResult = mainRef === null

@@ -96,15 +96,15 @@ test('the actual Swarm parser rejects every unset or empty required deployment v
   });
 });
 
-test('the actual Swarm and Compose parsers run a release template pinned by default, or latest when STUDIO_IMAGE is set', async () => {
-  const { releaseImageLine, LATEST_IMAGE } = await import('../scripts/release-manifest.mjs');
+test('the actual Swarm and Compose parsers run a bundle template pinned by default, or latest when STUDIO_IMAGE is set', async () => {
+  const { bundleImageLine, LATEST_IMAGE } = await import('../scripts/release-manifest.mjs');
   const pinned = `ghcr.io/theuncleben/homepage-studio@sha256:${'a'.repeat(64)}`;
   const directory = await mkdtemp(path.join(tmpdir(), 'studio-release-template-'));
   try {
     const { readFile, writeFile } = await import('node:fs/promises');
     for (const name of ['portainer-swarm.yml', 'portainer-compose.yml']) {
       const source = await readFile(path.join(root, name), 'utf8');
-      await writeFile(path.join(directory, name), source.replace(/\$\{STUDIO_IMAGE:\?[^}]+\}/, () => releaseImageLine(pinned)));
+      await writeFile(path.join(directory, name), source.replace(/\$\{STUDIO_IMAGE:\?[^}]+\}/, () => bundleImageLine(pinned)));
     }
     const base = { ...process.env, ...fixture, STUDIO_SECRETS_DIR: '/srv/fixture-secrets', DOCKER_CONFIG: directory, DOCKER_HOST: `unix://${directory}/no-daemon.sock` };
     delete base.STUDIO_IMAGE;

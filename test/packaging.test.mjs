@@ -164,7 +164,8 @@ test('every deployment setting is in both templates, the example values and the 
   for (const name of swarmVariables) assert.ok(docs.includes('`' + name + '`'), `${name} is not documented`);
   for (const secret of Object.values(SECRETS)) assert.ok(docs.includes('`' + secret + '`'), `${secret} is not documented`);
   const bundled = await bundleEnvExample();
-  assert.doesNotMatch(bundled, /^#? ?STUDIO_IMAGE=/m);
+  assert.doesNotMatch(bundled, /^STUDIO_IMAGE=/m, 'a bundle runs its pinned digest unless the operator sets STUDIO_IMAGE');
+  assert.match(bundled, /^# STUDIO_IMAGE=ghcr\.io\/theuncleben\/homepage-studio:latest$/m);
   assert.equal(bundled.replace(/^# --- Image -+\n(?:#.*\n)*/m, ''), example.replace(/^# --- Image -+\n(?:#.*\n)*STUDIO_IMAGE=.*\n/m, ''));
 });
 

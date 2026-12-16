@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UPSTREAM_COMMIT } from './healthcheck.mjs';
-import { validateReleaseManifest, bundleEnvExample } from './release-manifest.mjs';
+import { validateReleaseManifest, bundleEnvExample, bundleImageLine } from './release-manifest.mjs';
 
 export const IMAGE_REPOSITORIES = Object.freeze({
   studio: 'ghcr.io/theuncleben/homepage-studio',
@@ -99,7 +99,7 @@ export async function materializeCandidate(manifest, inputDirectory, sourceRoot,
     for (const [variable, image] of [['STUDIO_IMAGE', 'studio']]) {
       const expression = new RegExp(`\\$\\{${variable}:\\?[^}]+\\}`, 'g');
       if ([...contents.matchAll(expression)].length !== 1) throw new Error('Each deployment template needs exactly one substitution for each image.');
-      contents = contents.replace(expression, manifest.images[image].reference);
+      contents = contents.replace(expression, () => bundleImageLine(manifest.images[image].reference));
     }
     files.set(name, Buffer.from(contents));
   }

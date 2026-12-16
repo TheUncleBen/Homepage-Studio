@@ -11,7 +11,7 @@ import { IMAGE_REPOSITORIES, PLATFORMS, TEMPLATE_FILES, QUALIFICATION_CHECKS, sh
 import { inspectImageIndex, inspectImageDirectory } from '../scripts/inspect-image-set.mjs';
 import { approvalStatement, verifyTrustedApproval, verifyCandidateRun, githubApi, boundedResponse } from '../scripts/release-guard.mjs';
 import { RegistryAccessError, publicRegistry, registryReader } from '../scripts/ghcr-read.mjs';
-import { QUALIFIED_BUNDLE_FILES, loadQualifiedCandidateBundle, prepareOfficialAssets, promoteRelease } from '../scripts/promote-release.mjs';
+import { QUALIFIED_BUNDLE_FILES, loadQualifiedCandidateBundle, prepareOfficialAssets, promoteRelease, dockerEnvironment } from '../scripts/promote-release.mjs';
 import { preparePromotionInputs } from '../scripts/prepare-promotion-inputs.mjs';
 import { buildIdentity, stageNativeTarget, validateTargetReceipts, assembleCandidate, verifyCandidateDelivery, verifyPublicCandidate } from '../scripts/candidate-pipeline.mjs';
 
@@ -184,7 +184,8 @@ test('candidate materialization pins Portainer assets, verifies source/evidence 
   for (const name of TEMPLATE_FILES) {
     const text = await fs.readFile(path.join(output, name), 'utf8');
     for (const image of Object.values(candidate.images)) assert.ok(text.includes(image.reference));
-    assert.ok(!text.includes('${STUDIO_IMAGE:'));
+    for (const image of Object.values(candidate.images)) assert.ok(text.includes(`\${STUDIO_IMAGE:-${image.reference}}`));
+    assert.ok(!text.includes('${STUDIO_IMAGE:?'));
   }
   const sums = (await fs.readFile(path.join(output, 'SHA256SUMS'), 'utf8')).trim().split('\n');
   for (const line of sums) { const [digest, filename] = line.split('  '); assert.equal(sha256(await fs.readFile(path.join(output, filename))), digest); }
@@ -295,8 +296,9 @@ async function publicationFixture(t, options = {}) {
   const inputs = path.join(temp, 'inputs'); await fs.mkdir(inputs);
   for (const [name, bytes] of Object.entries(files)) await fs.writeFile(path.join(inputs, name), bytes);
   const assets = await prepareOfficialAssets(candidate, release, inputs, root, path.join(temp, 'official'));
-  const bundleDirectory = path.join(temp, 'qualified-bundle'); await fs.mkdir(bundleDirectory);
-  for (const name of QUALIFIED_BUNDLE_FILES) await fs.writeFile(path.join(bundleDirectory, name), assets[name]);
+  // The downloaded bundle is what candidate delivery rendered, not a copy of the release assets.
+  const bundleDirectory = path.join(temp, 'qualified-bundle');
+  await materializeCandidate(candidate, inputs, root, bundleDirectory);
   const qualifiedBundle = await loadQualifiedCandidateBundle(bundleDirectory);
   const templateSources = Object.fromEntries(await Promise.all(TEMPLATE_FILES.map(async name => [name, await fs.readFile(path.join(root, name))])));
   const state = { writes: [], docker: [], uploads: [], layerReads: [], tagged: new Set(), ref: null, existingTag: false, existingRef: false, badUpload: false, badPromotion: false, main: 'e'.repeat(40), mainComparison: 'ahead', sameDayTags: false, latest: new Set(), badLatest: false };
@@ -360,6 +362,12 @@ async function publicationFixture(t, options = {}) {
   const refRequest = async (suffix, options = {}) => {
     if (state.credentialFailure) throw new Error('GitHub repository API failed (401); no unverified authorization is accepted.');
     if (suffix === '' && state.credentialRepository) return { full_name: state.credentialRepository };
+    if (suffix === '/git/trees' && options.method === 'POST') {
+      assert.deepEqual(options.body.tree.map(item => item.path), ['.github/workflows/release-credential-check.yml']);
+      state.workflowChecks = (state.workflowChecks || 0) + 1;
+      if (state.credentialLacksWorkflows) throw new Error('GitHub repository API failed (403); no unverified authorization is accepted.');
+      return { sha: '7'.repeat(40) };
+    }
     if (suffix === '/git/ref/heads/main' && state.credentialMain) return { object: { type: 'commit', sha: state.credentialMain } };
     const before = state.writes.length;
     const result = await request(suffix, options);
@@ -415,8 +423,14 @@ test('the version tag and main are written with the release credential, never th
     const refWrites = f.state.writes.filter(item => item.suffix.startsWith('/git/refs'));
     assert.deepEqual(refWrites.map(item => item.body.ref ?? item.suffix), [`refs/tags/${f.release.version}`, main === null ? 'refs/heads/main' : '/git/refs/heads/main']);
     assert.ok(refWrites.every(item => item.credential === 'release'));
+    assert.equal(f.state.workflowChecks, 1, 'the credential proves Workflows write before the first write');
     assert.ok(f.state.writes.filter(item => !item.suffix.startsWith('/git/refs')).every(item => item.credential === undefined), 'releases and assets stay on the workflow token');
   }
+});
+
+test('docker never receives the release credential', () => {
+  const environment = dockerEnvironment({ PATH: '/usr/bin', GITHUB_TOKEN: 'workflow', STUDIO_RELEASE_REF_TOKEN: 'release' });
+  assert.deepEqual(environment, { PATH: '/usr/bin', GITHUB_TOKEN: 'workflow' });
 });
 
 test('promotion runs from the development branch while main is the default branch', async t => {
@@ -484,6 +498,7 @@ test('failed approval, changed assets and existing date tags produce no remote w
     f => { f.state.credentialFailure = true; },
     f => { f.state.credentialRepository = 'someone/else'; },
     f => { f.state.credentialMain = 'c'.repeat(40); },
+    f => { f.state.credentialLacksWorkflows = true; },
     f => { f.context.responses['/actions/runs/456'].conclusion = 'failure'; },
     f => { f.context.responses['/actions/runs/456'].status = 'in_progress'; },
     f => { f.context.responses['/actions/runs/456'].path = '.github/workflows/validate.yml'; },

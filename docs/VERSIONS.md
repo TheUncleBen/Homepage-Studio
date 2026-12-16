@@ -6,8 +6,8 @@ the first official release exists, the `main` branch and the `latest` image
 tag will point at the newest owner-approved official release, never at a
 candidate. No official release exists yet, so neither `main` nor `latest`
 exists today, and pulling `:latest` fails: deploy a candidate by its digest.
-The templates pin the digest, and updating means changing that digest; an
-official release's templates can follow `latest` instead
+The templates pin the digest, and updating means changing that digest; once
+releases exist, setting `STUDIO_IMAGE` to `latest` follows them instead
 ([UPGRADING.md](UPGRADING.md#following-latest)).
 
 `implementation/native-dashboard` holds development work and candidates, and
@@ -32,7 +32,7 @@ workflow run's **Artifacts**) contains:
 
 | File | What it is |
 | --- | --- |
-| `portainer-swarm.yml` | The Swarm stack, with the image already pinned as `ghcr.io/theuncleben/homepage-studio@sha256:...` |
+| `portainer-swarm.yml` | The Swarm stack, with the image already pinned: `${STUDIO_IMAGE:-ghcr.io/theuncleben/homepage-studio@sha256:...}` runs that digest unless you set `STUDIO_IMAGE` |
 | `portainer-compose.yml` | The same for standalone Docker Compose |
 | `portainer.env.example` | The values you set: origin, port, Swarm node and the optional limits |
 | `READ-ME-FIRST.txt` | The source commit, the artifact set fingerprint, and a short handoff and rollback note |
@@ -46,8 +46,8 @@ An official release has the same templates, environment example, source,
 report and manifests as release assets, plus `release-manifest.json` (the
 approved date, who approved it and when, and the hashes it binds together) and its own `SHA256SUMS`. The image is
 also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD` and becomes
-`latest`. The release's templates pin the digest unless you set
-`STUDIO_IMAGE`, for example to `latest` to follow every new release
+`latest`. The templates, unchanged from the candidate, pin the digest unless
+you set `STUDIO_IMAGE`, for example to `latest` to follow every new release
 ([Following latest](UPGRADING.md#following-latest)). Every earlier release keeps its own version tag.
 
 ## Checking a bundle

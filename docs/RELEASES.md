@@ -42,9 +42,9 @@ The `official-release` environment must have `TheUncleBen` as a required reviewe
 
 The promotion script verifies the public application image index, runtime architecture manifests, configuration digests and source/build labels against the accepted candidate. It then anonymously streams and verifies the SHA-256 and byte count of every unique runtime layer within each image repository, across both architectures, using the same verifier as candidate delivery. This complete public check must pass before any Git tag, image tag or release is written; metadata access or an earlier delivery receipt alone is insufficient. It also verifies source archives, engineering report, Git commit/tree and rendered deployment assets. The report must identify the exact candidate workflow run; a live API read must show that the trusted `implementation/native-dashboard` candidate's first attempt completed successfully for the accepted source and reviewed candidate workflow. A candidate may originate from a requested push or a manual dispatch; its initiating actor need not be the owner. The pinned artifact download action retrieves `candidate-<source-commit>-<run-id>` from that exact run and rejects a download digest mismatch. The accepted candidate manifest, report, the original source archive and both rendered templates must match the downloaded bundle byte for byte. A passing run alone cannot authenticate a replacement hand-written report or different image set. Missing/expired artifacts and mismatches stop promotion. The original source archive is reused without reconstruction, and the application image is not rebuilt.
 
-Only after those checks does it reserve a new Git date tag, copy each existing image index to its unused date tag, create a draft release and upload the complete asset set. A [single existing index source](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) is copied without rebuilding, annotations or platform filtering; raw registry readback must retain its exact digest. Every uploaded asset must return the expected size and SHA-256. The script rechecks live approval, the UTC publication date and source tag before publishing the draft, marks it as the latest release, then verifies all assets and the final Git ref. Only then does it copy the same image index to the `latest` tag (readback must match the digest) and fast-forward `main` to the accepted source commit. Before the first write it proves that `main` is absent or an ancestor of the accepted source, so `main` is never forced or moved backwards. The version tag and `main` are written with the release credential (next section); if a branch update still fails, the release stays published and the run fails with the exact step left: fast-forward `main` to the new version tag.
+Only after those checks does it reserve a new Git date tag, copy each existing image index to its unused date tag, create a draft release and upload the complete asset set. A [single existing index source](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) is copied without rebuilding, annotations or platform filtering; raw registry readback must retain its exact digest. Every uploaded asset must return the expected size and SHA-256. The script rechecks live approval, the UTC publication date and source tag before publishing the draft, marks it as the latest release, then verifies all assets and the final Git ref. Only then does it copy the same image index to the `latest` tag (readback must match the digest) and fast-forward `main` to the accepted source commit. Before the first write it proves that `main` is absent or an ancestor of the accepted source, so `main` is never forced or moved backwards. The version tag and `main` are written with the release credential (next section); if a branch update still fails, the release stays published and the run fails with the exact step left ([If moving latest or main fails](#if-moving-latest-or-main-fails-after-publication)).
 
-The official asset set is the candidate and release manifests, digest-pinned Compose and Swarm templates, environment example, the complete application corresponding-source archive, original engineering report and `SHA256SUMS`. The application image and both architectures remain one accepted set.
+The official asset set is the candidate and release manifests, the Compose and Swarm templates exactly as the candidate bundle holds them (the digest pinned as the default of `STUDIO_IMAGE`), environment example, the complete application corresponding-source archive, original engineering report and `SHA256SUMS`. The application image and both architectures remain one accepted set.
 
 The workflow serializes official publication and rejects existing Git tags, image date tags and release names. It never deletes, replaces or automatically retries a partially published set. A failure after reservation leaves the concrete tag/image/draft state for owner review; it is not an approved reason to overwrite a date. GitHub's optional immutable-release feature can add protection, but this implementation does not invent an administration credential or treat that feature as the authorization gate.
 
@@ -52,18 +52,54 @@ Before the candidate meant for the first official release is built, update the s
 
 ## The release credential
 
-GitHub refuses the workflow's own token (`GITHUB_TOKEN`) any tag or branch move that changes files under `.github/workflows`. This was tested on 16 Dec 2026 in this repository: with `contents: write`, a fast-forward that added a workflow file was refused with HTTP 403 (`Resource not accessible by integration`), and the same move without a net workflow change succeeded. A new tag at a commit whose workflow files were new was refused the same way. GitHub's token reference lists [Contents and Workflows write](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens) for creating and updating references, and the [`permissions` key](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) of a workflow has no `workflows` entry, so the workflow token cannot be given that permission.
+GitHub refuses the workflow's own token (`GITHUB_TOKEN`) any tag or branch move whose change includes files under `.github/workflows`: the request fails with HTTP 403 (`Resource not accessible by integration`), as observed in this repository's Actions, while the same move without a workflow change succeeds. GitHub lists [Contents and Workflows write](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens) for creating and updating references, and a workflow's [`permissions` key](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) has no `workflows` entry, so the workflow token cannot be given that permission.
 
-Promotion therefore writes the version tag and `main` with a separate release credential, and uses the workflow token for everything else. It stops before the first write if the credential is missing, cannot read this repository, or sees a different `main`. Set one of these up once, in **Settings → Environments → official-release** (environment secrets and variables are only given to the approved promotion job):
+Promotion therefore writes the version tag and `main` with a separate release credential and uses the workflow token for everything else; Docker never receives the release credential. Before its first write it checks that the credential reads this repository, sees the same `main`, and can write workflow files: it creates an unreferenced Git tree holding a workflow path, which GitHub refuses without Workflows write and which changes no branch, tag or release. If any check fails, the run stops with nothing published; fix the setup and start a new run.
 
-1. **A GitHub App.** Create an app under **Settings → Developer settings → GitHub Apps** with repository permissions **Contents: Read and write** and **Workflows: Read and write** (Metadata read-only is added automatically), no webhook, installable only on this account. Install it on `Homepage-Studio` only. Generate a private key. Add the app's **Client ID** as the environment variable `STUDIO_RELEASE_APP_CLIENT_ID` and the whole private key file as the environment secret `STUDIO_RELEASE_APP_PRIVATE_KEY`. Each run creates a one-hour token limited to Contents and Workflows write on this repository, with the [GitHub-owned action](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/making-authenticated-api-requests-with-a-github-app-in-a-github-actions-workflow); the step fails before any write if the app lacks either permission. Nothing expires.
-2. **A fine-grained personal access token.** Create it under **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, resource owner `TheUncleBen`, **Only select repositories** → `Homepage-Studio`, repository permissions **Contents: Read and write** and **Workflows: Read and write**. Add it as the environment secret `STUDIO_RELEASE_TOKEN`. When it expires, promotion stops before writing until it is renewed. Promotion can check that it reads this repository, but GitHub offers no read-only way to confirm the Workflows permission, so a token created without it is only found when the tag or `main` is refused.
+The owner sets this up once, with either of the two credentials below. "Account settings" means your profile picture → **Settings**; "repository settings" means **Settings** on the `Homepage-Studio` repository page.
+
+**GitHub App:**
+
+1. Account settings → **Developer settings** → **GitHub Apps** → **New GitHub App**.
+2. **GitHub App name**: any unused name. **Homepage URL**: `https://github.com/TheUncleBen/Homepage-Studio`. Under **Webhook**, clear **Active**.
+3. **Repository permissions**: **Contents** → Read and write, **Workflows** → Read and write (Metadata read-only is added by itself). **Where can this GitHub App be installed?** → **Only on this account**. **Create GitHub App**.
+4. On the app's page, copy the **Client ID**, then **Generate a private key** (a `.pem` file downloads).
+5. **Install App** → **Install** next to your account → **Only select repositories** → `Homepage-Studio` → **Install**.
+6. Repository settings → **Environments** → `official-release`: add the environment variable `STUDIO_RELEASE_APP_CLIENT_ID` with the Client ID, and the environment secret `STUDIO_RELEASE_APP_PRIVATE_KEY` with the whole `.pem` file, including its BEGIN and END lines.
+
+Each run then creates a one-hour token limited to Contents and Workflows write on this repository with the [GitHub-owned action](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/making-authenticated-api-requests-with-a-github-app-in-a-github-actions-workflow); that step fails before anything else if the app lacks either permission. Nothing expires.
+
+**Fine-grained personal access token:**
+
+1. Account settings → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Any **Token name**. **Expiration**: your choice; once it passes, promotion stops before publishing until a new token replaces the secret. **Resource owner**: `TheUncleBen`. **Repository access**: **Only select repositories** → `Homepage-Studio`.
+3. **Permissions** → **Repository permissions**: **Contents** → Read and write, **Workflows** → Read and write. **Generate token** and copy it.
+4. Repository settings → **Environments** → `official-release`: add the environment secret `STUDIO_RELEASE_TOKEN` with the token.
 
 When the app variable is set, the app is used and the token secret is ignored.
 
+In either case:
+
+1. In repository settings → **Environments** → `official-release` → **Deployment branches and tags**, choosing **Selected branches and tags** with `implementation/native-dashboard` gives the credential only to promotion runs from that branch. With **No restriction**, any branch's run that passes the owner's approval could receive it.
+2. If a ruleset or branch protection is later added for `main` or for tags, the app (or, for the token, your account) must be allowed to bypass it, or the tag or `main` move is refused.
+
+### If moving `latest` or `main` fails after publication
+
+The release is then public and complete, and the same promotion cannot run again for that version, because its tag exists. Finish the step the run names, from a machine signed in as the owner:
+
+```sh
+# Point latest at the release image (the run prints the digest)
+docker login ghcr.io --username TheUncleBen   # a token with write:packages
+docker buildx imagetools create --tag ghcr.io/theuncleben/homepage-studio:latest ghcr.io/theuncleben/homepage-studio@sha256:<digest>
+
+# Fast-forward main to the release tag (refused if it is not a fast-forward)
+git fetch origin --tags
+git push origin 'refs/tags/YYYY.MM.DD^{commit}:refs/heads/main'
+```
+
 ## Making main the default branch
 
-After the first official release exists, change **Settings → General → Default branch** to `main`. Candidate delivery and promotion keep running on `implementation/native-dashboard`; start promotion from **Actions → Promote an exact owner-approved release → Run workflow** with **Use workflow from** set to `implementation/native-dashboard`. Pull requests for development target `implementation/native-dashboard`, not `main`.
+After the first official release exists, change repository settings → **General** → **Default branch** to `main`. Candidate delivery and promotion keep running on `implementation/native-dashboard`; start promotion from **Actions → Promote an exact owner-approved release → Run workflow** with **Use workflow from** set to `implementation/native-dashboard`. Pull requests for development target `implementation/native-dashboard`, not `main`.
 
 ## Required promotion checks
 
