@@ -10,6 +10,13 @@ build is identified by its source commit and image digest
 
 ## [Unreleased]
 
+### Security updates
+
+- **Dependencies.** Next.js 16.4.6, `ws` 8.23.2, and `fast-xml-parser` 5.12.1,
+  `protobufjs` 7.6.6 and `semver` 6.3.2 through overrides, for the advisories
+  published after the last candidate (details in
+  [docs/NATIVE-SOURCE.md](docs/NATIVE-SOURCE.md)).
+
 ### Releases and checks
 
 - **Release names.** Official releases use the UTC date, `YYYY.MM.DD`, with

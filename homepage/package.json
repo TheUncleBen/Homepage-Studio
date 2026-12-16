@@ -27,7 +27,7 @@
     "luxon": "^3.7.2",
     "memory-cache": "^0.2.0",
     "minecraftstatuspinger": "^1.2.2",
-    "next": "^16.4.2",
+    "next": "~16.4.5",
     "next-auth": "^4.24.15",
     "next-i18next": "^16.0.8",
     "ping": "^1.0.0",
@@ -44,7 +44,7 @@
     "tough-cookie": "^6.0.2",
     "urbackup-server-api": "^0.92.2",
     "winston": "^3.19.0",
-    "ws": "^8.21.1",
+    "ws": "^8.23.0",
     "xml-js": "^1.6.11"
   },
   "devDependencies": {

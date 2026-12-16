@@ -4,8 +4,8 @@
     "commit": "2e5f10134ae3961bb936d3e7c441f9a1f4a4bf4f",
     "packageSha256": "b9e36ff801e5ad591271533b9760bd032d8243367fab9ffb49710aa61fbc0a75",
     "lockfileSha256": "ff3a225b2c147300a06521eeadf609bc4d860db85347b1994c733b9de205b700",
-    "runtimePackageSha256": "d2ceba6ed37b614754977dfe2c4d384e516627e8a3447b3177b50676fd541a9e",
-    "runtimeLockfileSha256": "f8133786887d24a1d4eb31f84d19ec4037432f45ad027204455047d7e8e0155d",
+    "runtimePackageSha256": "27992ac2ecfc55237154b7303da72c5e496c8100ea3ff905e3f7e170457789a3",
+    "runtimeLockfileSha256": "d285f4f2d956070d3e633021aee2913accfa0771e5c4a288a3d30254cd90bc6e",
     "mergedFrom": {
       "version": "2.6.0",
       "commit": "51cc1684f9f34a7877ed462b8f94c9cc687b4dde",
