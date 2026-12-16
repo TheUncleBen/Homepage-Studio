@@ -5,8 +5,9 @@
 // (GS-006): main always holds the latest accepted stable release.
 // GitHub refuses the workflow token any tag or branch move that changes
 // .github/workflows (HTTP 403, observed 16 Dec 2026), and that token cannot be
-// granted the workflows permission. The version tag and main are therefore
-// written with the owner's release credential (STUDIO_RELEASE_REF_TOKEN).
+// granted the workflows permission. The version tag, the release (whose
+// endpoints GitHub also lists under Workflows) and main are therefore written
+// with the owner's release credential (STUDIO_RELEASE_REF_TOKEN).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,9 +130,11 @@ export async function promoteRelease(candidate, release, assets, {
     credentialMain = await refApi(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
   } catch (error) { throw new Error(`The release credential cannot read this repository; renew or correct it (docs/RELEASES.md). Nothing was published. (${error.message})`); }
   if (credentialRepository?.full_name !== RELEASE_REPOSITORY || (credentialMain?.object?.sha ?? null) !== (mainSha ?? null)) throw new Error('The release credential does not reach this repository or sees a different main. Nothing was published.');
-  // GitHub refuses a token without Workflows write even an unreferenced tree that
-  // holds a workflow path, so this proves the permission without changing any
-  // branch, tag or release. The tree is never referenced and GitHub discards it.
+  // GitHub refused the workflow token (no Workflows write) an unreferenced tree
+  // holding a workflow path; GitHub's permission list does not document this, so
+  // it is an early check, not the only one. The tree is never referenced.
+  // Without it, a missing permission still shows first at the tag, before the
+  // release is published.
   let workflowCheck;
   try {
     workflowCheck = await refApi('/git/trees', { method: 'POST', body: { tree: [{ path: '.github/workflows/release-credential-check.yml', mode: '100644', type: 'blob', content: 'name: Release credential check\n' }] } });
@@ -149,7 +152,7 @@ export async function promoteRelease(candidate, release, assets, {
     const published = await readers[name]('manifests', release.version);
     if (`${repository}@sha256:${sha256(published)}` !== candidate.images[name].reference) throw new Error('Promoted image bytes differ; stop and inspect the partial publication.');
   }
-  const draft = await api('/releases', { method: 'POST', body: {
+  const draft = await refApi('/releases', { method: 'POST', body: {
     tag_name: release.version, target_commitish: candidate.sourceCommit, name: release.version, draft: true, prerelease: false,
     body: `Owner-approved Homepage Studio ${release.version}\n\nSource: ${candidate.sourceCommit}\nCandidate artifact set: ${candidate.artifactSetSha256}\nRelease artifact set: ${authorization.releaseArtifactSetSha256}\n\nInstall with the digest-pinned Portainer Compose or Swarm asset and set the dashboard origin. The application image digest and corresponding source are preserved from the accepted candidate. Upgrade manually and retain the previous application image and matching data backup for rollback.\n`,
   } });
@@ -171,7 +174,7 @@ export async function promoteRelease(candidate, release, assets, {
   await verifyTrustedApproval(candidate, release, { environment, request: api, now: now || new Date() });
   const reservedRef = await api(`/git/ref/tags/${release.version}`);
   if (reservedRef.object?.sha !== candidate.sourceCommit) throw new Error('Reserved tag changed before publication; leave the release draft.');
-  const published = await api(`/releases/${draft.id}`, { method: 'PATCH', body: { draft: false, make_latest: 'true' } });
+  const published = await refApi(`/releases/${draft.id}`, { method: 'PATCH', body: { draft: false, make_latest: 'true' } });
   // GitHub ignores target_commitish when the tag already exists. The actual Git
   // ref, checked before and after publication, is the authoritative source binding.
   if (published.draft !== false || published.tag_name !== release.version) throw new Error('Published release readback differs from the approved date tag.');

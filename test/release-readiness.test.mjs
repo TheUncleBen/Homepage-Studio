@@ -416,7 +416,7 @@ test('official promotion refuses a main that cannot fast-forward, a run from mai
   }
 });
 
-test('the version tag and main are written with the release credential, never the workflow token', async t => {
+test('the version tag, the release and main are written with the release credential, never the workflow token', async t => {
   for (const main of ['e'.repeat(40), null]) {
     const f = await publicationFixture(t); f.state.main = main;
     await promoteRelease(f.candidate, f.release, f.assets, f.options);
@@ -424,7 +424,9 @@ test('the version tag and main are written with the release credential, never th
     assert.deepEqual(refWrites.map(item => item.body.ref ?? item.suffix), [`refs/tags/${f.release.version}`, main === null ? 'refs/heads/main' : '/git/refs/heads/main']);
     assert.ok(refWrites.every(item => item.credential === 'release'));
     assert.equal(f.state.workflowChecks, 1, 'the credential proves Workflows write before the first write');
-    assert.ok(f.state.writes.filter(item => !item.suffix.startsWith('/git/refs')).every(item => item.credential === undefined), 'releases and assets stay on the workflow token');
+    const releaseWrites = f.state.writes.filter(item => item.suffix.startsWith('/releases'));
+    assert.deepEqual(releaseWrites.map(item => item.method), ['POST', 'PATCH']);
+    assert.ok(releaseWrites.every(item => item.credential === 'release'), 'GitHub lists release creation and publication under Workflows too');
   }
 });
 
