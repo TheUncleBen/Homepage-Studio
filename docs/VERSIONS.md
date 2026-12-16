@@ -6,11 +6,13 @@ the first official release exists, the `main` branch and the `latest` image
 tag will point at the newest owner-approved official release, never at a
 candidate. No official release exists yet, so neither `main` nor `latest`
 exists today, and pulling `:latest` fails: deploy a candidate by its digest.
-The templates always pin the digest, and updating means changing that digest
-([UPGRADING.md](UPGRADING.md)).
+The templates pin the digest, and updating means changing that digest; an
+official release's templates can follow `latest` instead
+([UPGRADING.md](UPGRADING.md#following-latest)).
 
-The repository's default branch, `implementation/native-dashboard`, holds
-development work and candidates. The `main` branch holds the newest official
+`implementation/native-dashboard` holds development work and candidates, and
+is the repository's default branch until the first official release; after
+it, `main` becomes the default. The `main` branch holds the newest official
 release once one exists, and every release also has its own version tag.
 
 | What | Named by | Where you get it | Who decides it exists |
@@ -44,8 +46,9 @@ An official release has the same templates, environment example, source,
 report and manifests as release assets, plus `release-manifest.json` (the
 approved date, who approved it and when, and the hashes it binds together) and its own `SHA256SUMS`. The image is
 also tagged `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD` and becomes
-`latest` (for pulls outside the templates). The templates still pin the
-digest, and that is what you should deploy. Every earlier release keeps its own version tag.
+`latest`. The release's templates pin the digest unless you set
+`STUDIO_IMAGE`, for example to `latest` to follow every new release
+([Following latest](UPGRADING.md#following-latest)). Every earlier release keeps its own version tag.
 
 ## Checking a bundle
 
@@ -93,7 +96,7 @@ shows *Studio build* and the first eight characters of the source commit, and
 
 For the people who maintain the project:
 
-- Pull requests and ordinary pushes to the default branch run the full
+- Pull requests and ordinary pushes to `implementation/native-dashboard` run the full
   two-architecture qualification and publish nothing.
 - A push whose head commit message contains `[deliver-candidate]`, or a manual
   run of the candidate workflow, keeps the tested image and produces the

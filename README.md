@@ -2,9 +2,10 @@
 
 **[Overview](#overview) · [Quick start](#quick-start) · [Documentation](#documentation) · [Features](#features) · [How it works](#how-it-works) · [Security](#security-model) · [Repository](#repository-layout) · [Development](#development) · [License](#license)**
 
-Branches: `implementation/native-dashboard`, the repository's default, holds
-development work and candidates; `main` holds the newest official release once
-one exists, and every release also has its own version tag
+Branches: `implementation/native-dashboard` holds development work and
+candidates, and is the default until the first official release; `main` then
+becomes the default and holds the newest official release, which the `latest`
+image tag follows. Every release also has its own version tag
 ([versions](docs/VERSIONS.md)).
 
 A self-hosted dashboard you arrange by hand. Homepage Studio is built on

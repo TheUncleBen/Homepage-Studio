@@ -81,11 +81,20 @@ export function validateReleaseManifest(manifest) {
 
 // The bundle's example values come from the repository's portainer.env.example,
 // minus STUDIO_IMAGE: bundle templates already carry the image digest.
-export async function bundleEnvExample(sourceRoot = root) {
+// Release templates also accept STUDIO_IMAGE, so a stack can follow `latest`.
+export const LATEST_IMAGE = 'ghcr.io/theuncleben/homepage-studio:latest';
+export const releaseImageLine = reference => `\${STUDIO_IMAGE:-${reference}}`;
+const RELEASE_IMAGE_SECTION = `# --- Image -------------------------------------------------------------------
+# Leave this unset to run the release this bundle pins by digest. To follow the
+# newest official release instead, set it to ${LATEST_IMAGE}
+# and redeploy with the image re-pulled to update (docs/UPGRADING.md).
+# STUDIO_IMAGE=${LATEST_IMAGE}
+`;
+export async function bundleEnvExample(sourceRoot = root, { release = false } = {}) {
   const text = await fs.readFile(path.join(sourceRoot, 'portainer.env.example'), 'utf8');
   const image = /^# --- Image -+\n(?:#.*\n)*STUDIO_IMAGE=.*\n/gm;
   if ([...text.matchAll(image)].length !== 1) throw new Error('portainer.env.example needs exactly one Image section ending in STUDIO_IMAGE.');
-  const result = text.replace(image, "# --- Image -------------------------------------------------------------------\n# Nothing to set: this bundle's templates already pin the image by digest.\n");
+  const result = text.replace(image, () => release ? RELEASE_IMAGE_SECTION : "# --- Image -------------------------------------------------------------------\n# Nothing to set: this bundle's templates already pin the image by digest.\n");
   if (/^STUDIO_IMAGE=/m.test(result)) throw new Error('portainer.env.example sets STUDIO_IMAGE outside its Image section.');
   return result;
 }
@@ -103,12 +112,12 @@ export async function materializeRelease(manifest, outputDirectory, sourceRoot =
       for (const [variable, imageName] of [['STUDIO_IMAGE', 'studio']]) {
         const expression = new RegExp(`\\$\\{${variable}:\\?[^}]+\\}`, 'g');
         if ([...contents.matchAll(expression)].length !== 1) throw new Error('The reviewed deployment template has changed; review its image substitution.');
-        contents = contents.replace(expression, manifest.images[imageName].reference);
+        contents = contents.replace(expression, () => releaseImageLine(manifest.images[imageName].reference));
       }
       await fs.writeFile(path.join(temporary, name), contents, { mode: 0o644 });
     }
     await fs.writeFile(path.join(temporary, 'release-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o644 });
-    await fs.writeFile(path.join(temporary, 'portainer.env.example'), await bundleEnvExample(sourceRoot), { mode: 0o644 });
+    await fs.writeFile(path.join(temporary, 'portainer.env.example'), await bundleEnvExample(sourceRoot, { release: true }), { mode: 0o644 });
     await fs.rename(temporary, output);
   } finally { await fs.rm(temporary, { recursive: true, force: true }); }
   return result;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Candidate delivery retains the exact natively qualified application image.
-// A marked default-branch push or manual run requests delivery; no owner review
+// A marked development-branch push or manual run requests delivery; no owner review
 // is needed for engineering candidates. Official promotion remains separate.
 import fs from 'node:fs/promises';
 import path from 'node:path';

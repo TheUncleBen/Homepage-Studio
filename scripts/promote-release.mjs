@@ -3,12 +3,16 @@
 // Never builds, changes visibility, replaces an asset, or overwrites a version tag.
 // After publication it moves only the `latest` image tag and fast-forwards main
 // (GS-006): main always holds the latest accepted stable release.
+// GitHub refuses the workflow token any tag or branch move that changes
+// .github/workflows (HTTP 403, observed 16 Dec 2026), and that token cannot be
+// granted the workflows permission. The version tag and main are therefore
+// written with the owner's release credential (STUDIO_RELEASE_REF_TOKEN).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
-import { materializeRelease, previousSameDayVersion } from './release-manifest.mjs';
+import { materializeRelease, previousSameDayVersion, releaseImageLine } from './release-manifest.mjs';
 import { IMAGE_REPOSITORIES, CANDIDATE_FILES, TEMPLATE_FILES, sha256, matchCandidateToRelease, validateQualificationReport } from './candidate-manifest.mjs';
 import { verifyPublicCandidate } from './candidate-pipeline.mjs';
 import { RELEASE_REPOSITORY, RELEASE_OWNER, RELEASE_BRANCH, verifyTrustedApproval, verifyQualifiedCandidateRun, githubApi, boundedResponse } from './release-guard.mjs';
@@ -57,12 +61,14 @@ export async function prepareOfficialAssets(candidate, release, candidateDirecto
 
 export async function promoteRelease(candidate, release, assets, {
   environment = process.env, request, registry, docker = runDocker, upload,
-  now, fetcher = fetch, templateSources, qualifiedBundle,
+  now, fetcher = fetch, templateSources, qualifiedBundle, refRequest,
 } = {}) {
   // The guard performs all its own authenticated reads; no guard receipt input is trusted.
   const api = request || githubApi(environment.GITHUB_TOKEN, fetcher);
   const authorization = await verifyTrustedApproval(candidate, release, { environment, request: api, now: now || new Date() });
   if (!environment.GITHUB_TOKEN) throw new Error('The approved workflow token is required.');
+  if (!refRequest && !environment.STUDIO_RELEASE_REF_TOKEN) throw new Error('The release credential is missing: set STUDIO_RELEASE_APP_CLIENT_ID and STUDIO_RELEASE_APP_PRIVATE_KEY, or STUDIO_RELEASE_TOKEN, in the official-release environment (docs/RELEASES.md). Nothing was published.');
+  const refApi = refRequest || githubApi(environment.STUDIO_RELEASE_REF_TOKEN, fetcher);
   const expectedAssetNames = ['candidate-manifest.json', 'release-manifest.json', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example', ...CANDIDATE_FILES, 'SHA256SUMS'].sort();
   if (!assets || Object.keys(assets).sort().join(',') !== expectedAssetNames.join(',') || Object.values(assets).some(bytes => !Buffer.isBuffer(bytes))) throw new Error('Publish only the complete, prepared official asset allowlist.');
   // The reviewed workflow downloads this exact named artifact from the successful
@@ -81,7 +87,7 @@ export async function promoteRelease(candidate, release, assets, {
     for (const [variable, image] of [['STUDIO_IMAGE', 'studio']]) {
       const pattern = new RegExp(`\\$\\{${variable}:\\?[^}]+\\}`, 'g');
       if ([...rendered.matchAll(pattern)].length !== 1) throw new Error('Accepted template image substitution is ambiguous.');
-      rendered = rendered.replace(pattern, candidate.images[image].reference);
+      rendered = rendered.replace(pattern, () => releaseImageLine(candidate.images[image].reference));
     }
     if (!assets[name].equals(Buffer.from(rendered))) throw new Error('Prepared Portainer asset differs from the accepted template and application image.');
   }
@@ -102,8 +108,6 @@ export async function promoteRelease(candidate, release, assets, {
   // GS-007: YYYY.MM.DD.N follows the previous official release of the same UTC day.
   const previous = previousSameDayVersion(release.version);
   if (previous !== null && await api(`/git/ref/tags/${previous}`, { absent: true }) === null) throw new Error(`Release ${release.version} needs ${previous} published first; same-day numbers have no gaps.`);
-  const defaultBranch = environment.GITHUB_REF.slice('refs/heads/'.length);
-  if (defaultBranch === RELEASE_BRANCH) throw new Error('main holds only accepted stable releases; develop and deliver candidates from another default branch.');
   // Main may only fast-forward to the accepted source. Prove it before the first write.
   const mainRef = await api(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
   const mainSha = mainRef?.object?.sha;
@@ -115,19 +119,17 @@ export async function promoteRelease(candidate, release, assets, {
   // Check the source tree through GitHub, not a hand-written sourceCommit field alone.
   const acceptedCommit = await api(`/git/commits/${candidate.sourceCommit}`);
   if (acceptedCommit.sha !== candidate.sourceCommit || acceptedCommit.tree?.sha !== candidate.sourceTree) throw new Error('GitHub source commit/tree differs from the accepted candidate.');
-  const defaultRef = await api(`/git/ref/heads/${encodeURIComponent(environment.GITHUB_REF.slice('refs/heads/'.length))}`);
-  if (defaultRef.object?.type !== 'commit' || typeof defaultRef.object.sha !== 'string' || !/^[a-f0-9]{40}$/.test(defaultRef.object.sha)) throw new Error('Cannot verify the current default-branch commit.');
-  if (defaultRef.object.sha !== candidate.sourceCommit) {
-    const currentDefault = await api(`/git/commits/${defaultRef.object.sha}`);
-    const acceptedTree = await api(`/git/trees/${candidate.sourceTree}?recursive=1`);
-    const currentTree = await api(`/git/trees/${currentDefault.tree?.sha}?recursive=1`);
-    const workflowTree = result => !result.truncated && Array.isArray(result.tree) ? result.tree.find(item => item.path === '.github/workflows' && item.type === 'tree')?.sha : undefined;
-    if (!workflowTree(acceptedTree) || workflowTree(acceptedTree) !== workflowTree(currentTree)) throw new Error('Accepted/default workflow trees differ; review GitHub workflow-write requirements before publication. No broader credential is assumed.');
-  }
+  // The release credential must reach this repository and see the same main before the first write.
+  let credentialRepository, credentialMain;
+  try {
+    credentialRepository = await refApi('');
+    credentialMain = await refApi(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
+  } catch (error) { throw new Error(`The release credential cannot read this repository; renew or correct it (docs/RELEASES.md). Nothing was published. (${error.message})`); }
+  if (credentialRepository?.full_name !== RELEASE_REPOSITORY || (credentialMain?.object?.sha ?? null) !== (mainSha ?? null)) throw new Error('The release credential does not reach this repository or sees a different main. Nothing was published.');
 
   // Creating the new ref is an atomic reservation. A partial failure is left for
   // explicit operator recovery; this code never deletes or overwrites anything.
-  const createdRef = await api('/git/refs', { method: 'POST', body: { ref: `refs/tags/${release.version}`, sha: candidate.sourceCommit } });
+  const createdRef = await refApi('/git/refs', { method: 'POST', body: { ref: `refs/tags/${release.version}`, sha: candidate.sourceCommit } });
   if (createdRef.object?.sha !== candidate.sourceCommit || createdRef.ref !== `refs/tags/${release.version}`) throw new Error('Created tag readback differs from the accepted source.');
   await docker(['login', 'ghcr.io', '--username', RELEASE_OWNER, '--password-stdin'], environment.GITHUB_TOKEN + '\n');
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
@@ -181,9 +183,9 @@ export async function promoteRelease(candidate, release, assets, {
   let mainResult;
   try {
     mainResult = mainRef === null
-      ? await api('/git/refs', { method: 'POST', body: { ref: `refs/heads/${RELEASE_BRANCH}`, sha: candidate.sourceCommit } })
+      ? await refApi('/git/refs', { method: 'POST', body: { ref: `refs/heads/${RELEASE_BRANCH}`, sha: candidate.sourceCommit } })
       : mainSha === candidate.sourceCommit ? mainRef
-        : await api(`/git/refs/heads/${RELEASE_BRANCH}`, { method: 'PATCH', body: { sha: candidate.sourceCommit, force: false } });
+        : await refApi(`/git/refs/heads/${RELEASE_BRANCH}`, { method: 'PATCH', body: { sha: candidate.sourceCommit, force: false } });
   } catch (error) { throw new Error(`${branchFailure} (${error.message})`); }
   if (mainResult?.object?.sha !== candidate.sourceCommit) throw new Error(branchFailure);
   return { ...authorization, mainBranch: candidate.sourceCommit, candidateRunId: qualification.runId, releaseId: draft.id, releaseUrl: `https://github.com/${RELEASE_REPOSITORY}/releases/tag/${release.version}`, githubImmutable: published.immutable === true, images: Object.fromEntries(Object.entries(candidate.images).map(([name, value]) => [name, value.reference])) };

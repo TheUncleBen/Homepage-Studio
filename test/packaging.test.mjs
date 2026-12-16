@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { runtimeHost } from '../scripts/runtime-host.mjs';
 import { UPSTREAM_COMMIT, checkHealth } from '../scripts/healthcheck.mjs';
-import { artifactFingerprint, validateReleaseManifest, materializeRelease, bundleEnvExample } from '../scripts/release-manifest.mjs';
+import { artifactFingerprint, validateReleaseManifest, materializeRelease, bundleEnvExample, LATEST_IMAGE } from '../scripts/release-manifest.mjs';
+import { IMAGE_REPOSITORIES } from '../scripts/candidate-manifest.mjs';
 import { createStudioServer } from '../server/index.mjs';
 
 const execute = promisify(execFile);
@@ -288,15 +289,19 @@ test('release manifests bind the exact artifacts and the UTC approval date, with
   }
 });
 
-test('release materialization pins both templates by digest and refuses overwriting artifacts', async t => {
+test('release materialization pins both templates by digest, lets STUDIO_IMAGE follow latest and refuses overwriting artifacts', async t => {
   const dirs = await directories(t);
   const output = path.join(dirs.temp, 'official-fixture');
   const accepted = acceptedFixture();
   await materializeRelease(accepted, output);
   for (const file of ['portainer-compose.yml', 'portainer-swarm.yml']) {
     const template = parse(await fs.readFile(path.join(output, file), 'utf8'));
-    for (const name of ['studio']) assert.equal(template.services[name].image, accepted.images[name].reference);
+    for (const name of ['studio']) assert.equal(template.services[name].image, `\${STUDIO_IMAGE:-${accepted.images[name].reference}}`);
   }
+  const bundledExample = await fs.readFile(path.join(output, 'portainer.env.example'), 'utf8');
+  assert.doesNotMatch(bundledExample, /^STUDIO_IMAGE=/m, 'unset by default: the pinned digest runs');
+  assert.match(bundledExample, /^# STUDIO_IMAGE=ghcr\.io\/theuncleben\/homepage-studio:latest$/m);
+  assert.equal(LATEST_IMAGE, `${IMAGE_REPOSITORIES.studio}:latest`);
   await assert.rejects(materializeRelease(accepted, output), /already exists/);
   const example = JSON.parse(await fs.readFile(path.join(root, 'release-manifest.example.json'), 'utf8'));
   assert.throws(() => validateReleaseManifest(example), /owner-approved/);

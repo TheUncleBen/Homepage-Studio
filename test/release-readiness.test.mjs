@@ -9,7 +9,7 @@ import { UPSTREAM_COMMIT } from '../scripts/healthcheck.mjs';
 import { artifactFingerprint, previousSameDayVersion } from '../scripts/release-manifest.mjs';
 import { IMAGE_REPOSITORIES, PLATFORMS, TEMPLATE_FILES, QUALIFICATION_CHECKS, sha256, candidateFingerprint, validateCandidateManifest, validateQualificationReport, materializeCandidate, matchCandidateToRelease } from '../scripts/candidate-manifest.mjs';
 import { inspectImageIndex, inspectImageDirectory } from '../scripts/inspect-image-set.mjs';
-import { approvalStatement, verifyTrustedApproval, githubApi, boundedResponse } from '../scripts/release-guard.mjs';
+import { approvalStatement, verifyTrustedApproval, verifyCandidateRun, githubApi, boundedResponse } from '../scripts/release-guard.mjs';
 import { RegistryAccessError, publicRegistry, registryReader } from '../scripts/ghcr-read.mjs';
 import { QUALIFIED_BUNDLE_FILES, loadQualifiedCandidateBundle, prepareOfficialAssets, promoteRelease } from '../scripts/promote-release.mjs';
 import { preparePromotionInputs } from '../scripts/prepare-promotion-inputs.mjs';
@@ -299,19 +299,16 @@ async function publicationFixture(t, options = {}) {
   for (const name of QUALIFIED_BUNDLE_FILES) await fs.writeFile(path.join(bundleDirectory, name), assets[name]);
   const qualifiedBundle = await loadQualifiedCandidateBundle(bundleDirectory);
   const templateSources = Object.fromEntries(await Promise.all(TEMPLATE_FILES.map(async name => [name, await fs.readFile(path.join(root, name))])));
-  const state = { writes: [], docker: [], uploads: [], layerReads: [], tagged: new Set(), ref: null, existingTag: false, existingRef: false, badUpload: false, badPromotion: false, workflowMismatch: false, main: 'e'.repeat(40), mainComparison: 'ahead', sameDayTags: false, latest: new Set(), badLatest: false };
+  const state = { writes: [], docker: [], uploads: [], layerReads: [], tagged: new Set(), ref: null, existingTag: false, existingRef: false, badUpload: false, badPromotion: false, main: 'e'.repeat(40), mainComparison: 'ahead', sameDayTags: false, latest: new Set(), badLatest: false };
   const request = async (suffix, options = {}) => {
     if (!options.method || options.method === 'GET') {
       if (Object.hasOwn(context.responses, suffix)) return context.responses[suffix];
       if (suffix === `/git/ref/tags/${release.version}`) return state.existingRef ? { ref: 'existing' } : state.ref;
       if (suffix === `/releases/tags/${release.version}`) return null;
       if (suffix === `/git/commits/${commit}`) return { sha: commit, tree: { sha: tree } };
-      if (suffix === `/git/ref/heads/${encodeURIComponent(DEV)}`) return { object: { type: 'commit', sha: state.workflowMismatch ? 'd'.repeat(40) : commit } };
       if (suffix === '/git/ref/heads/main') return state.main === null ? null : { object: { type: 'commit', sha: state.main } };
       if (suffix === `/compare/${state.main}...${commit}`) return { status: state.mainComparison };
       if (suffix === `/git/ref/tags/2026.10.21`) return state.sameDayTags ? { object: { sha: 'c'.repeat(40) } } : null;
-      if (suffix === `/git/commits/${'d'.repeat(40)}`) return { sha: 'd'.repeat(40), tree: { sha: 'b'.repeat(40) } };
-      if (suffix.startsWith('/git/trees/')) return { tree: [{ path: '.github/workflows', type: 'tree', sha: suffix.includes(tree) ? '1'.repeat(40) : '2'.repeat(40) }], truncated: false };
       if (suffix === '/releases/999/assets?per_page=100') return state.uploads;
       throw new Error('Unexpected fixture read: ' + suffix);
     }
@@ -359,7 +356,17 @@ async function publicationFixture(t, options = {}) {
     const result = { name, size: bytes.length, state: 'uploaded', digest: `sha256:${state.badUpload ? '0'.repeat(64) : sha256(bytes)}` };
     state.uploads.push(result); return result;
   };
-  return { candidate, release, assets, context, state, options: { ...context, request, registry, docker, upload, templateSources, qualifiedBundle } };
+  // The owner's release credential: the same synthetic repository, with its writes marked.
+  const refRequest = async (suffix, options = {}) => {
+    if (state.credentialFailure) throw new Error('GitHub repository API failed (401); no unverified authorization is accepted.');
+    if (suffix === '' && state.credentialRepository) return { full_name: state.credentialRepository };
+    if (suffix === '/git/ref/heads/main' && state.credentialMain) return { object: { type: 'commit', sha: state.credentialMain } };
+    const before = state.writes.length;
+    const result = await request(suffix, options);
+    for (const write of state.writes.slice(before)) write.credential = 'release';
+    return result;
+  };
+  return { candidate, release, assets, context, state, options: { ...context, request, refRequest, registry, docker, upload, templateSources, qualifiedBundle } };
 }
 
 test('official promotion preserves image bytes, creates one fresh ref and publishes only after every asset hash matches', async t => {
@@ -382,13 +389,13 @@ test('official promotion creates main on the first release and accepts a same-da
   const first = await publicationFixture(t);
   first.state.main = null;
   await promoteRelease(first.candidate, first.release, first.assets, first.options);
-  assert.deepEqual(first.state.writes.at(-1), { suffix: '/git/refs', method: 'POST', body: { ref: 'refs/heads/main', sha: commit } });
+  assert.deepEqual(first.state.writes.at(-1), { suffix: '/git/refs', method: 'POST', body: { ref: 'refs/heads/main', sha: commit }, credential: 'release' });
   assert.equal(previousSameDayVersion('2026.10.21.1'), '2026.10.21');
   assert.equal(previousSameDayVersion('2026.10.21.3'), '2026.10.21.2');
   assert.equal(previousSameDayVersion('2026.10.21'), null);
 });
 
-test('official promotion refuses a main that cannot fast-forward, a main default branch and same-day gaps before any write', async t => {
+test('official promotion refuses a main that cannot fast-forward, a run from main and same-day gaps before any write', async t => {
   for (const change of [
     f => { f.state.mainComparison = 'diverged'; },
     f => { f.state.mainComparison = 'behind'; },
@@ -399,6 +406,29 @@ test('official promotion refuses a main that cannot fast-forward, a main default
     assert.deepEqual(f.state.writes, []);
     assert.deepEqual(f.state.docker, []);
   }
+});
+
+test('the version tag and main are written with the release credential, never the workflow token', async t => {
+  for (const main of ['e'.repeat(40), null]) {
+    const f = await publicationFixture(t); f.state.main = main;
+    await promoteRelease(f.candidate, f.release, f.assets, f.options);
+    const refWrites = f.state.writes.filter(item => item.suffix.startsWith('/git/refs'));
+    assert.deepEqual(refWrites.map(item => item.body.ref ?? item.suffix), [`refs/tags/${f.release.version}`, main === null ? 'refs/heads/main' : '/git/refs/heads/main']);
+    assert.ok(refWrites.every(item => item.credential === 'release'));
+    assert.ok(f.state.writes.filter(item => !item.suffix.startsWith('/git/refs')).every(item => item.credential === undefined), 'releases and assets stay on the workflow token');
+  }
+});
+
+test('promotion runs from the development branch while main is the default branch', async t => {
+  const f = await publicationFixture(t);
+  f.context.responses[''].default_branch = 'main';
+  await promoteRelease(f.candidate, f.release, f.assets, f.options);
+  assert.equal(f.state.main, commit);
+  const candidateRun = approvedContext(f.candidate, f.release);
+  candidateRun.responses[''].default_branch = 'main';
+  Object.assign(candidateRun.environment, { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '123', GITHUB_WORKFLOW_REF: `TheUncleBen/Homepage-Studio/.github/workflows/candidate-approved.yml@refs/heads/${DEV}` });
+  candidateRun.responses['/actions/runs/123'].path = '.github/workflows/candidate-approved.yml';
+  assert.equal((await verifyCandidateRun({ environment: candidateRun.environment, request: candidateRun.request })).runId, '123');
 });
 
 test('a same-day .N release needs its predecessor tag; otherwise nothing is written', async t => {
@@ -450,7 +480,10 @@ test('failed approval, changed assets and existing date tags produce no remote w
     f => { f.assets['studio-source.tar.gz'] = Buffer.from('changed source'); },
     f => { f.state.existingTag = true; },
     f => { f.state.existingRef = true; },
-    f => { f.state.workflowMismatch = true; },
+    f => { f.options.refRequest = undefined; },
+    f => { f.state.credentialFailure = true; },
+    f => { f.state.credentialRepository = 'someone/else'; },
+    f => { f.state.credentialMain = 'c'.repeat(40); },
     f => { f.context.responses['/actions/runs/456'].conclusion = 'failure'; },
     f => { f.context.responses['/actions/runs/456'].status = 'in_progress'; },
     f => { f.context.responses['/actions/runs/456'].path = '.github/workflows/validate.yml'; },

@@ -3,14 +3,16 @@
 An update is changing the image digest on your stack's `image:` line to the
 new bundle's, and deploying. Your values and volumes stay. Studio never
 updates itself, and because the templates pin a digest, nothing changes until
-you deploy a new one.
+you deploy a new one. Once official releases exist you can instead follow
+`latest`, which always points at the newest one
+([Following latest](#following-latest)).
 
 **What stays as it is:** both volumes (every dashboard, layout and snapshot),
 your environment values, your Docker secrets and network, your proxy. **What
 changes:** the digest. Only when the new bundle's changelog says its template
 changed do you also take its `portainer-swarm.yml` or `portainer-compose.yml`
-in place of yours. (The bundle's templates don't read `STUDIO_IMAGE`; changing
-it does nothing.)
+in place of yours. (A candidate bundle's templates don't read `STUDIO_IMAGE`;
+an official release's templates use it only to follow `latest`, below.)
 
 Any candidate or release updates an existing deployment in place, keeping
 all its data; you don't need to reinstall.
@@ -105,6 +107,39 @@ curl -s https://homepage.example.test/studio/ready
 
 Then open each dashboard you use. The settings dialog shows the build it's
 running (*Studio build* and the start of the source commit).
+
+## Following latest
+
+After the first official release, `ghcr.io/theuncleben/homepage-studio:latest`
+always points at the newest official release (never at a candidate), and the
+`main` branch holds its source. To follow it, deploy an official release's
+templates (or the repository's) with one environment value:
+
+```bash
+STUDIO_IMAGE=ghcr.io/theuncleben/homepage-studio:latest
+```
+
+Leave `STUDIO_IMAGE` unset in a release bundle to run the release it pins.
+If your environment still sets `STUDIO_IMAGE` from an earlier setup, that
+value is what runs: check it before you update.
+
+Docker doesn't fetch a newer `latest` by itself. To update:
+
+1. Note the version you're running now, for going back: **Administration**
+   shows the build, and every release also has its own tag,
+   `ghcr.io/theuncleben/homepage-studio:YYYY.MM.DD`.
+2. Read the newest release's section in the [CHANGELOG](../CHANGELOG.md).
+3. Deploy again with the image pulled fresh:
+   - Portainer: **Stacks → homepage → Update the stack** with **Re-pull image
+     and redeploy** on.
+   - Swarm without Portainer: `docker stack deploy --resolve-image always
+     --compose-file portainer-swarm.yml homepage`.
+   - Docker Compose: `docker compose --project-name homepage --file
+     portainer-compose.yml pull`, then `up -d`.
+
+The first start converts data exactly as described above. To go back, set
+`STUDIO_IMAGE` to the previous release's version tag or digest and follow
+Going back.
 
 ## Going back
 
