@@ -118,8 +118,8 @@ current sign-ins, any unused recovery link and the backups folder itself.
 
 **Restoring** replaces everything in Studio with the backup. Studio restarts
 and, as it starts, saves what's there now as a backup marked *Before restore*,
-applies the backup, and everyone signs in again. The restart relies on the
-stack's restart policy (`restart: unless-stopped` in
+applies the backup, and with sign-in on everyone signs in again. The restart
+relies on the stack's restart policy (`restart: unless-stopped` in
 `portainer-compose.yml`, `restart_policy: condition: any` in
 `portainer-swarm.yml`); keep it if you change the stack. If the backup turns
 out to be missing or damaged, Studio changes nothing, logs *was not restored*

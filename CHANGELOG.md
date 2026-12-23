@@ -36,6 +36,13 @@ build is identified by its source commit and image digest
 - More secrets are masked in logs: names such as `DB_PASSWORD`, values after a
   colon, quoted values and JSON fields. A very long message no longer holds up
   logging.
+- Also masked: names such as `PGPASSWORD`, `passphrase` and `dbPassword`,
+  passwords in `curl -u` commands and in addresses without a user name, and
+  quoted values inside other quoted text.
+- When a monitored service repeats a saved key in its answer, the key is masked
+  in the notice, the incident and the monitor's history.
+- Keys stay masked when a list of dashboards, a saved connection or a widget
+  file can't be read for a moment.
 - With sign-in on, `/studio/live` and `/studio/health` no longer show the
   version.
 
@@ -48,6 +55,24 @@ build is identified by its source commit and image digest
   same moment.
 - Administrators can no longer reset their own sign-in, which signed them out
   before the new link showed.
+- With local sign-in off, Studio refuses any change that would leave no
+  administrator who can sign in through the provider. That includes changing
+  the administrator groups and unlinking the last administrator.
+- After several wrong guesses, the right password works as soon as the wait is
+  over; it no longer starts the wait again.
+- When the identity provider can't be reached, **Sign in with …** returns to
+  the sign-in page and says so, instead of showing raw text. Signing in after
+  that still opens the page you asked for.
+- After you confirm it's you, the change that asked for it finishes by itself,
+  deleting a person, group or policy, unlinking and uploading a backup
+  included.
+- A person's or dashboard's name can no longer reorder the words around it, on
+  Studio's pages or in email, and long names wrap.
+- *Used on* for a saved item names only dashboards you can open.
+- New backup codes stay on screen until you say you have saved them.
+- If the list changed in another tab, shortening the time archived dashboards
+  are kept names any others it would delete, and asks before it does.
+- A group order that can't be saved goes back to the saved order.
 - **Sign out everywhere** no longer counts the session you are using.
 - When a setting can't be saved, its control goes back to the saved value.
 - Archiving, restoring or deleting a dashboard works when the list changed in
@@ -58,13 +83,16 @@ build is identified by its source commit and image digest
 - When the provider signs someone out, Activity names that person.
 - Keyboard focus stays in place after a dialog closes or a group is moved.
   Choices fit a 320 px screen, and placeholder text is easier to read.
+- Menus on Studio's pages open on their first item and follow the arrow keys.
+  Focus also stays on a control that saves and redraws the page, and screen
+  readers hear each switch by the words beside it.
 - With sign-in on and an `http://` address, the container stays healthy, so the
   page that explains the HTTPS fix can be reached.
 
 **Editor and dashboards**
 
-- A change applied from **Size**, **Edit stack** or **Create stack** is kept
-  when another tab saved first.
+- A change applied from **Size**, **Edit stack** or **Stack** is kept when
+  another tab saved first, and no longer undoes what that save arranged.
 - Taking a stack apart on a tablet or phone no longer leaves widgets
   overlapping on desktop.
 - **Size** uses the columns of the layout you are editing: tablet, phone or the
@@ -77,25 +105,87 @@ build is identified by its source commit and image digest
 - Short and Compact values follow the dashboard's language (*1.234,5* in
   German).
 - Pictures larger than 2 MiB upload, up to the server's own limit.
+- Negative numbers are shortened too in languages that write their own minus
+  sign, such as Swedish, Norwegian and Hebrew.
+- Focus returns to where you were after adding a widget, making a stack, moving
+  a widget to another page, naming or deleting a page, using Undo or closing
+  search. Escape no longer hides a dialog that still holds unsaved changes.
+- The board waits while Undo, Redo or a delete is being saved. A move made in
+  that moment used to show and then disappear.
+- Dashboard settings show the page background the administrator set. **Remove**
+  appears only for a background of the dashboard's own, and a background of
+  *None* no longer offers picture settings.
+- A colour that can't be read is reported, and the form doesn't save until it
+  is fixed: status colours, chart colours and card colours alike.
+- A list option, such as mount paths, keeps its numbers and on/off values when
+  you edit another row.
+- A saved connection no longer reads *A connection that no longer exists* while
+  the list loads, and an image list that failed to load clears its error once
+  it does.
+- Changing one appearance setting is no longer refused because of another one
+  written by hand in the YAML; that one stays as it is.
+- Highlight colours for good, warning and danger values, and **Delete** in the
+  editor's menus, are readable in light mode.
+- A very long label on a value, bar or chart legend is cut with an ellipsis
+  instead of shrinking the whole card, and shows in full when you point at it.
+  Long names wrap in greetings and dialogs.
+- A name for a value can be typed with spaces between words.
+- An `https://` address that answers on a plain HTTP port is reported as a bad
+  answer, not as an untrusted certificate. A port such as `:404` is no longer
+  read as an error code.
+- **Visible fields** offers exactly the values each widget shows. Arcane,
+  FileFlows, GitLab, Healthchecks, Homebridge, LubeLogger and Syncthing Relay
+  Server had wrong or missing choices.
+- SparkyFitness shows the values you choose; before, choosing any left the card
+  empty. If you chose or styled values on such a card earlier, choose them
+  again.
+- Values such as Homebridge's status and the CPU and memory of Proxmox and
+  DiskStation can be added to a block under **Show**.
+- Suwayomi with a category counts every value you choose; from the fifth on, the
+  count was missing.
+- Saved looks from older candidates that only held the default look convert to
+  a valid look.
 
 **Monitoring and logs**
 
 - History of the monitors you added is kept when Studio starts slowly.
 - A full disk no longer stops monitoring; the log says that results couldn't be
-  saved.
+  saved. Incidents that started or ended meanwhile are recorded, with their own
+  times, once there is space again.
 - A push monitor whose job stopped during maintenance goes down when the window
   ends.
 - An outage that goes from down to unreachable and back stays one incident.
 - A paused group stays paused when a member fails.
 - Widget and connection failures have their own source in Logs, and a failed
   **Test connection** records its reason.
+- Editing a web monitor keeps the status codes it was saved with.
+- A syslog sender is recognised however its IPv6 address was typed.
+- A late retry of a *down* notice is no longer sent after the *up again*
+  notice, and notices and counts say "1 minute", not "1 minutes".
+- Uptime shows 100% only when every check passed, and a monitor's days are
+  named in the server's time zone.
+- A link to a monitor or an incident opens Logs for someone who has only Logs,
+  instead of an error. A link to one dashboard's log lines shows that
+  dashboard, and each section offers only the dashboards it can show.
+- A slow answer no longer replaces a tab, monitor or response time range you
+  chose after it.
+- Long names and values fit a 320 px screen.
+- Exporting logs over a slow connection no longer holds the whole file in the
+  server's memory.
+- If the list of dashboards can't be read, monitoring keeps its history instead
+  of removing it.
 
 **Backups**
 
 - A backup no longer fails because a file was removed while it was being made.
 - An uploaded backup that contains log files is refused.
 - With sign-in off, a restore returns to Administration instead of the sign-in
-  page.
+  page, and its question no longer mentions people or signing in again.
+- A backup holds every file as it was at one moment, even while someone saves.
+  If the files never stop changing, Studio says *Studio’s files kept changing
+  while the backup was made. Try again.*
+- A backup made by a newer version of Studio is refused when you upload it, not
+  only when you restore it.
 
 **Documentation**
 
@@ -103,6 +193,10 @@ build is identified by its source commit and image digest
   update.
 - The guides match the app's labels and limits, and describe certificate checks,
   the four secrets, health answers and layouts for each size.
+- The widget pages no longer state Homepage's limit of four values; Studio's
+  cards show every value you choose.
+- A release's notes on GitHub describe installing and updating, with links to
+  the guides.
 - Development needs Node 22.16 or later.
 
 ### Releases and checks

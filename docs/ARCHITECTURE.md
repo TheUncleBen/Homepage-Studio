@@ -4,7 +4,7 @@
 
 The complete controlled Homepage source is tracked under `homepage/`. One Docker
 image contains the public Node controller and the compiled native Next.js
-runtime. The controller publishes port 3000; native child workers bind only
+runtime. The controller listens on port 3000; native child workers bind only
 loopback. Every process runs as UID/GID 1000. No companion image, upstream source
 fetch or generated overlay participates in deployment. The Git commit/tree and
 locked dependencies identify the complete build; the baseline Homepage commit

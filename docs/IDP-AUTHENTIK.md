@@ -58,7 +58,7 @@ This comes from Studio's sign-in code (`server/auth/oidc.mjs`,
   such as Let's Encrypt). Studio talks to Authentik directly for discovery,
   tokens and the group checks, not through the browser. If Authentik's
   hostname resolves to an address the Docker network can't reach, sign-in
-  fails with *Authentik is not reachable right now*.
+  fails with *The identity provider can't be reached right now.*
 - You can open Authentik's admin interface (`/if/admin/`).
 - You know Studio's final public address. The redirect URI depends on it, so
   changing it later means editing the provider.
@@ -348,7 +348,7 @@ Studio's own messages are in the browser; its log
 | --- | --- |
 | Authentik shows a redirect URI error right after leaving Studio | The provider's Redirect URI doesn't match. In Strict mode the scheme, host, port, path and the lack of a trailing slash all count. Copy it from **Sign-in settings** |
 | Authentik shows *Permission denied* | The account isn't in a group bound to the application (section 5) |
-| Studio says *Authentik is not reachable right now*; log says `Single sign-on discovery failed` | The Studio container can't reach the issuer: wrong `STUDIO_OIDC_ISSUER`, DNS, a firewall, or a certificate the container doesn't trust. Check the issuer opens in a browser and that the Docker network has a way out to Authentik |
+| Studio says *The identity provider can't be reached right now. Try again shortly, or sign in another way.*; log says `Single sign-on discovery failed` | The Studio container can't reach the issuer: wrong `STUDIO_OIDC_ISSUER`, DNS, a firewall, or a certificate the container doesn't trust. Check the issuer opens in a browser and that the Docker network has a way out to Authentik |
 | Studio says *Single sign-on didn't complete. Try again.*; log says `Single sign-on callback failed` | The token exchange or the ID token check failed. Usual causes: the client secret in `studio_oidc_client_secret` is wrong (recreate it, section 6), the provider was switched to **Public**, no **Signing Key** on the provider, or the clocks of Studio's node and Authentik's differ by minutes |
 | Studio says *Your account isn't in a group allowed to use this Studio* | The person's `groups` claim has none of the allowed or administrator groups. Check the spelling in **Sign-in settings**, that they're a member, and that the provider still has the `profile` mapping |
 | Studio says *There is no Studio account for you yet* | **Create accounts at first sign-in** is off, or both group lists are empty. Invite them, or fill in the lists |

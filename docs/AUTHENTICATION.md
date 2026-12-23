@@ -297,7 +297,8 @@ Nobody, administrators included, can link someone else's accounts.
 **Unlink** on the same page (or **Unlink** in the person's dialog on the
 People page, for an administrator) removes the link and ends the provider
 sessions; the name and email become editable again. An administrator's **Reset sign-in** also
-removes it.
+removes it. With local sign-in off, Studio refuses to unlink the last
+administrator who can sign in through the provider.
 
 A linked local account is an administrator through provider groups only
 while it's signed in through the provider. Signed in locally, it has the role
@@ -354,9 +355,9 @@ The password goes in the `studio_smtp_password` Docker secret
 ([DEPLOY.md step 5](DEPLOY.md#5-docker-secrets)), or `off` if the mail server
 needs none.
 
-Studio always requires TLS to the mail server. **Emailed sign-in codes** are
-off until an administrator turns them on in **Sign-in settings**, and they're
-labelled as weaker: anyone who can read the mailbox can use them.
+Studio always requires TLS to the mail server. **Emailed codes as a second
+step** are off until an administrator turns them on in **Sign-in settings**, and
+they're labelled as weaker: anyone who can read the mailbox can use them.
 
 Password resets by email still need the account's authenticator app, passkey
 or a backup code, so a mailbox alone can't take over an account.

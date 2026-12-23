@@ -24,17 +24,30 @@ outside the repository (exit code 0 passes, 1 means a term matched, 2 is an
 error). It checks the tree, every line and file path added since the base
 (merges included), and commit messages and identities. Only locations and term
 numbers are printed; a path that itself matches is shown by its position, not
-its text. A term is also found when it wraps onto the next line. UTF-16 text is
-scanned, with or without a byte-order mark. In a binary file only runs of
-readable text are scanned, such as image metadata; very short runs are skipped.
-Compressed content can't be read, for example inside archives, fonts or image
-data: check such files yourself (`--list-binary` lists every binary file). A
-run without `--base` says that it checked the tree only:
+its text. In a binary file only runs of readable text are scanned, such as
+image metadata; very short runs are skipped. Compressed content can't be
+read, for example inside archives, fonts or image data: check such files
+yourself (`--list-binary` lists every binary file). A run without `--base` says
+that it checked the tree only:
 
 ```sh
 node scripts/check-private-terms.mjs --terms /path/outside/repo/PRIVATE-TERMS.txt \
   --base origin/implementation/native-dashboard
 ```
+
+Know what the check can't see:
+
+- Each line of the list is a regular expression, matched without regard to
+  case. Put a backslash before characters such as `+`, `?`, `*`, `(`, `)` and
+  `[` when you mean the character itself, or the term can be missed.
+- A term is also found when it wraps onto the next line, but not when it is
+  spread over three lines or two table rows, or split by a hyphen.
+- UTF-16 text with a byte-order mark is scanned in the tree. Without a mark,
+  and in lines that were added and later removed, only UTF-16 text in Latin
+  letters is found. In other encodings, such as Latin-1, a term with an
+  accented letter is missed.
+- Encoded forms of a term (base64, percent-encoding) are not recognised.
+- The messages of annotated tags and git notes are not read.
 
 Native Homepage checks run from `homepage/` with the pinned pnpm version from
 `upstream.lock.json`:
