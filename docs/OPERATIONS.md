@@ -12,6 +12,7 @@ and `homepage_state`.
 
 - [Logs and health](#logs-and-health)
 - [Where the data lives](#where-the-data-lives)
+  - [Downloaded icons](#downloaded-icons)
 - [Backups](#backups)
   - [Backups in the app](#backups-in-the-app)
   - [Backups from the command line](#backups-from-the-command-line)
@@ -82,6 +83,7 @@ healthy when the application is.
 | `/app/config/dashboards/<id>/` | Each other dashboard's nine native files |
 | `/app/state/dashboards/<id>/` | Each other dashboard's layout, discovery state, journal and snapshots |
 | `/app/state/observability/` | Monitoring history, incidents, metrics and logs. Not included in Studio backups, and left as it is by a restore |
+| `/app/state/icon-cache/` | [Downloaded icons](#downloaded-icons). Not included in Studio backups, and left as it is by a restore |
 
 `<id>` is the dashboard's permanent identity, a UUID. Renaming a dashboard or
 changing its address never moves its files.
@@ -90,6 +92,19 @@ Back up the two volumes **together**. The registry, its marker and both trees
 belong to each other: once a deployment has been initialized, a missing or
 damaged registry stops it with an error rather than quietly starting over
 with an empty list.
+
+### Downloaded icons
+
+Studio includes its built-in logos and the `mdi-` and `si-` icon sets, and shows
+them without internet access. For any other icon name, such as an `sh-` one, the
+Studio server (never a viewer's browser) downloads the picture once from
+`https://cdn.jsdelivr.net`, keeps it in `/app/state/icon-cache/` and shows it from
+there. If the server can't reach that address, only those icons stay empty.
+
+Kept icons take at most 64 MiB; after that nothing more is downloaded. Studio
+backups leave the folder out, and you can delete it while Studio is stopped:
+the icons are downloaded again when they are next shown. An icon that couldn't be
+downloaded is in the log once, as `Icon download failed (reason): set/name`.
 
 ## Backups
 
@@ -121,7 +136,8 @@ aren't copied anywhere else, so a backup that only lives there is lost with
 the volume: download the ones you want to keep and store them off the node.
 Studio doesn't delete old backups itself, except the automatic *before-upgrade*
 ones: it keeps the newest three. A backup leaves out logs, everyone's
-current sign-ins, any unused recovery link and the backups folder itself.
+current sign-ins, any unused recovery link, downloaded icons and the backups
+folder itself.
 
 **Restoring** replaces everything in Studio with the backup. Studio restarts
 and, as it starts, saves what's there now as a backup marked *Before restore*,

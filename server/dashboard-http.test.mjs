@@ -20,7 +20,7 @@ const BUILD = 'controlled-platform-test';
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return server.address().port; }
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-multi-http-'));
   const configDir = path.join(root, 'config'), stateDir = path.join(root, 'state'), rendererDir = path.join(root, 'renderer');
   await fs.mkdir(path.join(rendererDir, '.next', 'static', 'chunks'), { recursive: true });
@@ -59,7 +59,7 @@ async function fixture(t) {
     async drainAll() { drains.push('*'); },
     async close() { closes++; },
   };
-  const app = createStudioServer({ configDir, stateDir, rendererDir, rendererPool: pool, allowedHosts: HOST, buildRevision: BUILD, auth: 'off', archiveSweepMs: 0 });
+  const app = createStudioServer({ configDir, stateDir, rendererDir, rendererPool: pool, allowedHosts: HOST, buildRevision: BUILD, auth: 'off', archiveSweepMs: 0, ...options });
   const port = await listen(app.server);
   await addressMainDashboard({ port, host: HOST, origin: ORIGIN });
   drains.length = 0;
@@ -83,6 +83,22 @@ async function fixture(t) {
   const state = async (slug = '') => { const result = await request(`${slug ? '/' + slug : ''}/studio/api/state`); assert.equal(result.status, 200, result.text); return result.json; };
   return { ...app, root, configDir, stateDir, rendererDir, port, pool, acquisitions, drains, request, post, mutate, create, state, setBeforeAcquire(fn) { beforeAcquire = fn; }, get leases() { return leases; }, get releases() { return releases; }, get closes() { return closes; }, get handlerCount() { return app.dashboardHandlerCount; } };
 }
+
+test('with sign-in off an icon Studio has no copy of is downloaded for a viewer of the dashboard, not for another site or host', async t => {
+  const asked = [];
+  const icon = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>';
+  const f = await fixture(t, { iconFetch: async url => { asked.push(String(url).split('/').pop()); return new Response(icon); } });
+  assert.equal((await f.request('/studio-icons/mdi/new.svg', { headers: { 'sec-fetch-site': 'cross-site' } })).status, 404);
+  assert.equal((await f.request('/studio-icons/mdi/new.svg', { headers: { host: 'other.example.test' } })).status, 403);
+  assert.deepEqual(asked, []);
+  const answer = await f.request('/studio-icons/mdi/new.svg', { headers: { 'sec-fetch-site': 'same-origin' } });
+  assert.equal(answer.status, 200);
+  assert.equal(answer.text, icon);
+  assert.match(answer.headers['content-security-policy'], /frame-ancestors 'self', default-src 'none'; style-src 'unsafe-inline'; sandbox$/);
+  assert.deepEqual(asked, ['new.svg']);
+  assert.deepEqual(await fs.readdir(path.join(f.stateDir, 'icon-cache/mdi')), ['new.svg']);
+  assert.deepEqual(f.acquisitions, []);
+});
 
 test('all nine native files duplicate independently with their own revisions and history', async t => {
   const f = await fixture(t);

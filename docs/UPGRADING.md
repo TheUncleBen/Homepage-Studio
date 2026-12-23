@@ -103,6 +103,14 @@ Add both parts together: with `read_only: true` alone, Studio can't write
 to `/tmp`, which large monitoring sorts need. If you set a memory limit, what is
 in `/tmp` counts towards it.
 
+### Icons
+
+The browser no longer loads named icons from `cdn.jsdelivr.net`. Studio includes
+most of them, and its server downloads any other once
+([OPERATIONS.md](OPERATIONS.md#downloaded-icons)). Nothing stored changes. If your
+server may not reach that address, `sh-` icons and logos newer than Studio show no
+picture, also when the viewers' browsers could reach it.
+
 ### Services with self-signed certificates
 
 Since candidate 53ebc3b, Studio checks the certificate of every `https://`

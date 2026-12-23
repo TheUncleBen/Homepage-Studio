@@ -22,7 +22,7 @@ const unknownKindNote = 'give it a scanner in kindsByExtension or list it in out
 const directivePattern = /^(?:\/\/|\/\*+|#)\s*(?:eslint|c8\b|v8\b|istanbul\b|prettier-ignore|biome-|@ts-|@vitest-|@jest-|[@#]__PURE__|webpack[A-Z]|@vite-ignore|turbopack|stylelint-|noqa|type:\s*ignore|pragma:|pylint:|ruff:|mypy:|fmt:|isort:|shellcheck\b|hadolint\b|yamllint\b|syntax=|escape=|check=|-\*-)/;
 
 export const outOfScope = {
-  folders: ['third-party/', 'docs/', 'homepage/docs/'],
+  folders: ['third-party/', 'docs/', 'homepage/docs/', 'homepage/public/studio-icons/mdi/', 'homepage/public/studio-icons/si/'],
   files: ['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'],
   names: ['LICENSE', 'VERSION', '.python-version', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
   extensions: ['.md', '.txt', '.webp', '.png', '.jpg', '.ico', '.woff2', '.ttf', '.pem', '.key'],

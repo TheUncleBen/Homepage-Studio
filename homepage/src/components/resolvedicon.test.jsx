@@ -34,17 +34,12 @@ describe("components/resolvedicon", () => {
     expect(screen.getByTestId("next-image").getAttribute("data-src")).toBe("/icons/x.png");
   });
 
-  it("renders selfh.st icons for sh- prefix with extension", () => {
-    renderWithContexts(<ResolvedIcon icon="sh-test.webp" alt="x" />);
-    expect(screen.getByTestId("next-image").getAttribute("data-src")).toContain("/webp/test.webp");
-  });
-
-  it("renders selfh.st icons as svg or png based on file extension", () => {
-    renderWithContexts(<ResolvedIcon icon="sh-test.svg" alt="x" />);
-    expect(screen.getByTestId("next-image").getAttribute("data-src")).toContain("/svg/test.svg");
-
-    renderWithContexts(<ResolvedIcon icon="sh-test.png" alt="x" />);
-    expect(screen.getAllByTestId("next-image")[1].getAttribute("data-src")).toContain("/png/test.png");
+  it("shows a selfh.st icon's WebP picture from Studio, whatever format the name gives", () => {
+    for (const icon of ["sh-test", "sh-test.svg", "sh-test.png", "sh-test.webp"])
+      renderWithContexts(<ResolvedIcon icon={icon} alt="x" />);
+    expect(screen.getAllByTestId("next-image").map((image) => image.getAttribute("data-src"))).toEqual(
+      Array(4).fill("/studio-icons/sh/test.webp"),
+    );
   });
 
   it("renders mdi icons as a masked div and supports custom hex colors", () => {
@@ -55,7 +50,8 @@ describe("components/resolvedicon", () => {
 
     const div = container.querySelector("div");
     expect(div.style.background).toMatch(/(#ff00ff|rgb\(255, 0, 255\))/);
-    expect(div.getAttribute("style")).toContain("home.svg");
+    expect(div.getAttribute("style")).toContain("/studio-icons/mdi/home.svg");
+    expect(div.getAttribute("style")).not.toContain("https:");
   });
 
   it("renders si icons with a masked div using the configured icon style", () => {
@@ -65,7 +61,8 @@ describe("components/resolvedicon", () => {
     });
 
     const div = container.querySelector("div");
-    expect(div.getAttribute("style")).toContain("github.svg");
+    expect(div.getAttribute("style")).toContain("/studio-icons/si/github.svg");
+    expect(div.getAttribute("style")).not.toContain("https:");
     expect(div.style.background).toContain("linear-gradient");
   });
 
@@ -74,20 +71,12 @@ describe("components/resolvedicon", () => {
     expect(screen.getByTestId("next-image").getAttribute("data-src")).toContain("/studio-icons/webp/foo.webp");
   });
 
-  it("falls back to the dashboard-icons CDN in the asked format when there is no offline copy", () => {
-    renderWithContexts(<ResolvedIcon icon="foo.svg" />);
-    fireEvent.error(screen.getByTestId("next-image"));
-    expect(screen.getByTestId("next-image").getAttribute("data-src")).toContain("/dashboard-icons/svg/foo.svg");
-  });
-
-  it("falls back to dashboard-icons for .webp and .png", () => {
-    renderWithContexts(<ResolvedIcon icon="foo.webp" />);
-    fireEvent.error(screen.getAllByTestId("next-image")[0]);
-    expect(screen.getAllByTestId("next-image")[0].getAttribute("data-src")).toContain("/dashboard-icons/webp/foo.webp");
-
-    renderWithContexts(<ResolvedIcon icon="foo.png" />);
-    fireEvent.error(screen.getAllByTestId("next-image")[1]);
-    expect(screen.getAllByTestId("next-image")[1].getAttribute("data-src")).toContain("/dashboard-icons/png/foo.png");
+  it("asks only Studio for a built-in logo, also when it has none", () => {
+    for (const icon of ["foo.svg", "foo.webp", "foo.png"]) renderWithContexts(<ResolvedIcon icon={icon} />);
+    for (const image of screen.getAllByTestId("next-image")) {
+      fireEvent.error(image);
+      expect(image.getAttribute("data-src")).toBe("/studio-icons/webp/foo.webp");
+    }
   });
 
   it("picks a built-in logo's light or dark version from Studio's mode, not Homepage's theme", () => {

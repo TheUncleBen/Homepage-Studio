@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { dashboardPreview, previewIcon } from './dashboard-preview.mjs';
 
-test('preview icons resolve built-in logos to the offline copies and other sets to their CDN, and nothing else', () => {
-  const cdn = 'https://cdn.jsdelivr.net';
+test('preview icons resolve built-in logos and the other icon sets to Studio itself, and nothing else', () => {
   for (const value of ['sonarr.png', 'sonarr', 'sonarr.svg', 'sonarr.webp']) assert.deepEqual(previewIcon(value), { src: '/studio-icons/webp/sonarr.webp', mask: false }, value);
-  assert.deepEqual(previewIcon('sh-immich.svg'), { src: `${cdn}/gh/selfhst/icons@main/svg/immich.svg`, mask: false });
-  assert.deepEqual(previewIcon('mdi-home-#ff0000'), { src: `${cdn}/npm/@mdi/svg@latest/svg/home.svg`, mask: true });
-  assert.deepEqual(previewIcon('si-github'), { src: `${cdn}/npm/simple-icons@latest/icons/github.svg`, mask: true });
+  for (const value of ['sh-immich', 'sh-immich.svg', 'sh-immich.png', 'sh-immich.webp']) assert.deepEqual(previewIcon(value), { src: '/studio-icons/sh/immich.webp', mask: false }, value);
+  assert.deepEqual(previewIcon('mdi-home-#ff0000'), { src: '/studio-icons/mdi/home.svg', mask: true });
+  assert.deepEqual(previewIcon('si-github'), { src: '/studio-icons/si/github.svg', mask: true });
   for (const value of ['https://example.test/x.png', 'http://example.test/x.png', '/icons/x.png', '', '  ', null, 3, {}]) assert.equal(previewIcon(value), null, String(value));
   for (const value of ['a")b.png', '../x.png', 'a b.png', 'mdi-a"b', 'sh-a/b.png', 'x'.repeat(120) + '.png']) assert.equal(previewIcon(value), null, value);
 });

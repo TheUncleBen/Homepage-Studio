@@ -179,8 +179,10 @@ piece can be swapped, and the guide links to the alternatives.
 - **Search and starter templates.** Search every page of a dashboard and the
   web with your own engine. A new dashboard can start from a template of
   common apps at placeholder `home.arpa` addresses, plus a clock and weather.
-- **Offline logos.** Small copies of the Dashboard Icons logos ship with
-  Studio, so logos show without internet access.
+- **Icons from Studio itself.** The Dashboard Icons logos, Material Design Icons
+  and Simple Icons ship with Studio and show without internet access. The server
+  downloads any other named icon once and keeps it, so a viewer's browser asks
+  only Studio.
 
 ### Status
 

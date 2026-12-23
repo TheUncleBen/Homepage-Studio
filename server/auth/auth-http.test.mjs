@@ -797,7 +797,7 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   const dashboardsPage = await request('/studio/dashboards', { cookie: member.cookie });
   assert.match(dashboardsPage.text, /<link rel="stylesheet" href="\/studio\/theme.css" id="studio-theme">/);
   const pagePolicy = String(dashboardsPage.headers['content-security-policy']);
-  assert.match(pagePolicy, /img-src 'self' data: https:\/\/cdn\.jsdelivr\.net;/);
+  assert.match(pagePolicy, /img-src 'self' data:;/);
   assert.doesNotMatch(pagePolicy, /frame-src/);
   assert.match(pagePolicy, /frame-ancestors 'none'/);
   assert.deepEqual((await request('/home/studio/api/appearance', { cookie: member.cookie })).json.platform, { mode: 'light', accent: '#91b09e', base: 'graphite', background: null });
@@ -806,6 +806,26 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.equal(refused.status, 403);
   const accent = await post('/home/studio/api/appearance', { revision: appearance.revision, config: { studioTheme: { accent: '#81a8c8' } } }, { cookie: member.cookie });
   assert.equal(accent.status, 200, accent.text);
+});
+
+test('only someone signed in makes Studio download an icon; a signed-out caller gets what is already there', async t => {
+  const asked = [];
+  const picture = Buffer.alloc(40); picture.write('RIFF', 0); picture.write('WEBP', 8);
+  const context = await setup(t, { iconFetch: async url => { asked.push(String(url).split('/').pop()); return new Response(picture); } });
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const member = await inviteMember(context, admin.cookie);
+  const status = async (name, cookie, headers) => (await request(`/studio-icons/sh/${name}.webp`, { cookie, headers })).status;
+  assert.equal(await status('app'), 404);
+  assert.equal(await status('app', 'studio_session=made-up'), 404);
+  assert.equal(await status('app', member.cookie, { 'sec-fetch-site': 'cross-site' }), 404);
+  assert.deepEqual(asked, []);
+  assert.equal(await status('app', member.cookie), 200);
+  assert.equal(await status('app'), 200);
+  assert.deepEqual(asked, ['app.webp']);
+  await post('/studio/auth/sign-out', {}, { cookie: member.cookie });
+  assert.equal(await status('later', member.cookie), 404);
+  assert.deepEqual(asked, ['app.webp']);
 });
 
 test('an appearance change keeps studioTheme keys Studio does not know, untouched', async t => {

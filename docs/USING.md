@@ -39,7 +39,7 @@ row each, all the same size. A row shows a preview of the dashboard, its
 name and address, when it last changed and, for administrators, who can open
 it. The preview is a drawing of the dashboard's saved layout in its own
 colours, with each tile's name and icon; it shows no live data and doesn't
-start the dashboard. Icons Homepage loads from its icon CDN appear there too;
+start the dashboard. Icons from the [icon sets](#icons) appear there too;
 icons given as a full address or a file of the dashboard show as the name
 only. **Open** is on every row, and **Edit** and **Settings** when you may
 arrange it. The row's **⋯** menu has **Make my default** and, for
@@ -179,9 +179,6 @@ documentation. The [widget reference](widgets/README.md) has the same for
 every widget, in one place. The panel appears in the
 first free spot on the board, and the save makes a snapshot you can go back to.
 
-Studio's own copies of the [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)
-logos ship with it, so built-in logos show without internet access.
-
 Every widget is its own entry. Adding the same integration twice makes two
 independent widgets (*pfSense*, *pfSense 2*), and **Duplicate** makes an
 independent copy; there is no group or service to choose, and a widget's
@@ -190,6 +187,28 @@ name, link and status check are edited with it.
 Information widgets are titled by their native name, numbered when you have
 more than one of a kind in configuration order: *Date & Time*, *Date & Time 2*.
 Adding a widget further down the list never renames the ones above it.
+
+### Icons
+
+An icon can be one of these names. The pictures always come
+from Studio, never from an outside address:
+
+| Name | Icon set | Included with Studio |
+| --- | --- | --- |
+| `sonarr`, `sonarr.png` | Built-in logos, from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) | Yes |
+| `mdi-home`, `mdi-home-#ff8800` | [Material Design Icons](https://pictogrammers.com/library/mdi/), in the theme's colour or your own | Yes |
+| `si-github`, `si-github-#ff8800` | [Simple Icons](https://simpleicons.org/), in the theme's colour or your own | Yes |
+| `sh-immich`, `sh-immich-light` | [selfh.st icons](https://selfh.st/icons), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Always the WebP picture, also when the name ends in `.svg` or `.png` | No |
+
+Included icons show without internet access. Any other icon with such a name is
+downloaded once by the Studio server, kept and shown from there, so an icon
+added to a set later shows without a Studio update. With sign-in on, only
+someone who is signed in starts a download. An icon that doesn't exist, or that
+can't be downloaded, has no picture; Studio asks again after an hour, or after a
+minute when the source couldn't be reached.
+
+An icon given as a full `https://` address is still loaded by each viewer's
+browser from that address.
 
 ### Headings, notes, pictures and spacers
 

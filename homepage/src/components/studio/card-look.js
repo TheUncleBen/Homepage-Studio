@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { appearanceTokens, contrastRatio } from "./appearance.mjs";
-import { builtInIcon, builtInIconUrl } from "./icon-source.mjs";
+import { builtInIcon, builtInIconUrl, setIcon } from "./icon-source.mjs";
 import { exactColour, fitColour, inheritedBehaviour, inheritedLook, readBehaviour, readLook } from "./look.mjs";
 import useSystemTheme from "./use-system-theme";
 
@@ -67,13 +67,8 @@ export function resolvedBehaviour(settings, panel) {
 export function iconImageUrl(icon) {
   if (typeof icon !== "string" || !icon) return null;
   if (/^https?:\/\//i.test(icon) || icon.startsWith("/")) return icon;
-  const prefix = icon.split("-")[0];
-  if (prefix === "mdi" || prefix === "si") return null;
-  const extension = icon.endsWith(".svg") ? "svg" : icon.endsWith(".webp") ? "webp" : "png";
-  if (prefix === "sh") {
-    const name = icon.replace("sh-", "").replace(/\.(svg|png|webp)$/, "");
-    return `https://cdn.jsdelivr.net/gh/selfhst/icons@main/${extension}/${name}.${extension}`;
-  }
+  const fromSet = setIcon(icon);
+  if (fromSet) return fromSet.set === "sh" ? fromSet.url : null;
   const builtIn = builtInIcon(icon);
   return builtIn ? builtInIconUrl(builtIn.name) : null;
 }

@@ -100,7 +100,8 @@ docstrings, Python strings that stand alone as a statement, shell text in
 workflows, and scripts without an extension (read by their `#!` line). What it
 leaves out is listed in `outOfScope` in the script and pinned by a test:
 documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses,
-`third-party/`, lock files, images, fonts, keys and certificates, and the
+`third-party/`, the included icon sets (`homepage/public/studio-icons/mdi/` and
+`si/`), lock files, images, fonts, keys and certificates, and the
 Portainer templates and example environment file, whose comments are
 instructions for the user. A tracked file of any other kind fails the check
 until it gets a scanner or an entry there. Not seen: comments inside a script or

@@ -1,0 +1,22 @@
+{
+  "sets": {
+    "mdi": {
+      "source": "https://registry.npmjs.org/@mdi/svg/-/svg-7.4.47.tgz",
+      "version": "7.4.47",
+      "licence": "Apache-2.0",
+      "integrity": "sha512-WQ2gDll12T9WD34fdRFgQVgO8bag3gavrAgJ0frN4phlwdJARpE6gO1YvLEMJR0KKgoc+/Ea/A0Pp11I00xBvw==",
+      "files": 7447,
+      "bytes": 3347965,
+      "sha256": "feb816761dc2f8637e99141f5078ef1f6d9f19902baff38f9d1f62a90cbefb65"
+    },
+    "si": {
+      "source": "https://registry.npmjs.org/simple-icons/-/simple-icons-16.41.0.tgz",
+      "version": "16.41.0",
+      "licence": "CC0-1.0",
+      "integrity": "sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ==",
+      "files": 3478,
+      "bytes": 5003221,
+      "sha256": "ea7a7b72d5682e6940215b76e80c2c1639c6f706d32d789dff1c516d14dd24c3"
+    }
+  }
+}

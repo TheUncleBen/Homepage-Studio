@@ -35,6 +35,7 @@ the change that removes it.
 | --- | --- |
 | Access control | `server/auth/access.mjs` levels, every `/studio/` and `/studio/auth/` endpoint, sign-in off behaviour |
 | Dashboard data | Registry, nine native files, board and layouts, revisions, journal, snapshots, history, import and export, backups |
+| Icons | `/studio-icons/` for every set: included copies and their manifest, the server's download of a missing icon (name, source, size and content checks, limits, who may start one), kept copies in the state volume, response headers |
 | Native workers | Worker start, idle, drain, crash recovery, per-dashboard request context and cookies, readiness endpoints |
 | Observability | Checks, monitors, maintenance, metrics, log intake (HTTPS and syslog), redaction, query worker, notifications, storage and retention |
 | Upgrades | Data versioning, automatic migrations, pre-upgrade backup, in-place update from the previous candidate |

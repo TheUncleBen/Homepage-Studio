@@ -1,7 +1,6 @@
 import { LIGHT_VARIANTS } from "./icon-variants.mjs";
 
 export const BUILT_IN_ICON_BASE = "/studio-icons/webp";
-export const BUILT_IN_ICON_CDN = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons";
 
 const OTHER = /^(?:mdi-|si-|sh-|https?:|\/)/;
 const BUILT_IN = /^([^/?#]{1,100}?)(?:\.(png|svg|webp))?$/;
@@ -17,27 +16,26 @@ export function builtInIconUrl(name, { dark = false } = {}) {
   return `${BUILT_IN_ICON_BASE}/${encodeURIComponent(chosen)}.webp`;
 }
 
-export function builtInIconCdnUrl(name, { format = "webp" } = {}) {
-  return `${BUILT_IN_ICON_CDN}/${format}/${encodeURIComponent(name)}.${format}`;
-}
-
 export const builtInIconValue = (name) => `${name}.webp`;
 
-const ICON_SETS = {
-  mdi: "https://cdn.jsdelivr.net/npm/@mdi/svg@latest/svg/",
-  si: "https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/",
-};
+const ICON_SETS = { mdi: "svg", si: "svg", sh: "webp" };
+export function setIcon(icon) {
+  const set = icon.split("-")[0];
+  if (!Object.hasOwn(ICON_SETS, set)) return null;
+  const colour = set === "sh" ? null : /#[a-f0-9]{6}$/i.exec(icon)?.[0];
+  const name = icon
+    .replace(`${set}-`, "")
+    .replace(colour ? `-${colour}` : "", "")
+    .replace(set === "sh" ? /\.(?:svg|png|webp)$/ : /\.svg$/, "");
+  return { set, colour, url: `/studio-icons/${set}/${encodeURIComponent(name)}.${ICON_SETS[set]}` };
+}
+
 export function iconHref(icon, scope = (path) => path) {
   if (typeof icon !== "string" || !icon) return null;
   if (/^https?:/.test(icon)) return icon;
   if (icon.startsWith("/")) return scope(icon);
-  const prefix = icon.split("-")[0];
-  if (prefix === "sh") {
-    const format = /\.(svg|webp)$/.exec(icon)?.[1] || "png";
-    return `https://cdn.jsdelivr.net/gh/selfhst/icons@main/${format}/${encodeURIComponent(icon.slice(3).replace(/\.(svg|png|webp)$/, ""))}.${format}`;
-  }
-  if (ICON_SETS[prefix])
-    return `${ICON_SETS[prefix]}${encodeURIComponent(icon.slice(prefix.length + 1).replace(/\.svg$/, ""))}.svg`;
+  const fromSet = setIcon(icon);
+  if (fromSet) return fromSet.url;
   const builtIn = builtInIcon(icon);
   return builtIn ? builtInIconUrl(builtIn.name) : null;
 }

@@ -744,6 +744,13 @@ on with sign-in. Two optional extras need the stack file:
 History and logs live in the state volume under `observability/` and are
 not part of Studio backups.
 
+## Internet access for icons
+
+Studio includes its logos and most icons. For an icon it has no copy of, the
+server, not the viewers, contacts `https://cdn.jsdelivr.net` once and keeps the
+picture in the state volume. Without internet access the included icons still
+show ([OPERATIONS.md](OPERATIONS.md#downloaded-icons)).
+
 ## Environment reference
 
 Everything the stack passes to Studio. `portainer.env.example` lists the same

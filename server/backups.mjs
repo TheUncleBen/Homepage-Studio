@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { DATA_VERSION, backupDataVersion } from './upgrade.mjs';
+import { ICON_CACHE_DIR } from './icon-files.mjs';
 
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 export const BACKUP_DIR = 'studio-backups';
@@ -82,7 +83,7 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
   async function readFiles(last) {
     const files = new Map();
     let total = 0;
-    for (const [volume, root, skipped] of [['config', configRoot, SKIPPED_CONFIG], ['state', stateRoot, SKIPPED_STATE]]) {
+    for (const [volume, root, skipped] of [['config', configRoot, SKIPPED_CONFIG], ['state', stateRoot, new Set([...SKIPPED_STATE, ICON_CACHE_DIR])]]) {
       for (const path of await walk(root, skipped)) {
         const full = join(root, path);
         let file = last.get(`${volume}/${path}`);
@@ -152,6 +153,7 @@ export async function parseBackup(bytes) {
   if (value?.format !== BACKUP_FORMAT) throw new BackupError('This file is not a Studio backup.');
   if (value.version !== 1) throw new BackupError('This backup was made by a newer version of Studio.', 'BACKUP_VERSION');
   if (!Array.isArray(value.files) || value.files.length > MAX_BACKUP_FILES) throw new BackupError('This backup is damaged.');
+  value.files = value.files.filter(file => file?.volume !== 'state' || !String(file.path).startsWith(ICON_CACHE_DIR + '/'));
   const seen = new Set();
   for (const file of value.files) {
     const key = `${file?.volume}/${file?.path}`;
@@ -191,7 +193,7 @@ async function replaceVolumes({ configRoot, stateRoot }, name, backup) {
   const note = join(directory, REPLACING);
   await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name }), { mode: 0o600 });
   await fs.rename(`${note}.${process.pid}.tmp`, note);
-  await clear(configRoot, SKIPPED_CONFIG); await clear(stateRoot, new Set([BACKUP_DIR, 'observability']));
+  await clear(configRoot, SKIPPED_CONFIG); await clear(stateRoot, new Set([BACKUP_DIR, 'observability', ICON_CACHE_DIR]));
   await writeFiles({ config: configRoot, state: stateRoot }, backup.files);
   await fs.rm(note, { force: true });
 }

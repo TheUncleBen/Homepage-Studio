@@ -16,7 +16,8 @@ build is identified by its source commit and image digest
   container's own file system read-only and add an in-memory `/tmp` of up to
   256 MB. Replace your `portainer-swarm.yml` or `portainer-compose.yml` with the
   new bundle's, and set again anything you changed in it. A new image on the old
-  template still runs, but without the read-only file system.
+  template still runs, but without the read-only file system. Or add the lines to
+  your own file ([docs/UPGRADING.md](docs/UPGRADING.md#the-read-only-file-system)).
 - **Reload open Studio pages after the update.** A save from a page opened
   before it can be refused with *This page is out of date. Reload it and try
   again.* A script of your own that posts such changes (sign-in settings, people,
@@ -61,6 +62,22 @@ build is identified by its source commit and image digest
 - <kbd>Enter</kbd> saves in Storage, Syslog and the dialogs in Operations and
   Monitoring and logs.
 - With sign-in on, `robots.txt` no longer names any dashboard's address.
+- Administrators set the default dashboard for other people and groups on the
+  Dashboards page (**⋯**, **Set as default for others**). The person and group
+  dialogs show it, and can remove one that is archived or no longer visible.
+- Saving the administrator groups changes the role of people already signed in at
+  once; before, it took until their next sign-in or provider check.
+- Expired devices disappear from **Devices** and from the device count within the
+  hour, also when their browser never returns.
+- **Activity** lists a device signed out by **Devices at once** or by the
+  5,000-device limit, with the reason `device-limit`.
+- Buttons, row details and group titles on Studio pages wrap on phones instead of
+  being cut off.
+- A notice about someone else's change stays when another setting with the same
+  name is left out.
+- <kbd>Enter</kbd> in Profile or the site's name with nothing changed no longer
+  says it was saved.
+- A person's dialog no longer shows an empty **Sign-in** heading.
 
 **Editor and dashboards**
 
@@ -70,19 +87,44 @@ build is identified by its source commit and image digest
   without a word ([docs/USING.md](docs/USING.md#saving-undo-and-redo)).
 - **Edit**, **Size** and **Stack** pressed while something is being saved open
   once the save is in; they used to do nothing.
+- **Icons come from Studio itself.** The Material Design (`mdi-`) and Simple Icons
+  (`si-`) sets now ship with Studio, beside the built-in logos. Any other icon
+  name, such as a selfh.st one (`sh-`) or a logo newer than Studio, is downloaded
+  once by the Studio server, kept and shown from there. Before, each viewer's
+  browser fetched these from an outside address. `sh-` names ending in `.svg` or
+  `.png` show the WebP picture ([docs/USING.md](docs/USING.md#icons)).
+- A new page over the 20-page limit, and the widgets on it, stay in your tab until
+  a page is deleted; everything else is saved.
+- **Size**, **Create stack** and **Edit stack** no longer undo what someone else
+  just saved without saying so. There is no message when both people made the same
+  change to a stack.
+- **Look**, **Size**, **Duplicate** and **Delete** for several widgets, pressed
+  while the docked dialog saves, happen once it is saved.
 - **An Investigate button on each card**, next to its status dot, for people with
   Monitoring or Logs on the dashboard.
 - **Names are shown in full.** The names of values, bars and legends wrap instead
   of ending in an ellipsis, and the card grows if it must. A dialog's title shows
   the whole name.
 - A value marked by a Homepage `highlight` rule on a **Solid** card sits on a
-  plain plate with a strip in the level's colour, so it can be read.
+  plain plate with a strip in the level's colour, so it can be read. So does a
+  value past one of its own **Rules**.
+- A **Solid** card in your own colour stays readable while it shows an alert.
+- **Glass** cards no longer show when the page background is **None**.
+- The name under a gauge and in a donut is shown in full; a donut with its legend
+  off shows a long name under it. A pie's or donut's total stands beside it, not
+  over it.
+- A gauge past a warning or problem level keeps its coloured arc.
+- A card with only a name and the logo set above is drawn at normal size.
+- *Last value* on a card uses the dashboard's language and your clock.
+- Taking a widget's choice of values out shows its usual set in the preview at
+  once.
 - Status text is darker in light mode. Page dots, Play/Pause and other small
   controls have a larger touch area.
 - An address a widget can't work without is marked *(required)*, and saving waits
   for it. Hoarder, Jellyseerr, Overseerr and Pi.Alert now have an address field.
 - Changing a widget's `type` in its YAML is refused; before, the save went
-  through and changed nothing.
+  through and changed nothing. A widget update sent by hand can no longer change
+  the type either.
 - `true`, `false` and numbers typed in a new name and value row are saved as on,
   off and numbers.
 - **Export dashboard** is under **Snapshots & restore**, beside the import.
@@ -91,8 +133,10 @@ build is identified by its source commit and image digest
 - **None** turns off the administrator's page background for one dashboard.
 - More dialogs ask before they drop unsaved choices, and removing your own saved
   image or connection asks first. More dialogs save with <kbd>Enter</kbd>.
+- **Change** on another saved connection asks before it drops what you typed.
 - A page icon is a built-in or uploaded image, or a name from an icon set. A new
-  outside address is refused; one already stored stays.
+  outside address is refused; one already stored stays, and **No icon** on such a
+  page no longer shows an error.
 - Pages whose names give the same address are each linked by their own id, so a
   link keeps opening the same page after you reorder them.
 - <kbd>Space</kbd> scrolls the live dashboard; it no longer opens search.
@@ -101,7 +145,10 @@ build is identified by its source commit and image digest
 - A dashboard whose saved look is empty opens with the default look. A snapshot
   with an unknown action no longer stops the snapshot list from opening.
 - An unknown address below a dashboard, and a dashboard that is busy or can't be
-  reached, show a Studio page instead of a bare error.
+  reached, show a Studio page instead of a bare error. So does a dashboard whose
+  configuration folder is missing.
+- A dashboard no longer fails to start when its renderer briefly answers with
+  something other than its health report.
 - When a connection test can't finish, it says so.
 - A service's cookie is no longer sent after its own end, however often the
   widget refreshes.
@@ -116,6 +163,13 @@ build is identified by its source commit and image digest
   started on a full disk.
 - **A damaged history database** is set aside whole and history starts fresh.
   Overview says where the old one is.
+- **A damaged current log or sign-in log file** is set aside and a new one starts,
+  instead of losing every event until the next day or month.
+- Opening a **Similar together** group shows its events also when they began
+  before the chosen time.
+- The stored *Write every* setting is now applied.
+- Each Operations section has its own browser tab title, and the storage status
+  shows its reason once.
 - A monitor that comes back during maintenance is announced when the window ends.
 - Notices give their time with the time zone.
 - **Not kept** in Overview also counts lines beyond the 1,000 held while Studio
@@ -130,6 +184,10 @@ build is identified by its source commit and image digest
 **Running Studio**
 
 - **Read-only container.** Studio writes only to its two volumes and to `/tmp`.
+- **Icon downloads.** The Studio server, not the viewers, may contact
+  `cdn.jsdelivr.net` for an icon it has no copy of. Kept icons live in
+  `icon-cache/` in the state volume, up to 64 MiB, and are not in backups
+  ([docs/OPERATIONS.md](docs/OPERATIONS.md#downloaded-icons)).
 - The `renderer`, `writer` and `configuration` health checks no longer fail with
   sign-in on; the standard check runs in their place.
 - Every workflow run checks the GitHub actions it uses against GitHub's security

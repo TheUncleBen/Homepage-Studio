@@ -136,6 +136,10 @@ Inside, everything runs as UID/GID 1000, the application files are owned by
 root and read-only, and only `/app/config`, `/app/state` and the in-memory
 `/tmp` are writable.
 
+The server, not the viewers, contacts `https://cdn.jsdelivr.net` for an icon it
+has no copy of; the included icons show without internet access
+([OPERATIONS.md](OPERATIONS.md#downloaded-icons)).
+
 ## 6. Proxy, first sign-in and integrations
 
 - **Proxy.** Point the proxy at `http://homepage_studio:3000`: the Compose file

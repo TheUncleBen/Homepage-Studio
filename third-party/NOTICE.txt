@@ -77,3 +77,30 @@ License 2.0; see dashboard-icons-LICENSE. The logos themselves
 at the same commit, reduced to at most 128 px by
 scripts/icons/build-icon-files.py; they are the marks of their respective
 owners.
+
+Material Design Icons:
+homepage/public/studio-icons/mdi/ holds the unchanged SVG files of the npm
+package @mdi/svg 7.4.47 by Pictogrammers
+(https://github.com/Templarian/MaterialDesign-SVG), licensed under the Apache
+License 2.0 as described in its own notice; see mdi-LICENSE and
+Apache-2.0-LICENSE.
+
+Simple Icons:
+homepage/public/studio-icons/si/ holds the unchanged SVG files of the npm
+package simple-icons 16.41.0 (https://github.com/simple-icons/simple-icons),
+released under CC0 1.0 Universal; see simple-icons-LICENSE.md. CC0 covers the
+project, not necessarily each icon: the icons are the marks of their respective
+owners. See simple-icons-DISCLAIMER.md.
+
+selfh.st icons:
+Icons named sh-... are the WebP files of selfh.st/icons by selfh.st
+(https://selfh.st/icons, source https://github.com/selfhst/icons), licensed
+under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/); see CC-BY-4.0-LICENSE. Studio
+does not include them: its server downloads one when a dashboard uses it, keeps
+it and shows it unchanged. The logos are the marks of their respective owners.
+
+scripts/icons/build-icon-sets.mjs makes the included icon folders from the
+pinned packages; homepage/public/studio-icons/sets.json lists their versions,
+sizes and hashes. An icon with no included copy is downloaded by the Studio
+server from the same projects and keeps their licences.

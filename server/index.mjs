@@ -18,6 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { serveSharedAsset, acceptedEncodings, etagMatches } from './static-assets.mjs';
+import { createIconFiles } from './icon-files.mjs';
 import { checkApplicationReadiness } from './application-health.mjs';
 import { renderRobotsPolicy } from './indexing-policy.mjs';
 import { readAuthConfig } from './auth/config.mjs';
@@ -880,6 +881,11 @@ export function createStudioServer(options = {}) {
   const trusted = createTrustedCertificates({ stateRoot, onChange: async () => { await rendererPool?.drainAll?.(); await observability?.refreshCertificates(); } });
   const trustReady = trusted.prepare().then(() => (rendererPool?.workerCount ? rendererPool.drainAll?.() : undefined), (error) => console.error('Trusted certificates could not be prepared:', error.code || error.message));
   rendererPool ||= createRendererPool({ configRoot, stateRoot, appRoot: rendererDir, allowedHosts: options.allowedHosts, buildRevision: options.buildRevision, workerEnv: () => ({ STUDIO_INTERNAL_TOKEN: internalToken, ...(existsSync(trusted.bundlePath) ? { NODE_EXTRA_CA_CERTS: trusted.bundlePath } : {}) }), onOutput: options.observability === false ? null : (id, stream, line) => observability?.workerOutput(id, stream, line) });
+  const iconFiles = createIconFiles({ rendererDir, stateRoot, fetch: options.iconFetch, limits: options.iconLimits });
+  const fromThisSite = req => !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+  const serveShared = (req, res, mayDownload) => (req.url.startsWith('/studio-icons/')
+    ? iconFiles.serve(req, res, { mayDownload: mayDownload && fromThisSite(req) })
+    : serveSharedAsset(req, res, rendererDir));
   const deploymentName = readDeploymentName(options.deploymentName ?? process.env.STUDIO_DEPLOYMENT_NAME);
   const authConfig = readAuthConfig(options);
   let registryForAuth;
@@ -1268,7 +1274,7 @@ export function createStudioServer(options = {}) {
           const pathname = path;
           if (sharedPublic(pathname) && ['GET', 'HEAD'].includes(req.method)) {
             const route = resolveDashboardRoute(manifest, req.url);
-            if (route.shared) { req.url = route.path; return await serveSharedAsset(req, res, rendererDir); }
+            if (route.shared) { req.url = route.path; return await serveShared(req, res, false); }
           }
           return toSignIn(req, res, auth.setupRequired() ? 'SETUP_REQUIRED' : 'AUTH_REQUIRED');
         }
@@ -1443,7 +1449,7 @@ export function createStudioServer(options = {}) {
       }
       if (route.redirect) { res.writeHead(307, { location: route.redirect, 'cache-control': 'no-store' }); return res.end(); }
       req.url = route.path;
-      if (route.shared) return await serveSharedAsset(req, res, rendererDir);
+      if (route.shared) return await serveShared(req, res, true);
       const local = route.path.split('?')[0];
       const level = auth ? current.level(route.dashboard.id) : 'admin';
       if (level === 'none') throw new DashboardError('That dashboard is unavailable. Its address may have changed or it may be archived.', 'DASHBOARD_NOT_FOUND', 404);

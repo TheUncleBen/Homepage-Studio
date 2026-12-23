@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import StudioDialog from "./dialog";
 import { EditorDraftContext } from "./draft-guard";
 import { describeIcon, IconChooser, IconField, searchIcons } from "./icon-chooser";
-import { builtInIcon, builtInIconCdnUrl, builtInIconUrl, builtInIconValue, iconHref } from "./icon-source.mjs";
+import { builtInIcon, builtInIconUrl, builtInIconValue, iconHref } from "./icon-source.mjs";
 
 vi.mock("components/resolvedicon", () => ({ default: ({ icon }) => <i data-icon={icon} /> }));
 
@@ -49,9 +49,17 @@ describe("icon values", () => {
     expect(builtInIconUrl("sonarr")).toBe("/studio-icons/webp/sonarr.webp");
     expect(iconHref("sonarr.png")).toBe("/studio-icons/webp/sonarr.webp");
     expect(iconHref("sonarr.svg")).toBe("/studio-icons/webp/sonarr.webp");
-    expect(builtInIconCdnUrl("newapp", { format: "svg" })).toBe(
-      "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/newapp.svg",
-    );
+  });
+
+  it("gives every icon set an address of Studio itself", () => {
+    expect(iconHref("mdi-home")).toBe("/studio-icons/mdi/home.svg");
+    expect(iconHref("mdi-home.svg")).toBe("/studio-icons/mdi/home.svg");
+    expect(iconHref("mdi-home-#Ff0000")).toBe("/studio-icons/mdi/home.svg");
+    expect(iconHref("si-github")).toBe("/studio-icons/si/github.svg");
+    for (const value of ["sh-immich", "sh-immich.svg", "sh-immich.png", "sh-immich.webp"])
+      expect(iconHref(value)).toBe("/studio-icons/sh/immich.webp");
+    expect(iconHref("sh-immich-light.svg")).toBe("/studio-icons/sh/immich-light.webp");
+    expect(iconHref("https://example.org/a.png")).toBe("https://example.org/a.png");
   });
 
   it("ranks exact and leading matches first and searches aliases", () => {

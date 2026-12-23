@@ -430,6 +430,33 @@ test('runtime and Dockerfile pins agree with the reviewed source lock', async ()
   assert.ok(!native.includes('apply-homepage-overlay'));
 });
 
+test('downloaded icons are kept on the state volume, the only place both templates leave writable for them', async () => {
+  const { ICON_CACHE_DIR } = await import('../server/icon-files.mjs');
+  const dockerfile = await fs.readFile(path.join(root, 'Dockerfile'), 'utf8');
+  const stateRoot = /\bSTUDIO_STATE_DIR=(\S+)/.exec(dockerfile)[1];
+  assert.equal(path.posix.relative(stateRoot, path.posix.join(stateRoot, ICON_CACHE_DIR)), 'icon-cache');
+  for (const file of ['portainer-compose.yml', 'portainer-swarm.yml']) {
+    const { studio } = parse(await fs.readFile(path.join(root, file), 'utf8')).services;
+    assert.equal(studio.read_only, true, file);
+    assert.equal(studio.environment.STUDIO_STATE_DIR, undefined, file);
+    assert.ok(studio.volumes.some(volume => typeof volume === 'string' && volume.endsWith(`:${stateRoot}`)), file);
+  }
+});
+
+test('the image and the source archive carry the icon sets with their licences and credits', async () => {
+  const dockerfile = await fs.readFile(path.join(root, 'Dockerfile'), 'utf8');
+  assert.match(dockerfile, /^COPY third-party \.\/third-party$/m);
+  assert.match(dockerfile, /^COPY --from=native-builder \/build\/homepage\/public\/ \.\/homepage\/public\/$/m);
+  const notice = await fs.readFile(path.join(root, 'third-party/NOTICE.txt'), 'utf8');
+  const { sets } = JSON.parse(await fs.readFile(path.join(root, 'homepage/public/studio-icons/sets.json'), 'utf8'));
+  assert.ok(notice.includes(`@mdi/svg ${sets.mdi.version} `) && notice.includes(`simple-icons ${sets.si.version} `));
+  for (const text of ['selfh.st/icons by selfh.st', 'https://github.com/selfhst/icons', 'https://creativecommons.org/licenses/by/4.0/', 'unchanged']) assert.ok(notice.includes(text), text);
+  for (const file of ['mdi-LICENSE', 'Apache-2.0-LICENSE', 'simple-icons-LICENSE.md', 'simple-icons-DISCLAIMER.md', 'CC-BY-4.0-LICENSE']) {
+    assert.ok(notice.includes(file), file);
+    assert.ok((await fs.stat(path.join(root, 'third-party', file))).size > 500, file);
+  }
+});
+
 test('the declared minimum Node version has everything the monitoring database uses', async () => {
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   assert.equal(manifest.engines.node, '>=22.16');

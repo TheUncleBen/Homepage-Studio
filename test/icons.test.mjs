@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIGHT_VARIANTS } from '../homepage/src/components/studio/icon-variants.mjs';
+import { describeFolder, downloadSelfhst } from '../scripts/icons/build-icon-sets.mjs';
+import { ICON_SETS, isSafeSvg, isWebp, validIconName } from '../server/icon-files.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = path.join(root, 'homepage/public/studio-icons');
@@ -31,4 +34,56 @@ test('the logo index comes from the Dashboard Icons commit the generator pins', 
   const generator = await readFile(path.join(root, 'scripts/icons/build-icon-index.py'), 'utf8');
   assert.match(index.commit, /^[a-f0-9]{40}$/);
   assert.equal(generator.match(/^ICONS_COMMIT = "([^"]+)"$/m)[1], index.commit);
+});
+
+test('every included icon set is whole, as its manifest lists it, and holds plain icons only', async () => {
+  const { sets } = JSON.parse(await readFile(path.join(folder, 'sets.json'), 'utf8'));
+  const folders = (await readdir(folder, { withFileTypes: true })).filter(entry => entry.isDirectory() && entry.name !== 'webp').map(entry => entry.name);
+  assert.deepEqual(Object.keys(sets).sort(), folders.sort());
+  for (const set of ['mdi', 'si']) assert.ok(sets[set]?.files > 3000, set);
+  for (const [set, { files, bytes, sha256 }] of Object.entries(sets)) {
+    assert.deepEqual(await describeFolder(path.join(folder, set)), { files, bytes, sha256 }, set);
+    const { extension, limit } = ICON_SETS[set];
+    const bad = [];
+    for (const file of await readdir(path.join(folder, set))) {
+      const content = await readFile(path.join(folder, set, file));
+      if (path.extname(file) !== `.${extension}` || !validIconName(path.basename(file, `.${extension}`)) || content.length > limit || !(extension === 'svg' ? isSafeSvg : isWebp)(content)) bad.push(file);
+    }
+    assert.deepEqual(bad, [], set);
+  }
+});
+
+test('the selfh.st set takes the WebP files with their light and dark versions, and stops at once when the source limits downloads', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'studio-selfhst-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = path.join(root, 'sh'), cache = path.join(root, 'cache');
+  await mkdir(target);
+  const index = [{ Reference: 'one', WebP: 'Yes', Light: 'Yes', Dark: 'Yes' }, { Reference: 'two', WebP: 'Yes', Light: 'No', Dark: 'No' }, { Reference: 'three', WebP: 'No' }, { Reference: '../four', WebP: 'Yes' }, { Reference: 'five', WebP: 'Yes' }];
+  let limited = true;
+  const asked = [];
+  const answer = async url => {
+    const name = url.split('/').pop();
+    asked.push(name);
+    if (name === 'index.json') return Response.json(index);
+    if (name === 'two.webp') return limited ? new Response('', { status: 429, headers: { 'retry-after': '90' } }) : new Response('RIFF0000WEBPtwo');
+    return new Response(name === 'five.webp' ? '<html>' : 'RIFF0000WEBPxx');
+  };
+  const run = () => downloadSelfhst({ cache, target, fetch: answer, pause: async () => {} });
+  await assert.rejects(run(), /limits downloads \(429\)\. Run this again after 90 seconds/);
+  assert.equal(asked.filter(name => name === 'two.webp').length, 1);
+  limited = false;
+  assert.deepEqual(await run(), ['five']);
+  assert.deepEqual((await readdir(target)).sort(), ['one-dark.webp', 'one-light.webp', 'one.webp', 'two.webp']);
+  assert.equal(asked.filter(name => name === 'one.webp').length, 1, 'a finished file is not asked for again');
+});
+
+test('only the module that downloads icons names their outside source', async () => {
+  const found = [];
+  for (const start of ['homepage/src', 'server']) {
+    for (const entry of await readdir(path.join(root, start), { recursive: true, withFileTypes: true })) {
+      const file = path.join(entry.parentPath, entry.name);
+      if (entry.isFile() && (await readFile(file)).includes('jsdelivr')) found.push(path.relative(root, file));
+    }
+  }
+  assert.deepEqual(found.sort(), ['server/icon-files.mjs', 'server/icon-files.test.mjs']);
 });

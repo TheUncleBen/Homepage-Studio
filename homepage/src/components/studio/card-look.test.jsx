@@ -31,7 +31,7 @@ describe("a logo's colour", () => {
   it("is never looked for in a masked icon, which takes the theme's colour", () => {
     expect(iconImageUrl("mdi-home")).toBeNull();
     expect(iconImageUrl("si-github")).toBeNull();
-    expect(iconImageUrl("sh-sonarr")).toMatch(/\/png\/sonarr\.png$/);
+    expect(iconImageUrl("sh-sonarr")).toBe("/studio-icons/sh/sonarr.webp");
   });
 
   it("is the brand's hue, not a larger white, grey or see-through area", () => {

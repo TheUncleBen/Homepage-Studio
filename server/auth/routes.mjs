@@ -12,7 +12,7 @@ const MAX_BODY = 64 * 1024;
 
 const PUBLIC_PAGES = new Set(['/studio/auth/sign-in', '/studio/auth/setup', '/studio/auth/enroll', '/studio/auth/recover', '/studio/auth/recovery']);
 const SIGNED_IN_PAGES = new Set(['/studio/dashboards', '/studio/account', '/studio/admin', '/studio/operations']);
-export const AUTH_PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+export const AUTH_PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 let assets;
 async function loadAssets() {

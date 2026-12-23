@@ -43,6 +43,7 @@ test('the main dashboard gets an address once and keeps one; it is not served be
   assert.throws(() => resolveDashboardRoute(initial, '/'), error => error.code === 'DASHBOARD_NOT_FOUND');
   assert.throws(() => resolveDashboardRoute(initial, '/studio/edit'), error => error.code === 'DASHBOARD_NOT_FOUND');
   assert.equal(resolveDashboardRoute(initial, '/studio-icons/webp/sonarr.webp').shared, true);
+  for (const address of ['/studio-icons/mdi/home.svg', '/studio-icons/si/github.svg', '/studio-icons/sh/immich.webp']) assert.equal(resolveDashboardRoute(initial, address).shared, true, address);
   assert.throws(() => resolveDashboardRoute(initial, '/studio-icons/index.json'), error => error.code === 'DASHBOARD_NOT_FOUND');
   assert.throws(() => resolveDashboardRoute(initial, '/api/services'), error => error.code === 'DASHBOARD_NOT_FOUND');
   const update = async slug => f.registry.mutate({ action: 'update', revision: (await f.registry.read()).revision, id: 'default', name: 'Main dashboard', slug });

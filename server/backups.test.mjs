@@ -53,6 +53,24 @@ test('a backup holds both volumes except sessions, the recovery link, logs, temp
   for (const name of ['../config/services.yaml', 'studio-backup-x.json.gz', '/etc/passwd']) await assert.rejects(store.read(name), { code: 'BACKUP_NOT_FOUND' }, name);
 });
 
+test('icons Studio downloaded stay out of backups and stay where they are in a restore, also with a backup that holds some', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const kept = path.join(stateRoot, 'icon-cache/mdi/new.svg');
+  await fs.mkdir(path.dirname(kept), { recursive: true });
+  await fs.writeFile(kept, 'kept');
+  const store = createBackupStore({ configRoot, stateRoot });
+  const made = await store.create();
+  const backup = JSON.parse(zlib.gunzipSync(await store.read(made.name)));
+  assert.deepEqual(backup.files.filter(file => file.path.includes('icon-cache')), []);
+  backup.files.push({ volume: 'state', path: 'icon-cache/mdi/new.svg', data: Buffer.from('from a backup').toString('base64') }, { volume: 'state', path: 'icon-cache/mdi/more.svg', data: '' });
+  const uploaded = await store.upload(gzipJson(backup));
+  await store.stageRestore(uploaded.name);
+  assert.equal((await applyPendingRestore({ configRoot, stateRoot, log: quiet })).restored, uploaded.name);
+  assert.equal(await fs.readFile(kept, 'utf8'), 'kept');
+  assert.deepEqual(await fs.readdir(path.dirname(kept)), ['new.svg']);
+  assert.equal(await fs.readFile(path.join(stateRoot, 'board.json'), 'utf8'), '{"panels":[]}');
+});
+
 test('a file removed while a backup is being made is left out, and any other read error still stops it', async t => {
   const { configRoot, stateRoot } = await deployment(t);
   const store = createBackupStore({ configRoot, stateRoot });

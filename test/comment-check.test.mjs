@@ -97,15 +97,16 @@ for (const [name, [file, text, script]] of Object.entries(passing)) {
 
 test('leaves documentation, licences, lock files, binaries and user settings files alone', async t => {
   assert.deepEqual(commentCheck.outOfScope, {
-    folders: ['third-party/', 'docs/', 'homepage/docs/'],
+    folders: ['third-party/', 'docs/', 'homepage/docs/', 'homepage/public/studio-icons/mdi/', 'homepage/public/studio-icons/si/'],
     files: ['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'],
     names: ['LICENSE', 'VERSION', '.python-version', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
     extensions: ['.md', '.txt', '.webp', '.png', '.jpg', '.ico', '.woff2', '.ttf', '.pem', '.key'],
   });
   const text = '# text\n// text\n/* text */\n';
-  const files = ['README.md', 'a.txt', 'a.webp', 'server/a.key', 'LICENSE', 'VERSION', 'homepage/LICENSE', 'homepage/pnpm-lock.yaml', 'package-lock.json', 'browser/package-lock.json', 'homepage/uv.lock', 'third-party/a.js', 'docs/a.yml', 'homepage/docs/a.css', 'homepage/docs/a.html', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'];
+  const files = ['README.md', 'a.txt', 'a.webp', 'server/a.key', 'LICENSE', 'VERSION', 'homepage/LICENSE', 'homepage/pnpm-lock.yaml', 'package-lock.json', 'browser/package-lock.json', 'homepage/uv.lock', 'third-party/a.js', 'docs/a.yml', 'homepage/docs/a.css', 'homepage/docs/a.html', 'homepage/public/studio-icons/mdi/a.svg', 'homepage/public/studio-icons/si/a.svg', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'];
   assert.deepEqual(await check(t, Object.fromEntries(files.map(file => [file, text]))), []);
   assert.equal((await check(t, { 'test/portainer-compose.yml': '# text\n' })).length, 1);
+  assert.equal((await check(t, { 'homepage/public/images/a.svg': '<svg><!-- text --></svg>\n' })).length, 1);
   assert.equal((await check(t, { 'scripts/docs/a.yml': '# text\n' })).length, 1);
 });
 

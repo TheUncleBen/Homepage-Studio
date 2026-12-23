@@ -1,7 +1,6 @@
 import { appearanceConfig, appearanceTokens, applyPlatformDefaults } from '../homepage/src/components/studio/appearance.mjs';
 
-export const ICON_HOST = 'https://cdn.jsdelivr.net';
-const ICON_SETS = { mdi: `${ICON_HOST}/npm/@mdi/svg@latest/svg/`, si: `${ICON_HOST}/npm/simple-icons@latest/icons/` };
+const ICON_SETS = { mdi: '/studio-icons/mdi/', si: '/studio-icons/si/' };
 const NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/i;
 
 export function previewIcon(value) {
@@ -10,9 +9,8 @@ export function previewIcon(value) {
   if (!icon || /^(?:https?:|\/)/i.test(icon)) return null;
   const prefix = icon.split('-')[0];
   if (prefix === 'sh') {
-    const extension = icon.endsWith('.svg') ? 'svg' : icon.endsWith('.webp') ? 'webp' : 'png';
     const name = icon.replace('sh-', '').replace('.svg', '').replace('.png', '').replace('.webp', '');
-    return NAME.test(name) ? { src: `${ICON_HOST}/gh/selfhst/icons@main/${extension}/${name}.${extension}`, mask: false } : null;
+    return NAME.test(name) ? { src: `/studio-icons/sh/${name}.webp`, mask: false } : null;
   }
   if (ICON_SETS[prefix]) {
     const name = icon.replace(`${prefix}-`, '').replace('.svg', '').replace(/-#[a-f0-9]{6}$/i, '');

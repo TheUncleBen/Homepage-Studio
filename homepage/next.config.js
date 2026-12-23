@@ -8,12 +8,6 @@ const nextConfig = {
     "/**": ["./next-i18next.config.js"],
   },
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "cdn.jsdelivr.net",
-      },
-    ],
     unoptimized: true,
   },
   i18n,
