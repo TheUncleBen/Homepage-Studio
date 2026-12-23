@@ -147,7 +147,11 @@ function OtherIcon({ value, onPick }) {
           type="button"
           className="studio-button"
           disabled={!trimmed || trimmed === value}
-          onClick={() => onPick(trimmed)}
+          onClick={(event) => {
+            // Use turns itself off for good: focus moves on first.
+            event.currentTarget.previousElementSibling.focus();
+            onPick(trimmed);
+          }}
         >
           Use
         </button>

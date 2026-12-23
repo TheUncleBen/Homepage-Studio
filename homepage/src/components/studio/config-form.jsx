@@ -1,6 +1,7 @@
 import { dump, load } from "js-yaml";
 import { useTranslation } from "next-i18next/pages";
 import { useEffect, useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { CONNECTION_FIELDS, ConnectionChooser, ConnectionSave, ConnectionTest, savedConnectionId } from "./connections";
 import Guide from "./guide";
@@ -558,7 +559,14 @@ function VisibleFields({ field, value, onChange }) {
     const position = selected.indexOf(choice);
     const on = position >= 0;
     return (
-      <div className={`studio-choice${on ? " studio-choice-on" : ""}`} key={choice}>
+      <div
+        className={`studio-choice${on ? " studio-choice-on" : ""}`}
+        key={choice}
+        role="group"
+        aria-label={humanize(choice)}
+        tabIndex={-1}
+        style={{ outlineOffset: -2 }} // the list clips a ring drawn outside
+      >
         <span className="studio-choice-order" aria-hidden="true">
           {on ? position + 1 : ""}
         </span>
@@ -569,7 +577,12 @@ function VisibleFields({ field, value, onChange }) {
               type="button"
               aria-label={`Move ${humanize(choice)} up`}
               disabled={position === 0}
-              onClick={() => move(choice, -1)}
+              onClick={({ currentTarget }) => {
+                // At the end of the list this turns itself off for good: focus goes to the
+                // row, where Enter still held down does nothing.
+                flushSync(() => move(choice, -1));
+                if (currentTarget.disabled) currentTarget.closest(".studio-choice").focus();
+              }}
             >
               <StudioIcon name="up" size={15} />
             </button>
@@ -577,7 +590,10 @@ function VisibleFields({ field, value, onChange }) {
               type="button"
               aria-label={`Move ${humanize(choice)} down`}
               disabled={position === selected.length - 1}
-              onClick={() => move(choice, 1)}
+              onClick={({ currentTarget }) => {
+                flushSync(() => move(choice, 1));
+                if (currentTarget.disabled) currentTarget.closest(".studio-choice").focus();
+              }}
             >
               <StudioIcon name="down" size={15} />
             </button>

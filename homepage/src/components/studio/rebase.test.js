@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { moveToPage, moveUnit, pageBoard, removePage, updatePage } from "./geometry.mjs";
-import { mergeSizeView, sizeView } from "./layouts.mjs";
+import { addPage, movePage, moveToPage, moveUnit, pageBoard, removePage, updatePage } from "./geometry.mjs";
+import { mergeSizeView, setPageGrid, sizeView } from "./layouts.mjs";
 import { rebaseBoard } from "./rebase.mjs";
 
 const panel = (id, x, extra = {}) => ({ id, kind: "service", pageId: "home", rect: { x, y: 0, w: 4, h: 2 }, ...extra });
@@ -112,5 +112,40 @@ describe("rebaseBoard", () => {
     const base = board([at("a", "home", 0, 0)], { pages: three });
     const merged = rebaseBoard(base, moveToPage(base, "a", "three"), { ...base, pages: three.slice(0, 2) });
     expect(placeOf(merged, "a")).toEqual(["home", 0, 0]);
+  });
+  it("a widget sent to another page keeps its place on a layout theirs arranged only when that is free there", () => {
+    const base = board([at("a", "home", 0, 0), at("b", "two", 0, 0)], { pages: three });
+    const mine = moveToPage(base, "a", "two");
+    const tablet = (x) => ({ a: { x, y: 0, w: 8, h: 4 }, b: { x: 0, y: 0, w: 8, h: 6 } });
+    const layouts = (x) => rebaseBoard(base, mine, { ...base, layouts: { tablet: tablet(x) } }).layouts.tablet;
+    // Without a place, the server puts it at the end.
+    expect(layouts(0)).toEqual({ b: tablet(0).b });
+    expect(layouts(8)).toEqual(tablet(8));
+  });
+  it("pages theirs reordered keep that order when the draft added or deleted one", () => {
+    const base = board([at("a", "home", 0, 0)], { pages: three });
+    const theirs = movePage(base, "three", 0);
+    const order = (mine) => rebaseBoard(base, mine, theirs).pages.map((page) => page.id);
+    expect(order(addPage(base, "Mine", "home", "mine").board)).toEqual(["three", "home", "mine", "two"]);
+    expect(order(removePage(base, "two", "home"))).toEqual(["three", "home"]);
+    // Reordered in the draft too: the draft's order.
+    expect(order(movePage(base, "home", 2))).toEqual(["two", "three", "home"]);
+  });
+  it("a stack's timing set in the draft goes with the stack theirs moved to another page", () => {
+    const stack = { id: "s", pageId: "home", panelIds: ["a", "b"], rect: { x: 0, y: 0, w: 8, h: 4 }, playback: {} };
+    const base = board([at("a", "home", 0, 0), at("b", "home", 0, 4)], { pages: three, stacks: [stack] });
+    const mine = { ...base, stacks: [{ ...stack, playback: { mode: "automatic" } }] };
+    const [merged] = rebaseBoard(base, mine, moveToPage(base, "s", "two")).stacks;
+    expect(merged).toMatchObject({ pageId: "two", playback: { mode: "automatic" } });
+  });
+  it("a stacked widget at the edge of a centred page fits the grid the draft gave the page", () => {
+    const pages = [{ ...three[0], grid: "centred" }, three[1]];
+    const stack = { id: "s", pageId: "two", panelIds: ["a", "b"], rect: { x: 0, y: 0, w: 8, h: 4 }, playback: {} };
+    const panels = [at("a", "two", 0, 0), at("b", "two", 8, 0)];
+    const base = board(panels, { pages, stacks: [stack] });
+    const theirs = moveToPage(base, "s", "home");
+    theirs.panels[1].rect = { x: 17, y: 0, w: 8, h: 4 };
+    const merged = rebaseBoard(base, setPageGrid(base, "home", "even"), theirs);
+    expect(merged.panels[1]).toMatchObject({ pageId: "home", rect: { x: 16, w: 8 } });
   });
 });

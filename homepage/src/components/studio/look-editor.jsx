@@ -291,7 +291,11 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
                                 className="studio-button studio-quiet"
                                 disabled={sameLook(entry.look, current) || !Object.keys(current).length}
                                 title="Make it this widget's look"
-                                onClick={() => update(entry)}
+                                onClick={(event) => {
+                                  // Update turns itself off for good: focus moves on first.
+                                  event.currentTarget.closest("li").querySelector("button")?.focus();
+                                  update(entry);
+                                }}
                               >
                                 Update
                               </button>

@@ -180,6 +180,14 @@ describe("even or centred grid", () => {
     expect(setPageGrid(whole, "home", "even").pages[0].grid).toBeUndefined();
   });
 
+  it("keeps a stacked widget's own place inside the grid the page changes to", () => {
+    const whole = setPageGrid(board(), "home", "centred");
+    whole.panels[2].rect = { x: 17, y: 0, w: 8, h: 4 };
+    whole.stacks = [{ id: "s", pageId: "home", panelIds: ["a", "c"], rect: { x: 0, y: 0, w: 6, h: 4 } }];
+    const { rect } = setPageGrid(whole, "home", "even").panels[2];
+    expect(rect.x + rect.w).toBeLessThanOrEqual(24);
+  });
+
   it("centre in row refuses when the middle is taken", () => {
     const view = {
       version: 3,

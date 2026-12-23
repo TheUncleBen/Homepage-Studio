@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { BUILT_IN_LOOK, DEFAULT_BLOCKS } from "./look.mjs";
+import StudioDialog from "./dialog";
+import { BUILT_IN_LOOK, DEFAULT_BLOCKS, MAX_BLOCKS } from "./look.mjs";
 import ShowEditor, { chartPool, LimitNote, remedies, scoped, SizeBar, startValues } from "./show-editor";
 
 vi.mock("components/resolvedicon", () => ({ default: () => null }));
@@ -174,6 +176,66 @@ describe("ShowEditor", () => {
     const look = onLook.mock.calls.at(-1)[0];
     expect(look.blocks).toBeUndefined();
     expect(look.sizes.small.blocks).toHaveLength(3);
+  });
+});
+
+// Enter as a browser gives it: the focused button is clicked unless the key was handled.
+const pressEnter = () => {
+  const target = document.activeElement;
+  if (fireEvent.keyDown(target, { key: "Enter" }) && target.matches("button")) fireEvent.click(target);
+};
+
+describe("focus when a block button turns itself off", () => {
+  function Editor({ count }) {
+    const [look, setLook] = useState({
+      blocks: Array.from({ length: count }, (_, index) => ({ id: `b${index}`, type: index ? "logs" : "status" })),
+    });
+    return (
+      <StudioDialog title="Edit" onClose={vi.fn()}>
+        <ShowEditor
+          look={look}
+          inheritedLook={BUILT_IN_LOOK}
+          fields={fields}
+          numbers={numbers}
+          formats={formats}
+          scope="all"
+          onScope={vi.fn()}
+          onLook={setLook}
+        />
+      </StudioDialog>
+    );
+  }
+
+  it("stays in the block when a move button reaches the end of the list", () => {
+    render(<Editor count={2} />);
+    const up = screen.getByRole("button", { name: "Move Recent logs up" });
+    const down = screen.getByRole("button", { name: "Move Recent logs down" });
+    up.focus();
+    pressEnter();
+    expect(up).toBeDisabled();
+    // Held or pressed again, Enter does not undo the move.
+    pressEnter();
+    expect(up).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Block 1: Recent logs" })).toHaveFocus();
+    down.focus();
+    pressEnter();
+    expect(down).toBeDisabled();
+    pressEnter();
+    expect(down).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Block 2: Recent logs" })).toHaveFocus();
+  });
+
+  it("goes to the new block once no more can be added", () => {
+    render(<Editor count={MAX_BLOCKS - 2} />);
+    const add = screen.getByRole("combobox", { name: "Add a block" });
+    addBlock("Numbers");
+    expect(add).toHaveFocus();
+    addBlock("Numbers");
+    expect(add).toBeDisabled();
+    // Held or pressed again, Enter opens nothing.
+    pressEnter();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("region", { name: `Block ${MAX_BLOCKS}: Numbers` })).toHaveFocus();
   });
 });
 

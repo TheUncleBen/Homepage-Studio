@@ -606,10 +606,11 @@ export function freePageName(board, base = "New page") {
 
 export const pagesOf = (board) => (board.pages?.length ? board.pages : [{ id: firstPageId(board), name: "Home" }]);
 
-export function addPage(board, name = freePageName(board), after) {
+// `id`: one no other tab can also give its new page.
+export function addPage(board, name = freePageName(board), after, id = freePageId(board, name)) {
   const pages = pagesOf(board);
   if (pages.length >= MAX_PAGES) return { board, pageId: null };
-  const page = { id: freePageId(board, name), name };
+  const page = { id, name };
   const index = after ? pages.findIndex((item) => item.id === after) + 1 : pages.length;
   const next = [...pages];
   next.splice(index > 0 ? index : pages.length, 0, page);
@@ -662,7 +663,15 @@ export function moveToPage(board, unitId, pageId, rect) {
   }
   let next = {
     ...board,
-    panels: board.panels.map((item) => (memberIds.has(item.id) ? { ...item, pageId } : item)),
+    panels: board.panels.map((item) =>
+      memberIds.has(item.id)
+        ? {
+            ...item,
+            pageId,
+            rect: clampRect(item.rect, columnsOfPage(board.pages?.find((page) => page.id === pageId))),
+          }
+        : item,
+    ),
     stacks: board.stacks.map((item) => (item.id === unitId ? { ...item, pageId } : item)),
   };
   // On a size arranged by hand it keeps its place when that is free there too,

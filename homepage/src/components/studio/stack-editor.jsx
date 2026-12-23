@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useEditorDraft } from "./draft-guard";
 import { COLUMNS, gridColumns, moveUnit, unitMinimum, unstackBoard } from "./geometry.mjs";
@@ -321,7 +322,14 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
           {draft.panelIds.map((id, index) => {
             const panel = board.panels.find((item) => item.id === id);
             return (
-              <div className="studio-choice studio-choice-on studio-stack-member" key={id}>
+              <div
+                className="studio-choice studio-choice-on studio-stack-member"
+                key={id}
+                role="group"
+                aria-label={panel?.title}
+                tabIndex={-1}
+                style={{ outlineOffset: -2 }} // the list clips a ring drawn outside
+              >
                 <span className="studio-choice-order" aria-hidden="true">
                   {index + 1}
                 </span>
@@ -342,7 +350,12 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
                     type="button"
                     disabled={index === 0}
                     aria-label={`Move ${panel?.title} earlier in stack`}
-                    onClick={() => reorder(id, -1)}
+                    onClick={({ currentTarget }) => {
+                      // At the end of the list this turns itself off for good: focus goes to the
+                      // row, where Enter still held down does nothing.
+                      flushSync(() => reorder(id, -1));
+                      if (currentTarget.disabled) currentTarget.closest(".studio-choice").focus();
+                    }}
                   >
                     <StudioIcon name="up" size={15} />
                   </button>
@@ -350,7 +363,10 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
                     type="button"
                     disabled={index === draft.panelIds.length - 1}
                     aria-label={`Move ${panel?.title} later in stack`}
-                    onClick={() => reorder(id, 1)}
+                    onClick={({ currentTarget }) => {
+                      flushSync(() => reorder(id, 1));
+                      if (currentTarget.disabled) currentTarget.closest(".studio-choice").focus();
+                    }}
                   >
                     <StudioIcon name="down" size={15} />
                   </button>

@@ -39,6 +39,7 @@ describe("pages", () => {
     expect(pageId).toBe("new-page");
     const again = addPage(next, freePageName(next));
     expect(again.board.pages.at(-1)).toEqual({ id: "new-page-2", name: "New page 2" });
+    expect(addPage(next, "Other", "home", "own-id").pageId).toBe("own-id");
   });
 
   it("checks names like the controller", () => {
@@ -90,6 +91,15 @@ describe("pages", () => {
     const stack = moveToPage(board(), "s", "home");
     expect(stack.stacks[0].pageId).toBe("home");
     expect(stack.panels.find((item) => item.id === "d").pageId).toBe("home");
+  });
+
+  it("keeps a stack's widgets inside the grid of the page it moves to", () => {
+    const wide = board();
+    wide.pages[1].grid = "centred";
+    wide.panels[3].rect = { x: 17, y: 0, w: 8, h: 6 };
+    const rectOf = (moved) => moved.panels.find((item) => item.id === "d").rect;
+    expect(rectOf(moveToPage(wide, "s", "home"))).toEqual({ x: 16, y: 0, w: 8, h: 6 });
+    expect(rectOf(removePage(wide, "media", "home"))).toEqual({ x: 16, y: 0, w: 8, h: 6 });
   });
 
   it("moves widgets to a free place on a tablet or phone layout arranged by hand", () => {

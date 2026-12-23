@@ -1,5 +1,6 @@
 import { useTranslation } from "next-i18next/pages";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { blockFields } from "./card-values";
 import StudioIcon from "./icons";
@@ -296,7 +297,13 @@ function BlockCard({
   const set = (key, value) => onChange({ ...block, [key]: value });
   const value = (key) => block[key] ?? BLOCK_DEFAULTS[block.type][key];
   return (
-    <section className="studio-block-card" data-key={`block-${block.id}`} aria-label={`Block ${index + 1}: ${name}`}>
+    <section
+      className="studio-block-card"
+      data-key={`block-${block.id}`}
+      aria-label={`Block ${index + 1}: ${name}`}
+      tabIndex={-1}
+      style={{ outlineOffset: -2 }} // the list clips a ring drawn outside
+    >
       <header className="studio-block-card-head">
         <Select
           label={`Block ${index + 1}: what it shows`}
@@ -313,7 +320,12 @@ function BlockCard({
                 className="studio-icon-button"
                 aria-label={`Move ${name} up`}
                 disabled={index === 0}
-                onClick={() => onMove(-1)}
+                onClick={({ currentTarget }) => {
+                  // At the end of the list this turns itself off for good: focus goes to the
+                  // block, where Enter still held down does nothing.
+                  flushSync(() => onMove(-1));
+                  if (currentTarget.disabled) currentTarget.closest("section").focus();
+                }}
               >
                 <StudioIcon name="chevronUp" size={14} />
               </button>
@@ -322,7 +334,10 @@ function BlockCard({
                 className="studio-icon-button"
                 aria-label={`Move ${name} down`}
                 disabled={index === count - 1}
-                onClick={() => onMove(1)}
+                onClick={({ currentTarget }) => {
+                  flushSync(() => onMove(1));
+                  if (currentTarget.disabled) currentTarget.closest("section").focus();
+                }}
               >
                 <StudioIcon name="chevronDown" size={14} />
               </button>
@@ -665,7 +680,10 @@ export default function ShowEditor({
             options={offered.map((type) => [type, BLOCK_NAMES[type], BLOCK_DETAILS[type]])}
             onChange={(type) => {
               const values = startValues(type, drawn, numberKeys, blocks, formats);
-              commit([...blocks, { id: newId(), type, ...(values ? { values } : {}) }]);
+              const id = newId();
+              flushSync(() => commit([...blocks, { id, type, ...(values ? { values } : {}) }]));
+              // The last one allowed turns this off for good: focus goes to the new block.
+              if (blocks.length + 1 >= MAX_BLOCKS) document.querySelector(`[data-key="block-${id}"]`)?.focus();
             }}
           />
         </Row>

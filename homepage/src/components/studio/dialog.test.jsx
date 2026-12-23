@@ -130,20 +130,26 @@ describe("focus on a control that stays disabled, or goes from a list", () => {
     </StudioDialog>
   );
 
-  it("goes to the control beside one that is not usable again, and back if it is after all", async () => {
+  it("stays with a button while it works, however long, so a second Enter does nothing", async () => {
     const { rerender } = render(view(false));
+    const beside = vi.fn();
+    button("Rename").addEventListener("click", beside);
     button("Update").focus();
     rerender(view(true));
-    await waitFor(() => expect(button("Rename")).toHaveFocus());
-    rerender(view(false));
-    await waitFor(() => expect(button("Update")).toHaveFocus());
-    // Once the person uses the control beside it, focus stays there.
-    rerender(view(true));
-    await waitFor(() => expect(button("Rename")).toHaveFocus());
-    fireEvent.keyDown(button("Rename"), { key: "Shift" });
-    rerender(view(false));
-    await settle();
-    expect(button("Rename")).toHaveFocus();
+    await settle(300);
+    // Enter presses whatever has focus.
+    document.activeElement.click();
+    expect(beside).not.toHaveBeenCalled();
+    expect(button("Update")).toHaveFocus();
+    const focus = vi.spyOn(button("Update"), "focus");
+    dropFocus();
+    try {
+      rerender(view(false));
+      await settle();
+    } finally {
+      restore();
+    }
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 
   it("does not come back after a press on a spot that takes no focus", async () => {
@@ -181,13 +187,20 @@ describe("focus on a control that stays disabled, or goes from a list", () => {
     button("Remove B").focus();
     rerender(list(["A", "C", "D"]));
     await waitFor(() => expect(button("Remove C")).toHaveFocus());
-    // A slow removal: focus waits beside the list, then goes to the next item.
-    rerender(list(["A", "C", "D"], true));
-    await waitFor(() => expect(button("About")).toHaveFocus());
-    rerender(list(["A", "D"], true));
-    await settle();
-    rerender(list(["A", "D"]));
-    await waitFor(() => expect(button("Remove D")).toHaveFocus());
+    // A slow removal: only the next item gets focus, without a scroll.
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      rerender(list(["A", "C", "D"], true));
+      await settle(300);
+      rerender(list(["A", "D"], true));
+      await settle();
+      rerender(list(["A", "D"]));
+      await waitFor(() => expect(button("Remove D")).toHaveFocus());
+      expect(focus.mock.contexts.map((control) => control.textContent)).toEqual(["Remove D"]);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      focus.mockRestore();
+    }
     rerender(list(["A"]));
     await waitFor(() => expect(button("Remove A")).toHaveFocus());
   });

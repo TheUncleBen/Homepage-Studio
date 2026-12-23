@@ -1255,6 +1255,83 @@ describe("Native board save and draft safety", () => {
     expect(await applyAfterTheirSave({ stale: true, move, before: twoPages, change: toPageTwo("clock") })).toEqual([]);
   });
 
+  it("makes a move to another page in a stale tab while another tab arranged the tablet layout", async () => {
+    const [sent] = await applyAfterTheirSave({
+      stale: true,
+      move: () => {
+        fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+        fireEvent.click(screen.getByRole("button", { name: "Page" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Two" }));
+      },
+      before: (saved) => {
+        twoPages(saved);
+        toPageTwo("notes")(saved);
+      },
+      change: (saved) => {
+        const place = (id, y) => [id, { x: 0, y, w: 8, h: 6 }];
+        saved.layouts = {
+          tablet: Object.fromEntries([place("clock", 0), place("search", 6), place("weather", 12), place("notes", 0)]),
+        };
+      },
+    });
+    expect(panelIn(sent, "clock").pageId).toBe("two");
+    // The server puts it at the end.
+    expect(Object.keys(sent.layouts.tablet)).toEqual(["search", "weather", "notes"]);
+  });
+
+  it("keeps the page another tab added next to the one added here, and stays on this one", async () => {
+    try {
+      const [sent] = await applyAfterTheirSave({
+        stale: true,
+        before: twoPages,
+        move: async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+          fireEvent.keyDown(await screen.findByRole("textbox", { name: "Page name" }), { key: "Enter" });
+        },
+        change: (saved) => {
+          saved.pages.push({ id: "new-page", name: "New page" });
+          panelIn(saved, "notes").pageId = "new-page";
+        },
+      });
+      expect(sent.pages.map((page) => page.name).sort()).toEqual(["Home", "New page", "New page 2", "Two"]);
+      expect(panelIn(sent, "notes").pageId).toBe("new-page");
+      expect(window.location.hash).toBe("#new-page-2");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it.each([
+    ["Look", "deleted", removePanel("clock"), 0],
+    ["Look", "deleted, one of two", removePanel("clock"), 1],
+    ["Look", "unstacked", (saved) => (saved.stacks = []), 0],
+    ["Delete", "deleted", removePanel("clock"), 0],
+  ])(
+    "keeps %s for the selection to what is left when a widget was %s in another tab",
+    async (tool, how, change, left) => {
+      const initial = structuredClone(initialState);
+      const { panels } = initial.board;
+      for (const [index, id] of ["weather", "notes"].entries())
+        panels.push({ ...structuredClone(panels[0]), id, title: id, rect: { x: 0, y: 6 + index * 6, w: 8, h: 6 } });
+      if (how === "unstacked") initial.board = stackBoard(initial.board, ["clock", "weather"], "stack-1");
+      const { setBackend, pollBoard } = await mountBoard({ initial });
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: how === "unstacked" ? /^Select .*stack/i : "Select Clock" }),
+      );
+      if (left) fireEvent.click(screen.getByRole("checkbox", { name: "Select Search" }));
+      fireEvent.click(screen.getByRole("button", { name: tool }));
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      const theirs = structuredClone(initial);
+      theirs.revision = "their-save";
+      change(theirs.board);
+      setBackend(theirs);
+      await act(async () => pollBoard());
+      if (left) expect(screen.getByRole("button", { name: "Apply to 1 widget" })).toBeInTheDocument();
+      else expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryAllByText("1 selected", { exact: true })).toHaveLength(left);
+    },
+  );
+
   it("keeps another tab's save that this tab hears of between a move and its save", async () => {
     const [sent] = await applyAfterTheirSave({
       stale: true,

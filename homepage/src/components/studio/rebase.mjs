@@ -70,6 +70,7 @@ export function rebaseBoard(base, mine, theirs) {
     let own = mineStacks.get(stack.id);
     const stayed = before && pageOf(base, before) === pageOf(theirs, stack);
     if (stayed && !own) continue;
+    const playback = own ? pick(before?.playback, own.playback, stack.playback) : stack.playback;
     if (before && own && !stayed && pageOf(base, before) === pageOf(mine, own)) own = undefined;
     const known = before?.panelIds ?? [];
     const members =
@@ -83,22 +84,23 @@ export function rebaseBoard(base, mine, theirs) {
       ...stack,
       panelIds,
       pageId: theirStacks.has(stack.id) ? pageFor(before, own, stack) : pageOf(mine, stack),
-      playback: own ? pick(before?.playback, own.playback, stack.playback) : stack.playback,
+      playback,
     };
     stacks.push(next);
     for (const id of panelIds) stackOf.set(id, next);
   }
 
+  const fitted = (rect, pageId) => clampRect(rect, columnsOfPage(pages.find((page) => page.id === pageId)));
   const panels = theirs.panels.map((panel) => {
     const before = basePanels.get(panel.id);
     const own = before && minePanels.get(panel.id);
     const pageId = stackOf.get(panel.id)?.pageId ?? pageFor(before, mineStackOf.has(panel.id) ? undefined : own, panel);
-    if (!own) return { ...panel, pageId };
+    if (!own) return { ...panel, pageId, rect: fitted(panel.rect, pageId) };
     const { look, behaviour, ...rest } = panel;
     return {
       ...rest,
       pageId,
-      rect: pick(before.rect, own.rect, panel.rect),
+      rect: fitted(pick(before.rect, own.rect, panel.rect), pageId),
       ...lookOf({
         look: pick(before.look, own.look, look),
         behaviour: pick(before.behaviour, own.behaviour, behaviour),
@@ -114,15 +116,27 @@ export function rebaseBoard(base, mine, theirs) {
   if (!same(mine.looks, base.looks)) next.looks = mine.looks;
   // A tablet or phone layout this draft arranged, or let follow desktop
   // again; the server places anything without a place on it.
+  const pageIn = (board) =>
+    new Map(pagesOf(board).flatMap(({ id }) => unitsForBoard(pageBoard(board, id)).map((unit) => [unit.id, id])));
   for (const size of ["tablet", "phone"]) {
-    if (same(mine.layouts?.[size], base.layouts?.[size])) continue;
+    const mineChanged = !same(mine.layouts?.[size], base.layouts?.[size]);
     const layouts = { ...next.layouts };
-    if (mine.layouts?.[size]) {
-      const placed = placeUnits(base, mine, theirs, next, size);
-      // What it placed there is gone: nothing was arranged.
-      if (!placed.arranged) continue;
-      layouts[size] = Object.fromEntries(placed.rects);
-    } else delete layouts[size];
+    const placed = mineChanged && mine.layouts?.[size] ? placeUnits(base, mine, theirs, next, size) : null;
+    if (placed?.arranged) layouts[size] = Object.fromEntries(placed.rects);
+    else if (mineChanged && !mine.layouts?.[size]) delete layouts[size];
+    else if (layouts[size]) {
+      // Theirs' arrangement stands. What went to another page keeps its place
+      // when that is free there, else the server puts it at the end.
+      const [was, now] = [pageIn(theirs), pageIn(next)];
+      const stored = { ...layouts[size] };
+      for (const id of Object.keys(stored)) {
+        if (!now.has(id) || was.get(id) === now.get(id)) continue;
+        const taken = ([other, rect]) =>
+          other !== id && now.has(other) && now.get(other) === now.get(id) && intersects(stored[id], rect);
+        if (Object.entries(stored).some(taken)) delete stored[id];
+      }
+      layouts[size] = stored;
+    } else continue;
     if (Object.keys(layouts).length) next.layouts = layouts;
     else delete next.layouts;
   }
@@ -134,7 +148,17 @@ function mergePages(base, mine, theirs) {
   const before = byId(pagesOf(base));
   const own = byId(pagesOf(mine));
   const their = byId(pagesOf(theirs));
-  const ids = same([...own.keys()], [...before.keys()]) ? their.keys() : new Set([...own.keys(), ...their.keys()]);
+  const shared = (keys, other) => [...keys].filter((id) => other.has(id));
+  let ids = new Set([...own.keys(), ...their.keys()]);
+  // The draft left the order alone: theirs', with the draft's new pages after the page they follow.
+  if (same(shared(own.keys(), before), shared(before.keys(), own))) {
+    ids = [...their.keys()];
+    [...own.keys()].forEach((id, index, list) => {
+      if (before.has(id) || their.has(id)) return;
+      const at = ids.indexOf(list[index - 1]);
+      ids.splice(index && at < 0 ? ids.length : at + 1, 0, id);
+    });
+  }
   const pages = [...ids]
     .filter((id) => !before.has(id) || (own.has(id) && their.has(id)))
     .map((id) => {

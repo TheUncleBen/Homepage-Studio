@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import StudioDialog from "./dialog";
 import { describeIcon, IconChooser, IconField, searchIcons } from "./icon-chooser";
 import { builtInIcon, builtInIconCdnUrl, builtInIconUrl, builtInIconValue, iconHref } from "./icon-source.mjs";
 
@@ -101,6 +103,25 @@ describe("icon chooser", () => {
     fireEvent.change(input, { target: { value: "si-github" } });
     fireEvent.click(screen.getByRole("button", { name: "Use" }));
     expect(onPick).toHaveBeenCalledWith("si-github");
+  });
+
+  it("goes back to the name once Use is off, where the chooser stays open", () => {
+    function Editor() {
+      const [value, setValue] = useState("mdi-server");
+      return (
+        <StudioDialog title="Edit" onClose={vi.fn()}>
+          <IconChooser value={value} onPick={setValue} />
+        </StudioDialog>
+      );
+    }
+    render(<Editor />);
+    const input = screen.getByLabelText("Icon name or address");
+    fireEvent.change(input, { target: { value: "si-github" } });
+    const use = screen.getByRole("button", { name: "Use" });
+    use.focus();
+    fireEvent.click(use);
+    expect(use).toBeDisabled();
+    expect(input).toHaveFocus();
   });
 });
 

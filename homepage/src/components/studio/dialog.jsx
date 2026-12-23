@@ -3,8 +3,6 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import StudioIcon from "./icons";
 
 const CONTROL = ':is(button, input, select, textarea, a[href]):not([tabindex="-1"])';
-// How long a control may stay disabled before focus goes to one beside it.
-const HANDOVER_MS = 250;
 
 // The dialog's controls by closeness to the point in `box` before its child
 // `next` (null: its end). In each box, what precedes the point comes first.
@@ -97,16 +95,13 @@ export default function StudioDialog({
   }, [onReturnFocus]);
   // A control that removes or replaces itself, or waits disabled, drops focus
   // to the page behind. Focus goes to what took its place, else to the nearest
-  // control left. A disabled one gets it back once it can be used again; if
-  // that takes long, or never comes, the nearest control holds it meanwhile.
+  // control left. A disabled one gets it back once it can be used again; no
+  // other control holds it meanwhile, or the next key would act on that one.
   useEffect(() => {
     const dialog = ref.current;
     let last = null;
     let waiting = null;
-    let timer = null;
     const settle = () => {
-      clearTimeout(timer);
-      timer = null;
       waiting = null;
     };
     const focused = ({ target }) => {
@@ -123,21 +118,8 @@ export default function StudioDialog({
       if (waiting && last !== waiting) settle();
     };
     const dropped = () => last && [document.body, last].includes(document.activeElement);
-    const handOver = () => {
-      timer = null;
-      if (!dropped() || !waiting?.isConnected) return;
-      const from = waiting;
-      for (const control of nearestControls(dialog, from.parentElement, from)) {
-        if (control.matches(":disabled")) continue;
-        control.focus();
-        if (document.activeElement !== control) continue;
-        waiting = from;
-        return;
-      }
-    };
     const wait = (control) => {
       waiting = control;
-      timer ??= setTimeout(handOver, HANDOVER_MS);
     };
     const observer = new MutationObserver((records) => {
       if (!dropped()) return;

@@ -170,7 +170,9 @@ export function setPageGrid(whole, pageId, grid) {
       if (grid === "even") delete next.grid;
       return next;
     }),
-    panels: whole.panels.map((panel) => (stacked.has(panel.id) ? panel : apply(panel))),
+    panels: whole.panels.map((panel) =>
+      stacked.has(panel.id) ? (onPage(panel) ? { ...panel, rect: scale(panel.rect) } : panel) : apply(panel),
+    ),
     stacks: whole.stacks.map(apply),
   };
 }

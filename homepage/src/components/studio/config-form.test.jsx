@@ -4,6 +4,13 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import ConfigForm from "./config-form";
+import StudioDialog from "./dialog";
+
+// Enter as a browser gives it: the focused button is clicked unless the key was handled.
+const pressEnter = () => {
+  const target = document.activeElement;
+  if (fireEvent.keyDown(target, { key: "Enter" }) && target.matches("button")) fireEvent.click(target);
+};
 
 function Fixture({ fields, initial, onChange = () => {} }) {
   const [value, setValue] = useState(initial);
@@ -189,6 +196,31 @@ describe("Coherent native option drafts", () => {
     expect(screen.getByTestId("config-value")).toHaveTextContent("{}");
     expect(useDefault).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByRole("switch", { name: "Total" })).not.toBeInTheDocument();
+  });
+  it("keeps focus in the row when a move button turns off at the end of the list", () => {
+    render(
+      <StudioDialog title="Edit" onClose={vi.fn()}>
+        <Fixture
+          initial={{ fields: ["healthy", "total"] }}
+          fields={[{ key: "fields", label: "Visible fields", type: "array", choices: ["healthy", "total"] }]}
+        />
+      </StudioDialog>,
+    );
+    const up = screen.getByRole("button", { name: "Move Total up" });
+    const down = screen.getByRole("button", { name: "Move Total down" });
+    up.focus();
+    pressEnter();
+    expect(up).toBeDisabled();
+    // Held or pressed again, Enter does not undo the move.
+    pressEnter();
+    expect(up).toBeDisabled();
+    expect(screen.getByRole("group", { name: "Total" })).toHaveFocus();
+    down.focus();
+    pressEnter();
+    expect(down).toBeDisabled();
+    pressEnter();
+    expect(down).toBeDisabled();
+    expect(screen.getByRole("group", { name: "Total" })).toHaveFocus();
   });
   it("opens picked fields with the default switch off", () => {
     render(

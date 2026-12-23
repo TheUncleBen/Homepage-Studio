@@ -100,6 +100,12 @@ function writeHash(hash, replace) {
   else window.history.pushState(window.history.state, "", url);
   hashListeners.forEach((listener) => listener());
 }
+// Keep the address on the page in view: a rename changes its name, a merge can
+// give it another, and undo can bring back or take away pages.
+function keepAddress(board, shown) {
+  if (pageFromHash(board, window.location.hash) !== shown && (window.location.hash || shown !== firstPageId(board)))
+    writeHash(pageHash(board, shown), true);
+}
 const lastPageKey = (id) => `studio-last-page:${id}`;
 function readLastPage(id) {
   try {
@@ -387,7 +393,7 @@ export default function StudioBoard({
   const [draftSource, setDraftSource] = useState(null);
   // The editor page is always in editing; it is left by navigating away.
   const editing = editorPage && canArrange;
-  const [selection, setSelection] = useState([]);
+  const [selected, setSelection] = useState([]);
   // Phones (owner choice, 1 Nov): while editing, a widget's Move, Edit and
   // resize controls show only on the widget last tapped, so they never cover
   // what the other widgets show. A mouse shows them on hover instead.
@@ -543,6 +549,13 @@ export default function StudioBoard({
       : null);
   const wholeBoard = renderSnapshot?.board || sourceBoard;
   const pages = wholeBoard.pages?.length ? wholeBoard.pages : HOME_PAGES;
+  // What was selected and is still on the board: another tab may have deleted
+  // or unstacked it. A dialog for the selection closes once nothing is left.
+  const selection = useMemo(
+    () => selected.filter((id) => [...wholeBoard.panels, ...wholeBoard.stacks].some((unit) => unit.id === id)),
+    [selected, wholeBoard],
+  );
+  if (!selection.length && modal?.type.startsWith("bulk")) setModal(null);
   const hash = useSyncExternalStore(subscribeHash, readHash, noHash);
   // "Opens on: last page viewed" is remembered per device.
   const opensOnLast = settings?.studioDefaults?.opensOn === "last";
@@ -789,10 +802,7 @@ export default function StudioBoard({
       let shown = pageId ?? boardRef.current?.pageId;
       if (!next.pages?.some((page) => page.id === shown)) shown = firstPageId(next);
       boardRef.current = pageBoard(next, shown);
-      // Keep the address on the page in view: a rename changes its name, and
-      // undo can bring back or take away pages.
-      if (pageFromHash(next, window.location.hash) !== shown && (window.location.hash || shown !== firstPageId(next)))
-        writeHash(pageHash(next, shown), true);
+      keepAddress(next, shown);
       // The base is the saved board this draft started from: a save that
       // meets someone else's change keeps theirs where this draft didn't move.
       setDraftSource(
@@ -946,6 +956,8 @@ export default function StudioBoard({
           const merged = rebaseBoard(draftSourceRef.current.board, wholeRef.current, base?.board);
           wholeRef.current = merged;
           setDraft(merged);
+          const shown = boardRef.current?.pageId;
+          if (merged.pages?.some((page) => page.id === shown)) keepAddress(merged, shown);
           startFrom(base);
         }
         const whole = wholeRef.current;
@@ -1685,7 +1697,7 @@ export default function StudioBoard({
   const pageActions = {
     canAdd: pages.length < MAX_PAGES,
     add: () => {
-      const { board: next, pageId } = addPage(wholeRef.current, freePageName(wholeRef.current), currentPage);
+      const { board: next, pageId } = addPage(wholeRef.current, freePageName(wholeRef.current), currentPage, uuid());
       if (!pageId || !commitWhole(next, undefined, { pageId })) return null;
       showPage(pageId);
       return pageId;

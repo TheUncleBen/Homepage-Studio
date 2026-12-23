@@ -3,7 +3,14 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { BulkSizeEditor } from "./bulk-bar";
+import StudioDialog from "./dialog";
 import StackEditor, { PositionEditor } from "./stack-editor";
+
+// Enter as a browser gives it: the focused button is clicked unless the key was handled.
+const pressEnter = () => {
+  const target = document.activeElement;
+  if (fireEvent.keyDown(target, { key: "Enter" }) && target.matches("button")) fireEvent.click(target);
+};
 
 describe("Stack playback editor", () => {
   it("explains a resize when stacking widgets that already share a size", () => {
@@ -249,6 +256,54 @@ describe("Stack playback editor", () => {
       manualHoldMs: 1500,
       transitionDurationMs: 2000,
     });
+  });
+
+  it("keeps focus in the row when a move button turns off at the end of the stack", () => {
+    const stack = {
+      id: "stack",
+      panelIds: ["clock", "greeting"],
+      rect: { x: 0, y: 0, w: 4, h: 3 },
+      playback: {
+        mode: "manual",
+        intervalMs: 10000,
+        manualHoldMs: 30000,
+        transition: "horizontal",
+        transitionDurationMs: 250,
+        loop: true,
+      },
+    };
+    const board = {
+      version: 2,
+      columns: 12,
+      panels: ["clock", "greeting"].map((id) => ({
+        id,
+        kind: "informationWidget",
+        title: id === "clock" ? "Clock" : "Greeting",
+        group: "",
+        rect: { x: 0, y: 0, w: 4, h: 2 },
+      })),
+      stacks: [stack],
+    };
+    render(
+      <StudioDialog title="Edit" onClose={vi.fn()}>
+        <StackEditor stack={stack} board={board} onApply={vi.fn()} onClose={vi.fn()} onPanelEdit={vi.fn()} />
+      </StudioDialog>,
+    );
+    const up = screen.getByRole("button", { name: "Move Greeting earlier in stack" });
+    const down = screen.getByRole("button", { name: "Move Greeting later in stack" });
+    up.focus();
+    pressEnter();
+    expect(up).toBeDisabled();
+    // Held or pressed again, Enter does not undo the move.
+    pressEnter();
+    expect(up).toBeDisabled();
+    expect(screen.getByRole("group", { name: "Greeting" })).toHaveFocus();
+    down.focus();
+    pressEnter();
+    expect(down).toBeDisabled();
+    pressEnter();
+    expect(down).toBeDisabled();
+    expect(screen.getByRole("group", { name: "Greeting" })).toHaveFocus();
   });
 
   it("names every Move out button after its member", () => {
