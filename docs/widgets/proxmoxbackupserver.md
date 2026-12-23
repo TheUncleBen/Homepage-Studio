@@ -22,7 +22,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Username | `username` | Text | Example: `api_token_id`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Datastore | `datastore` | Text | Example: `datastore_name`. |
-| Visible fields | `fields` | List | Choices: `datastore_usage`, `failed_tasks_24h`, `cpu_usage`, `memory_usage`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `datastore_usage`, `failed_tasks_24h`, `cpu_usage`, `memory_usage`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

@@ -21,7 +21,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://jellystat.host.or.ip`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Days | `days` | Number | Example: `30`. |
-| Visible fields | `fields` | List | Choices: `songs`, `movies`, `episodes`, `other`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `songs`, `movies`, `episodes`, `other`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

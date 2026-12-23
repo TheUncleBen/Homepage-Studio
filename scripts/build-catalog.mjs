@@ -57,7 +57,7 @@ export function fieldType(value) {
 }
 
 function label(key) {
-  const labels = { url: 'Service URL', key: 'API key', username: 'Username', password: 'Password', fields: 'Visible fields', env: 'Environment ID', refreshInterval: 'Refresh interval (ms)', headers: 'Request headers', mappings: 'Value mappings', text_size: 'Text size', wan: 'WAN interface', type: 'Widget type' };
+  const labels = { url: 'Service URL', key: 'API key', username: 'Username', password: 'Password', fields: 'Values it includes', env: 'Environment ID', refreshInterval: 'Refresh interval (ms)', headers: 'Request headers', mappings: 'Value mappings', text_size: 'Text size', wan: 'WAN interface', type: 'Widget type' };
   return labels[key] || key.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, char => char.toUpperCase());
 }
 
@@ -168,6 +168,10 @@ export function guideBlocks(markdown, folderUrl, { dropAllowedFields = false } =
     .replace(/If more than (?:4|four) fields are provided, only the first 4 are displayed\./g, '')
     .replace(/Only 4 fields can be shown at a time, with the default being/g, 'The default is')
     .replace(/ and a maximum of 4 fields can be displayed/g, '')
+    .replace(/At most four metrics are shown per widget\./g, '')
+    .replace(/Up to a maximum of four custom states/g, 'Custom states')
+    .replace(/4 spools are displayed by default\. If more than 4 spools are configured in spoolman you can use the spoolIds configuration option to control which are displayed\./g, 'You can use the spoolIds configuration option to control which spools are displayed.')
+    .replace(/The widget defaults to the first four above\./g, 'The widget defaults to `download`, `nondownload`, `read` and `unread`.')
     .replace(/(:\*\*)? \(max 4\)(:?)/g, (_, boldColon, colon) => boldColon || colon);
   const clean = text => absolute(withoutFieldLimit(text).replace(/<br\s*\/?>/gi, ' ').replace(/<img\b[^>]*>/gi, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, ' ').trim());
   const blocks = [];
@@ -270,7 +274,7 @@ function applyReviewedCorrections(byType) {
     description: 'Dynamic list shows one row per item of an array in the answer; its mappings are then an object (items, name, label), not a list.',
   });
   set('service', 'calendar', 'integrations', ['array'], { description: 'A list of Calendar integrations. Omit this property or use an empty list when none are configured.' });
-  note('service', 'homeassistant', 'Defining fields disables custom states/templates. Omit fields to use custom; at most four custom entries are supported.');
+  note('service', 'homeassistant', 'Defining fields disables custom states/templates. Omit fields to use custom.');
   note('info', 'longhorn', 'Connection URL and optional username/password belong in settings.yaml under providers.longhorn, not in this widget.');
   note('info', 'stocks', 'Configure the provider API key in settings.yaml under providers.finnhub. The widget contains the watchlist and display settings.');
 

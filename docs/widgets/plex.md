@@ -20,7 +20,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://plex.host.or.ip:32400`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `streams`, `albums`, `movies`, `tv`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `streams`, `albums`, `movies`, `tv`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

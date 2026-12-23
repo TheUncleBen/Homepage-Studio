@@ -25,7 +25,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://192.168.178.1`. |
-| Visible fields | `fields` | List | Choices: `connectionStatus`, `uptime`, `maxDown`, `maxUp`, `down`, `up`, `received`, `sent`, `externalIPAddress`, `externalIPv6Address`, `externalIPv6Prefix`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `connectionStatus`, `uptime`, `maxDown`, `maxUp`, `down`, `up`, `received`, `sent`, `externalIPAddress`, `externalIPv6Address`, `externalIPv6Prefix`. Leave unset for its usual fields. |
 
 ## Examples
 

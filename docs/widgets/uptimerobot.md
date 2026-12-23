@@ -36,7 +36,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `https://api.uptimerobot.com`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Monitor-Specific API Key: `status`, `uptime`, `lastDown`, `downDuration`. Read-Only API Key: `sitesUp`, `sitesDown`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Values it includes | `fields` | List | Monitor-Specific API Key: `status`, `uptime`, `lastDown`, `downDuration`. Read-Only API Key: `sitesUp`, `sitesDown`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

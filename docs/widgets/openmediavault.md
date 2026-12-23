@@ -32,7 +32,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Username | `username` | Text | Example: `admin`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Method | `method` | Text | Example: `services.getStatus`. |
-| Visible fields | `fields` | List | Services (services.getStatus): `running`, `stopped`, `total`. S.M.A.R.T. (smart.getListBg): `passed`, `failed`. Downloads (downloader.getDownloadList): `downloading`, `total`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Values it includes | `fields` | List | Services (services.getStatus): `running`, `stopped`, `total`. S.M.A.R.T. (smart.getListBg): `passed`, `failed`. Downloads (downloader.getDownloadList): `downloading`, `total`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

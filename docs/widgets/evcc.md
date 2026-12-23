@@ -17,7 +17,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://evcc.host.or.ip:port`. |
-| Visible fields | `fields` | List | Choices: `pv_power`, `grid_power`, `home_power`, `charge_power`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `pv_power`, `grid_power`, `home_power`, `charge_power`. Leave unset for its usual fields. |
 
 ## Examples
 

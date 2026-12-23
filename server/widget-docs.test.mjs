@@ -19,25 +19,30 @@ test('a widget page says what the service needs and lists every setting the dial
   assert.match(page, /^# Authentik$/m);
   assert.match(page, /Tokens & App passwords/);
   assert.match(page, /\| API key \| `key` \| Text \| Secret: hidden while you type\./);
-  assert.match(page, /\| Visible fields \| `fields` \| List \| Choices: `users`/);
+  assert.match(page, /\| Values it includes \| `fields` \| List \| Choices: `users`/);
   // The page is built from text, never from the upstream page's HTML.
   assert.doesNotMatch(page, /<img|<br/i);
 });
 
-test('the Visible fields note names each mode and its values once', () => {
+test('the Values it includes note names each mode and its values once', () => {
   const docs = widgetDocs(catalog);
-  for (const [name, text] of docs) for (const row of text.split('\n').filter(line => line.startsWith('| Visible fields |'))) assert.doesNotMatch(row, /Allowed fields[^|]*\[/, name);
+  for (const [name, text] of docs) for (const row of text.split('\n').filter(line => line.startsWith('| Values it includes |'))) assert.doesNotMatch(row, /Allowed fields[^|]*\[/, name);
   assert.match(docs.get('openmediavault.md'), /\| List \| Services \(services\.getStatus\): `running`, `stopped`, `total`\. S\.M\.A\.R\.T\. /);
 });
 
 test('no page states the four-value limit that Studio cards do not have', () => {
   const docs = widgetDocs(catalog);
-  for (const [name, text] of docs) assert.doesNotMatch(text, /only the first 4|Only 4 fields|maximum of 4 fields|\(max 4\)/, name);
+  // Any "four" or "4" left once the uses that limit nothing are taken out:
+  // examples, code, versions, list numbers, text sizes and the index's counts.
+  const innocent = /^```[^]*?^```|`[^`\n]*`|\bv?\d+(?:\.\w+)+|^\d+\. |\d+× large|Glances 4 or later|versions 3, 4, 5 and 6|\| \d+ \|$/gm;
+  for (const [name, text] of docs) assert.doesNotMatch(text.replace(innocent, ''), /^.*\b(?:four|4)\b.*$/im, name);
   // The rest of each sentence stays.
   assert.match(docs.get('arcane.md'), /^\*\*Allowed fields\*\*: `running`/m);
   assert.match(docs.get('dockhand.md'), /^\*\*Allowed fields:\*\* `running`/m);
   assert.match(docs.get('nextcloud.md'), /were deprecated in v0\.6\.18\.$/m);
-  assert.match(docs.get('suwayomi.md'), /the first four above\. Category IDs/);
+  assert.match(docs.get('suwayomi.md'), /^The widget defaults to `download`, `nondownload`, `read` and `unread`\. Category IDs/m);
+  assert.match(docs.get('homeassistant.md'), /^Custom states and\/or templates can be queried via/m);
+  assert.match(docs.get('spoolman.md'), /^You can use the spoolIds configuration option to control which spools are displayed\.$/m);
   assert.match(docs.get('zabbix.md'), /^The default is: `\["warning"/m);
 });
 

@@ -21,7 +21,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Username | `username` | Text | Example: `JDownloader Username`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Client | `client` | Text | Example: `Name of JDownloader Instance`. |
-| Visible fields | `fields` | List | Choices: `downloadCount`, `downloadTotalBytes`, `downloadBytesRemaining`, `downloadSpeed`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `downloadCount`, `downloadTotalBytes`, `downloadBytesRemaining`, `downloadSpeed`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

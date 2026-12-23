@@ -23,7 +23,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Snapshot Host | `snapshotHost` | Text | Example: `hostname`. |
 | Snapshot Path | `snapshotPath` | Text | Example: `path`. |
-| Visible fields | `fields` | List | Choices: `status`, `size`, `lastrun`, `nextrun`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `status`, `size`, `lastrun`, `nextrun`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

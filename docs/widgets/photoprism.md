@@ -23,7 +23,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://photoprism.host.or.ip:port`. |
 | Username | `username` | Text | Example: `admin`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `albums`, `photos`, `videos`, `people`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `albums`, `photos`, `videos`, `people`. Leave unset for its usual fields. |
 | App password | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. PhotoPrism app password. Omit username and password when using this authentication method. |
 
 ## Keeping its secrets out of the files

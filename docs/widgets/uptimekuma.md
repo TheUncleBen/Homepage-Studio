@@ -20,7 +20,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://uptimekuma.host.or.ip:port`. |
 | Slug | `slug` | Text | Example: `statuspageslug`. |
-| Visible fields | `fields` | List | Choices: `up`, `down`, `uptime`, `incident`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `up`, `down`, `uptime`, `incident`. Leave unset for its usual fields. |
 
 ## Examples
 

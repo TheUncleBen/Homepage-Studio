@@ -21,7 +21,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://qnap.host.or.ip:port`. |
 | Username | `username` | Text | Example: `user`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `cpuUsage`, `memUsage`, `systemTempC`, `poolUsage`, `volumeUsage`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `cpuUsage`, `memUsage`, `systemTempC`, `poolUsage`, `volumeUsage`. Leave unset for its usual fields. |
 | Volume | `volume` | Text | Optional QNAP volume name to show through the volumeUsage field; poolUsage otherwise aggregates volumes. |
 
 ## Keeping its secrets out of the files

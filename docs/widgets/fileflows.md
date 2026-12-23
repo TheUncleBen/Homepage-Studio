@@ -28,7 +28,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://your.fileflows.host:port`. |
 | FileFlows version | `version` | Number | A choice in the dialog: Before 26.10 (`1`, the default when left out), 26.10 or later (`2`). Which FileFlows you run, so the widget uses the matching API. Homepage can't detect it. Version 2 reads the Fenrus Dashboard Endpoint, which must be turned on in FileFlows; use the token it shows as the key. It shows Failed instead of Time. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Version 1 (default): `queue`, `processing`, `processed`, `time`. Version 2 (version: 2): `queue`, `processing`, `processed`, `failed`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Values it includes | `fields` | List | Version 1 (default): `queue`, `processing`, `processed`, `time`. Version 2 (version: 2): `queue`, `processing`, `processed`, `failed`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

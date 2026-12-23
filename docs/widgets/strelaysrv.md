@@ -19,7 +19,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://syncthing.host.or.ip:22070`. |
-| Visible fields | `fields` | List | Choices: `numActiveSessions`, `numConnections`, `dataRelayed`, `transferRate`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `numActiveSessions`, `numConnections`, `dataRelayed`, `transferRate`. Leave unset for its usual fields. |
 
 ## Examples
 

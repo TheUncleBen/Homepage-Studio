@@ -24,7 +24,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Username | `username` | Text | Example: `lubeloggerusername`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Vehicle ID | `vehicleID` | Number | Example: `1`. |
-| Visible fields | `fields` | List | All vehicles (vehicleID omitted): `vehicles`, `serviceRecords`, `reminders`. Single vehicle (vehicleID set): `vehicle`, `serviceRecords`, `reminders`, `nextReminder`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Values it includes | `fields` | List | All vehicles (vehicleID omitted): `vehicles`, `serviceRecords`, `reminders`. Single vehicle (vehicleID set): `vehicle`, `serviceRecords`, `reminders`, `nextReminder`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

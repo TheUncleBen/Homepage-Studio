@@ -35,7 +35,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Pool2 | `pool2` | Text | Example: `pool2name`. |
 | Pool3 | `pool3` | Text | Example: `pool3name`. |
 | Pool4 | `pool4` | Text | Example: `pool4name`. |
-| Visible fields | `fields` | List | Choices: `cpu`, `memoryPercent`, `memoryAvailable`, `memoryUsed`, `notifications`, `arrayFree`, `arrayUsedSpace`, `arrayUsedPercent`, `status`, `pool1UsedSpace`, `pool1FreeSpace`, `pool1UsedPercent`, `pool2UsedSpace`, `pool2FreeSpace`, `pool2UsedPercent`, `pool3UsedSpace`, `pool3FreeSpace`, `pool3UsedPercent`, `pool4UsedSpace`, `pool4FreeSpace`, `pool4UsedPercent`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `cpu`, `memoryPercent`, `memoryAvailable`, `memoryUsed`, `notifications`, `arrayFree`, `arrayUsedSpace`, `arrayUsedPercent`, `status`, `pool1UsedSpace`, `pool1FreeSpace`, `pool1UsedPercent`, `pool2UsedSpace`, `pool2FreeSpace`, `pool2UsedPercent`, `pool3UsedSpace`, `pool3FreeSpace`, `pool3UsedPercent`, `pool4UsedSpace`, `pool4FreeSpace`, `pool4UsedPercent`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

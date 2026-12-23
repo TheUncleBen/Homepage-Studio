@@ -32,7 +32,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Request headers | `headers` | Settings (name: value) |  |
 | WAN interface | `wan` | Text | Example: `igb0`. |
 | pfSense REST API version | `version` | Number | A choice in the dialog: API v1 (`1`, the default when left out), API v2 (`2`). Which version of the pfSense REST API package you run, so the widget uses the matching API. Homepage can't detect it. Version 1 uses an API token and version 2 an API key; see the setup guide. |
-| Visible fields | `fields` | List | Choices: `load`, `memory`, `temp`, `wanStatus`, `wanIP`, `disk`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `load`, `memory`, `temp`, `wanStatus`, `wanIP`, `disk`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

@@ -10,7 +10,7 @@ Integration · type `spoolman` · [Homepage documentation](https://gethomepage.d
 
 Learn more about [Spoolman](https://github.com/Donkie/Spoolman).
 
-4 spools are displayed by default. If more than 4 spools are configured in spoolman you can use the spoolIds configuration option to control which are displayed.
+You can use the spoolIds configuration option to control which spools are displayed.
 
 ## Settings
 

@@ -34,7 +34,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://ntfy.host.or.ip:port`. |
 | Topic | `topic` | Text | Example: `mytopic`. |
-| Visible fields | `fields` | List | Choices: `title`, `message`, `priority`, `lastReceived`, `tags`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `title`, `message`, `priority`, `lastReceived`, `tags`. Leave unset for its usual fields. |
 | Access token | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. Optional Bearer token for a private topic. Omit for public topics or Basic authentication. |
 | Username | `username` | Text | Optional Basic authentication username; use together with password. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. Optional Basic authentication password; use together with username. |

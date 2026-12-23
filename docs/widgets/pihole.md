@@ -21,7 +21,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://pi.hole.or.ip`. |
 | Pi-hole version | `version` | Number | A choice in the dialog: Pi-hole 5 (`5`, the default when left out), Pi-hole 6 or later (`6`). Which Pi-hole you run, so the widget uses the matching API. Homepage can't detect it. With Pi-hole 6 the key can be your password or an app password. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `queries`, `blocked`, `blocked_percent`, `gravity`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `queries`, `blocked`, `blocked_percent`, `gravity`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

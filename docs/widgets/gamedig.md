@@ -20,7 +20,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | --- | --- | --- | --- |
 | Server Type | `serverType` | Text | Example: `csgo`. |
 | Service URL | `url` | Text | Example: `udp://server.host.or.ip:port`. |
-| Visible fields | `fields` | List | Choices: `status`, `name`, `map`, `currentPlayers`, `players`, `maxPlayers`, `bots`, `ping`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `status`, `name`, `map`, `currentPlayers`, `players`, `maxPlayers`, `bots`, `ping`. Leave unset for its usual fields. |
 | Game token | `gameToken` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. Optional GameDig token for server types that require one. Leave unset for other games. |
 
 ## Keeping its secrets out of the files

@@ -21,7 +21,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Accountid | `accountid` | Text | Example: `accountid`. |
 | Tunnelid | `tunnelid` | Text | Example: `tunnelid`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `status`, `origin_ip`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `status`, `origin_ip`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

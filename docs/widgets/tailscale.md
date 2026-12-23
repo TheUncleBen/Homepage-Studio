@@ -22,7 +22,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | --- | --- | --- | --- |
 | Deviceid | `deviceid` | Text | Example: `deviceid`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `address`, `last_seen`, `expires`, `user`, `hostname`, `name`, `client_version`, `os`, `created`, `authorized`, `is_external`, `update_available`, `tags`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `address`, `last_seen`, `expires`, `user`, `hostname`, `name`, `client_version`, `os`, `created`, `authorized`, `is_external`, `update_available`, `tags`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

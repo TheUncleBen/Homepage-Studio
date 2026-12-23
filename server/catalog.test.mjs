@@ -69,7 +69,7 @@ test('prose field choices are an ordered optional list and never become defaults
 // A value the widget never draws matches nothing, and a value left out can't be
 // chosen. Every valued <Block> in a component is one value, named by its field,
 // else its label; one without a value is only the loading placeholder.
-test('every Visible fields choice is a value the widget draws, and every value it draws is a choice', async () => {
+test('every Values it includes choice is a value the widget draws, and every value it draws is a choice', async () => {
   const folders = new Map([...(await readFile(join(nativeSource, 'src/widgets/components.js'), 'utf8')).matchAll(/^\s+(\w+): dynamic\(\(\) => import\("\.\/(\w+)\/component"\)\)/gm)].map(match => [match[1], match[2]]));
   // Names made at run time, spelled out from each widget's own code.
   const madeAtRunTime = {
@@ -243,6 +243,8 @@ test('every widget Homepage registers or documents is in the shipped catalog', a
 test('every widget has its own description of what it is and what it shows', () => {
   for (const kind of ['service', 'info']) for (const item of shipped[kind]) assert.ok(item.description && item.description.length > item.name.length + 2, `${kind} ${item.type}`);
   assert.equal(widget('pfsense', 'service', shipped).description, 'Firewall. Load Avg, Mem Usage, Temp, WAN Status, WAN IP, Disk Usage.');
+  // Its values are named by the statuses NextDNS reports; "Status" only labels the loading text.
+  assert.equal(widget('nextdns', 'service', shipped).description, 'DNS filtering. Queries by status.');
   assert.equal(widget('portainer', 'service', shipped).description, 'Docker management. Running, Stopped, Total.');
   assert.match(widget('netbird', 'service', shipped).description, /^Mesh VPN\. Online Peers, Users, Login Expired\.$/);
   // Every integration says what kind of app it is (a new upstream widget needs an entry in CATEGORIES).

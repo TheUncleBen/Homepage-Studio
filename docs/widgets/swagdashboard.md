@@ -17,7 +17,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://swagdashboard.host.or.ip:adminport`. |
-| Visible fields | `fields` | List | Choices: `proxied`, `auth`, `outdated`, `banned`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `proxied`, `auth`, `outdated`, `banned`. Leave unset for its usual fields. |
 
 ## Examples
 

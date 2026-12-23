@@ -23,7 +23,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://gitlab.host.or.ip:port`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | User id | `user_id` | Number | Example: `123456`. |
-| Visible fields | `fields` | List | Choices: `issues`, `merges`, `projects`, `groups`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `issues`, `merges`, `projects`, `groups`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

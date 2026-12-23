@@ -34,7 +34,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Enable Pools | `enablePools` | On/off | Example: `true`. |
 | Nas Type | `nasType` | Text | Example: `scale`. |
-| Visible fields | `fields` | List | Choices: `load`, `uptime`, `alerts`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `load`, `uptime`, `alerts`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

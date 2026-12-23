@@ -17,7 +17,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://caddy.host.or.ip:adminport`. |
-| Visible fields | `fields` | List | Choices: `upstreams`, `requests`, `requests_failed`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `upstreams`, `requests`, `requests_failed`. Leave unset for its usual fields. |
 
 ## Examples
 

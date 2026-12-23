@@ -37,7 +37,8 @@ for name in sorted(metadata):
             words.append(category.lower().replace("-", " "))
     index.append([name, " ".join(dict.fromkeys(words))[:300]])
     variant = (entry.get("colors") or {}).get("light")
-    if isinstance(variant, str) and NAME.match(variant) and variant != name:
+    # The metadata also names light versions that have no file.
+    if isinstance(variant, str) and NAME.match(variant) and variant != name and os.path.isfile(os.path.join(source, "webp", variant + ".webp")):
         light[name] = variant
 
 out_dir = os.path.join(root, "homepage", "public", "studio-icons")

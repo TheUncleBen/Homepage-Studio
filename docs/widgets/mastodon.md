@@ -19,7 +19,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `https://mastodon.host.name`. |
-| Visible fields | `fields` | List | Choices: `user_count`, `status_count`, `domain_count`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `user_count`, `status_count`, `domain_count`. Leave unset for its usual fields. |
 
 ## Examples
 

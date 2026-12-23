@@ -35,7 +35,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Username | `username` | Text | Example: `user`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Choices: `uptime`, `wan`, `lan`, `lan_users`, `lan_devices`, `wlan`, `wlan_users`, `wlan_devices`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `uptime`, `wan`, `lan`, `lan_users`, `lan_devices`, `wlan`, `wlan_users`, `wlan_devices`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

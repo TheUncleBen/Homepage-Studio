@@ -17,7 +17,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Setting | YAML key | Type | Notes |
 | --- | --- | --- | --- |
 | Service URL | `url` | Text | Example: `http://opendtu.host.or.ip`. |
-| Visible fields | `fields` | List | Choices: `yieldDay`, `relativePower`, `absolutePower`, `limit`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `yieldDay`, `relativePower`, `absolutePower`, `limit`. Leave unset for its usual fields. |
 
 ## Examples
 

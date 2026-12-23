@@ -27,7 +27,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Environment ID | `env` | Number | Example: `1`. |
 | Kubernetes | `kubernetes` | On/off | Example: `true`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List | Docker mode (kubernetes omitted or false): `running`, `stopped`, `total`. Kubernetes mode (kubernetes: true): `applications`, `services`, `namespaces`. Optional ordered list for the selected native environment mode. Docker and Kubernetes use different fields; leave unset for the mode default. |
+| Values it includes | `fields` | List | Docker mode (kubernetes omitted or false): `running`, `stopped`, `total`. Kubernetes mode (kubernetes: true): `applications`, `services`, `namespaces`. Optional ordered list for the selected native environment mode. Docker and Kubernetes use different fields; leave unset for the mode default. |
 
 ## Keeping its secrets out of the files
 

@@ -42,7 +42,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Username | `username` | Text | Example: `username`. |
 | Password | `password` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Volume | `volume` | Text | Example: `volume_N`. |
-| Visible fields | `fields` | List | Choices: `uptime`, `volumeAvailable`, `resources.cpu`, `resources.mem`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `uptime`, `volumeAvailable`, `resources.cpu`, `resources.mem`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

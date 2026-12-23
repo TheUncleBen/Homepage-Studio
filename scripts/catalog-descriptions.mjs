@@ -86,6 +86,7 @@ export const VALUES = {
   iframe: 'A page from another site',
   mjpeg: 'A live camera picture',
   navidrome: 'What is playing now',
+  nextdns: 'Queries by status',
   openmediavault: 'Services, S.M.A.R.T. and update status',
   prometheusmetric: 'The results of the queries you write',
   stocks: 'The prices of the symbols you choose',

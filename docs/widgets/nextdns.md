@@ -1,6 +1,6 @@
 # NextDNS
 
-DNS filtering. Status.
+DNS filtering. Queries by status.
 
 Integration · type `nextdns` · [Homepage documentation](https://gethomepage.dev/widgets/services/nextdns/)
 

@@ -30,7 +30,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Enable Media Control | `enableMediaControl` | On/off | Example: `false`. |
 | Show Episode Number | `showEpisodeNumber` | On/off | Example: `true`. |
 | Expand One Stream To Two Rows | `expandOneStreamToTwoRows` | On/off | Example: `false`. |
-| Visible fields | `fields` | List | Choices: `movies`, `series`, `episodes`, `songs`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `movies`, `series`, `episodes`, `songs`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

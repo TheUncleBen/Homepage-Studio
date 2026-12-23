@@ -21,7 +21,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://rutorrent.host.or.ip`. |
 | Username | `username` | Text or On/off | Use a credential string, omit when unnecessary, or use the native boolean false to disable it. Boolean true is not a credential. Example: `username`. |
 | Password | `password` | Text or On/off | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. Use a credential string, omit when unnecessary, or use the native boolean false to disable it. Boolean true is not a credential. |
-| Visible fields | `fields` | List | Choices: `active`, `upload`, `download`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `active`, `upload`, `download`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

@@ -8,7 +8,7 @@ Integration · type `homeassistant` · [Homepage documentation](https://gethomep
 
 ## What it needs
 
-> **Studio note:** Defining fields disables custom states/templates. Omit fields to use custom; at most four custom entries are supported.
+> **Studio note:** Defining fields disables custom states/templates. Omit fields to use custom.
 
 Learn more about [Home Assistant](https://www.home-assistant.io/).
 
@@ -16,7 +16,7 @@ You will need to generate a long-lived access token for an existing Home Assista
 
 ---
 
-Up to a maximum of four custom states and/or templates can be queried via the `custom` property like in the example below. The `custom` property will have no effect as long as the `fields` property is defined.
+Custom states and/or templates can be queried via the `custom` property like in the example below. The `custom` property will have no effect as long as the `fields` property is defined.
 
 - `state` will query the state of the specified `entity_id` state labels and values can be user defined and may reference entity attributes in curly brackets if no state label is defined it will default to `"{attributes.friendly_name}"` if no state value is defined it will default to `"{state} {attributes.unit_of_measurement}"`
 - `template` will query the specified template, see [Home Assistant Templating](https://www.home-assistant.io/docs/configuration/templating) if no template label is defined it will be empty
@@ -30,7 +30,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://homeassistant.host.or.ip:port`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Custom | `custom` | List |  |
-| Visible fields | `fields` | List | Choices: `people_home`, `lights_on`, `switches_on`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `people_home`, `lights_on`, `switches_on`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

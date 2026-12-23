@@ -27,7 +27,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Enable Task List | `enableTaskList` | On/off | Example: `true`. |
 | Vikunja version | `version` | Number | A choice in the dialog: Before 1.0.0-rc4 (`1`, the default when left out), 1.0.0-rc4 or later (`2`). Which Vikunja you run, so the widget uses the matching API. Homepage can't detect it. |
-| Visible fields | `fields` | List | Choices: `projects`, `tasks7d`, `tasksOverdue`, `tasksInProgress`. Leave unset for its usual fields. |
+| Values it includes | `fields` | List | Choices: `projects`, `tasks7d`, `tasksOverdue`, `tasksInProgress`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

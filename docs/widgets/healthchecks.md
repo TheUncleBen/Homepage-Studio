@@ -29,7 +29,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://healthchecks.host.or.ip:port`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Uuid | `uuid` | Text | Example: `<CHECK_UUID>`. |
-| Visible fields | `fields` | List | Single check (uuid set): `status`, `last_ping`. All checks (uuid omitted): `up`, `down`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Values it includes | `fields` | List | Single check (uuid set): `status`, `last_ping`. All checks (uuid omitted): `up`, `down`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

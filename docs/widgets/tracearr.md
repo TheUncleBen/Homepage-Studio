@@ -26,7 +26,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Enable User | `enableUser` | On/off | Example: `true`. |
 | Show Episode Number | `showEpisodeNumber` | On/off | Example: `true`. |
 | Expand One Stream To Two Rows | `expandOneStreamToTwoRows` | On/off | Example: `false`. |
-| Visible fields | `fields` | List | Summary view (view: summary or both): `streams`, `transcodes`, `directplay`, `bitrate`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Values it includes | `fields` | List | Summary view (view: summary or both): `streams`, `transcodes`, `directplay`, `bitrate`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 
