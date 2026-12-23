@@ -79,10 +79,10 @@ the global application unavailable and must fail clearly.
 
 ## Persistent model
 
-Board version 3 has 24 columns and rows that scale with the column width (36 px at each layout's reference width, clamped to 18–45 px; `geometry.mjs` `rowHeight`), one to 20 pages, independently identified panels, and one-level stacks. Every panel and stack belongs to one page (`pageId`). Rectangles use integer x/y/w/h coordinates. Each native service, individual service widget, information widget, and bookmark has a stable identity. Stacks refer to panel IDs on their own page and have their own rectangle and playback preferences. Two visible units on the same page may not overlap. Removing a member from a two-member stack collapses the surviving member into an independent panel.
+Board version 3 has 24 columns (25 on a page with the centred grid) and rows that scale with the column width (36 px at each layout's reference width, clamped to 18–45 px; `geometry.mjs` `rowHeight`), one to 20 pages, independently identified panels, and one-level stacks. Every panel and stack belongs to one page (`pageId`). Rectangles use integer x/y/w/h coordinates. Each native service, individual service widget, information widget, and bookmark has a stable identity. Stacks refer to panel IDs on their own page and have their own rectangle and playback preferences. Two visible units on the same page may not overlap. Removing a member from a two-member stack collapses the surviving member into an independent panel.
 
 Board version 3 is not read from older state: the server refuses any other
-version (`Unsupported board schema.`). Until version 1.0.0, a deployment that
+version (`Unsupported board schema.`). A deployment that
 held an earlier board is set up again from new (persistent data deleted);
 there is no migration path.
 
@@ -108,14 +108,16 @@ Structured editor patches contain changed keys only, preserving untouched null v
 
 The renderer keeps native panel hosts in a stable keyed list. Position and visibility change without making a slide a newly mounted widget. Hidden stack members are inert. Playback state, active slide, elapsed time, and finger-following offsets are temporary client state and do not change the persisted revision.
 
-The board is projected onto 24 columns at a board width of 940 px or more,
-16 columns from 560 px (each tile becomes half or full width) and 8 columns
-below that (every tile full width), rounding both edges of a tile with one
-rule so tiles sharing a canonical edge stay adjacent.
-Responsive editing must map projected rows back to the one canonical board,
-including keyboard movement, while preserving the intended visible order across
-adjacent or multi-row movement and mixed panel sizes. It does not introduce a
-separate mobile layout. Unchanged snapped positions retain board/panel object
+Each size has its own layout. Desktop is shown at a board width of 940 px or
+more, tablet (16 columns) from 560 px and phone (8 columns) below that. The
+panels' and stacks' own rectangles are the desktop layout. Until someone moves
+or resizes a widget on a tablet or phone, that size is made from desktop, in
+desktop's reading order: on a tablet each tile takes half or the full width; on
+a phone small tiles pair up at half width and the rest take the full width.
+After that, the board keeps that size's rectangle for every panel and stack in
+`layouts.tablet` or `layouts.phone`. A tablet or phone change never moves
+desktop, and **Follow desktop again** removes that size's stored layout.
+Unchanged snapped positions retain board/panel object
 identities and do not resubmit the same arrangement. Releasing a pending hold
 ends it even outside its header. Cancellation, blur, visibility loss, another
 pointer or a modal opening cancels the applicable pending hold/drag. Search
@@ -171,9 +173,9 @@ and type. One saved for *Just me* or *Everyone* also carries the saved
 connections it uses, keys included, because those are kept per dashboard;
 placing it on another dashboard copies them there (a connection with the same
 name already there is refused rather than replaced). Saved widgets have the
-same plain-text storage as saved connections. Saving, listing and placing
-them is administrator-only; anyone who may arrange a dashboard can keep saved
-looks *Just me*. A dashboard's export carries its saved widgets without any
+same plain-text storage as saved connections. Saving, renaming and
+deleting them is administrator-only. Anyone who may arrange a dashboard can list
+and place them, and can keep saved looks *Just me*. A dashboard's export carries its saved widgets without any
 connection keys.
 
 ### Test connection
@@ -294,12 +296,12 @@ while horizontal movement reaches the stack swipe. A touch or pen press that sta
 is left to that content: links, buttons, form controls, labels, editable
 content, iframes, embeds and objects, media, canvas and SVG charts, and
 anything inside a horizontally scrolling element. In the editor, panels and stacks move by their move handle and resize
-by their corner handle. The stack title keeps its own swipe handling; its picker opens only from
-a click-gated short activation or the keyboard, never from a body gesture,
-drag, long press, context menu or multi-touch, and not in edit mode.
+by their corner handle. A stack has no title bar. Its bottom edge holds Play/Pause and one page dot per
+widget; each dot is a button that shows its widget. A long press or right-click
+on a dot never starts editing or opens a widget menu. A swipe along that edge changes the slide too.
 
-Leaving the editor with a changed arrangement asks for confirmation before the
-draft is discarded; a clean board leaves immediately.
+Every arrangement change saves by itself. **Done** waits for the last save and
+then leaves; if that save fails, the editor stays open with the change.
 
 While editing, a widget's select, move, edit and resize controls do not cover
 every widget. With a mouse they show on the widget under the pointer, the one
@@ -440,16 +442,19 @@ descriptors, catalogs, logs, exception messages or build artifacts. This bounded
 review does not guarantee that every custom native adapter's error payload or
 legacy debug log is sanitized.
 
-Inherited compatibility remains explicit: the shared HTTPS agent and TrueNAS
-WebSocket path use `rejectUnauthorized: false`, encrypting traffic without
-rejecting an untrusted server certificate. There is no exposed native
-configuration switch enabling verification for the shared helper;
-`NODE_EXTRA_CA_CERTS` does not override its explicit false setting. The
+The shared HTTPS agent and the TrueNAS WebSocket check the server's certificate
+against the public authorities and Studio's trusted certificates, which workers
+receive as `NODE_EXTRA_CA_CERTS`. `skipCertificateCheck: true` on a service
+turns the check off for that service only. When a server leaves out an
+intermediate certificate, the shared agent can fetch it, within limits. See
+[Trusted certificates](DEPLOY.md#trusted-certificates).
+
+Inherited cookie behavior remains explicit: the
 per-dashboard jar uses normal cookie domain/path rules for direct requests; it
 is not separated by integration or port. Configure canonical service endpoints
 when authentication is required rather than relying on authenticated
 cross-origin redirects. See [integrations and trust](OPERATIONS.md#integrations-and-trust)
-for the operational trust boundary. These retained behaviors are not fixed by the redirect guard.
+for the operational trust boundary. The redirect guard doesn't change this cookie behavior.
 
 ## Supported deployment targets and qualification
 

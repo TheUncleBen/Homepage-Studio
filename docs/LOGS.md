@@ -62,8 +62,9 @@ together** groups events that differ only in numbers, ids and addresses.
 Administrators can save a search; saved searches are shared between
 administrators.
 
-An event repeated word for word within ten seconds is stored once with a
-count (×12), so a noisy service does not bury everything else. Events that
+An event repeated word for word is stored once with a count (×12) while the
+repeats come less than 30 seconds apart, for up to five minutes. After that a
+new entry starts. So a noisy service does not bury everything else. Events that
 differ in any way, even only a number, are each kept.
 
 ## Secrets

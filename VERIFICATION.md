@@ -108,7 +108,7 @@ runs natively:
   sign-in assets and recovery command present, and Chromium with a virtual
   passkey creating the administrator, signing out and signing back in.
 
-The templates publish no port and need an external proxy network and three
+The templates publish no port and need an external proxy network and four
 secrets. The suites create a disposable network and synthetic secrets (a
 random key, `off` for the others) as a deployment would. To reach Studio
 without a proxy, the Compose and Swarm suites add a port with the test-only

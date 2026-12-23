@@ -252,21 +252,21 @@ Sign-in settings**. The **Authentik** section shows:
 If you set `STUDIO_OIDC_ADMIN_GROUPS` and `STUDIO_OIDC_ALLOWED_GROUPS` in the
 stack, the two group lists below are already filled in and read-only: change
 them in the stack instead. Otherwise fill in the three settings and click
-**Save single sign-on settings**:
+**Save**:
 
 | Setting | Value | What it does |
 | --- | --- | --- |
 | **Administrator groups** | `Homepage Studio Admins` | People in these Authentik groups are Studio administrators; everyone else who signs in through Authentik is a member. Checked at every sign-in and at every refresh (15 minutes). While this list is set, it alone decides the role of Authentik accounts |
 | **Allowed groups** | `Homepage Studio Users` | Only people in an allowed group or an administrator group may sign in through Authentik. Someone removed from the groups in Authentik is signed out at the next check |
-| **Create a Studio account the first time someone signs in with Authentik** | on | People in those groups get an account at their first sign-in. While both lists are empty, nobody new is created. Turn it off to require an invitation for everyone |
+| **Create accounts at first sign-in** | on | People in those groups get an account at their first sign-in. While both lists are empty, nobody new is created. Turn it off to require an invitation for everyone |
 
 One group per line. Studio compares names exactly, so copy them from
 Authentik.
 
 **Share dashboards before anyone signs in.** Both groups are listed under
 **Administration → Groups** as soon as they're in the settings. To share with
-another Authentik group, add it there by its exact name (**Add Authentik
-group**). Then pick the groups under **Dashboard access**. Someone signing in
+another Authentik group, add it there by its exact name (**New
+group**, kind **Authentik**). Then pick the groups under **Dashboard access**. Someone signing in
 with Authentik for the first time lands on exactly those dashboards, with the
 role their groups give them, and nobody has to do anything in Studio.
 
@@ -293,7 +293,7 @@ while it's signed in through Authentik; signed in locally, it keeps the role
 set on the People page.
 
 **Local sign-in off (optional).** Once Authentik sign-in works, you can make
-it the only way in: **Allow local sign-in** off. Studio allows that only while
+it the only way in: **Local sign-in** off. Studio allows that only while
 you're signed in through Authentik as someone in an administrator group,
 which proves Authentik works before local access goes away. If Authentik
 breaks later, [command-line recovery](AUTHENTICATION.md#lost-access-command-line-recovery)
@@ -350,7 +350,7 @@ Studio's own messages are in the browser; its log
 | Studio says *Authentik is not reachable right now*; log says `Single sign-on discovery failed` | The Studio container can't reach the issuer: wrong `STUDIO_OIDC_ISSUER`, DNS, a firewall, or a certificate the container doesn't trust. Check the issuer opens in a browser and that the Docker network has a way out to Authentik |
 | Studio says *Authentik sign-in didn't complete*; log says `Single sign-on callback failed` | The token exchange or the ID token check failed. Usual causes: the client secret in `studio_oidc_client_secret` is wrong (recreate it, section 6), the provider was switched to **Public**, no **Signing Key** on the provider, or the clocks of Studio's node and Authentik's differ by minutes |
 | Studio says *Your Authentik account isn't in a group allowed to use this Studio* | The person's `groups` claim has none of the allowed or administrator groups. Check the spelling in **Sign-in settings**, that they're a member, and that the provider still has the `profile` mapping |
-| Studio says *There is no Studio account for you yet* | **Create a Studio account the first time someone signs in** is off, or both group lists are empty. Invite them, or fill in the lists |
+| Studio says *There is no Studio account for you yet* | **Create accounts at first sign-in** is off, or both group lists are empty. Invite them, or fill in the lists |
 | People signed in through Authentik are signed out after about 15 minutes | No refresh token: add the `offline_access` mapping (section 4). **Sign-in settings** warns about this after a sign-in without one |
 | Studio doesn't start; log says `STUDIO_OIDC_CLIENT_SECRET_FILE ... is empty or says off` | The issuer or client ID is set, but the secret still says `off`. Recreate the secret with the Client Secret (section 6) |
 | Studio doesn't start; log says `Single sign-on needs STUDIO_OIDC_ISSUER, STUDIO_OIDC_CLIENT_ID ...` | Only one of the two variables is set. Set both, or neither |

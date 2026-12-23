@@ -62,7 +62,7 @@ openssl rand -base64 48 | sudo tee studio_auth_key >/dev/null     # save a copy 
 echo off | sudo tee studio_oidc_client_secret studio_smtp_password >/dev/null
 read -rs S && printf %s "$S" | sudo tee studio_admin_password >/dev/null; unset S   # the administrator's password, or off
 sudo chown -R 1000:1000 /srv/homepage-studio/secrets
-sudo chmod 700 /srv/homepage-studio/secrets && sudo chmod 400 /srv/homepage-studio/secrets/*
+sudo sh -c 'chmod 700 /srv/homepage-studio/secrets && chmod 400 /srv/homepage-studio/secrets/*'
 ```
 
 To put a real value in later (for example the identity provider's client secret), write

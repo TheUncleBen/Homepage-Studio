@@ -150,8 +150,8 @@ monitor history, incidents, metrics and logs in SQLite files. It is not part
 of Studio backups, and a restore leaves it as it is. Administration ›
 Monitoring and logs › Storage sets how long logs, sign-in and audit events
 and metrics are kept, and a disk budget (default 2 GB); when the budget is
-reached the oldest log files go first. Hourly and daily check summaries are
-kept for 90 days.
+reached the oldest log files go first. Hourly check summaries are
+kept for 90 days and daily ones for 730 days.
 
 Checks run in their own worker thread, so a slow check never slows a
 dashboard. If that worker stops, Studio starts it again after a short pause

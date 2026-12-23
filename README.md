@@ -11,7 +11,7 @@ image tag follows. Every release also has its own version tag
 A self-hosted dashboard you arrange by hand. Homepage Studio is built on
 [Homepage](https://gethomepage.dev/) and keeps its native service widgets,
 information widgets, bookmarks and Docker/Kubernetes discovery, but you edit
-the dashboard on the page itself: add a widget, hold it, drag it where you
+the dashboard on the page itself: add a widget, drag it where you
 want it, resize it, and stack widgets that belong together into a slideshow.
 One container serves as many independent dashboards as you like, each at its
 own address on the same host (`/family`, `/admin`, ...).
@@ -71,7 +71,7 @@ piece can be swapped, and the guide links to the alternatives.
    templates with the image already pinned by digest. Deploy that digest
    rather than a moving tag.
 2. Work through [docs/DEPLOY.md](docs/DEPLOY.md) top to bottom: the shared
-   proxy network, storage, the optional identity provider, three Docker
+   proxy network, storage, the optional identity provider, four Docker
    secrets, the environment file, the Portainer stack, the reverse proxy and
    the first sign-in.
    - One machine without Swarm: [docs/DEPLOY-COMPOSE.md](docs/DEPLOY-COMPOSE.md).
@@ -128,8 +128,8 @@ piece can be swapped, and the guide links to the alternatives.
 - **Arrange in the editor.** Move panels by their handle, resize from the
   corner or use the keyboard. The board snaps to a 24-column grid and never
   lets panels overlap. Up to 20 pages per dashboard; on a phone a widget's
-  controls show only after you tap it. **Done** saves the arrangement and goes back to
-  Dashboards; **Cancel** asks before it throws away unsaved moves.
+  controls show only after you tap it. Every change saves by itself, **Undo**
+  takes it back, and **Done** goes back to Dashboards.
 - **Four kinds of panel, each placed on its own.** Service tiles, single
   service widgets (one integration of a service, apart from the rest),
   information widgets (clock, weather, search, resources, ...) and bookmarks.
@@ -145,7 +145,7 @@ piece can be swapped, and the guide links to the alternatives.
     navigation delay (30 seconds by default), looping, and horizontal,
     vertical, fade or no animation (250 ms by default).
 - **Native configuration.** Each panel has an **Options** form and an
-  **Advanced YAML** tab. **Configuration files** edits all nine native files
+  **YAML** tab. **Configuration files** edits all nine native files
   (`services.yaml`, `widgets.yaml`, `bookmarks.yaml`, `settings.yaml`,
   `docker.yaml`, `kubernetes.yaml`, `proxmox.yaml`, `custom.css`,
   `custom.js`). Unknown options, comments and `{{HOMEPAGE_VAR_...}}` /
@@ -243,9 +243,10 @@ browser ──HTTPS──▶ your reverse proxy ──▶ studio container :3000
   capabilities dropped; the application files are read-only to that user and
   only the two volumes are writable. Native widget workers listen on loopback
   only.
-- **Integrations.** Homepage's shared HTTPS client does not verify server
-  certificates (inherited, for self-signed home services). Details and the
-  other integration limits are in
+- **Integrations.** Studio checks the certificate of every `https://` service
+  against the public authorities and the ones you add. You can turn the check
+  off for one service ([docs/DEPLOY.md](docs/DEPLOY.md#trusted-certificates)).
+  The other integration limits are in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-integration-transport).
 
 ## Repository layout
@@ -266,7 +267,7 @@ browser ──HTTPS──▶ your reverse proxy ──▶ studio container :3000
 
 ```sh
 npm ci
-npm test                       # controller (server/*.test.mjs), Node 22 or later
+npm test                       # controller (server/*.test.mjs), Node 22.13 or later
 node --test test/*.test.mjs    # packaging, provenance and release tooling
 ```
 

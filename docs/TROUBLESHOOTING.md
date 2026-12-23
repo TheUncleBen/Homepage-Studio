@@ -55,7 +55,7 @@ Then find the symptom below. What the health endpoints mean is in
 | `502` or `504` from the proxy | The proxy can't reach Studio: it isn't on the shared network (exact name, and redeployed after you added it), the forward host isn't `homepage_studio` port `3000` (your stack name, underscore, `studio`), or the container isn't healthy yet (first start can take up to two minutes). [DEPLOY.md step 8](DEPLOY.md#8-reverse-proxy) has a command to test from the proxy |
 | The page loads but has no styles or icons | The proxy isn't routing the whole host to Studio, or it rewrites paths. `/_next/static/` and the root icon files must reach it ([REVERSE-PROXY.md](REVERSE-PROXY.md)) |
 | A page that says **This dashboard isn't available** (`404`) | Nothing is at that address: the dashboard was renamed, archived or never existed. **Open Dashboards** and pick it there. An administrator can restore an archived one under **Archived** on that page |
-| The bare host name jumps to `/something` | The main dashboard has an address of its own; that redirect is expected |
+| The bare host name jumps to another address | Expected. It opens your default dashboard, or your group's, and otherwise the Dashboards page ([USING.md](USING.md#start-here)) |
 | Studio refuses to appear inside another site's frame | Framing is same-origin only by default. Set `STUDIO_FRAME_ANCESTORS` ([REVERSE-PROXY.md](REVERSE-PROXY.md#framing)) |
 | Studio is under a path (`https://host/studio/`) and nothing works | Not supported. Give it its own host name |
 
@@ -78,10 +78,9 @@ Then find the symptom below. What the health endpoints mean is in
 
 | What you see | Cause and fix |
 | --- | --- |
-| A hold on a widget doesn't pick it up | The touch started on something the widget handles itself (a link, button, field, chart, embedded page or a sideways-scrolling area). Hold on a plain part of the panel, or on its title bar |
-| A swipe on a widget scrolls its content instead of changing slides | Same reason: the swipe started inside content that scrolls sideways. Swipe on the stack's title bar |
-| The page scrolls instead of picking a panel up | You moved before the hold completed (about half a second). Hold still first |
-| The title list doesn't open | It opens only on a short tap or click on the title, and not in edit mode. A swipe, drag or long press is deliberately ignored |
+| A hold on a widget doesn't open its menu | The touch started on something the widget handles itself (a link, button, field, chart, embedded page or a sideways-scrolling area). Hold on a plain part of the widget. The menu is in the editor; on a live dashboard only people with Monitoring or Logs on it get one |
+| A swipe on a widget scrolls its content instead of changing slides | Same reason: the swipe started inside content that scrolls sideways. Swipe along the stack's bottom edge, or tap one of its page dots |
+| The page scrolls instead of moving a widget | Holding a widget doesn't pick it up. In the editor, tap the widget to show its controls, then drag its **move handle** |
 | A slideshow doesn't play by itself | Its start behavior is *Manual* (the default), or the device asks for reduced motion. Press **Play** |
 
 Still stuck? The log line for the failing request usually names the cause;

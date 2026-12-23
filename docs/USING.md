@@ -88,7 +88,7 @@ Every page, dashboards and administration alike, has the same bar:
 
 The deployment's name is `STUDIO_DEPLOYMENT_NAME` (default *Homepage
 Studio*); an administrator can change it in **Administration → Sign-in
-settings → Deployment name**. It's also the sign-in page's heading, the
+settings → Deployment**, under **Name**. It's also the sign-in page's heading, the
 browser tab title, the sender name in email and the name your passkey prompt
 shows. A dashboard's logo is set in its settings
 ([APPEARANCE.md](APPEARANCE.md#logo)); without one it shows the Studio logo.
@@ -290,8 +290,8 @@ To make one:
 
 - **Drag a panel onto another panel of the same size** and hold it there for a
   moment. The target is highlighted; drop to stack them.
-- Or **select two or more panels** with their checkboxes and press **Create
-  stack**. If they're different sizes, you first see how they'll fit and can
+- Or **select two or more panels** with their checkboxes and press
+  **Stack**. If they're different sizes, you first see how they'll fit and can
   cancel.
 
 Stacks are one level deep: a stack can't hold another stack. To take a panel
@@ -650,7 +650,7 @@ Administrators manage dashboards from the **Dashboards** page.
 
 | Action | What happens |
 | --- | --- |
-| **New dashboard** | Pick a **Name** and an **Address** (suggested: the first free of `dashboard`, `dashboard-2`, `dashboard-3`, …); it starts empty. To start from an existing dashboard, use **Duplicate** |
+| **New dashboard** | Pick a **Name** and an **Address** (suggested: the first free of `dashboard`, `dashboard-2`, `dashboard-3`, …); it starts empty unless you choose a template under **Start with**. To start from an existing dashboard, use **Duplicate** |
 | **Open** | Goes to the live dashboard |
 | **Edit** / **Settings** | The editor and the dashboard settings ([Start here](#live-editor-and-settings-pages)) |
 | **⋯ → Rename or change address** | Its widgets, layout and snapshots stay with it |

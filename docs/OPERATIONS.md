@@ -48,6 +48,14 @@ public origin (Studio refuses any other host):
 | `/<dashboard>/studio/config-ready` | That dashboard's files, journal and storage. `/studio/config-ready` is the main dashboard | No |
 | `/<dashboard>/studio/ready` | The same, plus that dashboard's native worker answers and matches this build. `/studio/ready` is the main dashboard | Yes |
 
+With sign-in on, what you get depends on who asks:
+
+- `/studio/application-ready` answers only `{"status":"ready"}`, except to a
+  signed-in administrator and to the container's own health check.
+- `/studio/live` and `/studio/health` answer anyone, without the version.
+- `config-ready` and `ready` need a signed-in administrator. Without a sign-in,
+  `curl` gets `401`.
+
 A problem in one dashboard, even the main one, doesn't fail the Docker health
 check, doesn't restart the container and doesn't stop the other dashboards
 from working. Only a problem shared by all of them (the registry, storage,
@@ -103,7 +111,8 @@ Backups are kept in the state volume, in `studio-backups/`, one
 `studio-backup-<date>-<time>.json.gz` file each, readable only by Studio. They
 aren't copied anywhere else, so a backup that only lives there is lost with
 the volume: download the ones you want to keep and store them off the node.
-Studio doesn't delete old backups itself. A backup leaves out logs, everyone's
+Studio doesn't delete old backups itself, except the automatic *before-upgrade*
+ones: it keeps the newest three. A backup leaves out logs, everyone's
 current sign-ins, any unused recovery link and the backups folder itself.
 
 **Restoring** replaces everything in Studio with the backup. Studio restarts
@@ -134,9 +143,10 @@ The same backups are available from a shell on the node, for example when
 nobody can sign in. Run the commands inside Studio's container:
 
 ```bash
-# Studio's container on this node. With Compose you can also use
-# docker compose exec studio node server/backups.mjs ...
+# Studio's container on this node (Swarm).
 STUDIO=$(docker ps --quiet --filter name=homepage_studio)
+# With Compose, use this line instead:
+# STUDIO=$(docker compose --project-name homepage --file portainer-compose.yml ps --quiet studio)
 
 docker exec "$STUDIO" node server/backups.mjs list
 docker exec "$STUDIO" node server/backups.mjs create
@@ -144,7 +154,7 @@ docker cp "$STUDIO":/app/state/studio-backups/studio-backup-YYYYMMDD-HHMMSS.json
 
 # Restore: checks the backup, then applies it when Studio next starts.
 docker exec "$STUDIO" node server/backups.mjs restore studio-backup-YYYYMMDD-HHMMSS.json.gz
-docker service update --force homepage_studio      # Compose: docker compose restart studio
+docker service update --force homepage_studio      # Compose: docker compose --project-name homepage --file portainer-compose.yml restart studio
 ```
 
 To restore a backup file that isn't on the node yet, copy it into
@@ -264,8 +274,9 @@ container, started on first request and stopped when idle.
   separate from the worker limit: you can have more dashboards than workers.
 
 These limits share one container's resources between dashboards. They aren't
-a security boundary between them: every dashboard is equally reachable by
-anyone who can reach the host.
+a security boundary between them. With sign-in on, sharing decides who can open
+each dashboard; with sign-in off, anyone who can reach the host can open every
+one.
 
 ## Moving to another node
 
@@ -302,10 +313,10 @@ Native widgets reach your services through Homepage's own server-side proxies,
 from inside the container. A few inherited behaviors matter when you decide
 which networks it may reach:
 
-- **Certificates aren't verified** by Homepage's shared HTTPS client or the
-  TrueNAS WebSocket connection, so self-signed home services work. Traffic is
-  encrypted, but an impostor on the network wouldn't be detected. There's no
-  setting to turn verification on; `NODE_EXTRA_CA_CERTS` doesn't change it.
+- **Certificates are checked** on every `https://` service, against the public
+  authorities and the ones you add. For a self-signed service, add its
+  authority, or turn the check off for that service only
+  ([Trusted certificates](DEPLOY.md#trusted-certificates)).
 - **Redirects to another host drop credentials.** A redirect to a different
   scheme, host or port loses authorization headers, URL credentials and
   cookies for the rest of that request; a request body isn't re-sent. Use each

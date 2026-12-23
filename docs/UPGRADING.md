@@ -83,10 +83,10 @@ image by itself.
 ### Swarm without Portainer
 
 Change the digest on the `image:` line of your `portainer-swarm.yml` (or use
-the new bundle's file when its template changed), then:
+the new bundle's file when its template changed). Load your values into the
+shell with the loop in [DEPLOY.md](DEPLOY.md#without-portainer), then:
 
 ```bash
-set -a; . ./homepage.env; set +a                                  # your values (DEPLOY.md, Without Portainer)
 docker stack deploy --compose-file portainer-swarm.yml homepage
 ```
 
@@ -104,9 +104,14 @@ docker compose --project-name homepage --file portainer-compose.yml up -d
 
 ```bash
 curl -s https://homepage.example.test/studio/application-ready
-# "buildRevision" is the new bundle's source commit
-curl -s https://homepage.example.test/studio/ready
+# {"status":"ready"}
 ```
+
+To see more, sign in as an administrator and open these addresses in the
+browser. (With sign-in off, `curl` shows the same.)
+
+- `/studio/application-ready`: `buildRevision` is the new bundle's source commit.
+- `/studio/ready`: the main dashboard and its worker.
 
 Then open each dashboard you use. The settings dialog shows the build it's
 running (*Studio build* and the start of the source commit).

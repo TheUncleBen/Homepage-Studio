@@ -168,8 +168,10 @@ reports that application storage is unavailable or not writable.
 The two directories can live on a CephFS mount that every node sees. Studio
 writes each file to a temporary name, flushes it with `fsync`, renames it into
 place and flushes the directory. CephFS provides those ordinary POSIX
-operations, and Studio uses no database or SQLite file. CI doesn't test on
-CephFS, so treat it as supported by design rather than by test.
+operations. Monitoring history and logs are different: they are SQLite
+databases in `observability/` in the state directory. CI doesn't test either on
+CephFS, so treat the dashboards and sign-in files as supported by design rather
+than by test, and SQLite on CephFS as untested.
 
 What Studio doesn't have is a lock that works across hosts. Two copies of
 Studio on the same directories would overwrite each other's changes (a revoked
@@ -398,7 +400,7 @@ What the stack does, so you don't have to:
 
 | In the stack | Why |
 | --- | --- |
-| Three external secrets, read from `/run/secrets/...` | Keys and passwords never appear in the stack's environment, Portainer's stack view or `docker inspect` |
+| Four external secrets, read from `/run/secrets/...` | Keys and passwords never appear in the stack's environment, Portainer's stack view or `docker inspect` |
 | No `ports:`, joins the external network | Nothing reaches Studio except through the proxy on that network |
 | One replica, `node.hostname == STUDIO_NODE` | One writer, on the node that holds the data |
 | `order: stop-first` for updates and rollbacks, `failure_action: rollback`, 180-second monitor | The old container stops before the new one starts on the same volumes; a new version that doesn't become healthy is rolled back |
@@ -415,11 +417,20 @@ you allow ([OPERATIONS.md](OPERATIONS.md#workers-and-limits)).
 ### Without Portainer
 
 On a Swarm manager, in the folder with the bundle. `docker stack deploy`
-doesn't read `.env` files, so load the file into the shell first:
+doesn't read `.env` files, so load the file into the shell first. Use this loop
+rather than `. ./homepage.env`, which drops values that contain spaces:
 
 ```bash
 cp portainer.env.example homepage.env    # then edit the REQUIRED lines
-set -a; . ./homepage.env; set +a         # exports every line that isn't a comment
+
+# Exports every line that isn't a comment, spaces included.
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in [A-Z]*=*)
+    value=${line#*=}; value=${value#\"}
+    export "${line%%=*}=${value%\"}" ;;
+  esac
+done < homepage.env
+
 docker stack deploy --compose-file portainer-swarm.yml homepage
 docker service ps homepage_studio        # wait for Running
 ```
@@ -453,7 +464,7 @@ Add one proxy host for Studio. Whatever the proxy, it must:
 | Forward to | `http://homepage_studio:3000`: the full Swarm service name (stack name, underscore, `studio`), which resolves on the network from step 2. Not an IP address, which changes when the task restarts |
 | HTTPS | A certificate for the hostname, with plain HTTP redirected to HTTPS. HSTS is recommended |
 | Headers | Pass the original `Host` header and the full path, and set `X-Forwarded-For` |
-| Request size | Allow request bodies of at least 100 MiB, for **Import dashboard** |
+| Request size | Allow request bodies of at least 100 MiB, for **Import dashboard**, or 256 MiB if you'll also upload large backups under **Administration → Backups** |
 | WebSockets | Not needed. Studio has no websocket endpoints and refuses upgrade requests |
 | Access rules | None needed: Studio's sign-in decides who gets in. An allow list (for example your LAN only) still works as an extra layer |
 
@@ -571,9 +582,8 @@ group names below are the examples from step 4.
    `STUDIO_OIDC_ALLOWED_GROUPS` in step 6, they're already filled in and
    locked. Otherwise enter your administrators group (`Homepage Studio
    Admins`) under **Administrator groups** and your users group (`Homepage
-   Studio Users`) under **Allowed groups**. Leave **Create a Studio account
-   the first time someone signs in** on, and click **Save single sign-on
-   settings**.
+   Studio Users`) under **Allowed groups**. Leave **Create accounts
+   at first sign-in** on, and click **Save**.
 2. **Share dashboards before anyone signs in.** The listed groups appear under
    **Administration → Groups** straight away; add any other provider group
    there by its exact name. Then share dashboards with those groups under
@@ -591,7 +601,7 @@ group names below are the examples from step 4.
    someone in your users group: you should land on that group's default
    dashboard, or on **Dashboards** listing the dashboards shared with it.
 
-Once single sign-on works, you can make it the only way in (**Allow local
+Once single sign-on works, you can make it the only way in (**Local
 sign-in** off). [AUTHENTICATION.md](AUTHENTICATION.md) explains each setting
 and linking; [IDP-AUTHENTIK.md](IDP-AUTHENTIK.md#7-finish-in-studio) and
 [IDP-OTHERS.md](IDP-OTHERS.md) cover what to check when the sign-in fails.
@@ -618,13 +628,13 @@ goes in its **Password** setting:
 
    ```yaml
    secrets:
-     # ...the three Studio secrets...
+     # ...the four Studio secrets...
      homepage_proxmox_password:
        external: true
    services:
      studio:
        secrets:
-         # ...the three Studio secrets...
+         # ...the four Studio secrets...
          - homepage_proxmox_password
        environment:
          # ...
@@ -737,12 +747,15 @@ variables with a short comment each.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `STUDIO_PUBLIC_ORIGIN` | (required) | Exact `https://` origin, with the port when it isn't 443. No path, query, wildcard or credentials. The container won't start with anything else |
+| `STUDIO_PUBLIC_ORIGIN` | (required) | Exact `https://` origin, with the port when it isn't 443. The container won't start if it has a path, query, wildcard or credentials. With sign-in on, a plain `http://` origin other than localhost starts but shows only a page explaining the fix |
+| `STUDIO_IMAGE` | the digest in a bundle's templates | The application image. Required with the repository's templates, which pin none. Leave it unset with a bundle, unless you follow `latest` ([UPGRADING.md](UPGRADING.md#following-latest)) |
 | `STUDIO_NODE` | (required) | Swarm placement: the node that keeps the data |
 | `STUDIO_SECRETS_DIR` | (required for Compose) | Docker Compose only: the folder with the four secret files ([DEPLOY-COMPOSE.md](DEPLOY-COMPOSE.md)). The Swarm stack doesn't use it |
 | `STUDIO_DEPLOYMENT_NAME` | `Homepage Studio` | The deployment's name on Studio's pages, the sign-in page, tab titles, email and passkey prompts; changeable in **Administration → Sign-in settings** ([AUTHENTICATION.md](AUTHENTICATION.md#settings-reference)) |
 | `STUDIO_NETWORK_NAME` | `homepage-studio` | The existing network shared with the reverse proxy |
 | `STUDIO_TRUSTED_PROXIES` | (unset) | Comma-separated IP addresses or CIDR ranges of your reverse proxy, usually the network's subnet. Studio then takes the client address from `X-Forwarded-For` for sign-in throttling and the activity log |
+| `STUDIO_TRUSTED_CERTIFICATES_FILE` | (unset) | A PEM file inside the container with your own certificate authorities ([Trusted certificates](#trusted-certificates)) |
+| `TIMEZONE` | `UTC` | Your time zone, for example `Europe/London`, used for daily and weekly maintenance windows. The container receives it as `TZ` |
 | `STUDIO_CONFIG_PATH`, `STUDIO_STATE_PATH` | the named volumes `config` and `state` | Absolute host directories to bind mount instead ([step 3](#host-directories-instead-of-named-volumes)) |
 | `STUDIO_AUTH` | `on` | `off` only if your proxy already decides who may open Studio ([AUTHENTICATION.md](AUTHENTICATION.md#turning-sign-in-off)) |
 | `STUDIO_OIDC_ISSUER`, `STUDIO_OIDC_CLIENT_ID` | (unset) | Single sign-on with any OpenID Connect provider; both together, plus the `studio_oidc_client_secret` secret ([step 4](#4-identity-provider-optional)) |

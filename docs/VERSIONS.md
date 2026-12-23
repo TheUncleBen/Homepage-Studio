@@ -34,7 +34,7 @@ workflow run's **Artifacts**) contains:
 | --- | --- |
 | `portainer-swarm.yml` | The Swarm stack, with the image already pinned: `${STUDIO_IMAGE:-ghcr.io/theuncleben/homepage-studio@sha256:...}` runs that digest unless you set `STUDIO_IMAGE` |
 | `portainer-compose.yml` | The same for standalone Docker Compose |
-| `portainer.env.example` | The values you set: origin, port, Swarm node and the optional limits |
+| `portainer.env.example` | The values you set: origin, Swarm node, secrets folder (Compose) and the optional settings |
 | `READ-ME-FIRST.txt` | The source commit, the artifact set fingerprint, and a short handoff and rollback note |
 | `delivery-receipt.json` | Whether the image can be pulled without signing in (`status`, see below) |
 | `candidate-manifest.json` | The exact image digests for `linux/amd64` and `linux/arm64`, the source commit and file hashes |
@@ -89,7 +89,8 @@ network) is listed in [FEATURE-ACCEPTANCE.md](FEATURE-ACCEPTANCE.md#human-accept
 
 The version a running container reports is its build: the settings dialog
 shows *Studio build* and the first eight characters of the source commit, and
-`/studio/application-ready` returns the full `buildRevision`
+`/studio/application-ready` returns the full `buildRevision` (with sign-in on, only
+to a signed-in administrator)
 ([OPERATIONS.md](OPERATIONS.md#logs-and-health)).
 
 ## How builds are made

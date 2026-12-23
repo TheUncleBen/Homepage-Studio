@@ -113,7 +113,7 @@ on a phone the page opens on that list, a section opens on its own, and
 - The invited person opens the link, chooses a password and adds a passkey or
   authenticator app, the same as the administrator did.
 - **Dashboard access.** For each dashboard, add people or groups and choose
-  **Can view** or **Can arrange**, then **Save access**. Administrators always
+  **View** or **Arrange**, then **Save**. Administrators always
   have access.
 - **Groups** share a dashboard or apply a session policy to several people at
   once. Groups from your identity provider appear automatically.
@@ -178,9 +178,9 @@ domain; see [framing with sign-in on](REVERSE-PROXY.md#framing-with-sign-in-on).
 
 | Setting | Default | Range |
 | --- | --- | --- |
-| Sign out after inactivity | 7 days | 5 minutes to 90 days, or never |
-| Maximum session length | 30 days | 1 hour to 365 days, or no limit |
-| Stay signed in after the browser closes | Allowed | When people tick **Keep me signed in** |
+| Idle sign-out | 7 days | 5 minutes to 90 days, or never |
+| Maximum session | 30 days | 1 hour to 365 days, or no limit |
+| After the browser closes | Allowed | When people tick **Keep me signed in** |
 | Confirm it's you after | 15 minutes | 5 to 60 minutes |
 | Devices at once | Unlimited | 1 to 50; one more ends the oldest |
 
@@ -237,7 +237,7 @@ end Studio sessions too.
 - **Allowed groups**: if set, only people in one of these groups (or an
   administrator group) may sign in. Removing someone from the group in the
   provider ends their Studio session at the next check.
-- **Create a Studio account the first time someone signs in**: on by default,
+- **Create accounts at first sign-in**: on by default,
   but only for people in an allowed group or an administrator group. While
   both lists are empty, nobody new is created, so fill in at least one of them
   before anyone else signs in for the first time. Accounts that already exist
@@ -306,7 +306,7 @@ set on the People page.
 ### Turning local sign-in off
 
 Once single sign-on works, you can make it the only way in: **Sign-in settings
-→ Allow local sign-in**. Studio lets you do this only while you're signed in
+→ Local sign-in**. Studio lets you do this only while you're signed in
 through the provider as someone in an administrator group, which proves the
 provider works before local access goes away. Turning it off ends local
 sessions. [Command-line recovery](#lost-access-command-line-recovery) still
@@ -366,7 +366,7 @@ or a backup code, so a mailbox alone can't take over an account.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `STUDIO_AUTH` | `on` | `on` or `off` |
-| `STUDIO_DEPLOYMENT_NAME` | `Homepage Studio` | The deployment's name: next to the logo at the top of Studio's pages, the sign-in page heading, browser tab titles, the email sender name and subject lines, and the name passkey prompts and authenticator apps show. Up to 60 characters, no `<` or `>`. **Administration → Sign-in settings → Deployment name** overrides it; clearing that field goes back to this value |
+| `STUDIO_DEPLOYMENT_NAME` | `Homepage Studio` | The deployment's name: next to the logo at the top of Studio's pages, the sign-in page heading, browser tab titles, the email sender name and subject lines, and the name passkey prompts and authenticator apps show. Up to 60 characters, no `<` or `>`. **Name** under **Administration → Sign-in settings → Deployment** overrides it; clearing that field goes back to this value |
 | `STUDIO_PUBLIC_ORIGIN` | (required) | Must be `https://` while sign-in is on. `http://localhost:<port>` is accepted for testing. With plain HTTP on any other address Studio starts but shows only a page explaining the fix |
 | `STUDIO_AUTH_KEY_FILE` | `/run/secrets/studio_auth_key` in the templates | The file holding the encryption key: long random text that encrypts authenticator secrets and single sign-on tokens in the state volume. The templates read it from the `studio_auth_key` Docker secret, which must not be empty or `off`. Keep a copy: if it's lost or changed, authenticator apps must be set up again and provider sessions end. Without a key, **Sign-in settings** warns that these are stored unencrypted |
 | `STUDIO_TRUSTED_PROXIES` | (unset) | Comma-separated IP addresses or CIDR ranges of your reverse proxies. Studio then takes the client address from `X-Forwarded-For` for sign-in throttling and the activity log. Without it, every request seems to come from the proxy |
@@ -462,7 +462,8 @@ sensitive.
 can view and change every dashboard, so access control must come from your
 reverse proxy ([REVERSE-PROXY.md](REVERSE-PROXY.md#access-control)). The first
 person to open Studio chooses the main dashboard's address, and
-**Administration** has only **Appearance**, the platform's default look, and
+**Administration** has only the platform's default look, **Saved items**,
+**Trusted certificates** and
 **Backups** ([OPERATIONS.md](OPERATIONS.md#backups-in-the-app)). Accounts
 and sharing are kept in the state volume and come back if you turn sign-in on
 again.
