@@ -7,7 +7,7 @@ see [candidate delivery](docs/CANDIDATES.md).
 
 ## Local checks
 
-Run these from a clean checkout. Node 22.13 or later is supported (monitoring and logs use `node:sqlite`); CI uses Node 24.
+Run these from a clean checkout. Node 22.16 or later is supported (monitoring and logs use `node:sqlite`); CI uses Node 24.
 
 ```sh
 npm ci --ignore-scripts
@@ -24,8 +24,12 @@ outside the repository (exit code 0 passes, 1 means a term matched, 2 is an
 error). It checks the tree, every line and file path added since the base
 (merges included), and commit messages and identities. Only locations and term
 numbers are printed; a path that itself matches is shown by its position, not
-its text. Binary files are counted (`--list-binary` lists them), UTF-16 text is
-scanned, and a run without `--base` says that it checked the tree only:
+its text. A term is also found when it wraps onto the next line. UTF-16 text is
+scanned, with or without a byte-order mark. In a binary file only runs of
+readable text are scanned, such as image metadata; very short runs are skipped.
+Compressed content can't be read, for example inside archives, fonts or image
+data: check such files yourself (`--list-binary` lists every binary file). A
+run without `--base` says that it checked the tree only:
 
 ```sh
 node scripts/check-private-terms.mjs --terms /path/outside/repo/PRIVATE-TERMS.txt \

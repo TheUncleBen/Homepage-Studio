@@ -49,7 +49,7 @@ does not insert defaults into an existing file.
 ## Logo
 
 Anyone who may arrange a dashboard can give it its own logo in its
-**Settings → Appearance → Logo**: **Upload logo** (PNG, JPEG, WebP or SVG; a
+**Settings → Appearance → Logo**: **Upload**, or **Change** once it has one (PNG, JPEG, WebP or SVG; a
 square image of 512 × 512 px or larger works best). A picture over 256 KiB is
 shrunk in the browser before it is saved, and the message says by how much; an
 SVG must already be 256 KiB or less. It saves straight away, and shows next

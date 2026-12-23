@@ -63,6 +63,26 @@ and start it again; or go back to the previous image.
    [backup of the volumes](OPERATIONS.md#backing-up-the-volumes) is still good
    practice before any change.
 
+### Services with self-signed certificates
+
+Since candidate 53ebc3b, Studio checks the certificate of every `https://`
+service. Earlier candidates accepted any certificate. If you update from one of
+those, a service with a self-signed certificate, or one from your own
+certificate authority, can turn red after the update. Its card then says *The
+certificate isn't trusted*. The update doesn't make exceptions for you. Do one
+of these:
+
+- **Trust your authority (recommended).** Open **Administration › Trusted
+  certificates › Add certificate**, paste the authority's certificate and choose
+  **Trust it**. This covers every service that uses it.
+- **Make an exception for one service.** Edit its widget and turn off **Check
+  its certificate** under **Connection** (for a plain tile, under **Status**).
+  Studio then accepts any certificate from that address, so use this only when
+  you can't add the authority.
+
+[Trusted certificates](DEPLOY.md#trusted-certificates) has the details,
+including how to supply the authority from the stack instead.
+
 ## Update steps
 
 ### Portainer (Swarm or standalone)

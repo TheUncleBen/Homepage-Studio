@@ -496,10 +496,12 @@ every subdomain of the domain serves HTTPS.
 **Advanced tab**, custom Nginx configuration:
 
 ```nginx
-client_max_body_size 100m;
+client_max_body_size 256m;
 ```
 
-An import over the proxy's limit fails with `413`; nginx's default is 1 MiB.
+This covers the largest backup upload (256 MiB) and **Import dashboard** (100
+MiB). A request over the proxy's limit fails with `413`; nginx's default is
+1 MiB.
 Nginx Proxy Manager's defaults cover the headers.
 
 ### Checking the proxy

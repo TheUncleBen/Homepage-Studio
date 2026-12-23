@@ -40,7 +40,9 @@ own address on the same host (`/family`, `/admin`, ...).
     [Security model](#security-model) and
     [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)).
 - **What it runs on:** one Docker container for `linux/amd64` or
-  `linux/arm64`, with two named volumes. Only port 3000 is published.
+  `linux/arm64`, with two named volumes. It listens on
+  port 3000. The templates publish no port: your reverse proxy reaches Studio
+  over a shared Docker network.
   - **Deploy with** a Portainer Docker Swarm stack (one replica on one node)
     or plain Docker Compose on one machine. The same image serves both.
   - Every build is tested in CI on both architectures, as a Compose service,
@@ -267,7 +269,7 @@ browser ──HTTPS──▶ your reverse proxy ──▶ studio container :3000
 
 ```sh
 npm ci
-npm test                       # controller (server/*.test.mjs), Node 22.13 or later
+npm test                       # controller (server/*.test.mjs), Node 22.16 or later
 node --test test/*.test.mjs    # packaging, provenance and release tooling
 ```
 

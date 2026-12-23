@@ -75,8 +75,8 @@ saved connection keys (each dashboard's and each person's own), keys and
 passwords typed into widget settings, notification channel secrets, monitor
 header values, the value of any event field named like a secret (`password`,
 `token`, `api_key`, …), and anything that looks like a token, password or
-key in a URL or a `key=value` pair. A newly saved key is masked from then
-on. A masked value is gone; it cannot be recovered from the log.
+key in a URL, or in a `key=value` or `password: value` pair. A newly saved key
+is masked from then on. A masked value is gone; it cannot be recovered from the log.
 
 ## Sending logs to Studio
 
@@ -90,8 +90,11 @@ see its events. The token is shown once.
 curl -fsS https://homepage.example.test/studio/ingest/logs \
   -H "Authorization: Bearer <source-token>" \
   -H "Content-Type: application/json" \
-  -d '{"events":[{"level":"error","message":"Backup failed","resource":"nas"}]}'
+  -d '{"level":"error","message":"Backup failed"}'
 ```
+
+To send several events in one request, put them in a list:
+`{"events": [{"level":"error","message":"Backup failed"}, …]}`.
 
 Each event needs `message`; it may have `level` (`error`, `warning`, `info`,
 `debug`, …) or `severity` (0 to 7), `ts` (milliseconds) or `time`

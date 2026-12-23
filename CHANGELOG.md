@@ -12,10 +12,98 @@ build is identified by its source commit and image digest
 
 ### Security updates
 
+- **Widgets check HTTPS certificates** (since candidate 53ebc3b; earlier ones
+  accepted any). A service with a self-signed certificate, or one from your own
+  authority, can turn red after an update. Add the authority under
+  **Administration › Trusted certificates**, or turn off **Check its
+  certificate** for that one service
+  ([docs/UPGRADING.md](docs/UPGRADING.md#services-with-self-signed-certificates)).
 - **Dependencies.** Next.js 16.4.6, `ws` 8.23.2, and `fast-xml-parser` 5.12.1,
-  `protobufjs` 7.6.6 and `semver` 6.3.2 through overrides, for the advisories
-  published after the last candidate (details in
+  `protobufjs` 7.6.6, `semver` 6.3.2 and `es-toolkit` 1.53.2 through overrides,
+  for the advisories published after the last candidate (details in
   [docs/NATIVE-SOURCE.md](docs/NATIVE-SOURCE.md)).
+
+### Fixes to sign-in, the editor, monitoring and backups
+
+**Security**
+
+- After sign-in, Studio only opens an address on its own site; a crafted link
+  could send you to another one.
+- Search no longer runs a link that is a script (`javascript:`); it shows the
+  widget's page instead.
+- Every editor request at a dashboard's address is refused when it comes from
+  another website. Links to the editor still open.
+- More secrets are masked in logs: names such as `DB_PASSWORD`, values after a
+  colon, quoted values and JSON fields. A very long message no longer holds up
+  logging.
+- With sign-in on, `/studio/live` and `/studio/health` no longer show the
+  version.
+
+**Sign-in and administration**
+
+- A provider sign-in counts as recent only if the provider signed you in
+  recently. Otherwise Studio asks you to confirm it's you before a sensitive
+  change.
+- An authenticator code works for one sign-in only, even when two arrive at the
+  same moment.
+- Administrators can no longer reset their own sign-in, which signed them out
+  before the new link showed.
+- **Sign out everywhere** no longer counts the session you are using.
+- When a setting can't be saved, its control goes back to the saved value.
+- Archiving, restoring or deleting a dashboard works when the list changed in
+  another tab. A rename still asks first.
+- Errors show where you are: a failed backup download in its dialog, **Copy** on
+  a log entry beside it, and Operations says why an editor can't open.
+- Cancelling the "confirm it's you" page no longer says *Confirmed*.
+- When the provider signs someone out, Activity names that person.
+- Keyboard focus stays in place after a dialog closes or a group is moved.
+  Choices fit a 320 px screen, and placeholder text is easier to read.
+- With sign-in on and an `http://` address, the container stays healthy, so the
+  page that explains the HTTPS fix can be reached.
+
+**Editor and dashboards**
+
+- A change applied from **Size**, **Edit stack** or **Create stack** is kept
+  when another tab saved first.
+- Taking a stack apart on a tablet or phone no longer leaves widgets
+  overlapping on desktop.
+- **Size** uses the columns of the layout you are editing: tablet, phone or the
+  centred grid.
+- Two pages whose names shorten to the same address each get their own link. A
+  broken page address no longer breaks the dashboard.
+- Name and value lists, such as request headers, keep numbers, on/off and empty
+  values when you edit another row. A text option left empty in YAML gets its
+  text box, and a space in a number field is no longer saved as 0.
+- Short and Compact values follow the dashboard's language (*1.234,5* in
+  German).
+- Pictures larger than 2 MiB upload, up to the server's own limit.
+
+**Monitoring and logs**
+
+- History of the monitors you added is kept when Studio starts slowly.
+- A full disk no longer stops monitoring; the log says that results couldn't be
+  saved.
+- A push monitor whose job stopped during maintenance goes down when the window
+  ends.
+- An outage that goes from down to unreachable and back stays one incident.
+- A paused group stays paused when a member fails.
+- Widget and connection failures have their own source in Logs, and a failed
+  **Test connection** records its reason.
+
+**Backups**
+
+- A backup no longer fails because a file was removed while it was being made.
+- An uploaded backup that contains log files is refused.
+- With sign-in off, a restore returns to Administration instead of the sign-in
+  page.
+
+**Documentation**
+
+- The bundle's `READ-ME-FIRST.txt` has the steps for a new deployment and for an
+  update.
+- The guides match the app's labels and limits, and describe certificate checks,
+  the four secrets, health answers and layouts for each size.
+- Development needs Node 22.16 or later.
 
 ### Releases and checks
 
@@ -264,8 +352,8 @@ The upgrade notes in older entries below are history only.
 - Status checks use the widget's own connection address, with **Check now**;
   value boxes in a balanced grid or a chosen number of columns.
 - **Trusted certificates** can be stored in Administration. Monitors use
-  them for web and certificate checks; widgets don't use them yet (that
-  waits on an owner decision).
+  them for web and certificate checks; widgets use them since candidate
+  53ebc3b.
 
 ### A layout per size, a sectioned widget dialog, saved widgets and looks
 

@@ -29,7 +29,7 @@ configuration documentation, tests and GPL license. Studio customizations includ
 the native board, stable widget hosts, editing, appearance, safe rendering-data
 bridge, revision matching, current-request Kubernetes configuration, independent
 dashboard routing/context and cookie/cache scoping. The reviewed
-`follow-redirects` 1.16.1 dependency correction remains in the lockfile.
+`follow-redirects` dependency correction remains in the lockfile, now at 1.16.2.
 
 Later reviewed corrections to the baseline:
 
@@ -47,6 +47,11 @@ Later reviewed corrections to the baseline:
   GHSA-rfgr-cjwv-66j6.
 - `pnpm-workspace.yaml` overrides `ip-address` to `^10.7.4` (locked 10.7.4) for
   GHSA-rxp7-6hxx-x8q5, reached through `@kubernetes/client-node` > `socks`.
+- `pnpm-workspace.yaml` overrides `undici` to `^8.12.2` (locked 8.12.3) for
+  GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472, reached
+  through `@kubernetes/client-node`.
+- `pnpm-workspace.yaml` overrides `es-toolkit` to `~1.53.1` (locked 1.53.2) for
+  GHSA-mc5p-3gj7-h877, reached through `recharts`.
 - `allowBuilds` is the single build-script policy, and it keeps the
   `protobufjs` install script disabled; nothing in the build needs it.
 - The TrueNAS WebSocket and APC UPS proxies return a fixed list of sanitized
@@ -73,7 +78,7 @@ shared native environment/YAML helpers, all relevant licenses and notices.
 Workers use the same build revision as the controller and identify the baseline
 upstream commit through the native health handshake.
 
-The public controller publishes port 3000. It starts native workers on private
+The public controller listens on port 3000. It starts native workers on private
 loopback ports for selected dashboards. A worker receives its immutable dashboard
 ID, base path and configuration directory. The controller and workers run as
 UID/GID 1000. Native authentication and MCP configuration writes are disabled in

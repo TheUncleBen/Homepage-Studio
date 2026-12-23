@@ -184,7 +184,7 @@ server {
     ssl_certificate     /etc/nginx/certs/homepage.example.test.crt;
     ssl_certificate_key /etc/nginx/certs/homepage.example.test.key;
 
-    client_max_body_size 100m;           # Import dashboard sends up to 100 MiB, a backup upload up to 256 MiB
+    client_max_body_size 256m;           # a backup upload is up to 256 MiB, Import dashboard up to 100 MiB
 
     location / {
         proxy_pass http://homepage_studio:3000;

@@ -52,7 +52,8 @@ With sign-in on, what you get depends on who asks:
 
 - `/studio/application-ready` answers only `{"status":"ready"}`, except to a
   signed-in administrator and to the container's own health check.
-- `/studio/live` and `/studio/health` answer anyone, without the version.
+- `/studio/live` and `/studio/health` answer anyone, without the version. (With
+  sign-in off they include `version`.)
 - `config-ready` and `ready` need a signed-in administrator. Without a sign-in,
   `curl` gets `401`.
 

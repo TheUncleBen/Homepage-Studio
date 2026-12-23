@@ -312,7 +312,8 @@ More on roles, sharing dashboards with Authentik groups and linking accounts:
    dashboards shared with them.
 3. Try an Authentik account in neither group. Authentik shows *Permission
    denied* (section 5), or, if another binding lets it through, Studio says
-   *Your Authentik account isn't in a group allowed to use this Studio.*
+   *Your account isn't in a group allowed to use this Studio. Ask an
+   administrator.*
 4. **Administration → Activity** shows the sign-ins and the refusal.
 5. Leave a session open for more than 15 minutes and use Studio again. It
    should stay signed in. If **Sign-in settings** warns that the last
@@ -348,12 +349,12 @@ Studio's own messages are in the browser; its log
 | Authentik shows a redirect URI error right after leaving Studio | The provider's Redirect URI doesn't match. In Strict mode the scheme, host, port, path and the lack of a trailing slash all count. Copy it from **Sign-in settings** |
 | Authentik shows *Permission denied* | The account isn't in a group bound to the application (section 5) |
 | Studio says *Authentik is not reachable right now*; log says `Single sign-on discovery failed` | The Studio container can't reach the issuer: wrong `STUDIO_OIDC_ISSUER`, DNS, a firewall, or a certificate the container doesn't trust. Check the issuer opens in a browser and that the Docker network has a way out to Authentik |
-| Studio says *Authentik sign-in didn't complete*; log says `Single sign-on callback failed` | The token exchange or the ID token check failed. Usual causes: the client secret in `studio_oidc_client_secret` is wrong (recreate it, section 6), the provider was switched to **Public**, no **Signing Key** on the provider, or the clocks of Studio's node and Authentik's differ by minutes |
-| Studio says *Your Authentik account isn't in a group allowed to use this Studio* | The person's `groups` claim has none of the allowed or administrator groups. Check the spelling in **Sign-in settings**, that they're a member, and that the provider still has the `profile` mapping |
+| Studio says *Single sign-on didn't complete. Try again.*; log says `Single sign-on callback failed` | The token exchange or the ID token check failed. Usual causes: the client secret in `studio_oidc_client_secret` is wrong (recreate it, section 6), the provider was switched to **Public**, no **Signing Key** on the provider, or the clocks of Studio's node and Authentik's differ by minutes |
+| Studio says *Your account isn't in a group allowed to use this Studio* | The person's `groups` claim has none of the allowed or administrator groups. Check the spelling in **Sign-in settings**, that they're a member, and that the provider still has the `profile` mapping |
 | Studio says *There is no Studio account for you yet* | **Create accounts at first sign-in** is off, or both group lists are empty. Invite them, or fill in the lists |
 | People signed in through Authentik are signed out after about 15 minutes | No refresh token: add the `offline_access` mapping (section 4). **Sign-in settings** warns about this after a sign-in without one |
 | Studio doesn't start; log says `STUDIO_OIDC_CLIENT_SECRET_FILE ... is empty or says off` | The issuer or client ID is set, but the secret still says `off`. Recreate the secret with the Client Secret (section 6) |
-| Studio doesn't start; log says `Single sign-on needs STUDIO_OIDC_ISSUER, STUDIO_OIDC_CLIENT_ID ...` | Only one of the two variables is set. Set both, or neither |
+| Studio doesn't start; log says `Single sign-on needs STUDIO_OIDC_ISSUER, STUDIO_OIDC_CLIENT_ID ...` | At least one of the two variables is missing while single sign-on is partly set up; a real client secret in `studio_oidc_client_secret` counts. Set both. To turn single sign-on off, remove both and put `off` back in that secret |
 | An administrator in Authentik is only a member in Studio | They're not in a group listed under **Administrator groups**, or they signed in locally rather than through Authentik |
 | Linking ends at *At the identity provider, sign in as the same account you are using Studio with* | You started from an Authentik session but signed in to Authentik as someone else. Sign in to Authentik as the account you were using Studio with |
 | Linking ends at *Single sign-on didn't complete* | The Authentik sign-in was more than 5 minutes old (Studio asks for a fresh one), or the clocks differ. Try again; if it repeats, check the time on Studio's node and on Authentik |

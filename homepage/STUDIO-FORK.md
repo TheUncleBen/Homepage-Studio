@@ -19,7 +19,7 @@ names, copyright notices and relevant dependency licenses remain intact.
 
 The initial controlled tree incorporates the previously reviewed Studio board,
 native bridges, appearance and compatibility repairs. These include the
-follow-redirects 1.16.1 security update, current-request Kubernetes configuration,
+follow-redirects security update (now 1.16.2), current-request Kubernetes configuration,
 sanitized native data with configuration-revision checks, and preserved native
 widget hosts. Independent-dashboard routes/storage, worker context and Studio
 management are maintained directly in this source.
@@ -40,6 +40,11 @@ Dependency and security corrections made since then:
   GHSA-rfgr-cjwv-66j6.
 - An `ip-address` `^10.7.4` override in `pnpm-workspace.yaml` (locked 10.7.4)
   for GHSA-rxp7-6hxx-x8q5, reached through `@kubernetes/client-node` > `socks`.
+- An `undici` `^8.12.2` override in `pnpm-workspace.yaml` (locked 8.12.3) for
+  GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472, reached
+  through `@kubernetes/client-node`.
+- An `es-toolkit` `~1.53.1` override in `pnpm-workspace.yaml` (locked 1.53.2)
+  for GHSA-mc5p-3gj7-h877, reached through `recharts`.
 - `allowBuilds` in `pnpm-workspace.yaml` is the only build-script policy and
   keeps the `protobufjs` install script disabled.
 - The TrueNAS and APC UPS proxies sanitize connection and RPC errors to a fixed
