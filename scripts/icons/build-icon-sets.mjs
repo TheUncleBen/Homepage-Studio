@@ -20,6 +20,7 @@ const PACKAGES = {
 const SH = { source: ICON_SETS.sh.source.replace(/webp\/$/, ''), licence: 'CC-BY-4.0' };
 const PARALLEL = 4;
 const TRIES = 3;
+const BETWEEN_MS = 100;
 
 export async function describeFolder(folder) {
   const names = (await fs.readdir(folder)).sort();
@@ -57,39 +58,43 @@ export async function downloadSelfhst({ cache, target, fetch: download = fetch, 
   async function get(file) {
     for (let attempt = 1; ; attempt++) {
       if (stopped) throw stopped;
-      const response = await download(SH.source + file, { redirect: 'error' }).catch(error => ({ status: 0, error }));
-      if (response.status === 200) return Buffer.from(await response.arrayBuffer());
-      if (response.status === 404) return null;
-      if (response.status === 429) {
-        stopped = new Error(`The source limits downloads (429). Run this again after ${response.headers.get('retry-after') ?? 'some'} seconds; finished files are kept in ${cache}.`);
-        throw stopped;
-      }
-      if (attempt === TRIES) throw new Error(`${SH.source}${file} answered ${response.status || response.error.message}.`);
+      await pause(BETWEEN_MS);
+      if (stopped) throw stopped;
+      const answer = await download(SH.source + file, { redirect: 'error', headers: { 'user-agent': 'Homepage-Studio' } })
+        .then(async response => ({ status: response.status, headers: response.headers, bytes: response.status === 200 ? Buffer.from(await response.arrayBuffer()) : null }))
+        .catch(error => ({ status: 0, error }));
+      if (answer.status === 200) return answer.bytes;
+      if (answer.status === 404) return null;
+      if (answer.status === 429) throw new Error(`The source limits downloads (429). Run this again after ${answer.headers.get('retry-after') ?? 'some'} seconds; finished files are kept in ${cache}.`);
+      if (attempt === TRIES) throw new Error(`${SH.source}${file} answered ${answer.status || answer.error.message}. Run this again to go on; finished files are kept in ${cache}.`);
       await pause(1000 * 2 ** attempt);
     }
   }
-  const index = JSON.parse(await get('index.json'));
+  const usable = content => content && content.length <= ICON_SETS.sh.limit && isWebp(content);
+  const list = await get('index.json');
+  if (!list) throw new Error(`${SH.source}index.json answered 404.`);
+  const index = JSON.parse(list);
   const names = index.filter(entry => entry.WebP === 'Yes' && validIconName(entry.Reference))
     .flatMap(({ Reference, Light, Dark }) => [Reference, ...(Light === 'Yes' ? [`${Reference}-light`] : []), ...(Dark === 'Yes' ? [`${Reference}-dark`] : [])]);
   const skipped = [];
   const queue = [...new Set(names)];
-  const workers = await Promise.allSettled(Array.from({ length: PARALLEL }, async () => {
-    for (let name = queue.shift(); name; name = queue.shift()) {
-      const file = `${name}.webp`;
-      let content = await fs.readFile(path.join(cache, file)).catch(() => null);
-      if (!content) {
-        content = await get(`webp/${file}`);
-        if (content && isWebp(content)) {
-          await fs.writeFile(path.join(cache, `${file}.part`), content);
-          await fs.rename(path.join(cache, `${file}.part`), path.join(cache, file));
-        }
+  async function take(name) {
+    const file = `${name}.webp`;
+    let content = await fs.readFile(path.join(cache, file)).catch(() => null);
+    if (!content) {
+      content = await get(`webp/${file}`);
+      if (usable(content)) {
+        await fs.writeFile(path.join(cache, `${file}.part`), content);
+        await fs.rename(path.join(cache, `${file}.part`), path.join(cache, file));
       }
-      if (content && isWebp(content)) await fs.writeFile(path.join(target, file), content, { mode: 0o644 });
-      else skipped.push(name);
     }
+    if (usable(content)) await fs.writeFile(path.join(target, file), content, { mode: 0o644 });
+    else skipped.push(name);
+  }
+  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+    while (queue.length && !stopped) await take(queue.shift()).catch(error => { stopped ??= error; });
   }));
-  const failed = workers.find(worker => worker.status === 'rejected');
-  if (failed) throw failed.reason;
+  if (stopped) throw stopped;
   return skipped.sort();
 }
 

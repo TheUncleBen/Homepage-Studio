@@ -184,9 +184,9 @@ export function fillColours(look, logoColour, theme) {
     const fitted = exact ? exactColour(source, theme) : fitColour(source, theme, look.strength);
     if (!fitted) return null;
     const muted =
-      contrastRatio(mixHex(fitted.ink, fitted.fill, 0.3), valueBox(fitted.ink, fitted.fill)) >= 4.5
-        ? mixHex(fitted.ink, fitted.fill, 0.3)
-        : fitted.ink;
+      [0.3, 0.25]
+        .map((share) => mixHex(fitted.ink, fitted.fill, share))
+        .find((colour) => contrastRatio(colour, valueBox(fitted.ink, fitted.fill)) >= 4.5) ?? fitted.ink;
     return { fill: fitted.fill, ink: fitted.ink, muted, source };
   }
   const tone = exact ? exactColour(source, theme) : fitColour(source, theme, "medium");

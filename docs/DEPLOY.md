@@ -750,8 +750,10 @@ Studio includes its logos and most icons. For an icon it has no copy of, the
 server, not the viewers, contacts `https://cdn.jsdelivr.net` once and keeps the
 picture in the state volume. Without internet access the included icons still
 show ([OPERATIONS.md](OPERATIONS.md#downloaded-icons)).
-The download goes straight to `cdn.jsdelivr.net` and does not use a proxy setting:
-behind a proxy-only network the included icons work and others do not appear.
+The download goes straight to `cdn.jsdelivr.net`. It does not use a proxy unless
+the Studio process itself is started with Node's own proxy switch
+(`NODE_USE_ENV_PROXY`), which the stack templates do not set: behind a proxy-only
+network the included icons work and others do not appear.
 
 ## Environment reference
 

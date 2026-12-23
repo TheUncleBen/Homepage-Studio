@@ -624,6 +624,93 @@ describe("Administration", () => {
     }
   });
 
+  it("leaving the page from Invite, New group or a session policy asks only while something typed there isn't saved", async () => {
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": admins({ oidc: { name: "Authentik" } }),
+      "POST /studio/auth/admin/invite": {
+        user: person("mia"),
+        link: "https://studio.example.test/x",
+        expiresInHours: 24,
+      },
+      "POST /studio/auth/admin/group": admins({ oidc: { name: "Authentik" } }),
+      "POST /studio/auth/admin/policy": admins({ oidc: { name: "Authentik" } }),
+    });
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    const submit = async () => {
+      page.one("dialog form").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+      await settle();
+    };
+    for (const [section, open, field, other] of [
+      ["People", "Invite a person", "Username", "Administrator"],
+      ["Groups", "New group", "Name", "Authentik"],
+      ["Session policies", "New session policy", "Name", "After the browser closes"],
+      ["Session policies", "Default", "Devices at once", "After the browser closes"],
+    ]) {
+      page.one(".admin-section", section).click();
+      const show = async () => {
+        page.one(".pill, .nav-row .nav-title > span:first-child", open).click();
+        await settle();
+        expect(asks(), open).toBe(false);
+      };
+      await show();
+      const empty = page.field(field, page.dialog()).value;
+      page.type(page.field(field, page.dialog()), "7");
+      expect(asks(), `${open}: typed`).toBe(true);
+      page.type(page.field(field, page.dialog()), empty);
+      expect(asks(), `${open}: typed back`).toBe(false);
+      page.one("dialog [role=radio], dialog [role=switch]", other).click();
+      expect(asks(), `${open}: ${other}`).toBe(true);
+      page.one("dialog button", "Cancel").click();
+      expect(asks(), `${open}: cancelled`).toBe(false);
+      await settle();
+      await show();
+      page.type(page.field(field, page.dialog()), "7");
+      await submit();
+      expect(asks(), `${open}: saved`).toBe(false);
+      if (page.dialog()) page.one("dialog button", "Done").click();
+      await settle();
+    }
+  });
+
+  it("leaving Administration asks while a kept setting isn't saved, also from another section", async () => {
+    const oidc = {
+      name: "Authentik",
+      redirectUri: "https://studio.example.test/a",
+      backchannelLogoutUri: "https://studio.example.test/b",
+      refreshMinutes: 5,
+    };
+    const stored = admins({ oidc });
+    const page = await openAdmin("#sign-in", {
+      "GET /studio/auth/admin/overview": () => stored,
+      "POST /studio/auth/admin/settings": ({ body }) => {
+        if (body.deploymentName) stored.settings.deploymentName = body.deploymentName;
+        return stored;
+      },
+    });
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    expect(asks()).toBe(false);
+    page.type(page.field("Name"), "Home");
+    expect(asks()).toBe(true);
+    page.one(".admin-section", "People").click();
+    expect(asks()).toBe(true);
+    page.one(".admin-section", "Sign-in settings").click();
+    expect(page.field("Name").value).toBe("Home");
+    page.field("Name").form.requestSubmit();
+    await settle();
+    expect(asks()).toBe(false);
+    const group = page.field("Add an allowed group");
+    page.type(group, "family");
+    expect(asks()).toBe(true);
+    expect(group.value).toBe("family");
+    page.type(group, "");
+    expect(asks()).toBe(false);
+    const create = page.one("[role=switch]", "Create accounts at first sign-in");
+    create.click();
+    expect(asks()).toBe(true);
+    create.click();
+    expect(asks()).toBe(false);
+  });
+
   it("leaving My account asks only while something typed in Profile isn't saved", async () => {
     const page = await openAccount({
       "POST /studio/auth/account/profile": ({ body }) =>
@@ -1248,6 +1335,29 @@ describe("the default dashboard for others, on the Dashboards page", () => {
     await openDefaults(page);
     expect(shown(page, "People").map(([, on]) => on)).toEqual([false, true, false, false]);
     expect(shown(page, "Groups").map(([, on]) => on)).toEqual([false, false, true]);
+  });
+
+  it("a switched row says Unsaved at once, switched back it doesn't, and the other rows stay as they are", async () => {
+    const page = await openDashboards(board, server().answers);
+    await openDefaults(page);
+    const rows = page.all("dialog .row-item");
+    const labels = page.all("dialog .row-label");
+    const person = page.one("dialog button[role=switch]", "kim");
+    person.focus();
+    person.click();
+    expect(shown(page, "People")).toEqual([
+      ["ada", false, null],
+      ["kim", true, "Two · Unsaved"],
+      ["lee", false, null],
+      ["sam", true, null],
+    ]);
+    expect(page.active()).toBe(person);
+    press(page, "family");
+    expect(shown(page, "Groups")[0]).toEqual(["family", false, "Unsaved"]);
+    expect(page.all("dialog .row-item")).toEqual(rows);
+    expect(labels.filter((node) => !node.isConnected)).toHaveLength(2);
+    person.click();
+    expect(shown(page, "People")[1]).toEqual(["kim", false, "Two"]);
   });
 
   it("nothing changed sends nothing and claims nothing", async () => {

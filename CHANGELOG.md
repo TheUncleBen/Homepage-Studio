@@ -67,7 +67,8 @@ build is identified by its source commit and image digest
   Dashboards page (**⋯**, **Set as default for others**), on any dashboard that is
   not archived and for every person and group. People with the same name are told
   apart, and a save that stops half way shows what was saved. The person and group
-  dialogs show the default, and can remove one that is archived.
+  dialogs show the default, and can remove one that is archived. A row says
+  *Unsaved* as soon as you switch it.
 - Saving the administrator groups changes the role of people already signed in at
   once; before, it took until their next sign-in or provider check.
 - Expired devices disappear from **Devices** and from the device count within the
@@ -77,7 +78,9 @@ build is identified by its source commit and image digest
 - Buttons, row details, group titles, long names, addresses and log messages wrap
   on Studio pages and in Operations instead of being cut off.
 - Leaving the page from a person's or group's dialog with unsaved changes asks
-  first. So does leaving My account with an unsaved **Profile**.
+  first. So does leaving My account with an unsaved **Profile**. So does leaving
+  with something typed and unsaved in **Sign-in settings**, **Storage**,
+  **Syslog**, **Invite a person**, **New group** or a session policy.
 - **Sign out** on My account, in Administration and in the editor no longer asks
   about unsaved changes after it has already signed you out.
 - A notice about someone else's change stays when another setting with the same
@@ -116,7 +119,8 @@ build is identified by its source commit and image digest
   of ending in an ellipsis, and the card grows if it must. A dialog's title shows
   the whole name. So do a dashboard's top bar and its menus, which wrap long
   dashboard, page and account names like the bar on Studio's own pages. On a
-  tablet the search bar sits beside your account, to leave room for them.
+  tablet the search bar stays in the middle where the names leave room, and moves
+  aside only as far as they need.
 - The editing bar no longer keeps saying *Not saved* after **Reload current
   configuration**.
 - A value marked by a Homepage `highlight` rule on a **Solid** card sits on a
@@ -124,8 +128,9 @@ build is identified by its source commit and image digest
   value past one of its own **Rules**.
 - A **Solid** card in your own colour stays readable while it shows an alert.
 - Values and names on **Solid** cards in a Grid are easier to read; some **Strong**
-  colours are slightly darker or lighter for it in light mode. In dark mode, so is
-  a problem number on a **Plain** or **Tint** card in alert.
+  colours are slightly darker or lighter for it in light mode. On light **Medium**
+  cards the description and value names stay softer than the values. In dark mode,
+  the number that put a **Plain** or **Tint** card in alert is a lighter red.
 - **Glass** cards no longer show when the page background is **None**.
 - The name under a gauge and in a donut is shown in full; a donut with its legend
   off shows a long name under it. A pie's or donut's total stands beside it, not
@@ -206,16 +211,13 @@ build is identified by its source commit and image digest
 
 - **Read-only container.** Studio writes only to its two volumes and to `/tmp`.
 - **Icon downloads.** The Studio server, not the viewers, may contact
-  `cdn.jsdelivr.net` for an icon it has no copy of. Kept icons live in
-  `icon-cache/` in the state volume, up to 64 MiB, and are not in backups
+  `cdn.jsdelivr.net` for an icon it has no copy of; a request from another site
+  starts no download. Kept icons live in `icon-cache/` in the state volume, up to
+  64 MiB, where the ones shown least recently make room for new ones, and are not
+  in backups. A downloaded SVG may hold only plain filled shapes; any other is
+  refused. When the source limits downloads, Studio pauses all of them for as long
+  as it asks, at most 24 hours
   ([docs/OPERATIONS.md](docs/OPERATIONS.md#downloaded-icons)).
-- Downloaded icons no longer stop for good at 64 MiB: the ones shown least
-  recently make room.
-- When the icon source limits downloads, Studio pauses all of them for as long as
-  it asks, at most 24 hours.
-- An icon download no longer starts for a request that names another site as its
-  origin, also on plain `http://` addresses.
-- A downloaded SVG icon may hold only plain filled shapes; any other is refused.
 - The `renderer`, `writer` and `configuration` health checks no longer fail with
   sign-in on; the standard check runs in their place.
 - Every workflow run checks the GitHub actions it uses against GitHub's security

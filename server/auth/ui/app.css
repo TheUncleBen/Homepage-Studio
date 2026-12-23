@@ -379,7 +379,7 @@ dialog .segmented > button[aria-checked="true"] { background: var(--bg); }
 .nav-text { display: grid; flex: 1; gap: 1px; min-width: 0; }
 .nav-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-weight: 550; }
 .nav-text > small { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
-.nav-title > span:first-child, .nav-text > small, .group-head h2, .dialog-actions > button, .switcher-name, .switcher-popover > a > span, .account-name, .admin-section-label, .address-prefix, .grant-name, .dashboard-title h2, .dashboard-info .address, .facts-line, .ops-chip > span, .ops-event-meta, .ops-event-message, .group-aside .mono, .nav-title > .badge { overflow-wrap: anywhere; white-space: normal; }
+.nav-title > span:first-child, .item-row .nav-title, .nav-text > small, .group-head h2, .dialog-actions > button, .switcher-name, .switcher-popover > a > span, .account-name, .admin-section-label, .address-prefix, .grant-name, .dashboard-title h2, .dashboard-info .address, .facts-line, .ops-chip > span, .ops-event-meta, .ops-event-message, .group-aside .mono, .nav-title > .badge { overflow-wrap: anywhere; white-space: normal; }
 .action-row { min-height: 48px; color: var(--accent); }
 .action-row > svg { flex: none; }
 .action-row:hover, .add-row:hover, .add-row:hover select { color: light-dark(color-mix(in srgb, var(--accent) 85%, var(--text)), var(--accent)); }

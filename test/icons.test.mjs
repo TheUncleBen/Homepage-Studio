@@ -77,6 +77,58 @@ test('the selfh.st set takes the WebP files with their light and dark versions, 
   assert.equal(asked.filter(name => name === 'one.webp').length, 1, 'a finished file is not asked for again');
 });
 
+async function selfhst(t, names, answer) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'studio-selfhst-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = path.join(root, 'sh'), cache = path.join(root, 'cache'), events = [];
+  await mkdir(target);
+  const source = async (url, init) => {
+    const name = url.split('/').pop();
+    events.push({ name, agent: new Headers(init.headers).get('user-agent') });
+    return name === 'index.json' && names ? Response.json(names.map(Reference => ({ Reference, WebP: 'Yes' }))) : answer(name);
+  };
+  return { events, cache, asked: () => events.filter(event => event.name).map(event => event.name), kept: async () => (await readdir(target)).sort(), run: () => downloadSelfhst({ cache, target, fetch: source, pause: async ms => { events.push({ pause: ms }); } }) };
+}
+
+test('the selfh.st download waits before each request and names itself', async t => {
+  const f = await selfhst(t, ['one', 'two', 'three'], () => new Response('RIFF0000WEBPxx'));
+  await f.run();
+  const requests = f.events.filter(event => event.name);
+  assert.equal(requests.length, 4);
+  assert.deepEqual(new Set(requests.map(event => event.agent)), new Set(['Homepage-Studio']));
+  assert.equal(f.events.filter(event => event.pause > 0).length, 4);
+  assert.ok(f.events[0].pause > 0);
+});
+
+test('a selfh.st file over the size the server accepts, or one the source does not have, is skipped and listed', async t => {
+  const file = size => { const bytes = Buffer.alloc(size); bytes.write('RIFF0000WEBP'); return new Response(bytes); };
+  const f = await selfhst(t, ['absent', 'fits', 'large'], name => (name === 'absent.webp' ? new Response('', { status: 404 }) : file(ICON_SETS.sh.limit + (name === 'large.webp' ? 1 : 0))));
+  assert.deepEqual(await f.run(), ['absent', 'large']);
+  assert.deepEqual(await f.kept(), ['fits.webp']);
+});
+
+test('any other failure of the selfh.st source stops the whole download, and the next run goes on where it stopped', async t => {
+  const names = Array.from({ length: 40 }, (_, index) => `icon${index}`);
+  const broken = () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('cut off')); } }));
+  for (const [failing, message] of [[() => new Response('', { status: 403 }), /icon2\.webp answered 403\. Run this again to go on; finished files are kept in /], [() => { throw new Error('fetch failed'); }, /icon2\.webp answered fetch failed\./], [broken, /icon2\.webp answered cut off\./]]) {
+    let working = false;
+    const f = await selfhst(t, names, name => (name === 'icon2.webp' && !working ? failing() : new Response('RIFF0000WEBPxx')));
+    await assert.rejects(f.run(), message);
+    const before = f.asked();
+    assert.equal(before.filter(name => name === 'icon2.webp').length, 3);
+    assert.ok(before.length < 30, `${before.length} requests`);
+    working = true;
+    assert.deepEqual(await f.run(), []);
+    assert.equal((await f.kept()).length, 40);
+    for (const name of await readdir(f.cache)) assert.equal(f.asked().filter(asked => asked === name).length, name === 'icon2.webp' ? 4 : 1, name);
+  }
+});
+
+test('a selfh.st source without its list stops the download with a plain reason', async t => {
+  const f = await selfhst(t, null, () => new Response('', { status: 404 }));
+  await assert.rejects(f.run(), /index\.json answered 404\./);
+});
+
 const OUTSIDE_HOSTS = [
   'jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'esm.sh', 'esm.run', 'skypack.dev', 'jspm.io', 'jspm.dev', 'bootstrapcdn.com', 'staticfile.org', 'bootcdn.net',
   'githubusercontent.com', 'github.io', 'githack.com', 'gitcdn.link', 'statically.io',

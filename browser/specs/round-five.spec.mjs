@@ -107,7 +107,7 @@ for (const [kind, long] of Object.entries({ 'with spaces': 'Living room and gard
       await route.fulfill({ json: { ...access, dashboard: { ...access.dashboard, name }, authEnabled: true, user: { username: 'robin', displayName: name, role: 'admin' } } });
     });
     await page.route('**/studio/api/overview', route => route.fulfill({ json: { dashboards: [{ id: 'other', name, path: '/other' }] } }));
-    for (const width of [320, 360, 390, 768, 1280]) {
+    for (const width of [320, 360, 390, 690, 768, 900, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       for (const address of ['/dashboard', '/dashboard/studio/edit']) {
         const where = `${address} at ${width} px`;

@@ -231,11 +231,16 @@ const REFUSED = {
   'a style element': inside('<style>path{fill:red}</style>'),
   'a style attribute': inside('<path style="opacity:.5" d="M0 0"/>'),
   'a class': inside('<path class="a" d="M0 0"/>'),
+  'a copy without a source': inside('<use/>'),
   'one copy': inside('<path id="a" d="M0 0"/><use href="#a"/>'),
   'a gradient': inside('<linearGradient id="a"/>'),
   'an animation': inside('<path d="M0 0"><animate attributeName="opacity" to="0"/></path>'),
   'an element in other letters': inside('<Path d="M0 0"/>'),
   'a shape with a prefix': '<svg xmlns:s="http://www.w3.org/2000/svg"><s:path d="M0 0"/></svg>',
+  'a shape with an undeclared prefix': inside('<x:path d="M0 0"/>'),
+  'an element whose name ends in a shape': inside('<notpath d="M0 0"/>'),
+  'a shape as its root': '<path d="M0 0"/>',
+  'a group as its root': '<g><path d="M0 0"/></g>',
   'a link attribute': inside('<path href="#a" d="M0 0"/>'),
   'a filter attribute': inside('<path filter="blur(9px)" d="M0 0"/>'),
   'a stroke': inside('<path stroke="red" d="M0 0"/>'),
@@ -345,7 +350,7 @@ test('at most 60 new downloads start in a minute', async t => {
 test('once the kept icons reach their limit the ones shown least recently make room, also after a restart, and included icons stay', async t => {
   assert.equal(ICON_LIMITS.keptBytes, 64 * 1024 * 1024);
   const f = await fixture(t, { limits: { keptBytes: 256 * 1024 + 250 }, answer: sending(webp(101)) });
-  const show = async name => { f.clock.now += 60_000; return (await f.get(`/studio-icons/sh/${name}.webp`)).status; };
+  const show = async name => { f.clock.now += 60 * 60 * 1000; return (await f.get(`/studio-icons/sh/${name}.webp`)).status; };
   const keptNow = async () => (await fs.readdir(path.join(f.kept, 'sh'))).sort();
   for (const name of ['first', 'second', 'third']) assert.equal(await show(name), 200, name);
   assert.deepEqual(await keptNow(), ['first.webp', 'second.webp', 'third.webp']);
@@ -376,6 +381,120 @@ test('room is made for every download that is running, not only for the newest',
   assert.equal(await has('old'), false);
   release();
   assert.equal((await slow).status, 200);
+});
+
+test('kept icons deleted while Studio runs no longer count, so the next ones stay and downloads go on', async t => {
+  for (const [room, size] of [[1024 * 1024, 250 * 1024], [257 * 1024, 2000]]) {
+    const f = await fixture(t, { limits: { keptBytes: room }, answer: sending(webp(size)) });
+    const show = async name => { f.clock.now += 1000; return (await f.get(`/studio-icons/sh/${name}.webp`)).status; };
+    for (const name of ['old1', 'old2', 'old3']) await show(name);
+    await fs.rm(f.kept, { recursive: true });
+    const names = room > 512 * 1024 ? ['new1', 'new2', 'new3'] : ['new1'];
+    for (const name of names) assert.equal(await show(name), 200, name);
+    assert.deepEqual((await fs.readdir(path.join(f.kept, 'sh'))).sort(), names.map(name => `${name}.webp`));
+  }
+});
+
+test('showing a kept icon notes the time at most once an hour', async t => {
+  const f = await fixture(t, { answer: sending(webp()) });
+  const file = path.join(f.kept, 'sh/app.webp');
+  const show = async later => { f.clock.now += later; assert.equal((await f.get('/studio-icons/sh/app.webp')).status, 200); return (await fs.stat(file)).mtimeMs; };
+  const first = await show(0);
+  assert.equal(first, f.clock.now);
+  assert.equal(await show(1000), first);
+  assert.equal(await show(60 * 60 * 1000 - 1000), first);
+  assert.equal(await show(1), f.clock.now);
+  f.allow(false);
+  const again = f.clock.now;
+  assert.equal(await show(1000), again);
+});
+
+test('a link put in the place of an icon just kept does not get the time meant for the icon', async t => {
+  const f = await fixture(t, { answer: sending(SVG) });
+  const outside = path.join(f.root, 'secret.svg');
+  const before = (await fs.stat(outside)).mtimeMs;
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (from, to) => { await rename(from, to); await fs.rm(to); await fs.symlink(outside, to); });
+  assert.equal((await f.get('/studio-icons/si/new.svg')).status, 200);
+  assert.equal((await fs.lstat(path.join(f.kept, 'si/new.svg'))).isSymbolicLink(), true);
+  assert.equal((await fs.stat(outside)).mtimeMs, before);
+});
+
+test('a file that is still being written is not removed to make room', async t => {
+  const f = await fixture(t, { limits: { keptBytes: 512 * 1024 }, answer: sending(webp(101)) });
+  assert.equal((await f.get('/studio-icons/sh/old.webp')).status, 200);
+  const rename = fs.rename;
+  let written, release;
+  const waiting = new Promise(go => { written = go; }), held = new Promise(go => { release = go; });
+  t.mock.method(fs, 'rename', async (from, to) => { if (to.endsWith('slow.webp')) { written(); await held; } return rename(from, to); });
+  const slow = f.get('/studio-icons/sh/slow.webp');
+  await waiting;
+  assert.equal((await f.get('/studio-icons/sh/next.webp')).status, 200);
+  release();
+  assert.equal((await slow).status, 200);
+  assert.deepEqual((await fs.readdir(path.join(f.kept, 'sh'))).sort(), ['next.webp', 'slow.webp']);
+});
+
+test('making room removes files only, never a folder or a link', async t => {
+  const f = await fixture(t, { limits: { keptBytes: 256 * 1024 + 50 }, answer: sending(webp(101)) });
+  const sh = path.join(f.kept, 'sh');
+  await fs.mkdir(path.join(sh, 'folder'), { recursive: true });
+  await fs.symlink(path.join(f.root, 'secret.svg'), path.join(sh, 'link'));
+  for (const name of ['folder', 'link']) await fs.lutimes(path.join(sh, name), 1, 1);
+  for (const name of ['first', 'second']) assert.equal((await f.get(`/studio-icons/sh/${name}.webp`)).status, 200, name);
+  assert.deepEqual((await fs.readdir(sh)).sort(), ['folder', 'link', 'second.webp']);
+});
+
+test('a download that cannot fit within the limit is not started', async t => {
+  const f = await fixture(t, { limits: { keptBytes: 256 * 1024 - 1 }, answer: sending(webp()) });
+  assert.equal((await f.get('/studio-icons/sh/app.webp')).status, 404);
+  assert.deepEqual(f.asked, []);
+  assert.equal(f.warnings.at(-1), 'Icon download failed (storage): sh/app');
+});
+
+test('a kept icon that disappears while room is made does not stop the download', async t => {
+  const f = await fixture(t, { limits: { keptBytes: 256 * 1024 + 250 }, answer: sending(webp(101)) });
+  for (const name of ['first', 'second', 'third']) { f.clock.now += 1000; assert.equal((await f.get(`/studio-icons/sh/${name}.webp`)).status, 200, name); }
+  const unlink = fs.unlink;
+  t.mock.method(fs, 'unlink', async file => { if (file.endsWith('first.webp')) await unlink(file); return unlink(file); });
+  assert.equal((await f.get('/studio-icons/sh/fourth.webp')).status, 200);
+  assert.deepEqual((await fs.readdir(path.join(f.kept, 'sh'))).sort(), ['fourth.webp', 'third.webp']);
+});
+
+test('a kept file that is replaced counts once', async t => {
+  const f = await fixture(t, { limits: { keptBytes: 256 * 1024 + 300 }, answer: sending(webp(101)) });
+  await fs.mkdir(path.join(f.kept, 'sh'), { recursive: true });
+  await fs.writeFile(path.join(f.kept, 'sh/app.webp'), Buffer.alloc(300));
+  for (const name of ['app', 'next']) assert.equal((await f.get(`/studio-icons/sh/${name}.webp`)).status, 200, name);
+  assert.deepEqual((await fs.readdir(path.join(f.kept, 'sh'))).sort(), ['app.webp', 'next.webp']);
+  assert.deepEqual(f.warnings, []);
+});
+
+test('downloads that wait for their turn are not started once the source limits downloads', async t => {
+  let arrived = 0, release;
+  const held = new Promise(go => { release = go; });
+  const f = await fixture(t, { answer: async (req, res) => { if (++arrived === 4) release(); await held; sending('', 429)(req, res); } });
+  const answers = await Promise.all(Array.from({ length: 9 }, (_, index) => f.get(`/studio-icons/sh/app${index}.webp`)));
+  assert.ok(answers.every(item => item.status === 404));
+  assert.equal(f.asked.length, 4);
+});
+
+test('a later answer with a shorter pause does not shorten the pause that is running', async t => {
+  let release;
+  const held = new Promise(go => { release = go; });
+  const f = await fixture(t, { answer: async (req, res) => {
+    const late = req.url.includes('late');
+    if (late) await held;
+    sending('', 429, { 'retry-after': late ? '60' : '3600' })(req, res);
+  } });
+  const late = f.get('/studio-icons/sh/late.webp');
+  while (!f.sourceRequests.length) await wait(5);
+  await f.get('/studio-icons/sh/first.webp');
+  release();
+  await late;
+  f.clock.now += 3_599_999;
+  await f.get('/studio-icons/sh/more.webp');
+  assert.equal(f.asked.length, 2);
 });
 
 test('a source that limits downloads is left alone for every name, for as long as it says', async t => {

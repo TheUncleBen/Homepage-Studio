@@ -152,6 +152,10 @@ and a page's **⋯** menu renames, reorders, duplicates (with copies of every
 widget on it) or deletes it. Keys <kbd>1</kbd> to <kbd>9</kbd> go to a page,
 and <kbd>[</kbd> and <kbd>]</kbd> to the previous or next one.
 
+A new page over that limit, for example because someone else added pages
+meanwhile, stays in your tab with the widgets on it until a page is deleted;
+everything else is saved. A notice names the page: delete a page, then save again.
+
 A page's **⋯** menu also chooses its grid: **Even grid, 24 columns** or
 **Centred grid, 25 columns**, which has a middle column so a widget can sit
 exactly in the centre. While you drag, a centre line shows and widgets snap

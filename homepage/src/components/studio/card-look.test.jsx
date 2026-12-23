@@ -2,8 +2,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { appearanceTokens, contrastRatio } from "./appearance.mjs";
+import { ACCENT_PRESETS, appearanceTokens, contrastRatio } from "./appearance.mjs";
 import { dashboardBehaviour, dominantColour, fillColours, iconImageUrl, useLogoColour } from "./card-look";
+import { valueBox } from "./look.mjs";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -36,6 +37,18 @@ describe("a Solid card's colours", () => {
     const red = drawn("#c4554d", "medium");
     expect(red.fill).toBe("#f9bcba");
     expect(contrastRatio(red.muted, "#edb3b1")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keep a softer description on a light Medium card of every stock colour and of 216 others", () => {
+    const light = appearanceTokens({ studioTheme: { mode: "light" } }).tokens;
+    const steps = ["00", "33", "66", "99", "cc", "ff"];
+    const others = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+    for (const colour of ["#d9a33b", "#3355aa", "#c4554d", ...ACCENT_PRESETS.map(({ color }) => color), ...others]) {
+      const look = { fill: "solid", colour, strength: "medium" };
+      const { fill, ink, muted } = fillColours(look, null, { ...light, mode: "light", inkDark: "#141414" });
+      expect(muted, colour).not.toBe(ink);
+      expect(contrastRatio(muted, valueBox(ink, fill)), colour).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 

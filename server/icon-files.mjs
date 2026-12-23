@@ -24,6 +24,7 @@ export const ICON_LIMITS = Object.freeze({
   longestPauseMs: 24 * 60 * 60 * 1000,
   remembered: 5000,
   keptBytes: 64 * MIB,
+  servedMs: 60 * 60 * 1000,
 });
 export const SVG_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
@@ -152,19 +153,19 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
       if (!await realFolder(root) || !await realFolder(join(root, set))) return null;
       handle = await fs.open(join(root, set, `${name}.${ICON_SETS[set].extension}`), OPEN_FILE);
       const stat = await handle.stat();
-      return stat.isFile() && stat.size <= limit ? await handle.readFile() : null;
+      return stat.isFile() && stat.size <= limit ? { bytes: await handle.readFile(), served: stat.mtimeMs } : null;
     } catch (error) { if (ABSENT.has(error.code)) return null; throw error; }
     finally { await handle?.close(); }
   }
   async function readBundled(icon) {
-    try { return await readFile(bundledRoot, icon, MIB); }
+    try { return (await readFile(bundledRoot, icon, MIB))?.bytes; }
     catch { throw new DashboardError('Application assets are unavailable. Check the complete image and its filesystem permissions.', 'APPLICATION_ASSET_UNAVAILABLE', 503); }
   }
   async function readKept(icon) {
-    const bytes = await readFile(keptRoot, icon, ICON_SETS[icon.set].limit).catch(() => null);
-    if (!bytes || !acceptable(icon.set, bytes)) return null;
-    await markServed(icon);
-    return bytes;
+    const kept = await readFile(keptRoot, icon, ICON_SETS[icon.set].limit).catch(() => null);
+    if (!kept || !acceptable(icon.set, kept.bytes)) return null;
+    if (now() - kept.served > limits.servedMs) await markServed(icon);
+    return kept.bytes;
   }
 
   async function keptFiles() {
@@ -183,7 +184,9 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     if (!full()) return;
     if (!budgetLogged) console.warn(`Icons shown least recently are removed: the kept icons reached their limit of ${limits.keptBytes / MIB} MiB.`);
     budgetLogged = true;
-    for (const { file, size } of await keptFiles()) {
+    const files = await keptFiles();
+    keptBytes = files.reduce((total, { size }) => total + size, 0);
+    for (const { file, size } of files) {
       if (!full()) return;
       if (await fs.unlink(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) keptBytes -= size;
     }

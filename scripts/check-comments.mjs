@@ -27,7 +27,7 @@ export const outOfScope = {
   names: ['LICENSE', 'COPYING', 'NOTICE', 'CODEOWNERS', 'VERSION', '.python-version', '.nvmrc', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
   extensions: [
     '.md', '.txt', '.webp', '.png', '.apng', '.jpg', '.jpeg', '.gif', '.avif', '.bmp', '.tif', '.tiff', '.heic', '.ico', '.icns',
-    '.woff', '.woff2', '.ttf', '.otf', '.eot', '.pdf', '.mp4', '.webm', '.zip', '.gz', '.pem', '.key',
+    '.woff', '.woff2', '.ttf', '.otf', '.eot', '.pdf', '.mp3', '.mp4', '.webm', '.wasm', '.tar', '.zip', '.gz', '.pem', '.key',
   ],
 };
 const kindsByExtension = {
@@ -49,11 +49,13 @@ function typescript() {
   return loadedTypescript;
 }
 
+const extensionOf = name => path.posix.extname(name).toLowerCase();
+
 function isOutOfScope(file) {
   const name = path.posix.basename(file);
   return outOfScope.folders.some(folder => file.startsWith(folder)) || outOfScope.files.includes(file)
-    || outOfScope.names.includes(name) || outOfScope.extensions.includes(path.posix.extname(name))
-    || (name.startsWith('LICENSE.') && !Object.hasOwn(kindsByExtension, path.posix.extname(name)));
+    || outOfScope.names.includes(name) || outOfScope.extensions.includes(extensionOf(name))
+    || (/^LICEN[CS]E(?:[.-]|$)/.test(name) && !Object.hasOwn(kindsByExtension, extensionOf(name)));
 }
 
 function interpreterKind(text) {
@@ -70,7 +72,7 @@ export function fileKind(file, text = '') {
   if (/^\..*ignore$/.test(name) || name.endsWith('.dockerignore') || name === '.gitattributes') return 'ignore';
   if (name === '.editorconfig') return 'editorconfig';
   if (name === '.all-contributorsrc') return 'json';
-  return kindsByExtension[path.posix.extname(name)] || interpreterKind(text);
+  return kindsByExtension[extensionOf(name)] || interpreterKind(text);
 }
 
 function matchRanges(text, pattern, isComment) {
@@ -83,7 +85,7 @@ function matchRanges(text, pattern, isComment) {
 
 function scriptRanges(text, file) {
   const ts = typescript();
-  const kind = /\.[mc]?ts$/.test(file) ? ts.ScriptKind.TS : file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.JSX;
+  const kind = /\.[mc]?ts$/i.test(file) ? ts.ScriptKind.TS : /\.tsx$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.JSX;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   if (source.parseDiagnostics.length) {
     const [problem] = source.parseDiagnostics;
@@ -130,10 +132,35 @@ function jsonRanges(text) {
   return matchRanges(text, /"\/\/"\s*:(?:\s*"(?:\\.|[^"\\\n])*")?|"(?:\\.|[^"\\\n])*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => /^(?:\/|"\/\/"\s*:)/.test(value));
 }
 
-function markupRanges(text) {
+const blank = text => text.replace(/[^\n]/g, ' ');
+
+function htmlScriptRanges(code, type, marked, file) {
+  if (/json|^(?:importmap|speculationrules)$/i.test(type)) return jsonRanges(code);
+  if (type && !/^(?:module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i.test(type)) return marked;
+  try { return scriptRanges(code, file); }
+  catch (error) {
+    if (error instanceof ParserUnavailableError || !marked.length) throw error;
+    const rest = marked.reduce((left, [start, end]) => left.slice(0, start) + blank(left.slice(start, end)) + left.slice(end), code);
+    return [...marked, ...scriptRanges(rest, file)];
+  }
+}
+
+function markupRanges(text, file) {
   const isComment = value => value.startsWith('<!--');
   const inScript = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^\\`])*`/g;
   const ranges = [];
+  if (/\.html$/i.test(file)) {
+    const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
+    for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>/gi)) {
+      if (isComment(value)) ranges.push([index, index + value.length]);
+      if (!open) continue;
+      const code = blank(text.slice(0, index + open.length)) + content;
+      if (/^style$/i.test(tag)) { ranges.push(...cssRanges(code), ...matchRanges(code, inStyle, isComment)); continue; }
+      const type = /(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i.exec(attributes)?.[1] ?? '';
+      ranges.push(...htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file));
+    }
+    return ranges;
+  }
   for (const { 0: value, index } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|<script\b[^>]*(?<!\/)>[\s\S]*?<\/script/gi)) {
     if (isComment(value)) ranges.push([index, index + value.length]);
     if (/^<script/i.test(value)) ranges.push(...matchRanges(value, inScript, isComment).map(([start, end]) => [start + index, end + index]));

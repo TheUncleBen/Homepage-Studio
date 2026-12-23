@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from '@playwright/test';
 
 const shell = name => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Studio</title>
@@ -314,6 +316,22 @@ test('long names and log values fit a 320 px Operations page', async ({ page }) 
       await expect(page.locator('.ops-event-detail')).toBeVisible();
     }
     expect(await widerThanPage(page), section).toBeLessThanOrEqual(0);
+  }
+});
+
+test('a long channel name, failure message and actor are whole at 320 px in Operations', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const name = 'Notificationsforeverybodyupstairsanddownstairs_tablet';
+  const web = monitor();
+  await open(page, '/studio/operations#overview', 'operations', {
+    ...operations(), 'GET /studio/api/ops/overview': { total: 0, counts: {}, incidents: [], health: null, attention: [{ kind: 'channel', name, text: 'Notifications are failing to send' }] },
+    'GET /studio/api/ops/monitors/web': { ...web, history: { ...web.history, recent: [{ ts: Date.now(), state: 'down', message: name }] } }, 'GET /studio/api/ops/metrics': { points: [] },
+    'GET /studio/api/ops/incidents/i1': { incident: { id: 'i1', name: 'Web', scope: 'one', monitor_id: 'web', opened: Date.now() - 60000, closed: null }, monitor: null, timeline: [{ ts: Date.now(), kind: 'acknowledged', actor: name }] },
+  });
+  for (const section of ['overview', 'monitor/web', 'incident/i1']) {
+    await page.goto('/studio/operations#' + section);
+    await expect(page.locator('.item-row .nav-title', { hasText: name })).toBeVisible();
+    expect.soft(await problems(page, '.item-row'), section).toEqual([]);
   }
 });
 
@@ -1852,3 +1870,29 @@ test('while a dialog saves, Tab never reaches the page behind it and comes back 
   release();
   await expect(dialog).toHaveCount(0);
 });
+
+for (const [kind, name, page1, more, need] of [['short', 'Home', 'Home', 2, 288], ['ordinary', 'Living room dashboard', 'Overview', 3, 640]])
+  test(`the dashboard’s search bar sits in the middle of the top bar where ${kind} names leave room, and never jumps on a tablet`, async ({ page }) => {
+    const css = await readFile(new URL('../../homepage/src/styles/studio.css', import.meta.url), 'utf8');
+    await page.setContent(`<!doctype html><style>* { box-sizing: border-box } body { margin: 0 } button { border: 0 } a { text-decoration: none } ${css}</style><main class="studio-app">
+      <header class="studio-topbar studio-topbar-search" style="--studio-start-need: ${need}px"><div class="studio-top-start"><span class="studio-brand"><svg width="30" height="30"></svg></span>
+        <div class="studio-switcher"><button class="studio-switcher-button"><span class="studio-switcher-name">${name}</span><svg width="16" height="16"></svg></button></div>
+        <nav class="studio-pages"><a class="studio-page-tab" href="#a"><span class="studio-page-name">${page1}</span></a><button class="studio-page-tab studio-page-more">${more} more<svg width="13" height="13"></svg></button></nav></div>
+      <button class="studio-search-bar"><svg width="16" height="16"></svg><span>Start typing…</span></button>
+      <nav class="studio-top-actions"><div class="studio-account-menu"><button class="studio-icon-button studio-account-button"><svg width="17" height="17"></svg></button></div></nav></header></main>`);
+    let before = null;
+    for (const width of [681, 700, 768, 820, 860, 900, 901, 940, 980, 1010, 1022, 1023, 1024, 1025]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await problems(page, '.studio-topbar'), `${width} px`).toEqual([]);
+      const bar = await page.evaluate(() => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('.studio-page-name'));
+        const search = document.querySelector('.studio-search-bar').getBoundingClientRect();
+        return { pageLines: range.getClientRects().length, left: search.left, middle: (search.left + search.right) / 2 };
+      });
+      expect(bar.pageLines, `${width} px: ${page1} on one line`).toBe(1);
+      if (kind === 'short' && width >= 900) expect(Math.abs(bar.middle - width / 2), `${width} px: in the middle`).toBeLessThanOrEqual(1);
+      if (before) expect(Math.abs(bar.left - before.left), `${before.width} to ${width} px`).toBeLessThanOrEqual(width - before.width);
+      before = { width, left: bar.left };
+    }
+  });

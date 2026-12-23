@@ -258,7 +258,7 @@ describe("cards as they are drawn", () => {
   );
 
   it.each(ARRANGED)(
-    "a problem number on a Plain or Tint card in alert reads at 4.5:1 in dark mode: %s",
+    "a problem number on a Plain or Tint card in alert reads at 4.5:1 and stands out from the other numbers in dark mode: %s",
     (_, blocks) => {
       const values = [rule("problem", "problem"), rule("warn", "warn")];
       for (const base of Object.keys(BASES))
@@ -268,6 +268,10 @@ describe("cards as they are drawn", () => {
           const panel = draw({ ...look, blocks, values }, { mode: "dark", base });
           expect(panel.querySelector("[data-alert]")).not.toBeNull();
           expect(contrast(numberOf(panel, "problem"), panel), at).toBeGreaterThanOrEqual(4.5);
+          expect(
+            contrastRatio(drawnColour(numberOf(panel, "problem")), drawnColour(numberOf(panel, "none"))),
+            at,
+          ).toBeGreaterThanOrEqual(2);
           expect(drawnColour(numberOf(panel, "warn")), at).toBe("#d9a33b");
           cleanup();
           const light = draw({ ...look, blocks, values }, { mode: "light", base });

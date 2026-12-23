@@ -176,6 +176,16 @@ test('information widget add/edit/delete preserve identity across restart and ex
   assert.equal(result.infoWidgets.find((entry) => entry.type === 'customapi').id, added.id);
 });
 
+test('an information widget named by a number or true is never saved with its name twice', async (t) => {
+  for (const name of ['123', 'true']) {
+    const { store } = await fixture(t);
+    let result = await store.load();
+    result = await store.save({ revision: result.revision, widgetsYaml: `- ${name}:\n    a: 1\n` });
+    await assert.rejects(store.mutateInfoWidget({ revision: result.revision, action: 'update', id: result.infoWidgets[0].id, config: { b: 2 } }), /widgets\.yaml contains invalid YAML/);
+    assert.equal((await store.load()).widgetsYaml, `- ${name}:\n    a: 1\n`);
+  }
+});
+
 test('information widgets use readable native names, numbered by configuration order without changing identities', async (t) => {
   const { store } = await fixture(t);
   let result = await store.load();

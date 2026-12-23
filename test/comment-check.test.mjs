@@ -51,7 +51,14 @@ const failing = {
   'Python strings that stand alone in the middle of code': ['a.py', 'x = 1\n\'\'\'one\'\'\'\ny = 2; "two"\n\ndef f():\n    z = 3\n    "three" "four"\n    if z: "five"\n    else:\n        f"six"\n    return z\n', [[2, "'''one'''"], [3, '"two"'], [7, '"three" "four"'], [8, '"five"'], [10, 'f"six"']]],
   'JSON comments': ['a.json', '{\n  // one\n  "a": "b", /* two */\n  "c": 1 // three\n}\n', [[2, '// one'], [3, '/* two */'], [4, '// three']]],
   'HTML comments': ['a.html', '<p>\n<!-- one\n--> text <!-- two --></p>\n', [[2, '<!-- one\n-->'], [3, '<!-- two -->']]],
-  'a comment in HTML beside a script string that holds a comment mark': ['a.html', '<script>const a = "<!-- one -->";</script>\n<!-- two -->\n<script src="a.js"></script><!-- three -->\n', [[2, '<!-- two -->'], [3, '<!-- three -->']]],
+  'a comment in HTML beside a script string that holds a comment mark': ['a.html', '<script>const a = "<!-- one -->";</script>\n<!-- two -->\n<script src="a.js"></script><!-- three -->\n', [[2, '<!-- two -->'], [3, '<!-- three -->']], true],
+  'script comments in HTML': ['a.html', '<p>text</p>\n<script>\n// one\nconst a = "// text"; /* two */\n</script>\n<SCRIPT type="module" data-a="b>c">run(); // three\n</SCRIPT>\n', [[3, '// one'], [4, '/* two */'], [6, '// three']], true],
+  'style comments in HTML': ['a.html', '<style>\n/* one */\na { content: "/* text */"; }\n<!-- two -->\n</style>\n<style media="print">a { color: red; /* three */ }</style>\n', [[2, '/* one */'], [4, '<!-- two -->'], [6, '/* three */']]],
+  'an HTML comment inside a script, also after a pattern that holds a quote': ['a.html', '<script>\n<!-- one -->\nrun(); // two\n</script>\n', [[2, '<!-- one -->'], [3, '// two']], true],
+  'comments in JSON data in HTML': ['a.html', '<script type="application/json">{ "a": "// text" } // one\n</script>\n', [[1, '// one']]],
+  'comments in files with capital endings': ['A.YML', 'a: b # one\n', [[1, '# one']]],
+  'comments in a script with a capital ending': ['A.TS', 'export const a = <T,>(b: T) => b; // one\n', [[1, '// one']], true],
+  'comments in HTML with a capital ending': ['A.HTML', '<style>/* one */</style>\n', [[1, '/* one */']]],
   'a JSON key that is a comment mark': ['a.json', '{\n  "//": "one",\n  "a": { "//" : ["two"] }\n}\n', [[2, '"//": "one"'], [3, '"//" :']]],
   'Python strings in brackets that stand alone': ['a.py', 'x = 1\n("one")\n((\n    "two"\n    "three"\n))\nif x: ("four")\n', [[2, '("one")'], [3, '((\n    "two"\n    "three"\n))'], [7, '("four")']]],
   'SQL comments around a dollar-quoted string': ['a.sql', 'SELECT $$ -- one $$; -- two\nSELECT $1, $2; -- three\n', [[1, '-- two'], [2, '-- three']]],
@@ -89,7 +96,9 @@ const passing = {
   'Python strings that are part of a statement': ['a.py', 'a = (\n    "b"\n    "c"\n)\nd = {\n    "e": "f",\n    "g": [\n        "h",\n    ],\n}\ncall(\n    "i",\n)\nk = "l" if a else "m"\nn = d["e"]\nfor o in d: "p".join(o)\n("q").join(o)\n("r",)\n("s") + a\nt("u")\n'],
   'comment marks in JSON strings': ['a.json', '{ "a": "https://example.com", "b": ["//", "/* b */"], "//cdn.example": "//", "c": "\\"// d" }\n'],
   'comment marks in SVG data sections': ['a.svg', '<svg><style><![CDATA[a { content: "<!-- b -->" }]]></style></svg>\n'],
-  'comment marks in script strings in HTML': ['a.html', '<script type="module">const a = "<!--", b = \'<!-- c -->\', d = `\n<!-- e -->\n`;</script>\n<p>text</p>\n'],
+  'comment marks in script strings in HTML': ['a.html', '<script type="module">const a = "<!--", b = \'<!-- c -->\', d = `\n<!-- e -->\n`;</script>\n<p>text</p>\n', true],
+  'comment marks in script strings and patterns in HTML': ['a.html', '<script>const a = /"/, b = "<!-- c -->", d = `// ${a} /* e */`;</script>\n<style>a::before { content: "/* f */ <!-- g -->"; background: url(https://example.com/*/a.png); }</style>\n', true],
+  'comment marks in a text template in HTML': ['a.html', '<script type="text/x-template"><a href="https://example.com">it // text</a></script>\n'],
   'comment marks in script strings in SVG': ['a.svg', '<svg><script>var a = "<!-- b -->";</script><script><![CDATA[var c = "<!--";]]></script></svg>\n'],
   'comment marks in dollar-quoted SQL strings': ['a.sql', 'SELECT $$ -- a \' /* b $$, $tag$ -- c $$ /* d */ $tag$, 1;\n'],
   'comment marks in SQL strings': ['a.sql', 'SELECT \'-- a\', "/* b */", \'it\'\'s -- c\', 3 - 1;\n'],
@@ -109,7 +118,7 @@ test('leaves documentation, licences, lock files, binaries and user settings fil
     names: ['LICENSE', 'COPYING', 'NOTICE', 'CODEOWNERS', 'VERSION', '.python-version', '.nvmrc', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
     extensions: [
       '.md', '.txt', '.webp', '.png', '.apng', '.jpg', '.jpeg', '.gif', '.avif', '.bmp', '.tif', '.tiff', '.heic', '.ico', '.icns',
-      '.woff', '.woff2', '.ttf', '.otf', '.eot', '.pdf', '.mp4', '.webm', '.zip', '.gz', '.pem', '.key',
+      '.woff', '.woff2', '.ttf', '.otf', '.eot', '.pdf', '.mp3', '.mp4', '.webm', '.wasm', '.tar', '.zip', '.gz', '.pem', '.key',
     ],
   });
   const text = '# text\n// text\n/* text */\n';
@@ -121,9 +130,9 @@ test('leaves documentation, licences, lock files, binaries and user settings fil
 });
 
 test('leaves ordinary binary, licence and settings files without comment rules alone', async t => {
-  const files = ['a.jpeg', 'a.gif', 'a.avif', 'a.bmp', 'a.tiff', 'a.woff', 'a.otf', 'a.eot', 'a.pdf', 'a.mp4', 'a.webm', 'a.zip', 'a.tar.gz', '.github/CODEOWNERS', 'NOTICE', 'COPYING', '.nvmrc', 'LICENSE.MIT', 'homepage/LICENSE.apache-2.0'];
+  const files = ['a.jpeg', 'a.gif', 'a.avif', 'a.bmp', 'a.tiff', 'a.woff', 'a.otf', 'a.eot', 'a.pdf', 'a.mp4', 'a.webm', 'a.zip', 'a.tar.gz', '.github/CODEOWNERS', 'NOTICE', 'COPYING', '.nvmrc', 'LICENSE.MIT', 'homepage/LICENSE.apache-2.0', 'LICENSE-MIT', 'LICENCE', 'LICENCE.MIT', 'homepage/LICENCE-MIT', 'a.PNG', 'a.JPG', 'a.WebP', 'a.mp3', 'a.tar', 'a.wasm'];
   assert.deepEqual(await check(t, Object.fromEntries(files.map(file => [file, '# text\n']))), []);
-  assert.deepEqual(brief(await check(t, { 'LICENSE.py': '# note\n' })), [[1, '# note']]);
+  for (const file of ['LICENSE.py', 'LICENSE-check.py', 'LICENSE.PY']) assert.deepEqual(brief(await check(t, { [file]: '# note\n' })), [[1, '# note']], file);
 });
 
 test('reads a script without an extension by its interpreter line', needsTypescript, async t => {
@@ -132,7 +141,7 @@ test('reads a script without an extension by its interpreter line', needsTypescr
 });
 
 test('fails on a file whose kind it does not know', async t => {
-  for (const file of ['a.scss', 'a.ini', 'a.csv', 'Makefile', 'bin/a', 'NOTICE.d/a', 'my-LICENSE.a']) {
+  for (const file of ['a.scss', 'a.ini', 'a.csv', 'Makefile', 'bin/a', 'NOTICE.d/a', 'my-LICENSE.a', 'LICENSES', 'a.crt']) {
     const findings = await check(t, { [file]: 'text\n' });
     assert.deepEqual(brief(findings), [[1, 'unknown kind of file']], file);
     assert.match(findings[0].note, /kindsByExtension or list it in outOfScope/);

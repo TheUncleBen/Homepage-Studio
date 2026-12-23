@@ -1025,6 +1025,11 @@ test('the outside-call recorder sees a process and a connection however they are
     ["import { lookup } from 'node:dns/promises'; await lookup('localhost')", 'dns.promises.lookup'],
     ["import dns from 'node:dns'; await dns.promises.resolve('localhost').catch(() => {})", 'dns.promises.resolve'],
     ["import { Resolver } from 'node:dns/promises'; new Resolver()", 'dns.promises.Resolver'],
+    ["process.binding('spawn_sync')", 'process.binding'],
+    ["process.binding('tcp_wrap')", 'process.binding'],
+    ["process.execve(process.execPath, [process.execPath, '-e', '0'], {})", 'process.execve'],
+    ["process.dlopen({ exports: {} }, '/nonexistent.node')", 'process.dlopen'],
+    ["import { open } from 'node:inspector'; open(0, '127.0.0.1'); process.exit(1)", 'inspector.open'],
     ["import net from 'node:net'; new net.Server().listen(0, '127.0.0.1', function () { this.close(); })", 'Server.listen'],
   ]) {
     const run = await outsideCalls(t, ['--input-type=module', '--eval', source]);

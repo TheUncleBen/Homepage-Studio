@@ -97,17 +97,18 @@ node scripts/check-comments.mjs
 It checks every tracked script, stylesheet, Python, shell, YAML, TOML, JSON,
 HTML, SVG, XML, SQL, Docker, ignore and editor settings file, including Python
 docstrings, Python strings that stand alone as a statement, JSON keys named
-`"//"`, shell text in workflows, and scripts without an extension (read by their `#!` line). What it
+`"//"`, shell text in workflows, `<script>` and `<style>` content in HTML, and
+scripts without an extension (read by their `#!` line). What it
 leaves out is listed in `outOfScope` in the script and pinned by a test:
 documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses and notices,
 `third-party/`, the included icon sets (`homepage/public/studio-icons/mdi/` and
-`si/`), lock files, `CODEOWNERS`, version files, images, fonts, PDF, video and
-archive files, keys and certificates, and the
+`si/`), lock files, `CODEOWNERS`, version files, images, fonts, PDF, audio, video,
+archive and WebAssembly files, keys and certificates, and the
 Portainer templates and example environment file, whose comments are
 instructions for the user. A tracked file of any other kind fails the check
 until it gets a scanner or an entry there. Not seen: comments inside a script or
 stylesheet that is itself text in another file, such as a heredoc in a workflow,
-a `<style>` element in an SVG or a `$$` string in SQL, and JSON keys with another
+a `<script>` or `<style>` element in an SVG or a `$$` string in SQL, and JSON keys with another
 name, such as `comment`.
 
 A file listed in `scripts/upstream-unchanged.json` is skipped only while its
@@ -257,8 +258,8 @@ immutable Next.js build assets are precompressed as Brotli/gzip when smaller;
 the controller streams them with representation-specific validators and does
 not compress configuration or integration responses at request time. The final
 image holds the controller, the native runtime and assets, the shared
-configuration helpers, and the GPL/AGPL, font and dependency notices; it
-excludes controller tests and fixtures.
+configuration helpers, and the GPL/AGPL, font, icon (Apache-2.0, CC0-1.0 and
+CC BY 4.0) and dependency notices; it excludes controller tests and fixtures.
 
 The source guard rejects modified tracked source and ignored or untracked
 inputs within every Docker-copied subtree. Docker-excluded generated

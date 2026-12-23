@@ -265,7 +265,7 @@ browser ──HTTPS──▶ your reverse proxy ──▶ studio container :3000
 | `browser/` | Playwright browser acceptance specs, run against the real image |
 | `scripts/`, `test/` | Build, acceptance, candidate and release tooling and its tests |
 | `.github/workflows/` | Validation on pull requests, candidate qualification and delivery, and owner-approved promotion |
-| `third-party/` | Dependency and font notices |
+| `third-party/` | Dependency, font and icon notices and licenses |
 | `docs/` | The guides listed under [Documentation](#documentation) |
 
 ## Development
@@ -293,8 +293,10 @@ committed. Examples and tests use synthetic hosts such as
 Original Studio code is **AGPL-3.0-or-later** ([LICENSE](LICENSE)).
 Homepage-derived material in `homepage/` keeps its upstream GPL terms
 ([homepage/LICENSE](homepage/LICENSE)), earlier MIT grants remain valid, and
-dependency and font notices are in
-[third-party/NOTICE.txt](third-party/NOTICE.txt). Every candidate and release
+dependency, font and icon notices are in
+[third-party/NOTICE.txt](third-party/NOTICE.txt). The included Material Design
+Icons are under Apache-2.0 and Simple Icons under CC0-1.0; selfh.st icons, which
+Studio downloads when needed, are under CC BY 4.0. Every candidate and release
 carries the complete corresponding source (`studio-source.tar.gz`) for the
 exact image, and the dashboard's settings dialog links to the source and
 license.

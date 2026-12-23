@@ -58,16 +58,20 @@ test('icons Studio downloaded stay out of backups and stay where they are in a r
   const kept = path.join(stateRoot, 'icon-cache/mdi/new.svg');
   await fs.mkdir(path.dirname(kept), { recursive: true });
   await fs.writeFile(kept, 'kept');
+  const named = path.join(configRoot, 'icon-cache/own.yaml');
+  await fs.mkdir(path.dirname(named));
+  await fs.writeFile(named, 'own');
   const store = createBackupStore({ configRoot, stateRoot });
   const made = await store.create();
   const backup = JSON.parse(zlib.gunzipSync(await store.read(made.name)));
-  assert.deepEqual(backup.files.filter(file => file.path.includes('icon-cache')), []);
+  assert.deepEqual(backup.files.filter(file => file.path.includes('icon-cache')).map(file => `${file.volume}/${file.path}`), ['config/icon-cache/own.yaml']);
   backup.files.push({ volume: 'state', path: 'icon-cache/mdi/new.svg', data: Buffer.from('from a backup').toString('base64') }, { volume: 'state', path: 'icon-cache/mdi/more.svg', data: '' }, { volume: 'state', path: 'icon-cache', data: '' });
   const uploaded = await store.upload(gzipJson(backup));
   await store.stageRestore(uploaded.name);
   assert.equal((await applyPendingRestore({ configRoot, stateRoot, log: quiet })).restored, uploaded.name);
   assert.equal(await fs.readFile(kept, 'utf8'), 'kept');
   assert.deepEqual(await fs.readdir(path.dirname(kept)), ['new.svg']);
+  assert.equal(await fs.readFile(named, 'utf8').catch(() => null), 'own');
   assert.equal(await fs.readFile(path.join(stateRoot, 'board.json'), 'utf8'), '{"panels":[]}');
 });
 

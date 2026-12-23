@@ -109,7 +109,9 @@ The browser no longer loads named icons from `cdn.jsdelivr.net`. Studio includes
 most of them, and its server downloads any other once
 ([OPERATIONS.md](OPERATIONS.md#downloaded-icons)). Nothing stored changes. If your
 server may not reach that address, `sh-` icons and logos newer than Studio show no
-picture, also when the viewers' browsers could reach it.
+picture, also when the viewers' browsers could reach it. The download does not use
+a proxy unless the Studio process itself is started with Node's own proxy switch
+(`NODE_USE_ENV_PROXY`), which the stack templates do not set.
 
 ### Expired sessions
 

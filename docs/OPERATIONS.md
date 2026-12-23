@@ -100,8 +100,10 @@ them without internet access. For any other icon name, such as an `sh-` one, the
 Studio server (never a viewer's browser) downloads the picture once from
 `https://cdn.jsdelivr.net`, keeps it in `/app/state/icon-cache/` and shows it from
 there. If the server can't reach that address, only those icons stay empty.
-The download goes straight to `cdn.jsdelivr.net` and does not use a proxy setting:
-behind a proxy-only network the included icons work and others do not appear.
+The download goes straight to `cdn.jsdelivr.net`. It does not use a proxy unless
+the Studio process itself is started with Node's own proxy switch
+(`NODE_USE_ENV_PROXY`), which the stack templates do not set: behind a proxy-only
+network the included icons work and others do not appear.
 
 Kept icons take at most 64 MiB; after that the ones shown least recently are
 removed to make room for new ones, and the log says so once after each start.

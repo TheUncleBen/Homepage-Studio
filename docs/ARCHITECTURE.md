@@ -298,7 +298,8 @@ empty 404. It is the only module that names the outside source:
   time in its `Retry-After`, at most 24 hours, or for a minute without one, and is
   logged once per pause. Any other failed name is logged once as a warning.
 - **Kept copies.** `icon-cache/<set>/` in the state root, at most 64 MiB in all
-  (the copies served least recently are removed to make room), written to a
+  (the copies served least recently, noted at most once an hour for each, are
+  removed to make room), written to a
   temporary file and renamed, never through a link, and checked again when read.
   Backups leave the folder out, a restore leaves it as it is, and
   it needs no migration: deleting it only means the icons are downloaded again.

@@ -18,8 +18,8 @@ the change that removes it.
 | Area | Surfaces |
 | --- | --- |
 | Dashboards | Live dashboard at every window size (phone 320 px to wide desktop), stacks and stack transport, page dots, search and web search, card status, the Investigate button on cards, bookmarks, information widgets, service widgets |
-| Editor | Arrange, add, resize and move on desktop, tablet and phone layouts; widget dialog and live preview; stacks; pages; Undo and Redo; Done and autosave; saved widgets library; image library |
-| Dashboards page | Create, duplicate, rename or change address, archive, restore, permanent delete after retention |
+| Editor | Arrange, add, resize and move on desktop, tablet and phone layouts; widget dialog and live preview; stacks; pages; a new page over the 20-page limit, held in the tab until a page is deleted; Undo and Redo; Done and autosave; saved widgets library; image library |
+| Dashboards page | Create, duplicate, rename or change address, archive, restore, permanent delete after retention; **Set as default for others** (people and groups) |
 | Dashboard settings | Appearance (mode, accent, base colours, backgrounds, card styles), logo, layout, search engine, custom CSS and JavaScript, raw files, import and export |
 | Administration | Each section as it appears on screen: **People** (invitations, roles, devices, sign-in methods), **Groups** (including identity-provider groups), **Dashboard access**, **Session policies**, **Sign-in settings** (deployment name, sign-in methods, single sign-on), **Appearance** (default look, platform CSS), **Saved items**, **Trusted certificates**, **Monitoring and logs** (shown when Operations is available), **Backups** (create, download, restore), **Activity** |
 | Account | Profile, password, passkeys, authenticator app and backup codes, linked sign-in, devices, default dashboard, preferences |

@@ -6,6 +6,7 @@ import { appendFileSync } from 'node:fs';
 import http from 'node:http';
 import http2 from 'node:http2';
 import https from 'node:https';
+import inspector from 'node:inspector';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import tls from 'node:tls';
@@ -18,6 +19,8 @@ const refuse = (owner, group, names) => {
 
 record('started');
 refuse(childProcess, 'child_process', ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']);
+refuse(process, 'process', ['binding', 'execve', 'dlopen']);
+refuse(inspector, 'inspector', ['open']);
 refuse(childProcess.ChildProcess.prototype, 'ChildProcess', ['spawn']);
 refuse(net, 'net', ['connect', 'createConnection', 'createServer']);
 refuse(workerThreads, 'worker_threads', ['Worker']);

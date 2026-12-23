@@ -140,14 +140,17 @@
 
   function unsavedFields() {
     const kept = {};
-    return (key, build) => {
+    const keep = (key, build) => {
       if (kept[key] && (!kept[key].save.hidden || kept[key].typing?.())) return kept[key];
       kept[key] = build();
       kept[key].built = kept[key].read();
       return kept[key];
     };
+    keep.unsaved = () => Object.values(kept).some(fields => fields.typing?.() || (!fields.save.hidden && edited(fields)));
+    return keep;
   }
-  const unsavedTyped = fields => fields?.save.isConnected && JSON.stringify(fields.read()) !== JSON.stringify(fields.built);
+  const edited = fields => JSON.stringify(fields.read()) !== JSON.stringify(fields.built);
+  const unsavedTyped = fields => fields?.save.isConnected && edited(fields);
   let signedOut = false;
   const askBeforeLeaving = unsaved => window.addEventListener('beforeunload', event => { if (!signedOut && unsaved()) event.preventDefault(); });
   async function saveFields(fields, send) {
@@ -1638,7 +1641,7 @@
     const keep = unsavedFields();
     let typed = null;
     let look = null, savedChoice;
-    askBeforeLeaving(() => unsavedAccess.size || unsavedTyped(typed));
+    askBeforeLeaving(() => unsavedAccess.size || keep.unsaved() || unsavedTyped(typed));
     function select(key, fromList = false) {
       const opening = listing && narrow.matches && fromList;
       if (key !== tab && unsavedAccess.size && !window.confirm('Dashboard access has unsaved changes. Leave without saving?')) return;
@@ -1712,6 +1715,9 @@
         const role = segmented({ value: 'member', label: 'Role', options: [['member', 'Member'], ['admin', 'Administrator']] });
         const sendEmail = toggle({ checked: view.email, label: 'Email the invitation' });
         const submit = h('button', { type: 'submit', class: 'primary', text: 'Create invitation' });
+        const fields = { save: submit, read: () => [username.value, displayName.value, email.value, role.value, sendEmail.checked] };
+        fields.built = fields.read();
+        typed = fields;
         const form = h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
           await busy(submit, 'Creating…', async () => {
@@ -1817,6 +1823,9 @@
         const kind = view.oidc ? segmented({ value: 'local', label: 'Kind', options: [['local', 'Studio'], ['idp', view.oidc.name]] }) : null;
         const name = h('input', { type: 'text', maxlength: 200, required: true, placeholder: 'For example: Family', autocapitalize: 'none', spellcheck: 'false' });
         const create = h('button', { type: 'submit', class: 'primary', text: 'Create group' });
+        const fields = { save: create, read: () => [kind?.value, name.value] };
+        fields.built = fields.read();
+        typed = fields;
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault();
           const idp = kind?.value === 'idp';
@@ -2015,6 +2024,7 @@
           read: () => ({ name: name.value, idleMinutes: idle.value(), absoluteMinutes: absolute.value(), persistent: persistent.checked, stepUpMinutes: Number(stepUp.value), maxSessions: maxSessions.value === '' ? null : Number(maxSessions.value) }),
         };
         fields.built = fields.read();
+        typed = fields;
         const remove = policy && policy.id !== 'default' ? actionRow('Delete session policy', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', box => act(() => api('admin/policy', { action: 'delete', id: policy.id }), box, 'Session policy deleted.')); } }) : null;
         return h('form', { class: 'stack', novalidate: true, oninput: () => say(box, ''), onchange: () => say(box, ''), onsubmit: async event => {
           event.preventDefault(); say(box, '');
@@ -2223,7 +2233,6 @@
       const box = notice();
       const bars = changedNotices();
       const provider = data.oidc?.name ?? 'Single sign-on';
-      let failed = false;
       const items = [
         ...data.users.filter(user => user.id !== data.currentUserId).map(user => ({ list: 'users', path: 'admin/update', id: user.id, name: user.displayName || user.username, apart: user.username, stored: user.defaultDashboardId ?? null })).sort((a, b) => a.name.localeCompare(b.name)),
         ...data.groups.map(item => ({ list: 'groups', path: 'admin/group', more: { action: 'update' }, id: item.id, name: item.name, apart: item.kind === 'idp' ? provider : null, stored: item.defaultDashboardId ?? null })),
@@ -2231,17 +2240,15 @@
       for (const item of items) {
         if (item.apart === item.name) item.apart = null;
         item.label = item.apart && items.some(other => other !== item && other.name === item.name) ? `${item.name} (${item.apart})` : item.name;
-        item.input = toggle({ checked: item.stored === entry.id, label: item.label, onChange: () => { if (failed) draw(); } });
+        item.input = toggle({ checked: item.stored === entry.id, label: item.label, onChange: () => draw(item) });
+        item.line = row(item.name, item.input);
       }
       const differs = item => item.input.checked !== (item.stored === entry.id);
-      const lists = { users: h('div', {}), groups: h('div', {}) };
-      function draw() {
-        for (const [list, holder] of Object.entries(lists)) {
-          const listed = items.filter(item => item.list === list);
-          put(holder, listed.length ? listed.map(item => row(item.name, item.input, { detail: [item.apart, item.stored === entry.id ? null : data.dashboards.find(other => other.id === item.stored)?.name, failed && differs(item) ? 'Unsaved' : null].filter(Boolean).join(' · ') })) : h('p', { class: 'empty-row', text: 'None yet.' }));
-        }
+      function draw(item) {
+        item.line.querySelector('.row-label').replaceWith(row(item.name, null, { detail: [item.apart, item.stored === entry.id ? null : data.dashboards.find(other => other.id === item.stored)?.name, differs(item) ? 'Unsaved' : null].filter(Boolean).join(' · ') }).querySelector('.row-label'));
       }
-      draw();
+      items.forEach(draw);
+      const lines = list => { const listed = items.filter(item => item.list === list); return listed.length ? listed.map(item => item.line) : h('p', { class: 'empty-row', text: 'None yet.' }); };
       const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
       return h('form', { class: 'stack', onsubmit: event => {
         event.preventDefault(); say(box, '');
@@ -2260,12 +2267,12 @@
             }
             close();
             say(message, changed.length && !theirs.length ? 'Saved.' : '', 'ok');
-          } catch (error) { failed = true; draw(); failure(box, error); }
+          } catch (error) { items.forEach(draw); failure(box, error); }
           if (theirs.length) sayChanged(box.isConnected ? bars : changedBars, { names: theirs, rest: answered > theirs.length });
         });
       } },
-        group({ title: 'People', info: 'What this site’s address opens for them. They can change it on the Dashboards page. It only opens if they can see that dashboard.' }, lists.users),
-        group({ title: 'Groups', info: 'What this site’s address opens for members of the group who haven’t chosen their own. It only opens if they can see that dashboard.' }, lists.groups),
+        group({ title: 'People', info: 'What this site’s address opens for them. They can change it on the Dashboards page. It only opens if they can see that dashboard.' }, lines('users')),
+        group({ title: 'Groups', info: 'What this site’s address opens for members of the group who haven’t chosen their own. It only opens if they can see that dashboard.' }, lines('groups')),
         bars, box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
     }
     function card(entry) {
