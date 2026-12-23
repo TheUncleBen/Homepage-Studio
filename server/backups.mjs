@@ -94,7 +94,10 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
     for (const [volume, root, skipped] of [['config', configRoot, SKIPPED_CONFIG], ['state', stateRoot, SKIPPED_STATE]]) {
       for (const path of await walk(root, skipped)) {
         const full = join(root, path);
-        const [data, stat] = await Promise.all([fs.readFile(full), fs.stat(full)]);
+        let data, stat;
+        // Studio keeps running meanwhile: a file removed since it was listed is left out.
+        try { [data, stat] = await Promise.all([fs.readFile(full), fs.stat(full)]); }
+        catch (error) { if (error.code === 'ENOENT') continue; throw error; }
         total += data.length;
         if (total > MAX_BACKUP_BYTES) throw tooLarge();
         files.push({ volume, path, mode: stat.mode & 0o777, data: data.toString('base64') });
@@ -163,7 +166,7 @@ export async function parseBackup(bytes) {
   for (const file of value.files) {
     const key = `${file?.volume}/${file?.path}`;
     if (!['config', 'state'].includes(file?.volume) || !safePath(file.path) || typeof file.data !== 'string' || seen.has(key)) throw new BackupError('This backup is damaged.');
-    if (file.volume === 'state' && [...SKIPPED_STATE].some(skipped => file.path === skipped || file.path.startsWith(skipped + '/'))) throw new BackupError('This backup is damaged.');
+    if ([...(file.volume === 'state' ? SKIPPED_STATE : SKIPPED_CONFIG)].some(skipped => file.path === skipped || file.path.startsWith(skipped + '/'))) throw new BackupError('This backup is damaged.');
     seen.add(key);
   }
   if (!seen.has('config/studio-dashboards.json')) throw new BackupError('This backup has no dashboard list, so it is not a whole deployment.');

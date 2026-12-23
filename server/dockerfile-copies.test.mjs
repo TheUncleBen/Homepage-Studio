@@ -13,8 +13,8 @@ test('the image copies every homepage module the server imports', async () => {
   const dockerfile = await readFile(join(root, 'Dockerfile'), 'utf8');
   const copied = new Set([...dockerfile.matchAll(/^COPY (homepage\/src\/\S+\.mjs) /gm)].map(match => match[1]));
   const files = [];
-  for (const dir of ['server', 'server/auth', 'server/observability']) {
-    for (const name of await readdir(join(root, dir))) if (name.endsWith('.mjs') && !name.endsWith('.test.mjs')) files.push(join(root, dir, name));
+  for (const name of await readdir(join(root, 'server'), { recursive: true })) {
+    if (name.endsWith('.mjs') && !name.endsWith('.test.mjs') && !name.startsWith('fixtures/')) files.push(join(root, 'server', name));
   }
   const needed = new Set();
   const visit = async file => {

@@ -52,6 +52,25 @@ test('a backup holds both volumes except sessions, the recovery link, logs, temp
   for (const name of ['../config/services.yaml', 'studio-backup-x.json.gz', '/etc/passwd']) await assert.rejects(store.read(name), { code: 'BACKUP_NOT_FOUND' }, name);
 });
 
+test('a file removed while a backup is being made is left out, and any other read error still stops it', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const removed = path.join(stateRoot, 'transaction.json');
+  await fs.writeFile(removed, '{}');
+  const readFile = fs.readFile;
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    if (file === removed) await fs.rm(removed, { force: true });
+    return readFile(file, ...rest);
+  });
+  const backup = await parseBackup(await store.read((await store.create()).name));
+  assert.deepEqual(backup.files.map(file => `${file.volume}/${file.path}`).sort(), [
+    'config/dashboards/abc/settings.yaml', 'config/services.yaml', 'config/studio-dashboards.json',
+    'state/auth/auth.json', 'state/backups/backup-1.json', 'state/board.json',
+  ]);
+  fs.readFile.mock.mockImplementation(async () => { throw Object.assign(new Error('unreadable'), { code: 'EIO' }); });
+  await assert.rejects(store.create(), { code: 'EIO' });
+});
+
 test('uploads and restores accept only whole Studio backups with safe paths', async t => {
   const { configRoot, stateRoot } = await deployment(t);
   const store = createBackupStore({ configRoot, stateRoot });
@@ -67,6 +86,7 @@ test('uploads and restores accept only whole Studio backups with safe paths', as
     [gzipJson({ ...valid, files: [...valid.files, { volume: 'other', path: 'x', data: '' }] }), 'unknown volume'],
     [gzipJson({ ...valid, files: [...valid.files, { volume: 'state', path: 'studio-backups/x', data: '' }] }), 'backups folder'],
     [gzipJson({ ...valid, files: [...valid.files, { volume: 'state', path: 'auth/sessions.json', data: '' }] }), 'sessions'],
+    [gzipJson({ ...valid, files: [...valid.files, { volume: 'config', path: 'logs/homepage.log', data: '' }] }), 'logs'],
     [gzipJson({ ...valid, files: [...valid.files, valid.files[0]] }), 'duplicate'],
   ]) await assert.rejects(store.upload(bad), { name: 'BackupError' }, why);
   assert.deepEqual(await store.list(), [], 'nothing refused is kept');
