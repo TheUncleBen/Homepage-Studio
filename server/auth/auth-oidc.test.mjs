@@ -845,13 +845,41 @@ test('with local sign-in off, no change can leave Studio without an administrato
   assert.equal((await settings({ localSignIn: true, oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, sso.cookie)).status, 200);
 });
 
+test('with local sign-in off, the last administrator cannot be unlinked from the provider', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: ['studio-admins'], allowedGroups: ['studio-users'], autoCreate: false } }, { cookie: admin.cookie });
+  ctx.provider.state.user.groups = ['studio-admins', 'studio-users'];
+  assert.ok((await link(ctx, admin.cookie)).confirmed);
+  let sso = await oidcSignIn(ctx);
+  assert.equal((await ctx.post('/studio/auth/admin/settings', { localSignIn: false }, { cookie: sso.cookie })).status, 200);
+  const { id } = (await ctx.request('/studio/auth/account', { cookie: sso.cookie })).json.user;
+  // In the administrator group, then an administrator by stored role only.
+  for (const groups of [['studio-admins', 'studio-users'], ['studio-users']]) {
+    ctx.provider.state.user.groups = groups;
+    sso = await oidcSignIn(ctx);
+    assert.equal(await role(ctx, sso.cookie), 'admin');
+    for (const [target, body] of [['account', {}], ['admin', { id }]]) {
+      const refused = await ctx.post(`/studio/auth/${target}/unlink`, body, { cookie: sso.cookie });
+      assert.equal(refused.status, 409, `${target}, ${groups}: ${refused.text}`);
+      assert.equal(refused.json.code, 'LAST_ADMIN');
+    }
+    assert.equal(await role(ctx, (await oidcSignIn(ctx)).cookie), 'admin', 'still linked');
+  }
+  // With local sign-in on again, the link can go.
+  assert.equal((await ctx.post('/studio/auth/admin/settings', { localSignIn: true }, { cookie: sso.cookie })).status, 200);
+  assert.equal((await ctx.post('/studio/auth/account/unlink', {}, { cookie: sso.cookie })).status, 200);
+});
+
 test('when the provider cannot be reached, "Sign in with" returns to the sign-in page with the reason', async t => {
   const ctx = await setup(t);
   await createAdmin(ctx);
   await close(ctx.provider.server);
   const page = await ctx.request('/studio/auth/oidc/start?next=%2Fhome', { headers: { accept: 'text/html,application/xhtml+xml' } });
   assert.equal(page.status, 302, page.text);
-  assert.equal(page.headers.location, '/studio/auth/sign-in?error=OIDC_UNAVAILABLE');
+  assert.equal(page.headers.location, '/studio/auth/sign-in?error=OIDC_UNAVAILABLE&next=%2Fhome');
+  const elsewhere = await ctx.request('/studio/auth/oidc/start?next=https%3A%2F%2Fexample.com', { headers: { accept: 'text/html' } });
+  assert.equal(elsewhere.headers.location, '/studio/auth/sign-in?error=OIDC_UNAVAILABLE&next=%2F', 'only addresses in Studio');
   const api = await ctx.request('/studio/auth/oidc/start', { headers: { accept: 'application/json' } });
   assert.equal(api.status, 503);
   assert.equal(api.json.code, 'OIDC_UNAVAILABLE');

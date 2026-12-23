@@ -136,11 +136,11 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
     const url = new URL(req.url, auth.config.origin);
     const path = url.pathname;
     const method = req.method;
-    const providerFailed = error => {
+    const providerFailed = (error, next) => {
       const code = error instanceof AuthError ? error.code : 'OIDC_FAILED';
       // Someone already signed in was linking or confirming: show the
       // problem on their account page.
-      return redirect(res, (current ? '/studio/account?error=' : '/studio/auth/sign-in?error=') + encodeURIComponent(code));
+      return redirect(res, (current ? '/studio/account?error=' : '/studio/auth/sign-in?error=') + encodeURIComponent(code) + (next && !current ? '&' + new URLSearchParams({ next: auth.safeNext(next) }) : ''));
     };
     try {
       if (method === 'GET' && path.startsWith('/studio/auth/assets/')) return await sendStudioAsset(res, path);
@@ -158,7 +158,7 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         try { return redirect(res, await auth.oidcStart(res, { intent: 'signin', next: url.searchParams.get('next') ?? '/' })); }
         catch (error) {
           if (!String(req.headers.accept ?? '').includes('text/html')) throw error;
-          return providerFailed(error);
+          return providerFailed(error, url.searchParams.get('next'));
         }
       }
       if (method === 'GET' && path === '/studio/auth/oidc/callback') {

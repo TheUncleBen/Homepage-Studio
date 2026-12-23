@@ -1078,7 +1078,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     async unlink(current) {
       requireFresh(current);
       if (current.user.source !== 'local' || !current.user.oidc) fail('There is no linked identity to remove.', 'NOT_LINKED', 409);
-      await store.mutate(data => { Object.assign(findUser(data, current.user.id), { oidc: null, oidcGroups: [], providerAdmin: false, emailFromProvider: false, displayNameFromProvider: false }); });
+      await store.mutate(data => { Object.assign(findUser(data, current.user.id), { oidc: null, oidcGroups: [], providerAdmin: false, emailFromProvider: false, displayNameFromProvider: false }); guardAdmins(data); });
       await store.sessions.remove(item => item.userId === current.user.id && item.method === 'oidc' && item.id !== current.session.id);
       await audit('identity-unlinked', { userId: current.user.id }, current);
       await notify(current.user, 'Single sign-on unlinked', `Your ${oidc?.name ?? 'single sign-on'} account was unlinked. It can no longer sign in to Studio as you.`);
@@ -1263,6 +1263,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         if (!user) fail('That user no longer exists.', 'NOT_FOUND', 404);
         if (user.source !== 'local' || !user.oidc) fail('This account has no linked identity to remove.', 'NOT_LINKED', 409);
         Object.assign(user, { oidc: null, oidcGroups: [], providerAdmin: false, emailFromProvider: false, displayNameFromProvider: false });
+        guardAdmins(data);
       });
       await store.sessions.remove(item => item.userId === user.id && item.method === 'oidc' && item.id !== current.session.id);
       await audit('identity-unlinked', { userId: user.id, by: current.user.id }, current);

@@ -900,6 +900,40 @@ test('an appearance change keeps studioTheme keys Studio does not know, untouche
   assert.equal((await change({ another: 'note' })).status, 400, 'a new unknown key is still refused');
 });
 
+test('an appearance change is not refused for stored studioTheme values it leaves alone', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const member = await inviteMember(context, admin.cookie);
+  await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'arrange' }] }, { cookie: admin.cookie });
+  const appearance = async () => (await request('/studio/api/appearance', { cookie: member.cookie })).json;
+  const change = async studioTheme => post('/studio/api/appearance', { revision: (await appearance()).revision, config: { studioTheme } }, { cookie: member.cookie });
+  for (const [key, lines, other] of [
+    ['card', '  card:\n    edge: line\n    myNote: keep # mine\n', { edge: 'line', myNote: 'changed' }],
+    ['pageBackground', '  pageBackground:\n    source: none\n    myNote: keep\n', { source: 'none', myNote: 'changed' }],
+    ['spacing', '  spacing: huge\n', 'enormous'],
+    ['accent', '  accent: purple\n', '{{HOMEPAGE_VAR_REVIEW_SECRET}}'],
+  ]) {
+    const { revision } = (await request('/studio/api/state', { cookie: admin.cookie })).json;
+    const raw = await post('/studio/api/save', { revision, settingsYaml: 'title: Auth test\nstudioTheme:\n' + lines }, { cookie: admin.cookie });
+    assert.equal(raw.status, 200, raw.text);
+    const stored = (await appearance()).settings.studioTheme;
+    const light = await change({ ...stored, mode: 'light' });
+    assert.equal(light.status, 200, key + ': ' + light.text);
+    const file = await fs.readFile(path.join(context.configDir, 'settings.yaml'), 'utf8');
+    assert.match(file, /mode: light/);
+    assert.ok(file.includes(lines), file);
+    assert.equal((await change({ ...stored, [key]: other })).status, 400, key + ': another invalid value is still refused');
+    assert.equal((await change({ mode: 'light' })).status, 200);
+    assert.equal(Object.hasOwn((await appearance()).settings.studioTheme, key), false, key + ' can still be removed');
+  }
+  // The platform CSS switch stays an administrator's, sent back or left out.
+  const { revision } = (await request('/studio/api/state', { cookie: admin.cookie })).json;
+  assert.equal((await post('/studio/api/save', { revision, settingsYaml: 'title: Auth test\nstudioTheme:\n  platformCss: false\n' }, { cookie: admin.cookie })).status, 200);
+  assert.equal((await change({ platformCss: false, mode: 'light' })).status, 200);
+  assert.equal((await change({ mode: 'light' })).status, 403);
+});
+
 test('"Used on" for a saved item names only dashboards that person can open', async t => {
   const context = await setup(t);
   const { request, post } = context;

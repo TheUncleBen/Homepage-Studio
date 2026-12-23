@@ -789,10 +789,11 @@ function createDashboardHandlers(options = {}) {
         }
         // Each studioTheme key has its own choices (no free text), so nothing
         // written here can name a {{...}} value for the renderer to fill in.
-        // Unknown keys already in the file stay there as they are.
+        // Unknown keys already in the file, and keys sent back unchanged, stay
+        // there as they are.
         if (Object.hasOwn(config, 'studioTheme')) {
           const current = (await store.load()).settingsConfig?.studioTheme;
-          const kept = Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current : {}).filter(([key]) => unknownThemeKey(key));
+          const kept = Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current : {}).filter(([key, value]) => unknownThemeKey(key) || (key !== 'platformCss' && Object.hasOwn(config.studioTheme ?? {}, key) && JSON.stringify(config.studioTheme[key]) === JSON.stringify(value)));
           if (config.studioTheme && typeof config.studioTheme === 'object') for (const [key] of kept) delete config.studioTheme[key];
           try { config.studioTheme = validateStudioTheme(config.studioTheme); }
           catch (error) { if (error instanceof LookError) throw Object.assign(new Error(error.message), { status: 400, code: 'APPEARANCE_ONLY' }); throw error; }
