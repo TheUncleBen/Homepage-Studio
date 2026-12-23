@@ -21,7 +21,7 @@
       else if (key === 'text') setText(element, value);
       else if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
       else if (key === 'checked' || key === 'disabled' || key === 'selected' || key === 'value') element[key] = value;
-      else element.setAttribute(key, value === true ? '' : String(value));
+      else element.setAttribute(key, value === true ? '' : key === 'aria-label' || key === 'title' ? plain(value) : String(value));
     }
     for (const child of children.flat(Infinity)) {
       if (child === null || child === undefined || child === false) continue;
@@ -71,8 +71,11 @@
     const next = !returned && !active.disabled && active !== element && element.contains(active) ? successor(element, active) : null;
     // A control that stays may already be out of the page, in its new row.
     const moved = active === document.body && lastFocused && !lastFocused.isConnected ? lastFocused : null;
+    // An explanation the person opened stays open.
+    const explained = [...element.querySelectorAll('.info-button[aria-expanded=true]')].map(button => successor(element, button));
     // replaceChildren turns null into the text "null"; skip empty slots.
     element.replaceChildren(...nodes.flat(Infinity).filter(node => node !== null && node !== undefined && node !== false));
+    for (const find of explained) { const button = find(); if (button?.getAttribute('aria-expanded') === 'false') button.click(); }
     if (returned) focusTitle();
     if (next) refocus(next());
     if (moved?.isConnected) moved.focus({ preventScroll: true });
@@ -155,6 +158,21 @@
     if (label) button.textContent = label;
     try { return await work(); }
     finally { button.disabled = false; button.replaceChildren(...original); if (lastBusy === button) lastBusy = null; if (focused) refocus(button.isConnected ? button : next()); }
+  }
+
+  // What a person entered but has not saved outlives every redraw: while a
+  // group's Save shows, its fields are used again as they are; otherwise they
+  // are built from what is saved. `fields` has the Save button and read().
+  function unsavedFields() {
+    const kept = {};
+    return (key, build) => kept[key] && (!kept[key].save.hidden || kept[key].typing?.()) ? kept[key] : (kept[key] = build());
+  }
+  // Anything changed while its save was under way is not saved yet.
+  async function saveFields(fields, send) {
+    const values = fields.read();
+    const result = await send(values);
+    if (JSON.stringify(fields.read()) === JSON.stringify(values)) fields.save.hidden = true;
+    return result;
   }
 
   // ---- Server calls ---------------------------------------------------------
@@ -504,6 +522,8 @@
   function enrollFactors(result, { title, labels, after }) {
     const { token } = result;
     let enrollment = result.enrollment;
+    // Kept when the other step redraws both.
+    let passkeyName = null, totpSetup = null;
     const message = notice();
     const passkeyBox = h('div', { class: 'factor' });
     const totpBox = h('div', { class: 'factor' });
@@ -519,11 +539,11 @@
       put(totpBox, 
         h('div', { class: 'spread' }, h('h2', { text: 'Authenticator app' }), enrollment.hasTotp ? h('span', { class: 'badge accent', text: 'Set up' }) : null),
         h('p', { class: 'small muted', text: 'Use an app such as 1Password, Bitwarden, Google Authenticator or Aegis to get a 6-digit code at each sign-in.' }),
-        enrollment.hasTotp ? null : totpStart());
+        enrollment.hasTotp ? null : totpSetup ??= totpStart());
       finishButton.disabled = !enrollment.complete;
     }
     function passkeyAdd() {
-      const name = h('input', { type: 'text', maxlength: 60, value: guessDeviceName() });
+      const name = passkeyName ??= h('input', { type: 'text', maxlength: 60, value: guessDeviceName() });
       const add = h('button', { type: 'button', text: enrollment.passkeys.length ? 'Add another passkey' : 'Add a passkey' });
       add.addEventListener('click', () => busy(add, 'Waiting for passkey…', async () => {
         say(message, '');
@@ -532,6 +552,7 @@
           const response = await createPasskey(options);
           ({ enrollment } = await api('enroll/passkey/verify', { token, response, name: name.value || 'Passkey' }));
           say(message, 'Passkey added.', 'ok');
+          passkeyName = null;
           draw();
         } catch (error) { say(message, passkeyError(error)); }
       }));
@@ -917,10 +938,11 @@
       if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(true); }
       else if (event.key === 'Backspace' && !input.value && list.length) { list.pop(); draw(); onChange?.(); input.focus(); }
     });
-    // Once focus is on the next control, so the redraw keeps it there.
-    input?.addEventListener('blur', () => setTimeout(add));
+    // Once focus is on the next control, so the redraw keeps it there. (Not
+    // when a redraw only moved the field and focus is back in it.)
+    input?.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input || !document.hasFocus()) add(); }));
     draw();
-    return { node: holder, values: () => { if (input?.value.trim()) add(); return [...list]; } };
+    return { node: holder, typing: () => Boolean(input?.value.trim()), values: () => { if (input?.value.trim()) add(); return [...list]; } };
   }
   // The buttons that end a dialog, kept in view while it scrolls.
   const dialogActions = (...buttons) => h('div', { class: 'actions dialog-actions' }, ...buttons);
@@ -930,9 +952,9 @@
   // nothing typed here is lost; when that tab says it's done, the change runs
   // again by itself: `again`, or a press of the button that made it.
   const REAUTH_CHANNEL = 'studio-reauth';
-  let confirming = null; // the one change that waits for a confirmation
   function failure(box, error, again = null) {
     if (error?.code !== 'REAUTH_REQUIRED') return say(box, error?.message ?? 'Something went wrong.');
+    let confirming = null; // each notice waits for a confirmation by itself
     const retry = lastBusy;
     const from = retry ?? document.activeElement;
     box.className = 'notice warn with-action'; box.setAttribute('role', 'alert');
@@ -1014,6 +1036,8 @@
     if (params.has('linked') || params.has('error') || params.has('recovered') || params.has('confirmed') || params.has('link')) history.replaceState(null, '', location.pathname);
     // Built once, so redrawing the page keeps its list and filter.
     const savedSection = savedItemsView({ title: 'Saved', info: 'What you keep for yourself (Just me): saved widgets, looks, connections, logos and backgrounds. Dashboards that use a copy keep it when you delete yours.', load: () => api('account/saved'), change: body => api('account/saved', body) });
+    const preferenceParts = preferencesSection();
+    const keep = unsavedFields();
     function draw() {
       const user = view.user;
       const factors = user.factors;
@@ -1027,7 +1051,7 @@
       if (view.pendingLink) parts.push(linkConfirmSection(view.pendingLink));
       if (view.recovery) parts.push(h('div', { class: 'notice warn', text: `You signed in with a command-line recovery link. This session ends when you close the browser.${local ? ' Add a passkey or authenticator app now if you lost yours.' : ''}` }));
       // Saved sits after Search, before the longer Display list (review L7).
-      const [searchPart, ...displayParts] = preferencesSection();
+      const [searchPart, ...displayParts] = preferenceParts;
       parts.push(profileSection(user), defaultDashboardSection(user), searchPart, savedSection, ...displayParts);
       if (local) parts.push(securitySection(user, factors), passkeySection(factors));
       if (view.oidc) parts.push(linkSection(user));
@@ -1041,15 +1065,21 @@
     }
     function profileSection(user) {
       const box = notice();
-      const name = h('input', { type: 'text', autocomplete: 'name', maxlength: 100, value: user.displayName ?? '', disabled: user.displayNameFromProvider });
-      const username = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', maxlength: 64, value: user.username });
-      const managed = user.source !== 'local' || user.emailFromProvider;
-      const email = h('input', { type: 'email', autocomplete: 'email', maxlength: 254, value: user.email ?? '', disabled: managed });
-      const save = pill('Save', { primary: true, type: 'submit', hidden: true });
-      const changed = () => { save.hidden = name.value === (user.displayName ?? '') && username.value.trim().toLowerCase() === user.username && (managed || email.value === (user.email ?? '')); };
-      for (const input of [name, username, email]) input.addEventListener('input', changed);
+      const managed = () => view.user.source !== 'local' || Boolean(view.user.emailFromProvider);
+      const profile = keep('profile', () => {
+        const name = h('input', { type: 'text', autocomplete: 'name', maxlength: 100, value: user.displayName ?? '' });
+        const username = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', maxlength: 64, value: user.username });
+        const email = h('input', { type: 'email', autocomplete: 'email', maxlength: 254, value: user.email ?? '' });
+        const save = pill('Save', { primary: true, type: 'submit', hidden: true });
+        const changed = () => { save.hidden = name.value === (view.user.displayName ?? '') && username.value.trim().toLowerCase() === view.user.username && (managed() || email.value === (view.user.email ?? '')); };
+        for (const input of [name, username, email]) input.addEventListener('input', changed);
+        return { name, username, email, save, read: () => ({ displayName: name.value, username: username.value, ...(managed() ? {} : { email: email.value }) }) };
+      });
+      const { name, username, email, save } = profile;
+      name.disabled = Boolean(user.displayNameFromProvider);
+      email.disabled = managed();
       const provider = view.oidc?.name ?? 'your identity provider';
-      return h('form', { onsubmit: event => { event.preventDefault(); return busy(save, 'Saving…', () => update(() => api('account/profile', { displayName: name.value, username: username.value, ...(managed ? {} : { email: email.value }) }), box, 'Profile saved.')); } },
+      return h('form', { onsubmit: event => { event.preventDefault(); return busy(save, 'Saving…', () => update(() => saveFields(profile, values => api('account/profile', values)), box, 'Profile saved.')); } },
         group({ title: 'Profile', aside: save, info: user.source === 'local' ? 'Your email is where password resets and security alerts go.' : `Managed by ${provider}. Changes there appear at your next sign-in.` },
           row('Name', name, { info: user.displayNameFromProvider ? `Follows your ${view.oidc?.name ?? 'single sign-on'} account. Change it there.` : null }),
           row('Username', username, { info: `${user.source === 'local' ? 'What you sign in with.' : 'Shown under your name in Studio.'} Changing it needs a recent confirmation${view.email && user.email ? ', and you get an email about it' : ''}.` }),
@@ -1092,6 +1122,13 @@
       }
       // The search group redraws itself when a choice shows or hides rows.
       const searchSlot = h('div', {});
+      const url = h('input', { type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://search.example.org/?q=%s', value: preferences.searchUrl ?? '' });
+      url.addEventListener('change', async () => {
+        const typed = url.value;
+        if (!(await save({ searchEngine: 'custom', searchUrl: typed.trim() }))) return;
+        if (url.value === typed) url.value = preferences.searchUrl ?? '';
+        drawSearch();
+      });
       function drawSearch() { put(searchSlot, searchGroup()); }
       function searchGroup() {
         const engine = read('searchEngine');
@@ -1103,8 +1140,6 @@
         });
         const rows = [row('Search with', select)];
         if (engine === 'custom') {
-          const url = h('input', { type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://search.example.org/?q=%s', value: preferences.searchUrl ?? '' });
-          url.addEventListener('change', async () => { if (await save({ searchEngine: 'custom', searchUrl: url.value.trim() })) drawSearch(); });
           rows.push(row('Search address', url, { stacked: true, className: 'dependent', info: 'Put %s where the search words go. Suggestions are not offered for a custom engine.' }));
         }
         const switchRow = (label, key, info) => row(label, toggle({ checked: read(key), label, onChange: async (on, button) => { if (!(await save({ [key]: on }))) button.checked = read(key); } }), { info });
@@ -1375,6 +1410,7 @@
       const box = notice();
       if (success) say(box, success, 'ok');
       let accent = platform.accent;
+      const read = () => JSON.stringify([mode.value, base.value, accent, hex.value, background.value, css.value]);
       const base = baseSwatches(platform.base, platform.baseChoices || [], platform.mode);
       const mode = segmented({ value: platform.mode, label: 'Display mode', options: [['system', 'Follow device'], ['dark', 'Dark'], ['light', 'Light']], onChange: base.showMode });
       const picker = h('input', { type: 'color', class: 'color-well', tabindex: '-1', 'aria-hidden': 'true', value: platform.accent });
@@ -1421,6 +1457,7 @@
       form.addEventListener('submit', event => {
         event.preventDefault();
         busy(save, 'Saving…', async () => {
+          const sent = read();
           const color = String(accent).trim().toLowerCase();
           if (!/^#[\da-f]{6}$/.test(color)) return say(box, 'Use a hex color such as #b299be.');
           try {
@@ -1429,7 +1466,9 @@
             // update at once.
             refreshTheme(platform.revision);
             try { const channel = new BroadcastChannel('studio-platform'); channel.postMessage(platform.revision); channel.close(); } catch {}
-            draw('Saved.');
+            if (read() === sent) return draw('Saved.');
+            // Changed again while it saved.
+            drawn = sent; say(box, 'Saved.', 'ok');
           } catch (error) {
             if (error?.code === 'PLATFORM_REVISION_CONFLICT') {
               const latest = await call('/studio/api/platform').catch(() => null);
@@ -1440,6 +1479,8 @@
           }
         });
       });
+      let drawn = read();
+      holder.unsaved = () => read() !== drawn;
       put(holder, form);
     }
     draw();
@@ -1620,11 +1661,10 @@
   // row per item; tapping it opens rename and delete (owner T8, 6 Nov 2026).
   const SAVED_KINDS = [['widget', 'Widgets', 'grid'], ['look', 'Looks', 'palette'], ['connection', 'Connections', 'key'], ['logo', 'Logos', 'layout'], ['background', 'Backgrounds', 'layout']];
   const SAVED_ONE = { widget: 'saved widget', look: 'saved look', connection: 'saved connection', logo: 'logo', background: 'background' };
-  function savedItemsView({ title, info, load, change, admin = false }) {
+  function savedItemsView({ title, info, load, change, admin = false, chosen = { filter: 'all' } }) {
     const holder = h('div', { class: 'stack' });
     const message = notice();
     let items = null;
-    let filter = 'all';
     async function refresh(work, success, box) {
       try { items = (await work()).items; draw(); if (success) say(message, success, 'ok'); return true; }
       catch (error) { failure(box ?? message, error); return false; }
@@ -1659,20 +1699,20 @@
     }
     function draw() {
       const present = SAVED_KINDS.filter(([kind]) => items.some(item => item.kind === kind));
-      if (filter !== 'all' && !present.some(([kind]) => kind === filter)) filter = 'all';
-      const shown = items.filter(item => filter === 'all' || item.kind === filter);
+      if (chosen.filter !== 'all' && !present.some(([kind]) => kind === chosen.filter)) chosen.filter = 'all';
+      const shown = items.filter(item => chosen.filter === 'all' || item.kind === chosen.filter);
       const iconOf = kind => SAVED_KINDS.find(entry => entry[0] === kind)?.[2] ?? 'grid';
       const list = group({ title, aside: items.length ? String(items.length) : null, info },
         shown.length ? shown.map(item => navRow({ leading: icon(iconOf(item.kind), 18), title: item.name, badges: [badge(SAVED_KINDS.find(entry => entry[0] === item.kind)?.[1].replace(/s$/, '') ?? '')], detail: detailOf(item), onClick: () => manage(item) })) : h('p', { class: 'empty-row', text: admin ? 'Nobody has saved anything yet.' : 'Nothing saved yet. Widgets, looks, connections and images you keep for yourself in the editor appear here.' }));
       // The filter belongs to this list: under its heading, above its rows.
-      if (present.length > 1) list.insertBefore(h('div', { class: 'group-filter' }, segmented({ label: 'Show', value: filter, options: [['all', 'All'], ...present.map(([kind, label]) => [kind, label])], onChange: next => { filter = next; draw(); } })), list.querySelector(':scope > .group-body'));
+      if (present.length > 1) list.insertBefore(h('div', { class: 'group-filter' }, segmented({ label: 'Show', value: chosen.filter, options: [['all', 'All'], ...present.map(([kind, label]) => [kind, label])], onChange: next => { chosen.filter = next; draw(); } })), list.querySelector(':scope > .group-body'));
       put(holder, message, list);
     }
     put(holder, h('p', { class: 'empty-row', text: 'Loading…' }));
     refresh(load);
     return holder;
   }
-  const savedItemsPanel = () => savedItemsView({ title: 'Saved items', admin: true, info: 'Everything people saved: their own (Just me), each dashboard’s and Everyone’s, with who saved it. Keys are never shown.', load: () => call('/studio/api/saved-items'), change: body => call('/studio/api/saved-items', body) });
+  const savedItemsPanel = chosen => savedItemsView({ title: 'Saved items', admin: true, chosen, info: 'Everything people saved: their own (Just me), each dashboard’s and Everyone’s, with who saved it. Keys are never shown.', load: () => call('/studio/api/saved-items'), change: body => call('/studio/api/saved-items', body) });
 
   async function adminPage() {
     // With sign-in off, Administration only holds the dashboards' default look.
@@ -1714,6 +1754,10 @@
     narrow.addEventListener('change', drawTabs);
     // Dashboards whose access list has changes that are not saved yet.
     const unsavedAccess = new Set();
+    // The same for the other sections: their fields, the default look and the
+    // kind of saved item shown.
+    const keep = unsavedFields();
+    let look = null, savedChoice;
     window.addEventListener('beforeunload', event => { if (unsavedAccess.size) event.preventDefault(); });
     // On a phone, opening a section from the list adds a history entry, so the
     // phone's own back gesture returns to the list too.
@@ -1725,7 +1769,8 @@
       if (opening) history.pushState({ adminSection: key }, '', '#' + key); else history.replaceState(null, '', '#' + key);
       drawTabs();
       // Going back to the list keeps the section as it was, unsaved changes included.
-      if (changed || !opening) drawPanel();
+      if (changed) { unsavedAccess.clear(); savedChoice = undefined; drawPanel(); }
+      else if (!opening) redraw();
       if (opening) { window.scrollTo(0, 0); back.focus(); }
     }
     function showList() {
@@ -1746,16 +1791,18 @@
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
     async function act(work, box, success) {
-      try { const next = await work(); if (next?.users) view = next; else view = await api('admin/overview'); drawPanel(); if (success) say(message, success, 'ok'); return true; }
+      try { const next = await work(); if (next?.users) view = next; else view = await api('admin/overview'); redraw(); if (success) say(message, success, 'ok'); return true; }
       catch (error) { failure(box ?? message, error); return false; }
     }
     const groupName = id => view.groups.find(item => item.id === id)?.name ?? 'Removed group';
     const userName = id => { const user = view.users.find(item => item.id === id); return user ? (user.displayName || user.username) : 'Removed person'; };
     const provider = () => view.oidc?.name ?? 'Single sign-on';
 
+    // Unsaved access changes stay as they are until they are saved or left.
+    const redraw = () => { if (!unsavedAccess.size) drawPanel(); };
     function drawPanel() {
       say(message, '');
-      const builders = { people: peopleTab, groups: groupsTab, access: accessTab, policies: policiesTab, 'sign-in': signInTab, appearance: appearanceTab, saved: savedItemsPanel, certificates: trustedPanel, backups: backupsPanel, activity: activityTab, monitoring: () => window.StudioOps.adminPanel() };
+      const builders = { people: peopleTab, groups: groupsTab, access: accessTab, policies: policiesTab, 'sign-in': signInTab, appearance: appearanceTab, saved: () => savedItemsPanel(savedChoice ??= { filter: 'all' }), certificates: trustedPanel, backups: backupsPanel, activity: activityTab, monitoring: () => window.StudioOps.adminPanel(keep) };
       put(panel, ...[].concat(builders[tab]()));
     }
 
@@ -1797,7 +1844,7 @@
           await busy(submit, 'Creating…', async () => {
             try {
               const result = await api('admin/invite', { username: username.value, displayName: displayName.value || undefined, email: email.value || undefined, role: role.value, sendEmail: sendEmail.checked && Boolean(email.value) });
-              view = await api('admin/overview'); drawPanel();
+              view = await api('admin/overview'); redraw();
               const shown = linkResult(result, close, `${result.user.displayName || result.user.username} can now set a password and a second sign-in step with this link.`);
               form.replaceWith(shown);
               refocus(shown.querySelector('input'));
@@ -1838,7 +1885,7 @@
             close();
             confirmDialog(invited ? 'Create a new invitation link?' : `Reset sign-in for ${name}?`, invited ? 'The previous link stops working.' : 'Their password, authenticator app, passkeys and backup codes are removed and they are signed out. They set up new ones with a one-time link.', invited ? 'Create link' : 'Reset sign-in', async () => {
               const result = await api('admin/reset', { id: user.id, sendEmail: view.email && Boolean(user.email) });
-              view = await api('admin/overview'); drawPanel();
+              view = await api('admin/overview'); redraw();
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
             }, { danger: !invited });
           } }));
@@ -2043,7 +2090,8 @@
           if (focusLast) body.querySelectorAll('.grant-row [role="radio"][tabindex="0"]').item(rows.length - 1)?.focus();
         }
         save.addEventListener('click', () => busy(save, 'Saving…', async () => {
-          try { const result = await api('admin/grants', { dashboardId: entry.id, grants }); view.grants[entry.id] = result.grants; grants = result.grants.map(grant => ({ ...grant })); draw(); say(box, 'Access saved.', 'ok'); }
+          const sent = snapshot(grants);
+          try { const result = await api('admin/grants', { dashboardId: entry.id, grants }); view.grants[entry.id] = result.grants; if (snapshot(grants) === sent) grants = result.grants.map(grant => ({ ...grant })); draw(); say(box, 'Access saved.', 'ok'); }
           catch (error) { failure(box, error); }
         }));
         draw();
@@ -2104,20 +2152,23 @@
     function signInTab() {
       const parts = [];
       const box = notice();
-      const siteInput = h('input', { type: 'text', maxlength: 60, value: view.settings.deploymentName ?? '', placeholder: view.deploymentNameDefault });
-      const saveSite = pill('Save', { primary: true, type: 'submit', hidden: true });
-      siteInput.addEventListener('input', () => { saveSite.hidden = siteInput.value === (view.settings.deploymentName ?? ''); });
+      const site = keep('site', () => {
+        const input = h('input', { type: 'text', maxlength: 60, value: view.settings.deploymentName ?? '', placeholder: view.deploymentNameDefault });
+        const save = pill('Save', { primary: true, type: 'submit', hidden: true });
+        input.addEventListener('input', () => { save.hidden = input.value === (view.settings.deploymentName ?? ''); });
+        return { input, save, read: () => ({ deploymentName: input.value }) };
+      });
       parts.push(h('form', { onsubmit: async event => {
         event.preventDefault();
-        await busy(saveSite, 'Saving…', async () => {
-          if (!(await act(() => api('admin/settings', { deploymentName: siteInput.value }), box, 'Name saved.'))) return;
+        await busy(site.save, 'Saving…', async () => {
+          if (!(await act(() => saveFields(site, values => api('admin/settings', values)), box, 'Name saved.'))) return;
           deploymentName = view.settings.deploymentName || view.deploymentNameDefault;
           document.title = deploymentName;
-          for (const node of document.querySelectorAll('.switcher-name')) node.textContent = deploymentName;
-          document.querySelector('.switcher-button')?.setAttribute('aria-label', deploymentName + '. Open the menu');
+          for (const node of document.querySelectorAll('.switcher-name')) setText(node, deploymentName);
+          document.querySelector('.switcher-button')?.setAttribute('aria-label', plain(deploymentName + '. Open the menu'));
         });
-      } }, group({ title: 'Deployment', aside: saveSite },
-        row('Name', siteInput, { info: `Shown with the Studio logo on the Dashboards page, Administration and My account, on the sign-in page, in email and in passkey prompts. Each dashboard shows its own name instead. Leave it empty to use “${view.deploymentNameDefault}” from STUDIO_DEPLOYMENT_NAME.` }))));
+      } }, group({ title: 'Deployment', aside: site.save },
+        row('Name', site.input, { info: `Shown with the Studio logo on the Dashboards page, Administration and My account, on the sign-in page, in email and in passkey prompts. Each dashboard shows its own name instead. Leave it empty to use “${view.deploymentNameDefault}” from STUDIO_DEPLOYMENT_NAME.` }))));
       if (!view.keyConfigured) parts.push(h('div', { class: 'notice warn', text: 'STUDIO_AUTH_KEY is not set, so authenticator secrets and single sign-on tokens are stored unencrypted in the state volume. Set it from a Docker secret; see docs/AUTHENTICATION.md.' }));
       const localToggle = toggle({ checked: view.settings.localSignIn, label: 'Local sign-in', disabled: view.settings.localSignIn && !view.canDisableLocal, onChange: on => {
         localToggle.checked = !on;
@@ -2132,15 +2183,19 @@
       if (view.oidc) {
         const name = view.oidc.name;
         const locked = view.deployment ?? {};
-        const save = pill('Save', { primary: true, hidden: true });
-        const markDirty = () => { save.hidden = false; };
-        const adminGroups = chipsEditor({ values: view.settings.oidc.adminGroups, locked: locked.adminGroups, label: 'Add an administrator group', onChange: markDirty });
-        const allowedGroups = chipsEditor({ values: view.settings.oidc.allowedGroups, locked: locked.allowedGroups, label: 'Add an allowed group', onChange: markDirty });
-        const autoCreate = toggle({ checked: view.settings.oidc.autoCreate, label: 'Create accounts at first sign-in', onChange: markDirty });
+        const oidc = keep('oidc', () => {
+          const save = pill('Save', { primary: true, hidden: true });
+          const markDirty = () => { save.hidden = false; };
+          const adminGroups = chipsEditor({ values: view.settings.oidc.adminGroups, locked: locked.adminGroups, label: 'Add an administrator group', onChange: markDirty });
+          const allowedGroups = chipsEditor({ values: view.settings.oidc.allowedGroups, locked: locked.allowedGroups, label: 'Add an allowed group', onChange: markDirty });
+          const autoCreate = toggle({ checked: view.settings.oidc.autoCreate, label: 'Create accounts at first sign-in', onChange: markDirty });
+          return { save, adminGroups, allowedGroups, autoCreate, typing: () => adminGroups.typing() || allowedGroups.typing(), read: () => ({ adminGroups: adminGroups.values(), allowedGroups: allowedGroups.values(), autoCreate: autoCreate.checked }) };
+        });
+        const { save, adminGroups, allowedGroups, autoCreate } = oidc;
         const fromDeployment = variable => ` Set by ${variable} in the deployment, so it can only be changed there.`;
         const copyBox = notice();
         const copyRow = (label, text) => row(label, h('div', { class: 'copy-value' }, h('code', { text }), h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Copy ' + label, title: 'Copy', onclick: () => copyText(text, copyBox) }, icon('copy', 16))), { stacked: true });
-        save.addEventListener('click', () => busy(save, 'Saving…', () => act(() => api('admin/settings', { oidc: { adminGroups: adminGroups.values(), allowedGroups: allowedGroups.values(), autoCreate: autoCreate.checked } }), box, 'Single sign-on settings saved.')));
+        save.onclick = () => busy(save, 'Saving…', () => act(() => saveFields(oidc, values => api('admin/settings', { oidc: values })), box, 'Single sign-on settings saved.'));
         if (view.oidc.lastSignIn && !view.oidc.lastSignIn.refreshToken) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in didn't return a refresh token, so those sessions end after ${plural(view.oidc.refreshMinutes, 'minute', 'minutes')}. Request the offline_access scope and allow it in the provider (in Authentik, for example, add the offline_access scope mapping to the provider's selected scopes).` }));
         if (view.oidc.lastSignIn?.emailUnverified) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in sent an email address that isn't marked as verified, so Studio didn't use it. Have the provider mark verified addresses with email_verified (in Authentik, an email scope mapping that sets it to true); see docs/AUTHENTICATION.md.` }));
         parts.push(group({ title: name, info: 'Single sign-on through OpenID Connect. Set these addresses in the provider.' },
@@ -2156,8 +2211,9 @@
 
     // Appearance: the dashboards' default look.
     function appearanceTab() {
+      if (look?.unsaved()) return look;
       const holder = h('div', {}, h('p', { class: 'muted', text: 'Loading…' }));
-      platformAppearance().then(node => put(holder, node)).catch(error => put(holder, h('div', { class: 'notice error', role: 'alert', text: error?.message ?? 'The default look could not load.' })));
+      platformAppearance().then(node => { if (holder.isConnected) put(holder, look = node); }).catch(error => put(holder, h('div', { class: 'notice error', role: 'alert', text: error?.message ?? 'The default look could not load.' })));
       return holder;
     }
 
@@ -2552,7 +2608,7 @@
   const pages = { 'sign-in': signInPage, setup: setupPage, enroll: enrollPage, recover: recoverPage, recovery: recoveryPage, account: accountPage, admin: adminPage, dashboards: dashboardsPage };
   // Operations (server/auth/ui/ops.js) uses the same building blocks, so both
   // areas look and behave alike. It loads after this file and adds its page.
-  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, field, check, infoToggle, card, brand, go, params, addPage: (name, fn) => { pages[name] = fn; } };
+  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, field, check, infoToggle, card, brand, go, params, plain, unsavedFields, saveFields, addPage: (name, fn) => { pages[name] = fn; } };
   document.addEventListener('DOMContentLoaded', () => run(), { once: true });
   function run() {
   const start = pages[page];

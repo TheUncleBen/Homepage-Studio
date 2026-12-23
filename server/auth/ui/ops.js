@@ -7,7 +7,7 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, infoToggle } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, infoToggle, plain, saveFields } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
@@ -172,9 +172,15 @@
     let showing = ''; // the open detail page, such as monitor/<id>
     let detailTitle = ''; // the open monitor's or incident's name
     let monitorsState = null; // a state chosen on Overview
+    // What the person chose in the open section, for when it is drawn again;
+    // another section starts afresh. Notes not added yet stay with their incident.
+    let kept = {};
+    let chartRange = '24h';
+    const notes = {};
     const refreshEvery = (fn, msInterval) => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) fn(); }, msInterval); };
 
     function drawTabs() {
+      if (kept.tab !== tab) kept = { tab };
       const showing = !(listing && narrow.matches);
       put(tabList, ...tabs.map(([key, label, iconName]) => h('button', { type: 'button', class: 'admin-section', 'aria-current': showing && key === tab ? 'page' : undefined, onclick: () => select(key, true) },
         h('span', { class: 'admin-section-icon' }, icon(iconName)), h('span', { class: 'admin-section-label', text: label }), icon('chevron', 15))));
@@ -187,8 +193,9 @@
     narrow.addEventListener('change', drawTabs);
     function select(key, fromList = false) {
       const opening = listing && narrow.matches && fromList;
+      const address = (key === tab && kept.logs?.address) || '#' + key;
       tab = key; listing = false; detailTitle = '';
-      if (opening) history.pushState({ opsSection: key }, '', '#' + key); else history.replaceState(null, '', '#' + key);
+      if (opening) history.pushState({ opsSection: key }, '', address); else history.replaceState(null, '', address);
       drawTabs(); drawPanel();
       if (opening) { window.scrollTo(0, 0); back.focus(); }
     }
@@ -260,10 +267,10 @@
     function monitorsTab() {
       const holder = h('div', { class: 'stack' }, loading());
       // Opened from an Overview count: only monitors in that state, until cleared.
-      let only = monitorsState;
+      let only = kept.only = monitorsState ?? kept.only;
       monitorsState = null;
-      const onlyPill = only ? pill(`Only ${(STATES[only] ?? STATES.unknown)[0]}`, { iconName: 'close', 'aria-label': `Showing only ${(STATES[only] ?? STATES.unknown)[0]}. Show all`, onclick: () => { only = null; onlyPill.remove(); draw(); refocus(); } }) : null;
-      const search = h('input', { type: 'search', class: 'ops-search', placeholder: 'Find a monitor', 'aria-label': 'Find a monitor' });
+      const onlyPill = only ? pill(`Only ${(STATES[only] ?? STATES.unknown)[0]}`, { iconName: 'close', 'aria-label': `Showing only ${(STATES[only] ?? STATES.unknown)[0]}. Show all`, onclick: () => { only = kept.only = null; onlyPill.remove(); draw(); refocus(); } }) : null;
+      const search = h('input', { type: 'search', class: 'ops-search', placeholder: 'Find a monitor', 'aria-label': 'Find a monitor', value: kept.search ?? '' });
       let list = [];
       function draw() {
         const words = search.value.trim().toLowerCase();
@@ -278,7 +285,7 @@
             onClick: () => open('monitor/' + encodeURIComponent(item.id)),
           })))) : [group({}, emptyRow(words ? 'No monitor matches.' : 'No monitors here yet.'))]);
       }
-      search.addEventListener('input', draw);
+      search.addEventListener('input', () => { kept.search = search.value; draw(); });
       async function load() {
         try { list = (await ops('monitors?' + withFilter({}))).monitors; draw(); }
         catch (error) { put(holder, h('div', { class: 'notice error', role: 'alert', text: error.message })); }
@@ -295,6 +302,7 @@
       const mine = ++shown;
       const opening = showing !== 'monitor/' + id; // or drawn again in place
       showing = 'monitor/' + id;
+      if (opening) chartRange = '24h';
       const again = () => { if (showing === 'monitor/' + id) monitorDetail(id); };
       if (opening) put(panel, loading());
       let detail;
@@ -302,7 +310,7 @@
       catch (error) { if (mine === shown) put(panel, backTo('monitors', 'Monitors'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This monitor no longer exists, or isn’t on your dashboards.' : error.message })); return; }
       if (mine !== shown) return;
       const m = detail.monitor;
-      sectionTitle.textContent = detailTitle = m.name;
+      sectionTitle.textContent = detailTitle = plain(m.name);
       const box = notice();
       const checkNow = pill('Check now', { iconName: 'refresh', onclick: () => busy(checkNow, 'Checking…', async () => { try { await ops(`monitors/${encodeURIComponent(id)}/check`, {}); setTimeout(again, 2500); } catch (error) { failure(box, error); } }) });
       const edit = admin && detail.definition ? pill('Edit', { iconName: 'settings', onclick: () => monitorEditor(detail.definition, { onSaved: again, onDeleted: () => open('monitors') }) }) : null;
@@ -328,7 +336,7 @@
       const today = newest + Math.floor((Date.now() - newest) / 86400e3) * 86400e3;
       const daily = detail.history.daily.length > 1 ? group({ title: 'Last 90 days' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.daily, 90, 86400e3, today), { label: 'Status each day for the last 90 days', name: ts => dayName(ts, detail.history.timeZone) }))) : null;
       const chartHolder = h('div', { class: 'ops-pad' }, loading());
-      const response = group({ title: 'Response time', aside: rangePicker('24h', range => loadChart(range)) }, chartHolder);
+      const response = group({ title: 'Response time', aside: rangePicker(chartRange, range => { chartRange = range; loadChart(range); }) }, chartHolder);
       let chartNumber = 0; // a slower earlier answer never replaces a newer one
       async function loadChart(range) {
         const mine = ++chartNumber;
@@ -338,7 +346,7 @@
           put(chartHolder, data.points.length ? lineChart(data.points.map(point => [point[0], point[1]]), { label: 'Response time', format: ms }) : emptyRow('No response times yet.'));
         } catch (error) { if (mine === chartNumber) put(chartHolder, emptyRow(error.message)); }
       }
-      loadChart('24h');
+      loadChart(chartRange);
       const recent = detail.history.recent.slice(-15).reverse();
       const checks = group({ title: 'Recent checks' }, recent.length ? recent.map(item => h('div', { class: 'item-row' }, stateMark(item.state, { text: false }), h('span', { class: 'nav-text' }, h('span', { class: 'nav-title', text: item.state === 'up' ? `Up · ${ms(item.ms)}` : item.message ?? 'Failed' }), h('small', { text: shortTime(item.ts) + (item.code ? ` · HTTP ${item.code}` : '') })))) : [emptyRow('No checks yet.')]);
       const incidents = group({ title: 'Incidents' }, detail.incidents.length ? detail.incidents.map(item => navRow({ leading: stateMark(item.closed ? 'up' : 'down', { text: false }), title: item.closed ? `Down for ${minutes(Math.max(1, Math.round((item.closed - item.opened) / 60000)))}` : 'Down now', detail: `${shortTime(item.opened)}${item.cause ? ' · ' + item.cause : ''}`, onClick: () => open('incident/' + item.id) })) : [emptyRow('No incidents.')]);
@@ -366,8 +374,8 @@
     // ---- Incidents ----
     function incidentsTab() {
       const holder = h('div', { class: 'stack' }, loading());
-      let openOnly = false;
-      const only = segmented({ value: 'all', label: 'Incidents to show', options: [['all', 'Recent'], ['open', 'Open']], onChange: option => { openOnly = option === 'open'; load(); } });
+      let openOnly = Boolean(kept.openOnly);
+      const only = segmented({ value: openOnly ? 'open' : 'all', label: 'Incidents to show', options: [['all', 'Recent'], ['open', 'Open']], onChange: option => { openOnly = kept.openOnly = option === 'open'; load(); } });
       let number = 0; // a slower earlier answer never replaces a newer one
       async function load() {
         const mine = ++number;
@@ -398,12 +406,12 @@
       catch (error) { if (mine === shown) put(panel, backTo('incidents', 'Incidents'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This incident isn’t on your dashboards.' : error.message })); return; }
       if (mine !== shown) return;
       const incident = detail.incident;
-      sectionTitle.textContent = detailTitle = incident.name;
+      sectionTitle.textContent = detailTitle = plain(incident.name);
       const box = notice();
       const ack = !incident.closed && !incident.ack_at ? pill('I’m on it', { primary: true, iconName: 'check', onclick: () => busy(ack, 'Saving…', async () => { try { await ops(`incidents/${id}/ack`, {}); again(); } catch (error) { failure(box, error); } }) }) : null;
-      const note = h('textarea', { rows: 2, maxlength: 1000, placeholder: 'Add a note for the timeline', 'aria-label': 'Note' });
+      const note = notes[id] ??= h('textarea', { rows: 2, maxlength: 1000, placeholder: 'Add a note for the timeline', 'aria-label': 'Note' });
       const addNote = h('button', { type: 'button', class: 'primary small-button', text: 'Add note' });
-      addNote.addEventListener('click', () => busy(addNote, 'Adding…', async () => { if (!note.value.trim()) return; try { await ops(`incidents/${id}/note`, { text: note.value }); again(); } catch (error) { failure(box, error); } }));
+      addNote.addEventListener('click', () => busy(addNote, 'Adding…', async () => { const text = note.value; if (!text.trim()) return; try { await ops(`incidents/${id}/note`, { text }); if (note.value === text) note.value = ''; again(); } catch (error) { failure(box, error); } }));
       const KIND_TEXT = { down: 'Down', up: 'Back up', closed: 'Ended', ack: 'Acknowledged', note: 'Note', notified: 'Notified' };
       // The entry's own words, without repeating its title.
       const entryText = item => { const title = KIND_TEXT[item.kind] ?? item.kind; const text = String(item.text ?? '').replace(new RegExp(`^${title} · `), ''); return text === title ? '' : text; };
@@ -423,10 +431,12 @@
       const start = pendingLogs; pendingLogs = null;
       const hashQuery = new URLSearchParams(location.hash.split('?')[1] ?? '');
       const fromHash = key => (start ? '' : hashQuery.get(key) ?? '');
+      // Drawn again on the search it shows: with what its address leaves out.
+      const before = !start && kept.logs?.address === location.hash ? kept.logs : null;
       // One box that searches as you type (mock-ups v4, board 8). Level,
       // source, service and problem are chips beside it, each one choice at a
       // time; the box keeps the full search language for anything more.
-      const queryInput = h('input', { type: 'search', class: 'ops-query', placeholder: 'Search the logs', 'aria-label': 'Search the logs', autocomplete: 'off', spellcheck: 'false', value: start?.query ?? hashQuery.get('q') ?? '' });
+      const queryInput = h('input', { type: 'search', class: 'ops-query', placeholder: 'Search the logs', 'aria-label': 'Search the logs', autocomplete: 'off', spellcheck: 'false', value: start?.query ?? before?.query ?? hashQuery.get('q') ?? '' });
       const chosen = { severity: fromHash('level'), source: fromHash('source'), resource: fromHash('resource'), class: fromHash('class') };
       // Opened from a widget's Logs block or Investigate: only that widget's
       // lines, shown as a chip that can be taken off. The name is only a label.
@@ -434,9 +444,10 @@
       // A link to one dashboard's lines shows that dashboard, not the
       // remembered one: the two together would find nothing.
       const linked = widget?.scope || /(?:^|\s)dashboard:"?([^\s"]+)/.exec(queryInput.value)?.[1];
-      if (filter && linked && !picked && offered(linked)) filter = linked;
+      if (before && !picked) filter = before.filter;
+      else if (filter && linked && !picked && offered(linked)) filter = linked;
       let range = RANGES.some(([option]) => option === fromHash('range')) ? fromHash('range') : '1h';
-      let window_ = start ? { from: start.from, to: start.to } : null;
+      let window_ = start ? { from: start.from, to: start.to } : before?.window ?? null;
       const rangeControl = segmented({ value: range, label: 'Time range', options: RANGES, onChange: option => { range = option; window_ = null; search(); } });
       const [helpButton, help] = infoToggle('search', [
         h('p', { text: 'Words find events that contain them; "quotes" find a phrase.' }),
@@ -447,12 +458,17 @@
       const results = h('div', {});
       const facets = h('div', { class: 'ops-facets' });
       const status = h('p', { class: 'muted small ops-status', role: 'status' });
-      let grouped = false;
-      const groupToggle = segmented({ value: 'events', label: 'Show', options: [['events', 'Events'], ['groups', 'Similar together']], onChange: option => { grouped = option === 'groups'; search(); } });
+      let grouped = Boolean(before?.grouped);
+      const groupToggle = segmented({ value: grouped ? 'groups' : 'events', label: 'Show', options: [['events', 'Events'], ['groups', 'Similar together']], onChange: option => { grouped = option === 'groups'; search(); } });
       let next = null, lastParams = null;
       // Searches as you type, a moment after the last key; Enter searches now.
       let typing = null;
-      const searchSoon = () => { clearTimeout(typing); typing = setTimeout(() => { window_ = null; search(); }, 350); };
+      const searchSoon = () => {
+        clearTimeout(typing);
+        Object.assign(kept.logs, { query: queryInput.value, window: null });
+        // Not once the person has left: the address is another section's by then.
+        typing = setTimeout(() => { if (!queryInput.isConnected || (listing && narrow.matches)) return; window_ = null; search(); }, 350);
+      };
       queryInput.addEventListener('input', searchSoon);
       queryInput.addEventListener('keydown', event => { if (event.key === 'Enter') { clearTimeout(typing); window_ = null; search(); } });
       const quote = text => (/[\s"]/.test(String(text)) ? `"${String(text).replace(/"/g, '')}"` : String(text));
@@ -472,6 +488,7 @@
         lastParams = params();
         const link = qs({ q: queryInput.value.trim(), level: chosen.severity, source: chosen.source, resource: chosen.resource, class: chosen.class, panel: widget?.panel, scope: widget?.scope, name: widget?.name, range: range === '1h' ? '' : range });
         history.replaceState(history.state, '', '#logs' + (link ? '?' + link : ''));
+        kept.logs = { address: location.hash, query: queryInput.value, window: window_, grouped, filter };
         status.textContent = 'Searching…';
         put(results, loading());
         const p = qs(lastParams);
@@ -671,7 +688,12 @@
         const settingsHolder = h('div', {});
         let read = () => ({});
         const before = existing?.[type] ?? {};
+        // Another type (or a group's dashboard) and back: its fields as they were left.
+        const drawn = {};
+        let groupMode = existing?.group?.mode ?? 'any';
         function drawSettings() {
+          const key = type === 'group' ? `group ${scope.select.value}` : type;
+          if (drawn[key]) { read = drawn[key].read; put(settingsHolder, drawn[key].nodes); return; }
           const s = existing?.type === type ? existing[type] ?? {} : {};
           const rows = [];
           // Rows from here on are less common and sit under More options.
@@ -726,16 +748,17 @@
             const logs = toggle({ checked: Boolean(s.collectLogs), label: 'Keep its logs' }); rows.push(row('Keep its logs', logs, { info: 'Its output goes to this dashboard’s logs, with secrets masked.' }));
             read = () => ({ server: server.value.trim(), container: container.value.trim(), collectLogs: logs.checked });
           } else if (type === 'group') {
-            const mode = segmented({ value: s.mode ?? 'any', label: 'Down when', options: [['any', 'Any is down'], ['all', 'All are down']] }); rows.push(row('Down when', mode));
+            const mode = segmented({ value: groupMode, label: 'Down when', options: [['any', 'Any is down'], ['all', 'All are down']], onChange: option => { groupMode = option; } }); rows.push(row('Down when', mode));
             const members = new Set(s.members ?? []);
             const candidates = cfg.monitors.filter(item => item.scope === scope.select.value && item.type !== 'group' && item.id !== existing?.id);
             rows.push(...(candidates.length ? candidates.map(item => row(item.name, toggle({ checked: members.has(item.id), label: item.name, onChange: on => { if (on) members.add(item.id); else members.delete(item.id); } }))) : [emptyRow('Add other monitors on this dashboard first.')]));
-            read = () => ({ members: [...members], mode: mode.value });
+            read = () => ({ members: [...members], mode: groupMode });
           }
           const extra = rows.slice(basic);
           const changed = extra.length && (s.keyword || s.jsonPath || s.maxMs || s.verifyTls === false || s.followRedirects === false || s.headers?.length || s.body);
-          put(settingsHolder, group({ title: typeLabel(type) }, rows.slice(0, basic)),
-            extra.length ? h('details', { class: 'more-actions', open: changed ? true : undefined }, h('summary', { text: 'More options' }), group({}, extra)) : null);
+          drawn[key] = { read, nodes: [group({ title: typeLabel(type) }, rows.slice(0, basic)),
+            extra.length ? h('details', { class: 'more-actions', open: changed ? true : undefined }, h('summary', { text: 'More options' }), group({}, extra)) : null] };
+          put(settingsHolder, drawn[key].nodes);
         }
         typeSelect.select.addEventListener('change', () => { type = typeSelect.select.value; drawSettings(); });
         scope.select.addEventListener('change', () => { if (type === 'group') drawSettings(); });
@@ -872,7 +895,8 @@
 
   // ---- Administration › Monitoring and logs ---------------------------------
 
-  function adminPanel() {
+  // `keep`: the fields that hold unsaved changes (app.js, unsavedFields).
+  function adminPanel(keep) {
     const holder = h('div', { class: 'stack' }, loading());
     const message = notice();
     async function load() {
@@ -883,14 +907,19 @@
       const usage = cfg.storage?.usage;
       const health = cfg.storage?.health;
       // Storage and how long things are kept.
-      const logDays = h('input', { type: 'number', min: 1, max: 365, value: s.logDays, 'aria-label': 'Keep logs for (days)' });
-      const auditDays = h('input', { type: 'number', min: 30, max: 3650, value: s.auditDays, 'aria-label': 'Keep sign-in and audit events for (days)' });
-      const metricDays = h('input', { type: 'number', min: 7, max: 365, value: s.metricDays, 'aria-label': 'Keep metrics for (days)' });
-      const budget = h('input', { type: 'number', min: 100, max: 1048576, value: s.budgetMB, 'aria-label': 'Disk budget (MB)' });
-      // Save shows once something changed, like the other settings pages.
-      const saveStorage = pill('Save', { primary: true, hidden: true });
-      for (const input of [logDays, auditDays, metricDays, budget]) input.addEventListener('input', () => { saveStorage.hidden = false; });
-      saveStorage.addEventListener('click', () => busy(saveStorage, 'Saving…', async () => { try { await ops('config', { kind: 'settings', settings: { ...s, logDays: logDays.value, auditDays: auditDays.value, metricDays: metricDays.value, budgetMB: budget.value } }); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } }));
+      const stored = keep('storage', () => {
+        const logDays = h('input', { type: 'number', min: 1, max: 365, value: s.logDays, 'aria-label': 'Keep logs for (days)' });
+        const auditDays = h('input', { type: 'number', min: 30, max: 3650, value: s.auditDays, 'aria-label': 'Keep sign-in and audit events for (days)' });
+        const metricDays = h('input', { type: 'number', min: 7, max: 365, value: s.metricDays, 'aria-label': 'Keep metrics for (days)' });
+        const budget = h('input', { type: 'number', min: 100, max: 1048576, value: s.budgetMB, 'aria-label': 'Disk budget (MB)' });
+        // Save shows once something changed, like the other settings pages.
+        const save = pill('Save', { primary: true, hidden: true });
+        for (const input of [logDays, auditDays, metricDays, budget]) input.addEventListener('input', () => { save.hidden = false; });
+        return { logDays, auditDays, metricDays, budget, save, read: () => ({ logDays: logDays.value, auditDays: auditDays.value, metricDays: metricDays.value, budgetMB: budget.value }) };
+      });
+      const { logDays, auditDays, metricDays, budget, save: saveStorage } = stored;
+      const saveSettings = (fields, change) => busy(fields.save, 'Saving…', async () => { try { await saveFields(fields, async values => { await ops('config', { kind: 'settings', settings: { ...s, ...change(values) } }); Object.assign(s, change(values)); }); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } });
+      saveStorage.onclick = () => saveSettings(stored, values => values);
       const storage = group({ title: 'Storage', aside: saveStorage, info: 'Monitoring history and logs live in the state volume under observability/. They aren’t part of backups. When the budget is reached the oldest log files go first.' },
         row('Status', value(health ? (health.storage === 'ok' ? (health.reason ? 'Working (slower mode)' : 'Working') : 'Paused: ' + (health.reason ?? 'unavailable')) : 'Starting'), { info: health?.reason ?? undefined }),
         usage ? row('Used', value(`${bytes(usage.total)} of ${s.budgetMB >= 1024 ? (s.budgetMB / 1024).toFixed(s.budgetMB % 1024 ? 1 : 0) + ' GB' : s.budgetMB + ' MB'}`)) : null,
@@ -907,15 +936,19 @@
       const syslogSources = cfg.sources.filter(item => item.kind === 'syslog');
       const intake = group({ title: 'Send logs to Studio', aside: pill('Add', { iconName: 'plus', onclick: () => sourceDialog('https', null) }), info: 'Other apps and scripts can send events over HTTPS with a token. Each source belongs to one dashboard, and only people with Logs on it see them.' },
         httpsSources.length ? httpsSources.map(item => navRow({ title: item.name, detail: scopeName(item.scope), onClick: () => sourceDialog('https', item) })) : [h('p', { class: 'empty-row', text: 'None yet.' })]);
-      const syslogOn = toggle({ checked: s.syslog.enabled, label: 'Receive syslog' });
-      const syslogPort = h('input', { type: 'number', min: 1024, max: 65535, value: s.syslog.port, 'aria-label': 'Port' });
-      const udp = toggle({ checked: s.syslog.udp, label: 'UDP' });
-      const tcp = toggle({ checked: s.syslog.tcp, label: 'TCP' });
+      const receiver = keep('syslog', () => {
+        const syslogOn = toggle({ checked: s.syslog.enabled, label: 'Receive syslog' });
+        const syslogPort = h('input', { type: 'number', min: 1024, max: 65535, value: s.syslog.port, 'aria-label': 'Port' });
+        const udp = toggle({ checked: s.syslog.udp, label: 'UDP' });
+        const tcp = toggle({ checked: s.syslog.tcp, label: 'TCP' });
+        const save = pill('Save', { primary: true, hidden: true });
+        for (const control of [syslogOn, udp, tcp]) control.addEventListener('click', () => { save.hidden = false; receiver.draw(); });
+        syslogPort.addEventListener('input', () => { save.hidden = false; });
+        return { syslogOn, syslogPort, udp, tcp, save, read: () => ({ enabled: syslogOn.checked, port: syslogPort.value, udp: udp.checked, tcp: tcp.checked }) };
+      });
+      const { syslogOn, syslogPort, udp, tcp, save: saveSyslog } = receiver;
       const syslogRows = h('div', {});
-      const saveSyslog = pill('Save', { primary: true, hidden: true });
-      const syslogChanged = () => { saveSyslog.hidden = false; drawSyslog(); };
-      for (const control of [syslogOn, udp, tcp]) control.addEventListener('click', syslogChanged);
-      syslogPort.addEventListener('input', () => { saveSyslog.hidden = false; });
+      receiver.draw = drawSyslog;
       function drawSyslog() {
         put(syslogRows, syslogOn.checked ? [row('Port', syslogPort, { info: `Publish this port from the container (UDP and/or TCP). In Docker Swarm use mode: host so senders’ addresses reach Studio.` }), row('UDP', udp), row('TCP', tcp),
           ...syslogSources.map(item => navRow({ title: item.name, detail: `${item.address} · ${scopeName(item.scope)}`, onClick: () => sourceDialog('syslog', item) })),
@@ -923,7 +956,7 @@
           cfg.storage?.unknownSyslogSenders ? h('p', { class: 'empty-row', text: plural(cfg.storage.unknownSyslogSenders, 'message came from a sender that isn’t listed, and was left out.', 'messages came from senders that aren’t listed, and were left out.') }) : null] : []);
       }
       drawSyslog();
-      saveSyslog.addEventListener('click', () => busy(saveSyslog, 'Saving…', async () => { try { await ops('config', { kind: 'settings', settings: { ...s, syslog: { enabled: syslogOn.checked, port: syslogPort.value, udp: udp.checked, tcp: tcp.checked } } }); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } }));
+      saveSyslog.onclick = () => saveSettings(receiver, syslog => ({ syslog }));
       const syslog = group({ title: 'Syslog', aside: saveSyslog, info: 'Routers, NAS boxes and other devices can send syslog (RFC 5424 or 3164). Only senders listed here are kept, each on one dashboard.' }, row('Receive syslog', syslogOn), syslogRows);
       const docker = group({ title: 'Docker', info: 'Docker monitors use the servers in each dashboard’s docker.yaml. Studio only reads from Docker; point it at a read-only socket proxy with CONTAINERS, EVENTS, INFO and VERSION allowed (SERVICES and TASKS for Swarm).' },
         h('p', { class: 'empty-row', text: 'Add a Docker container monitor in Operations › Monitors.' }));
@@ -938,8 +971,10 @@
           if (existing) kind.select.disabled = true;
           const fields = h('div', {});
           let read = () => ({});
+          const drawn = {}; // another type and back: its fields as they were left
           const secret = (label, key, attrs = {}) => inputRow(label, { type: key === 'url' ? 'url' : 'password', placeholder: existing?.[key + 'Set'] ? 'Saved · leave empty to keep' : attrs.placeholder ?? '', autocomplete: 'off', ...attrs });
           function draw() {
+            if (drawn[type]) { read = drawn[type].read; put(fields, drawn[type].node); return; }
             const rows = [];
             const take = (label, key, attrs) => { const r = secret(label, key, attrs); rows.push(r.row); return r.input; };
             const plain = (label, key, attrs = {}) => { const r = inputRow(label, { value: existing?.[key] ?? '', ...attrs }); rows.push(r.row); return r.input; };
@@ -958,7 +993,8 @@
               read = () => ({ url: url.value, ...(token ? { token: token.value } : {}), ...(room ? { room: room.value } : {}), ...(signing ? { secret: signing.value } : {}) });
               if (type === 'webhook') rows.push(h('p', { class: 'empty-row', text: 'Sends JSON. With a secret, x-studio-signature is sha256= HMAC of “timestamp.body”, with the timestamp in x-studio-timestamp.' }));
             }
-            put(fields, group({}, rows));
+            drawn[type] = { read, node: group({}, rows) };
+            put(fields, drawn[type].node);
           }
           kind.select.addEventListener('change', () => { type = kind.select.value; draw(); });
           draw();

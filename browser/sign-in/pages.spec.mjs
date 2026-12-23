@@ -1167,3 +1167,369 @@ for (const source of ['local', 'oidc']) test(`after a recovery link, ${source ==
   await open(page, '/studio/account?recovered=1', 'account', { 'GET /studio/auth/account': account({ recovery: true, oidc: { name: 'Example SSO' }, user: person('robin', { defaultDashboardId: null, source }) }) });
   await expect(page.locator('.notice.warn')).toHaveText('You signed in with a command-line recovery link. This session ends when you close the browser.' + (source === 'local' ? ' Add a passkey or authenticator app now if you lost yours.' : ''));
 });
+
+// ---- What a person entered or chose stays when the page is drawn again ----
+
+const settled = page => page.waitForTimeout(250);
+// Answers held until `release()`; `waiting()` says one has been asked for.
+function held(value) {
+  let release = null;
+  return { answer: async (...request) => { await new Promise(resolve => { release = resolve; }); release = null; return typeof value === 'function' ? value(...request) : value; }, waiting: () => expect.poll(() => Boolean(release)).toBe(true), release: () => release() };
+}
+const incidentAnswers = (more = {}) => ({ ...operations(), 'GET /studio/api/ops/incidents/i': { incident: { id: 'i', name: 'Web', scope: 'one', opened: 1, monitor_id: 'web' }, monitor: null, timeline: [] }, 'POST /studio/api/ops/incidents/i/ack': {}, ...more });
+const opsConfig = (more = {}) => ({ dashboards: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], monitors: [], channels: [], alerts: [], sources: [], maintenance: [], settings: { logDays: 30, auditDays: 365, metricDays: 90, budgetMB: 1024, syslog: { enabled: true, port: 5514, udp: true, tcp: true } }, ...more });
+const sharing = () => ({ ...admins(), groups: [{ id: 'family', name: 'Family', kind: 'local', memberCount: 0 }, { id: 'guests', name: 'Guests', kind: 'local', memberCount: 0 }], dashboards: [dashboard('one'), dashboard('two')], grants: { one: [{ subject: 'user:sam', level: 'view' }], two: [{ subject: 'user:sam', level: 'view' }] } });
+
+test('a note is added once, however often Add note is pressed', async ({ page }) => {
+  const sent = [];
+  let slow = null;
+  const answers = incidentAnswers({ 'POST /studio/api/ops/incidents/i/note': body => { sent.push(body.text); return {}; } });
+  const incident = answers['GET /studio/api/ops/incidents/i'];
+  answers['GET /studio/api/ops/incidents/i'] = () => slow ? slow.answer() : incident;
+  await open(page, '/studio/operations#incident/i', 'operations', answers);
+  const note = page.getByRole('textbox', { name: 'Note' }), add = page.getByRole('button', { name: 'Add note' });
+  await note.fill('Restarted the proxy');
+  slow = held(incident);
+  await add.click();
+  await slow.waiting();
+  await expect(add).toBeEnabled();
+  await add.click();
+  await settled(page);
+  expect(sent).toEqual(['Restarted the proxy']);
+  await expect(note).toHaveValue('');
+  // The next note, begun before the incident is drawn again.
+  await note.fill('Next');
+  slow.release();
+  await settled(page);
+  await expect(note).toHaveValue('Next');
+  await expect(note).toBeFocused();
+});
+
+test('a note not added yet stays after “I’m on it”, also when the incident can’t be drawn again', async ({ page }) => {
+  let broken = false;
+  const answers = incidentAnswers();
+  const incident = answers['GET /studio/api/ops/incidents/i'];
+  answers['GET /studio/api/ops/incidents/i'] = () => broken ? BROKEN : incident;
+  await open(page, '/studio/operations#incident/i', 'operations', answers);
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await note.fill('Looking into it');
+  const old = await page.getByRole('button', { name: 'I’m on it' }).elementHandle();
+  await page.getByRole('button', { name: 'I’m on it' }).click();
+  await expect.poll(() => old.evaluate(node => node.isConnected)).toBe(false);
+  await expect(note).toHaveValue('Looking into it');
+  broken = true;
+  await page.getByRole('button', { name: 'I’m on it' }).click();
+  await expect(page.getByText('Studio is busy.')).toBeVisible();
+  broken = false;
+  await page.evaluate(() => { location.hash = 'incidents'; });
+  await page.evaluate(() => { location.hash = 'incident/i'; });
+  await expect(note).toHaveValue('Looking into it');
+});
+
+test('Check now keeps the response time range and an open explanation', async ({ page }) => {
+  let asked = 0;
+  const ranges = [];
+  await open(page, '/studio/operations#monitor/web', 'operations', { ...operations(), 'GET /studio/api/ops/monitors/web': () => { asked++; return monitor(); }, 'POST /studio/api/ops/monitors/web/check': {},
+    'GET /studio/api/ops/metrics': (body, request) => { ranges.push(new URL(request.url()).searchParams.get('range')); return { points: [] }; } });
+  await page.getByRole('radio', { name: '7 d', exact: true }).click();
+  await page.getByRole('button', { name: 'About Availability' }).click();
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect.poll(() => asked).toBe(2);
+  await expect.poll(() => ranges.length).toBe(3);
+  expect(ranges).toEqual(['24h', '7d', '7d']);
+  await expect(page.getByRole('radio', { name: '7 d', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('Maintenance and time not checked are left out.')).toBeVisible();
+});
+
+test('the 30-second refresh leaves an open explanation open', async ({ page }) => {
+  await page.clock.install();
+  let asked = 0;
+  await open(page, '/studio/operations#overview', 'operations', { ...operations(), 'GET /studio/api/ops/overview': () => { asked++; return { total: 0, counts: {}, incidents: [], attention: [], health: { status: 'ok', running: 0, queue: 0 } }; } });
+  await page.getByRole('button', { name: 'About Studio' }).click();
+  await page.clock.runFor(31000);
+  await expect.poll(() => asked).toBe(2);
+  await settled(page);
+  await expect(page.getByText('How Studio’s own monitoring and log storage is doing.')).toBeVisible();
+});
+
+for (const width of [1280, 390]) test(`leaving Logs right after typing leaves its search behind at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 700 });
+  const asked = [];
+  await open(page, '/studio/operations', 'operations', { ...operations(), 'GET /studio/api/ops/logs/search': (body, request) => { asked.push(new URL(request.url()).searchParams.get('q')); return { next: null, events: [] }; } });
+  await page.getByRole('button', { name: 'Logs', exact: true }).click();
+  await expect(page.getByText('No events match.')).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search the logs' }).fill('pear');
+  await page.getByRole('button', { name: width === 390 ? 'Operations' : 'Monitors', exact: true }).click();
+  await page.waitForTimeout(600);
+  expect(new URL(page.url()).hash).toBe(width === 390 ? '' : '#monitors');
+  expect(asked).not.toContain('pear');
+});
+
+test('an Operations section drawn again keeps what was typed and chosen in it', async ({ page }) => {
+  const asked = [];
+  await open(page, '/studio/operations#monitors', 'operations', { ...operations(), 'GET /studio/api/ops/access': twoDashboards(), 'GET /studio/api/ops/incidents': { incidents: [] }, 'GET /studio/api/ops/logs/groups': { groups: [] },
+    'GET /studio/api/ops/monitors/web': monitor(), 'GET /studio/api/ops/logs/search': (body, request) => { asked.push(new URL(request.url()).searchParams.get('q') ?? ''); return { next: null, events: [] }; } });
+  const section = name => page.getByRole('navigation', { name: 'Operations sections' }).getByRole('button', { name }).click();
+  const find = page.getByRole('searchbox', { name: 'Find a monitor' });
+  await find.fill('web');
+  await section('Monitors');
+  await expect(find).toHaveValue('web');
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('two');
+  await expect(find).toHaveValue('web');
+  await page.evaluate(() => { location.hash = 'monitor/web'; });
+  await page.locator('.ops-back').click();
+  await expect(find).toHaveValue('web');
+
+  await section('Incidents');
+  await page.getByRole('radio', { name: 'Open', exact: true }).click();
+  await section('Incidents');
+  await expect(page.getByRole('radio', { name: 'Open', exact: true })).toHaveAttribute('aria-checked', 'true');
+
+  await section('Logs');
+  const search = page.getByRole('searchbox', { name: 'Search the logs' });
+  await search.fill('pear');
+  await expect.poll(() => asked.at(-1)).toBe('pear');
+  await page.getByRole('radio', { name: 'Similar together' }).click();
+  // Pressed before the words typed last are searched for.
+  await search.fill('pear tart');
+  await section('Logs');
+  await expect(search).toHaveValue('pear tart');
+  await expect(page.getByRole('radio', { name: 'Similar together' })).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => new URL(page.url()).hash).toBe('#logs?q=pear+tart');
+  // Another section starts afresh.
+  await section('Monitors');
+  await expect(find).toHaveValue('');
+});
+
+test('a save in one Monitoring and logs group keeps what is unsaved in another', async ({ page }) => {
+  const cfg = opsConfig();
+  const sent = [];
+  let slow = null;
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': async change => { sent.push(change.settings); if (slow) await slow.answer(); cfg.settings = change.settings; return {}; } });
+  const days = page.getByRole('spinbutton', { name: 'Keep logs for (days)' }), tcp = page.getByRole('switch', { name: 'TCP' });
+  const save = title => page.locator('#admin-panel .group', { has: page.getByRole('heading', { name: title, exact: true }) }).getByRole('button', { name: 'Save', exact: true });
+  await days.fill('7');
+  await tcp.click();
+  await save('Syslog').click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(save('Syslog')).toBeHidden();
+  await expect(days).toHaveValue('7');
+  expect([sent[0].logDays, sent[0].syslog.tcp]).toEqual([30, false]);
+  // The open section pressed again, and another section and back.
+  for (const names of [['Monitoring and logs'], ['People', 'Monitoring and logs']]) {
+    for (const name of names) await page.getByRole('button', { name, exact: true }).click();
+    await expect(days).toHaveValue('7');
+    await expect(save('Storage')).toBeVisible();
+  }
+  // Changed again while it saves.
+  slow = held({});
+  await save('Storage').click();
+  await slow.waiting();
+  await days.fill('8');
+  slow.release();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await settled(page);
+  await expect(days).toHaveValue('8');
+  slow = null;
+  await save('Storage').click();
+  await expect(save('Storage')).toBeHidden();
+  expect(sent.map(item => [String(item.logDays), item.syslog.tcp])).toEqual([['30', false], ['7', false], ['8', false]]);
+});
+
+test('unsaved access changes stay when their section is pressed again or another save finishes', async ({ page }) => {
+  const view = sharing();
+  const move = held(() => view), grants = held(change => { view.grants[change.dashboardId] = change.grants; return { grants: change.grants }; });
+  await open(page, '/studio/admin#groups', 'admin', { 'GET /studio/auth/admin/overview': () => view, 'POST /studio/auth/admin/group': move.answer, 'POST /studio/auth/admin/grants': grants.answer });
+  const section = name => page.getByRole('navigation', { name: 'Administration sections' }).getByRole('button', { name }).click();
+  const one = page.locator('#admin-panel .group', { has: page.getByRole('heading', { name: 'one', exact: true }) });
+  const arrange = one.getByRole('radio', { name: 'Arrange' });
+  let asked = 0;
+  page.on('dialog', dialog => { asked++; dialog.accept(); });
+  await page.getByRole('button', { name: 'Move down: Family' }).focus();
+  await page.keyboard.press('Enter');
+  await move.waiting();
+  await section('Dashboard access');
+  await arrange.click();
+  move.release();
+  await expect(page.getByText('Group order saved.')).toBeVisible();
+  await expect(arrange).toHaveAttribute('aria-checked', 'true');
+  await section('Dashboard access');
+  await settled(page);
+  await expect(arrange).toHaveAttribute('aria-checked', 'true');
+  await expect(one.getByText('Unsaved')).toBeVisible();
+  // Changed again while it saves.
+  await one.getByRole('button', { name: 'Save' }).click();
+  await grants.waiting();
+  await one.getByRole('switch', { name: /^Logs on one/ }).click();
+  grants.release();
+  await expect(page.getByText('Access saved.')).toBeVisible();
+  await expect(one.getByRole('switch', { name: /^Logs on one/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(one.getByText('Unsaved')).toBeVisible();
+  expect(asked).toBe(0);
+  // Left without saving: asked once, and the sections after it are drawn again as usual.
+  await section('Groups');
+  await section('People');
+  expect(asked).toBe(1);
+  await section('Dashboard access');
+  await expect(one.getByRole('switch', { name: /^Logs on one/ })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('sign-in settings keep unsaved values when another setting is saved', async ({ page }) => {
+  const view = { ...admins(), oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 5 } };
+  const slow = held(change => { view.settings.emailCode = change.emailCode; return view; });
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': () => view, 'POST /studio/auth/admin/settings': change => 'emailCode' in change ? slow.answer(change) : (Object.assign(view.settings, change), view) });
+  const name = page.getByRole('textbox', { name: 'Name', exact: true }), allowed = page.getByRole('textbox', { name: 'Add an allowed group' });
+  await name.fill('Home');
+  await allowed.fill('family');
+  await allowed.press('Enter');
+  await page.getByRole('switch', { name: 'Create accounts at first sign-in' }).click();
+  await page.getByRole('switch', { name: 'Emailed codes as a second step' }).click();
+  await slow.waiting();
+  await allowed.pressSequentially('gue');
+  slow.release();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await settled(page);
+  await expect(allowed).toBeFocused();
+  await expect(allowed).toHaveValue('gue');
+  await allowed.pressSequentially('sts');
+  await allowed.press('Enter');
+  await expect(page.locator('.chip')).toHaveText(['family', 'guests']);
+  await expect(name).toHaveValue('Home');
+  await expect(page.getByRole('switch', { name: 'Create accounts at first sign-in' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Save', exact: true }).last().click();
+  await expect(page.getByText('Single sign-on settings saved.')).toBeVisible();
+  expect(view.settings.oidc).toEqual({ adminGroups: [], allowedGroups: ['family', 'guests'], autoCreate: true });
+  await expect(name).toHaveValue('Home');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Name saved.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+});
+
+test('an unsaved default look and the kind of saved item stay when their section is pressed again', async ({ page }) => {
+  const look = { mode: 'system', accent: '#b299be', base: 'graphite', baseChoices: [], css: '', revision: 'r1' };
+  const slow = held(change => ({ ...look, ...change, revision: 'r2' }));
+  const item = (id, kind) => ({ id, kind, name: id, owner: 'sam', canChange: true, place: { type: 'person', id: 'sam' } });
+  await open(page, '/studio/admin#appearance', 'admin', { 'GET /studio/api/platform': look, 'POST /studio/api/platform': slow.answer, 'GET /studio/api/saved-items': { items: [item('Dusk', 'look'), item('Clock', 'widget')] } });
+  const css = page.getByRole('textbox', { name: 'Platform CSS' });
+  await css.fill('a {}');
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await settled(page);
+  await expect(css).toHaveValue('a {}');
+  await page.getByRole('button', { name: 'Save default look' }).click();
+  await slow.waiting();
+  await css.fill('a {} b {}');
+  slow.release();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(css).toHaveValue('a {} b {}');
+  await page.getByRole('button', { name: 'Saved items', exact: true }).click();
+  await page.getByRole('radio', { name: 'Looks' }).click();
+  await page.getByRole('button', { name: 'Saved items', exact: true }).click();
+  await settled(page);
+  await expect(page.getByRole('radio', { name: 'Looks' })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('My account keeps an unsaved profile and search address when something else is saved', async ({ page }) => {
+  let sent = null;
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account/preferences': { preferences: { searchEngine: 'custom', searchUrl: 'https://search.example.com/?q=%s' }, languages: [] }, 'POST /studio/auth/account/preferences': BROKEN,
+    'POST /studio/auth/account/default-dashboard': () => account(), 'POST /studio/auth/account/profile': change => { sent = change; return account({ user: person('robin', { displayName: change.displayName.trim(), email: change.email }) }); } });
+  const name = page.getByRole('textbox', { name: 'Name', exact: true }), address = page.getByRole('textbox', { name: 'Search address' });
+  await address.fill('https://search.example.net/');
+  await name.fill(' Robin B ');
+  const old = await page.getByLabel(/^Opens at/).elementHandle();
+  await page.getByLabel(/^Opens at/).selectOption('one');
+  await expect.poll(() => old.evaluate(node => node.isConnected)).toBe(false);
+  await expect(name).toHaveValue(' Robin B ');
+  await expect(address).toHaveValue('https://search.example.net/');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  expect(sent.displayName).toBe(' Robin B ');
+  await expect(name).toHaveValue('Robin B');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+});
+
+test('another type and back keeps what was typed for a monitor or a channel', async ({ page }) => {
+  await open(page, '/studio/operations#monitors', 'operations', { ...operations(), 'GET /studio/api/ops/config': opsConfig() });
+  const dialog = page.getByRole('dialog'), type = dialog.getByLabel('Type', { exact: true });
+  await page.getByRole('button', { name: 'New monitor' }).click();
+  await dialog.getByLabel('Address', { exact: true }).fill('https://service.example.com/');
+  await type.selectOption('tcp');
+  await type.selectOption('http');
+  await expect(dialog.getByLabel('Address', { exact: true })).toHaveValue('https://service.example.com/');
+  await type.selectOption('group');
+  await dialog.getByRole('radio', { name: 'All are down' }).click();
+  await dialog.getByLabel('Dashboard', { exact: true }).selectOption('two');
+  await expect(dialog.getByRole('radio', { name: 'All are down' })).toHaveAttribute('aria-checked', 'true');
+  await page.unrouteAll();
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': opsConfig() });
+  await page.locator('#admin-panel .group', { hasText: 'Notification channels' }).getByRole('button', { name: 'Add' }).first().click();
+  await dialog.getByLabel('Address', { exact: true }).fill('https://ntfy.example.com/x');
+  await type.selectOption('email');
+  await type.selectOption('ntfy');
+  await expect(dialog.getByLabel('Address', { exact: true })).toHaveValue('https://ntfy.example.com/x');
+});
+
+test('adding a passkey during enrolment keeps the authenticator app’s setup and code', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, 'SimpleWebAuthnBrowser', { value: { browserSupportsWebAuthn: () => true, startRegistration: async () => ({}) } }); });
+  await open(page, '/studio/auth/setup', 'setup', { 'GET /studio/auth/state': { setupRequired: true, setupInProgress: true }, 'POST /studio/auth/setup/resume': { token: 't', enrollment: { passkeys: [], hasTotp: false, complete: false } },
+    'POST /studio/auth/enroll/totp/start': { qr: 'data:,', secret: 'S' }, 'POST /studio/auth/enroll/passkey/options': { options: {} }, 'POST /studio/auth/enroll/passkey/verify': { enrollment: { passkeys: [{ name: 'Key' }], hasTotp: false, complete: true } } });
+  await page.getByRole('button', { name: 'Set up an authenticator app' }).click();
+  await page.getByLabel('Code from the app').fill('123');
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByText('1 added')).toBeVisible();
+  await expect(page.getByLabel('Code from the app')).toHaveValue('123');
+});
+
+test('a phone’s title of a monitor or an incident has no direction control', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const answers = incidentAnswers({ 'GET /studio/api/ops/monitors/web': monitor({ name: 'We\u202Eb' }) });
+  answers['GET /studio/api/ops/incidents/i'].incident.name = 'We\u202Eb';
+  await open(page, '/studio/operations#monitor/web', 'operations', answers);
+  for (const address of ['monitor/web', 'incident/i']) {
+    await page.evaluate(hash => { location.hash = hash; }, address);
+    await expect(page.locator('.ops-name')).toHaveText('Web');
+    expect(await page.locator('.admin-section-title').textContent()).toBe('Web');
+  }
+});
+
+test('confirming runs the change whose notice is left, when the one asked about last was cancelled', async ({ page, context }) => {
+  let fresh = false;
+  const sent = [];
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': opsConfig(), 'POST /studio/api/ops/config': change => { sent.push(change.kind); return fresh ? {} : STEP_UP; } });
+  const confirm = async box => { const [tab] = await Promise.all([context.waitForEvent('page'), box.getByRole('button', { name: 'Confirm it’s you' }).click()]); await tab.close(); };
+  const panel = page.locator('#admin-panel'), dialog = page.getByRole('dialog');
+  await page.getByRole('spinbutton', { name: 'Keep logs for (days)' }).fill('7');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirm(panel);
+  // Pressed twice, it still runs once.
+  await confirm(panel);
+  await panel.getByRole('button', { name: 'Add', exact: true }).first().click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await confirm(dialog);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(sent).toEqual(['settings', 'channel']);
+  fresh = true;
+  const other = await context.newPage();
+  await open(other, '/studio/dashboards', 'dashboards', {});
+  await other.evaluate(() => { const channel = new BroadcastChannel('studio-reauth'); channel.postMessage('confirmed'); channel.close(); });
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await settled(page);
+  expect(sent).toEqual(['settings', 'channel', 'settings']);
+});
+
+test('a name’s direction controls are left out of labels and tooltips, and kept in a field’s value', async ({ page }) => {
+  const name = 'Sa\u202Em';
+  await open(page, '/studio/admin#people', 'admin', { 'GET /studio/auth/state': { user: { username: 'robin', displayName: name, role: 'admin' } }, 'GET /studio/api/overview': overview({ user: { username: 'robin', displayName: name, role: 'admin', defaultDashboardId: null } }) });
+  const button = page.locator('.icon-button[title="Sam"]');
+  await expect(button).toHaveAttribute('aria-label', 'Account: Sam');
+  expect(await page.evaluate(value => window.StudioUI.h('input', { value }).value, name)).toBe(name);
+});
+
+test('a deployment name just saved leaves its direction controls out of the menu’s label', async ({ page }) => {
+  const view = admins();
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': () => view, 'POST /studio/auth/admin/settings': change => { Object.assign(view.settings, change); return view; } });
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('La\u202Eb');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Name saved.', { exact: true })).toBeVisible();
+  await expect(page.locator('.switcher-button')).toHaveAttribute('aria-label', 'Lab. Open the menu');
+  await expect(page.locator('.switcher-name').first()).toHaveText('Lab');
+});
