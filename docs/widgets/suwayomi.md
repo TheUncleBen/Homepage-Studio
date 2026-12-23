@@ -10,7 +10,7 @@ Integration · type `suwayomi` · [Homepage documentation](https://gethomepage.d
 
 Learn more about [Suwayomi](https://github.com/Suwayomi/Suwayomi-Server).
 
-The widget defaults to the first four above. If more than four fields are provided, only the first 4 are displayed. Category IDs can be obtained from the url when navigating to it, `?tab={categoryID}`.
+The widget defaults to the first four above. Category IDs can be obtained from the url when navigating to it, `?tab={categoryID}`.
 
 ## Settings
 

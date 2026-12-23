@@ -105,7 +105,7 @@ function extractCounts(responseJSON, fields) {
       });
       return accumulator;
     },
-    [0, 0, 0, 0],
+    fields.map(() => 0),
   );
   return fields.map((field, i) => ({
     count: tmp[i],

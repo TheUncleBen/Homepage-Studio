@@ -78,8 +78,6 @@ test('every Visible fields choice is a value the widget draws, and every value i
     openmediavault: ['running', 'stopped', 'total', 'passed', 'failed', 'downloading'], // methods/*.jsx, items.
     suwayomi: ['download', 'nondownload', 'read', 'unread', 'downloadedread', 'downloadedunread', 'nondownloadedread', 'nondownloadedunread'], // proxy.js, countsToExtract.
     unraid: [1, 2, 3, 4].flatMap(pool => ['UsedSpace', 'FreeSpace', 'UsedPercent'].map(param => `pool${pool}${param}`)), // POOLS and POOL_FIELDS.
-    // The component hands over translated text instead of its field names.
-    sparkyfitness: ['eaten', 'burned', 'remaining', 'steps'],
   };
   for (const source of [catalog, shipped]) {
     const seen = new Set();

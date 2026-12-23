@@ -27,10 +27,10 @@ export default function Component({ service }) {
 
   return (
     <Container service={service}>
-      <Block label={t("sparkyfitness.eaten", "Eaten")} value={t("common.number", { value: data.eaten })} />
-      <Block label={t("sparkyfitness.burned", "Burned")} value={t("common.number", { value: data.burned })} />
-      <Block label={t("sparkyfitness.remaining", "Remaining")} value={t("common.number", { value: data.remaining })} />
-      <Block label={t("sparkyfitness.steps", "Steps")} value={t("common.number", { value: data.steps })} />
+      <Block label="sparkyfitness.eaten" value={t("common.number", { value: data.eaten })} />
+      <Block label="sparkyfitness.burned" value={t("common.number", { value: data.burned })} />
+      <Block label="sparkyfitness.remaining" value={t("common.number", { value: data.remaining })} />
+      <Block label="sparkyfitness.steps" value={t("common.number", { value: data.steps })} />
     </Container>
   );
 }

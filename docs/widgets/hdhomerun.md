@@ -10,8 +10,6 @@ Integration · type `hdhomerun` · [Homepage documentation](https://gethomepage.
 
 Learn more about [HDHomerun](https://www.silicondust.com/support/downloads/).
 
-If more than 4 fields are provided, only the first 4 are displayed.
-
 ## Settings
 
 What the widget dialog shows. Anything else the widget accepts goes in the dialog's YAML view.

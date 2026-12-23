@@ -12,8 +12,6 @@ Learn more about [Stash](https://github.com/stashapp/stash).
 
 Find your API key from inside Stash at `Settings > Security > API Key`. Note that the API key is only required if your Stash instance has login credentials.
 
-If more than 4 fields are provided, only the first 4 are displayed.
-
 ## Settings
 
 What the widget dialog shows. Anything else the widget accepts goes in the dialog's YAML view.

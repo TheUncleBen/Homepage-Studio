@@ -53,6 +53,33 @@ describe("widgets/suwayomi/proxy", () => {
     ]);
   });
 
+  it("counts every chosen field of a category, past the fourth", async () => {
+    getServiceWidget.mockResolvedValue({
+      type: "suwayomi",
+      url: "http://su",
+      category: 0,
+      fields: ["download", "nondownload", "read", "unread", "downloadedread", "nondownloadedread"],
+    });
+    const chapters = {
+      nodes: [
+        { isDownloaded: true, isRead: true },
+        { isDownloaded: false, isRead: false },
+      ],
+    };
+    httpProxy.mockResolvedValueOnce([
+      200,
+      "application/json",
+      Buffer.from(JSON.stringify({ data: { category: { mangas: { nodes: [{ chapters }] } } } })),
+    ]);
+
+    const req = { query: { group: "g", service: "svc", endpoint: "graphql", index: "0" } };
+    const res = createMockRes();
+
+    await suwayomiProxyHandler(req, res);
+
+    expect(res.body.map(({ count }) => count)).toEqual([1, 1, 1, 1, 1, 0]);
+  });
+
   it("returns 401 when credentials are invalid", async () => {
     getServiceWidget.mockResolvedValue({ type: "suwayomi", url: "http://su", username: "u", password: "p" });
     httpProxy.mockResolvedValueOnce([401, "application/json", Buffer.from("{}")]);

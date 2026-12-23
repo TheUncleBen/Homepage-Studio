@@ -14,8 +14,6 @@ Uses the same username and password used to login from the web.
 
 The `totalValue` field will attempt to format using the currency you have configured in Homebox.
 
-If more than 4 fields are provided, only the first 4 are displayed.
-
 ## Settings
 
 What the widget dialog shows. Anything else the widget accepts goes in the dialog's YAML view.

@@ -10,7 +10,7 @@ Integration · type `arcane` · [Homepage documentation](https://gethomepage.dev
 
 Learn more about [Arcane](https://github.com/getarcaneapp/arcane).
 
-**Allowed fields** (max 4): `running`, `stopped`, `total`, `images`, `images_used`, `images_unused`, `image_updates`.
+**Allowed fields**: `running`, `stopped`, `total`, `images`, `images_used`, `images_unused`, `image_updates`.
 
 **Default fields**: `running`, `stopped`, `total`, `image_updates`.
 

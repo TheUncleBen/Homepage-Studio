@@ -30,6 +30,17 @@ test('the Visible fields note names each mode and its values once', () => {
   assert.match(docs.get('openmediavault.md'), /\| List \| Services \(services\.getStatus\): `running`, `stopped`, `total`\. S\.M\.A\.R\.T\. /);
 });
 
+test('no page states the four-value limit that Studio cards do not have', () => {
+  const docs = widgetDocs(catalog);
+  for (const [name, text] of docs) assert.doesNotMatch(text, /only the first 4|Only 4 fields|maximum of 4 fields|\(max 4\)/, name);
+  // The rest of each sentence stays.
+  assert.match(docs.get('arcane.md'), /^\*\*Allowed fields\*\*: `running`/m);
+  assert.match(docs.get('dockhand.md'), /^\*\*Allowed fields:\*\* `running`/m);
+  assert.match(docs.get('nextcloud.md'), /were deprecated in v0\.6\.18\.$/m);
+  assert.match(docs.get('suwayomi.md'), /the first four above\. Category IDs/);
+  assert.match(docs.get('zabbix.md'), /^The default is: `\["warning"/m);
+});
+
 test('every page links back to the index and the index links every page', () => {
   const docs = widgetDocs(catalog);
   const index = docs.get('README.md');

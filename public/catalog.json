@@ -238,7 +238,7 @@
         },
         {
           "type": "p",
-          "text": "**Allowed fields** (max 4): `running`, `stopped`, `total`, `images`, `images_used`, `images_unused`, `image_updates`."
+          "text": "**Allowed fields**: `running`, `stopped`, `total`, `images`, `images_used`, `images_unused`, `image_updates`."
         },
         {
           "type": "p",
@@ -2965,7 +2965,7 @@
         },
         {
           "type": "p",
-          "text": "**Allowed fields:** (max 4): `running`, `stopped`, `paused`, `total`, `cpu`, `memory`, `images`, `volumes`, `events_today`, `pending_updates`, `stacks`. **Default fields:** `running`, `total`, `cpu`, `memory`."
+          "text": "**Allowed fields:** `running`, `stopped`, `paused`, `total`, `cpu`, `memory`, `images`, `volumes`, `events_today`, `pending_updates`, `stacks`. **Default fields:** `running`, `total`, `cpu`, `memory`."
         }
       ],
       "description": "Docker management. Running, Stopped, Paused, Total, CPU, Memory and 5 more.",
@@ -5248,10 +5248,6 @@
         {
           "type": "p",
           "text": "Learn more about [HDHomerun](https://www.silicondust.com/support/downloads/)."
-        },
-        {
-          "type": "p",
-          "text": "If more than 4 fields are provided, only the first 4 are displayed."
         }
       ],
       "description": "TV tuner. Channels, HD, Tuners, Channel, Network, Strength and 3 more."
@@ -5709,10 +5705,6 @@
         {
           "type": "p",
           "text": "The `totalValue` field will attempt to format using the currency you have configured in Homebox."
-        },
-        {
-          "type": "p",
-          "text": "If more than 4 fields are provided, only the first 4 are displayed."
         }
       ],
       "description": "Home inventory. Items, With Warranty, Locations, Labels, Users, Total Value.",
@@ -7038,7 +7030,7 @@
         },
         {
           "type": "p",
-          "text": "Allowed fields (max 4): `[\"total\", \"running\", \"stopped\", \"unhealthy\", \"unknown\"]`. Allowed fields with `showStacks` (max 4): `[\"total\", \"running\", \"down\", \"unhealthy\", \"unknown\"]`. Allowed fields with `showSummary`: `[\"servers\", \"stacks\", \"containers\"]`."
+          "text": "Allowed fields: `[\"total\", \"running\", \"stopped\", \"unhealthy\", \"unknown\"]`. Allowed fields with `showStacks`: `[\"total\", \"running\", \"down\", \"unhealthy\", \"unknown\"]`. Allowed fields with `showSummary`: `[\"servers\", \"stacks\", \"containers\"]`."
         }
       ],
       "description": "Server and container management. Total, Running, Stopped, Unhealthy, Unknown.",
@@ -8833,7 +8825,7 @@
         },
         {
           "type": "p",
-          "text": "Note \"cpuload\" and \"memoryusage\" were deprecated in v0.6.18 and a maximum of 4 fields can be displayed."
+          "text": "Note \"cpuload\" and \"memoryusage\" were deprecated in v0.6.18."
         }
       ],
       "description": "File sync and collaboration. Cpu Load, Memory Usage, Free Space, Active Users, Files, Shared Items.",
@@ -9123,10 +9115,6 @@
         {
           "type": "p",
           "text": "Default fields: `[\"title\", \"message\", \"priority\", \"lastReceived\"]`."
-        },
-        {
-          "type": "p",
-          "text": "If more than 4 fields are provided, only the first 4 are displayed."
         },
         {
           "type": "heading",
@@ -13369,10 +13357,6 @@
         {
           "type": "p",
           "text": "Find your API key from inside Stash at `Settings > Security > API Key`. Note that the API key is only required if your Stash instance has login credentials."
-        },
-        {
-          "type": "p",
-          "text": "If more than 4 fields are provided, only the first 4 are displayed."
         }
       ],
       "description": "Media organiser. Scenes, Scenes Played, Total Plays, Time Watched, Scenes Size, Scenes Duration and 8 more.",
@@ -13583,7 +13567,7 @@
         },
         {
           "type": "p",
-          "text": "The widget defaults to the first four above. If more than four fields are provided, only the first 4 are displayed. Category IDs can be obtained from the url when navigating to it, `?tab={categoryID}`."
+          "text": "The widget defaults to the first four above. Category IDs can be obtained from the url when navigating to it, `?tab={categoryID}`."
         }
       ],
       "description": "Manga server. Downloaded, read and unread chapters.",
@@ -16849,7 +16833,7 @@
         },
         {
           "type": "p",
-          "text": "Only 4 fields can be shown at a time, with the default being: `[\"warning\", \"average\", \"high\", \"disaster\"]`."
+          "text": "The default is: `[\"warning\", \"average\", \"high\", \"disaster\"]`."
         },
         {
           "type": "p",

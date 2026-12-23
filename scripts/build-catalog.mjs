@@ -163,7 +163,13 @@ const REVIEWED_FIELD_MODES = {
 export function guideBlocks(markdown, folderUrl, { dropAllowedFields = false } = {}) {
   const lines = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/);
   const absolute = text => text.replace(/\]\((?!https?:|#)([^)\s]+)\)/g, (_, href) => `](${new URL(href.replace(/\.md(?=#|$)/, '/').replace(/(^|\/)index\/$/, '$1'), folderUrl).href})`);
-  const clean = text => absolute(text.replace(/<br\s*\/?>/gi, ' ').replace(/<img\b[^>]*>/gi, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, ' ').trim());
+  // Homepage's four-value limit is left out: Studio cards show every chosen value.
+  const withoutFieldLimit = text => text
+    .replace(/If more than (?:4|four) fields are provided, only the first 4 are displayed\./g, '')
+    .replace(/Only 4 fields can be shown at a time, with the default being/g, 'The default is')
+    .replace(/ and a maximum of 4 fields can be displayed/g, '')
+    .replace(/(:\*\*)? \(max 4\)(:?)/g, (_, boldColon, colon) => boldColon || colon);
+  const clean = text => absolute(withoutFieldLimit(text).replace(/<br\s*\/?>/gi, ' ').replace(/<img\b[^>]*>/gi, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, ' ').trim());
   const blocks = [];
   const parse = (source, into) => {
     let index = 0;

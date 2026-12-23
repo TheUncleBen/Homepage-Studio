@@ -14,8 +14,6 @@ This widget shows the latest notification for a ntfy topic, including the title 
 
 Default fields: `["title", "message", "priority", "lastReceived"]`.
 
-If more than 4 fields are provided, only the first 4 are displayed.
-
 #### Authentication
 
 ntfy supports both public and private topics. For private instances or access-controlled topics, you can authenticate using either a **Bearer token** (ntfy access token) or **Basic auth** (username/password).

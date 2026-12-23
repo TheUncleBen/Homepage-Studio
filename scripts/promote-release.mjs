@@ -170,7 +170,7 @@ export async function promoteRelease(candidate, release, assets, {
     const asset = await uploadAsset(name, assets[name], draft.id);
     if (asset.name !== name || asset.state !== 'uploaded' || asset.size !== assets[name].length || asset.digest !== `sha256:${sha256(assets[name])}`) throw new Error('Uploaded asset identity differs; the release remains a draft.');
   }
-  // A slow upload may cross the Chicago date boundary. Recheck live approval,
+  // A slow upload may cross the UTC date boundary. Recheck live approval,
   // publication date and the reserved source ref before making the draft public.
   await verifyTrustedApproval(candidate, release, { environment, request: api, now: now || new Date() });
   const reservedRef = await api(`/git/ref/tags/${release.version}`);

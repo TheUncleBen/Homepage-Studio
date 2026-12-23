@@ -12,7 +12,7 @@ Learn more about [Zabbix](https://github.com/zabbix/zabbix). The widget supports
 
 ---
 
-Only 4 fields can be shown at a time, with the default being: `["warning", "average", "high", "disaster"]`.
+The default is: `["warning", "average", "high", "disaster"]`.
 
 See the [Zabbix documentation](https://www.zabbix.com/documentation/current/en/manual/web_interface/frontend_sections/users/api_tokens) for details on generating API tokens.
 
