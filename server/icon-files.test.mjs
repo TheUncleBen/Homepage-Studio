@@ -389,9 +389,13 @@ test('kept icons deleted while Studio runs no longer count, so the next ones sta
     const show = async name => { f.clock.now += 1000; return (await f.get(`/studio-icons/sh/${name}.webp`)).status; };
     for (const name of ['old1', 'old2', 'old3']) await show(name);
     await fs.rm(f.kept, { recursive: true });
+    const logged = f.warnings.length;
     const names = room > 512 * 1024 ? ['new1', 'new2', 'new3'] : ['new1'];
     for (const name of names) assert.equal(await show(name), 200, name);
     assert.deepEqual((await fs.readdir(path.join(f.kept, 'sh'))).sort(), names.map(name => `${name}.webp`));
+    assert.equal(f.warnings.length, logged);
+    for (const name of ['later1', 'later2']) assert.equal(await show(name), 200, name);
+    assert.equal(f.warnings.length, 1);
   }
 });
 

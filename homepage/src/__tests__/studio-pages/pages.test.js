@@ -711,6 +711,64 @@ describe("Administration", () => {
     expect(asks()).toBe(false);
   });
 
+  it("leaving Administration asks only while something in Storage or Syslog isn't saved", async () => {
+    const config = {
+      dashboards: [],
+      channels: [],
+      alerts: [],
+      sources: [],
+      settings: {
+        logDays: 30,
+        auditDays: 90,
+        metricDays: 30,
+        budgetMB: 1024,
+        syslog: { enabled: true, port: 5514, udp: true, tcp: true },
+      },
+    };
+    const page = await openAdmin("#monitoring", {
+      "GET /studio/api/ops/config": () => config,
+      "POST /studio/api/ops/config": ({ body }) => {
+        const { syslog, ...storage } = body.settings;
+        config.settings = { ...config.settings, ...storage, syslog: { ...config.settings.syslog, ...syslog } };
+        return { settings: config.settings };
+      },
+    });
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    const field = (name) => page.one(`input[aria-label="${name}"]`);
+    expect(asks()).toBe(false);
+    for (const [name, stored] of [
+      ["Keep logs for (days)", "30"],
+      ["Keep sign-in and audit events for (days)", "90"],
+      ["Keep metrics for (days)", "30"],
+      ["Disk budget (MB)", "1024"],
+      ["Port", "5514"],
+    ]) {
+      page.type(field(name), "2000");
+      expect(asks(), `${name}: typed`).toBe(true);
+      page.type(field(name), stored);
+      expect(asks(), `${name}: typed back`).toBe(false);
+      page.type(field(name), "2000");
+      page.one(".admin-section", "People").click();
+      expect(asks(), `${name}: from another section`).toBe(true);
+      page.one(".admin-section", "Monitoring and logs").click();
+      await settle();
+      expect(field(name).value).toBe("2000");
+      field(name).form.requestSubmit();
+      await settle();
+      expect(asks(), `${name}: saved`).toBe(false);
+    }
+    for (const name of ["UDP", "TCP", "Receive syslog"]) {
+      page.one("[role=switch]", name).click();
+      expect(asks(), `${name}: switched`).toBe(true);
+      page.one("[role=switch]", name).click();
+      expect(asks(), `${name}: switched back`).toBe(false);
+      page.one("[role=switch]", name).click();
+      page.one("[role=switch]", "Receive syslog").closest("form").requestSubmit();
+      await settle();
+      expect(asks(), `${name}: saved`).toBe(false);
+    }
+  });
+
   it("leaving My account asks only while something typed in Profile isn't saved", async () => {
     const page = await openAccount({
       "POST /studio/auth/account/profile": ({ body }) =>
@@ -884,6 +942,35 @@ describe("Administration", () => {
     expect(status.textContent).toContain("Studio is restarting");
     await run(1500);
     expect(status.textContent).toBe("Restored. Sign in again.");
+  });
+
+  it("the move to sign-in after a restore doesn't ask about a kept setting", async () => {
+    const timers = [];
+    const page = await openAdmin(
+      "#sign-in",
+      {
+        "GET /studio/api/backups": { backups: [backup] },
+        "POST /studio/api/backups": { restarting: true, start: "old" },
+        "GET /studio/live": { start: "new" },
+      },
+      { timers },
+    );
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    page.type(page.field("Name"), "Home");
+    page.one(".admin-section", "Backups").click();
+    await settle();
+    page.one("#admin-panel .nav-row").click();
+    page.one("button", "Restore this backup").click();
+    page.one("button", "Restore").click();
+    await settle();
+    expect(asks()).toBe(true);
+    const asked = [];
+    page.visited.push = (to) => asked.push([to, asks()]);
+    for (const delay of [1500, 800]) {
+      timers.find((timer) => timer.delay === delay).work();
+      await settle();
+    }
+    expect(asked).toEqual([["/studio/auth/sign-in?next=%2Fstudio%2Fadmin%23backups", false]]);
   });
 
   it("Upload and Create backup sit above the backups", async () => {

@@ -182,10 +182,11 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
   async function makeRoom() {
     const full = () => keptBytes + reservedBytes > limits.keptBytes;
     if (!full()) return;
-    if (!budgetLogged) console.warn(`Icons shown least recently are removed: the kept icons reached their limit of ${limits.keptBytes / MIB} MiB.`);
-    budgetLogged = true;
     const files = await keptFiles();
     keptBytes = files.reduce((total, { size }) => total + size, 0);
+    if (!full()) return;
+    if (!budgetLogged) console.warn(`Icons shown least recently are removed: the kept icons reached their limit of ${limits.keptBytes / MIB} MiB.`);
+    budgetLogged = true;
     for (const { file, size } of files) {
       if (!full()) return;
       if (await fs.unlink(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) keptBytes -= size;

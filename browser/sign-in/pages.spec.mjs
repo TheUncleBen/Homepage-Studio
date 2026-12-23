@@ -1871,15 +1871,23 @@ test('while a dialog saves, Tab never reaches the page behind it and comes back 
   await expect(dialog).toHaveCount(0);
 });
 
-for (const [kind, name, page1, more, need] of [['short', 'Home', 'Home', 2, 288], ['ordinary', 'Living room dashboard', 'Overview', 3, 640]])
+for (const [kind, name, pages, shown] of [['short', 'Home', ['Home', 'TV', 'Net'], 3], ['ordinary', 'Living room dashboard', ['Overview', 'Media server', 'Network', 'Garden'], 1]])
   test(`the dashboard’s search bar sits in the middle of the top bar where ${kind} names leave room, and never jumps on a tablet`, async ({ page }) => {
     const css = await readFile(new URL('../../homepage/src/styles/studio.css', import.meta.url), 'utf8');
+    await page.setViewportSize({ width: 2400, height: 800 });
     await page.setContent(`<!doctype html><style>* { box-sizing: border-box } body { margin: 0 } button { border: 0 } a { text-decoration: none } ${css}</style><main class="studio-app">
-      <header class="studio-topbar studio-topbar-search" style="--studio-start-need: ${need}px"><div class="studio-top-start"><span class="studio-brand"><svg width="30" height="30"></svg></span>
+      <header class="studio-topbar studio-topbar-search"><div class="studio-top-start"><span class="studio-brand"><svg width="30" height="30"></svg></span>
         <div class="studio-switcher"><button class="studio-switcher-button"><span class="studio-switcher-name">${name}</span><svg width="16" height="16"></svg></button></div>
-        <nav class="studio-pages"><a class="studio-page-tab" href="#a"><span class="studio-page-name">${page1}</span></a><button class="studio-page-tab studio-page-more">${more} more<svg width="13" height="13"></svg></button></nav></div>
+        <nav class="studio-pages">${pages.map(name => `<a class="studio-page-tab" href="#a"><span class="studio-page-name">${name}</span></a>`).join('')}</nav></div>
       <button class="studio-search-bar"><svg width="16" height="16"></svg><span>Start typing…</span></button>
       <nav class="studio-top-actions"><div class="studio-account-menu"><button class="studio-icon-button studio-account-button"><svg width="17" height="17"></svg></button></div></nav></header></main>`);
+    const tabs = await page.evaluate(shown => {
+      const edge = selector => document.querySelector(selector).getBoundingClientRect().left, all = [...document.querySelectorAll('.studio-page-tab')];
+      const total = tabs => tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width + 4, 0), needed = total(all.slice(0, shown)) + (shown < all.length ? 88 : 0);
+      document.querySelector('.studio-topbar').style.setProperty('--studio-start-need', `${Math.ceil(edge('.studio-pages') - edge('.studio-top-start') + total(all))}px`);
+      all.slice(shown).forEach(tab => tab.remove());
+      return needed;
+    }, shown);
     let before = null;
     for (const width of [681, 700, 768, 820, 860, 900, 901, 940, 980, 1010, 1022, 1023, 1024, 1025]) {
       await page.setViewportSize({ width, height: 800 });
@@ -1888,9 +1896,11 @@ for (const [kind, name, page1, more, need] of [['short', 'Home', 'Home', 2, 288]
         const range = document.createRange();
         range.selectNodeContents(document.querySelector('.studio-page-name'));
         const search = document.querySelector('.studio-search-bar').getBoundingClientRect();
-        return { pageLines: range.getClientRects().length, left: search.left, middle: (search.left + search.right) / 2 };
+        return { pageLines: range.getClientRects().length, tabs: document.querySelector('.studio-pages').getBoundingClientRect().width, left: search.left, middle: (search.left + search.right) / 2 };
       });
-      expect(bar.pageLines, `${width} px: ${page1} on one line`).toBe(1);
+      expect(bar.pageLines, `${width} px: ${pages[0]} on one line`).toBe(1);
+      expect(bar.tabs, `${width} px: room for the page tabs`).toBeGreaterThanOrEqual(tabs);
+      if (kind === 'short') expect(bar.tabs, `${width} px: no wider than the page tabs`).toBeLessThan(tabs + 1);
       if (kind === 'short' && width >= 900) expect(Math.abs(bar.middle - width / 2), `${width} px: in the middle`).toBeLessThanOrEqual(1);
       if (before) expect(Math.abs(bar.left - before.left), `${before.width} to ${width} px`).toBeLessThanOrEqual(width - before.width);
       before = { width, left: bar.left };

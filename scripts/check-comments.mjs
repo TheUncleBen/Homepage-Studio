@@ -134,10 +134,23 @@ function jsonRanges(text) {
 
 const blank = text => text.replace(/[^\n]/g, ' ');
 
+function htmlMarks(code, file) {
+  const ts = typescript();
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
+  const marks = [];
+  const visit = node => {
+    const start = node.getStart(source);
+    if (node.kind === ts.SyntaxKind.LessThanToken && code.startsWith('<!--', start)) marks.push([start, code.indexOf('\n', start) < 0 ? code.length : code.indexOf('\n', start)]);
+    for (const child of node.getChildren(source)) visit(child);
+  };
+  visit(source);
+  return marks;
+}
+
 function htmlScriptRanges(code, type, marked, file) {
   if (/json|^(?:importmap|speculationrules)$/i.test(type)) return jsonRanges(code);
   if (type && !/^(?:module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i.test(type)) return marked;
-  try { return scriptRanges(code, file); }
+  try { return [...scriptRanges(code, file), ...htmlMarks(code, file)]; }
   catch (error) {
     if (error instanceof ParserUnavailableError || !marked.length) throw error;
     const rest = marked.reduce((left, [start, end]) => left.slice(0, start) + blank(left.slice(start, end)) + left.slice(end), code);
@@ -151,7 +164,7 @@ function markupRanges(text, file) {
   const ranges = [];
   if (/\.html$/i.test(file)) {
     const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
-    for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>/gi)) {
+    for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>|<(?!(?:script|style)[\s\/>])[a-z](?:=\s*(?:"[^"]*"|'[^']*')|[^=>]|=(?!\s*["']))*>/gi)) {
       if (isComment(value)) ranges.push([index, index + value.length]);
       if (!open) continue;
       const code = blank(text.slice(0, index + open.length)) + content;

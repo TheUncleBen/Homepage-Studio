@@ -30,9 +30,8 @@ describe("page tabs while viewing", () => {
   it("tell the top bar the width every tab needs, which the centred search bar gives way to", () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box() {
       if (this.closest(".studio-pages-measure")) return { width: 100, left: 0 };
-      return { width: 0, left: this.matches(".studio-pages") ? 150 : 10 };
+      return this.matches(".studio-pages") ? { width: 200, left: 150 } : { width: 0, left: 10 };
     });
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
     const { container } = render(live());
     expect(screen.getByRole("button", { name: "2 more" })).toBeInTheDocument();
     expect(container.querySelector(".studio-topbar").style.getPropertyValue("--studio-start-need")).toBe(
@@ -41,6 +40,26 @@ describe("page tabs while viewing", () => {
     const css = readFileSync("src/styles/studio.css", "utf8");
     const bar = css.slice(css.indexOf("\n.studio-search-bar {")).split("}")[0];
     expect(bar).toMatch(/flex: 0 1 clamp\(240px, calc\(100% - 2 \* var\(--studio-start-need, 0px\) - 24px\)/);
+  });
+
+  it("all show when they fit by less than a pixel, and fold into more when they don't", () => {
+    const widths = [60.53, 40.59, 45.05];
+    let room = 158.375;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box() {
+      if (this.parentElement?.matches(".studio-pages-measure"))
+        return { width: widths[[...this.parentElement.children].indexOf(this)], left: 0 };
+      return { width: this.matches(".studio-pages") ? room : 0, left: 0 };
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => Math.round(room));
+    const names = () => screen.getAllByRole("link").map((tab) => tab.textContent);
+    const { unmount } = render(live());
+    expect(names()).toEqual(["One", "Two", "Three"]);
+    expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
+    unmount();
+    room = 158;
+    render(live());
+    expect(names()).toEqual(["One"]);
+    expect(screen.getByRole("button", { name: "2 more" })).toBeInTheDocument();
   });
 
   it("leave a click for a new tab or window to the browser", () => {

@@ -1430,7 +1430,7 @@
         if (!live) wentDown = true;
         const fresh = live && (staged.start ? live.start !== staged.start : (wentDown || Date.now() - started > 20000));
         if (fresh && !signIn) { status.textContent = 'Restored.'; return setTimeout(() => location.reload(), 800); }
-        if (fresh) { status.textContent = 'Restored. Sign in again.'; return setTimeout(() => go('/studio/auth/sign-in?next=%2Fstudio%2Fadmin%23backups'), 800); }
+        if (fresh) { status.textContent = 'Restored. Sign in again.'; return setTimeout(() => { signedOut = true; go('/studio/auth/sign-in?next=%2Fstudio%2Fadmin%23backups'); }, 800); }
         if (!late && Date.now() - started > 180000) { late = true; status.textContent = 'Studio is taking longer than usual to come back. Check that its container restarted; this page keeps waiting.'; }
         setTimeout(poll, late ? 5000 : 1500);
       };

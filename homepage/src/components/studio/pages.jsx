@@ -34,7 +34,9 @@ function LiveTabs({ board, pages, currentId, onSelect, dropTarget }) {
       if (!holder.current || !measure.current) return;
       const style = getComputedStyle(holder.current);
       const available =
-        holder.current.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+        holder.current.getBoundingClientRect().width -
+        (parseFloat(style.paddingLeft) || 0) -
+        (parseFloat(style.paddingRight) || 0);
       const widths = [...measure.current.children].map((child) => child.getBoundingClientRect().width + 4);
       const total = widths.reduce((sum, value) => sum + value, 0);
       const bar = holder.current.closest(".studio-topbar");
