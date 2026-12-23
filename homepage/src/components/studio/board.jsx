@@ -1132,6 +1132,7 @@ export default function StudioBoard({
         revision: envelope?.revision,
         configurationRevision: envelope?.configurationRevision,
         data: renderedNativeData,
+        board: envelope?.board,
       },
     });
     setEditorData(null);
@@ -1147,6 +1148,7 @@ export default function StudioBoard({
           revision: envelope?.revision,
           configurationRevision: envelope?.configurationRevision,
           data: renderedNativeData,
+          board: envelope?.board,
         },
         unit: { ...unit, minimum: unitMinimum(board, id) },
       });
@@ -1168,6 +1170,7 @@ export default function StudioBoard({
             revision: envelope?.revision,
             configurationRevision: envelope?.configurationRevision,
             data: renderedNativeData,
+            board: envelope?.board,
           },
         });
         return;
@@ -2925,6 +2928,7 @@ export default function StudioBoard({
               ) : modal.type === "bulkSize" ? (
                 <BulkSizeEditor
                   units={unitsForBoard(board).filter((unit) => selection.includes(unit.id))}
+                  columns={gridColumns(board)}
                   onApply={bulkSize}
                   onCancel={closeModal}
                 />
@@ -2969,6 +2973,7 @@ export default function StudioBoard({
               ) : modal.type === "position" ? (
                 <PositionEditor
                   unit={modal.unit}
+                  columns={gridColumns(modal.board)}
                   blocked={nativeContentStale}
                   onApply={(rect) => {
                     if (changeBoard(moveUnit(modal.board, modal.unit.id, rect), modal.source)) dismissEditor();

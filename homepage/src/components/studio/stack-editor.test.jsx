@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { BulkSizeEditor } from "./bulk-bar";
 import StackEditor, { PositionEditor } from "./stack-editor";
 
 describe("Stack playback editor", () => {
@@ -152,6 +153,27 @@ describe("Stack playback editor", () => {
     fireEvent.change(width, { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
     expect(onApply).toHaveBeenCalledWith(rect);
+  });
+
+  it("sizes a widget on the grid it is on, not always 24 columns", () => {
+    const onApply = vi.fn();
+    const rect = { x: 0, y: 0, w: 25, h: 3 };
+    const { unmount } = render(
+      <PositionEditor unit={{ id: "clock", rect }} columns={25} onApply={onApply} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
+    expect(onApply).toHaveBeenCalledWith(rect);
+    unmount();
+
+    const units = ["a", "b"].map((id) => ({ id, rect: { x: 0, y: 0, w: 4, h: 3 } }));
+    const bulk = render(<BulkSizeEditor units={units} columns={25} onApply={onApply} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Width"), { target: { value: "25" } });
+    expect(screen.getByRole("button", { name: "Apply to 2 widgets" })).toBeEnabled();
+    bulk.unmount();
+    render(<BulkSizeEditor units={units} columns={8} onApply={onApply} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Width"), { target: { value: "9" } });
+    expect(screen.getByRole("button", { name: "Apply to 2 widgets" })).toBeDisabled();
   });
 
   it("keeps raw slideshow timing text while typing and validates on blur and apply without rewriting other fields", () => {

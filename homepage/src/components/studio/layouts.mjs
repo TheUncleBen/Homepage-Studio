@@ -9,6 +9,7 @@ import {
   intersects,
   isSmallOnPhone,
   mergePage,
+  moveUnit,
   pageBoard,
   pageOf,
   PHONE_COLUMNS,
@@ -201,7 +202,16 @@ export function mergeSizeView(whole, view) {
   if (!view.layoutSize || view.layoutSize === "desktop") return mergePage(whole, view);
   const desktop = new Map([...whole.panels, ...whole.stacks].map((unit) => [unit.id, unit.rect]));
   const restore = (unit) => (desktop.has(unit.id) ? { ...unit, rect: desktop.get(unit.id) } : unit);
-  const content = mergePage(whole, { ...view, panels: view.panels.map(restore), stacks: view.stacks.map(restore) });
+  let content = mergePage(whole, { ...view, panels: view.panels.map(restore), stacks: view.stacks.map(restore) });
+  // A widget that left its stack returns to its own desktop place, which
+  // another widget may have taken meanwhile.
+  const stacked = new Set(whole.stacks.flatMap((stack) => stack.panelIds));
+  let page = pageBoard(content, view.pageId);
+  for (const id of stacked) {
+    const released = unitsForBoard(page).find((unit) => unit.id === id);
+    if (released) page = moveUnit(page, id, released.rect);
+  }
+  content = mergePage(content, page);
   const before = new Map(
     sizeUnits(pageBoard(content, view.pageId), view.layoutSize).map((unit) => [unit.id, unit.rect]),
   );

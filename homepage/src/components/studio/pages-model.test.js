@@ -56,6 +56,28 @@ describe("pages", () => {
     expect(pageFromHash(renamed, "#nope")).toBeNull();
   });
 
+  it("gives every page its own address when names shorten to the same one", () => {
+    const named = {
+      ...board(),
+      pages: [
+        { id: "new-page", name: "日本語" },
+        { id: "new-page-2", name: "Русский" },
+        { id: "p3", name: "New page 2" },
+        { id: "p4", name: "R&D" },
+        { id: "p5", name: "R/D" },
+      ],
+    };
+    for (const { id } of named.pages) expect(pageFromHash(named, pageHash(named, id))).toBe(id);
+    // The first page with an address, and a page alone on one, keep it.
+    expect(pageHash(named, "new-page")).toBe("#page");
+    expect(pageHash(named, "p3")).toBe("#new-page-2");
+    expect(pageHash(named, "p4")).toBe("#r-d");
+  });
+
+  it("treats an address that can't be decoded as no page", () => {
+    expect(pageFromHash(board(), "#100%")).toBeNull();
+  });
+
   it("keeps first-page widgets in place when pages are reordered", () => {
     const next = movePage(board(), "media", 0);
     expect(next.pages[0].id).toBe("media");

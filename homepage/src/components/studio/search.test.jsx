@@ -178,6 +178,31 @@ describe("search dialog", () => {
     assign.mockRestore();
   });
 
+  it("shows the page of an item whose address is a script instead of running it, and opens other addresses", () => {
+    const assign = vi.spyOn(navigation, "assign").mockImplementation(() => {});
+    const docs = data.bookmarks[0].bookmarks[0];
+    const { href } = docs;
+    for (const script of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)"])
+      for (const searchOpens of ["same", "new"]) {
+        docs.href = script;
+        const { onShowPanel, open } = mount("docs", { searchOpens });
+        fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+        expect(assign).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+        expect(onShowPanel).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
+        cleanup();
+      }
+    for (const address of ["mailto:user@example.com", "/media/"]) {
+      docs.href = address;
+      mount("docs");
+      fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+      expect(assign).toHaveBeenLastCalledWith(address);
+      cleanup();
+    }
+    docs.href = href;
+    assign.mockRestore();
+  });
+
   it("takes you to a widget's page when it has no link", () => {
     const { onShowPanel } = mount("clock");
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });

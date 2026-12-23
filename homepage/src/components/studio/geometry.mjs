@@ -554,17 +554,28 @@ export const pageSlug = (name) =>
     .slice(0, 64) || "page";
 
 // The address of a page follows its name (#media), so a renamed page gets a
-// readable link. An id is accepted too, for links made before a rename.
+// readable link. An id is accepted too, for links made before a rename. When
+// an earlier page already has that address, the page is linked as #~id, which
+// no name can produce.
 export function pageFromHash(board, hash) {
-  const key = decodeURIComponent(String(hash || "").replace(/^#/, "")).toLocaleLowerCase();
+  let key;
+  try {
+    key = decodeURIComponent(String(hash || "").replace(/^#/, "")).toLocaleLowerCase();
+  } catch {
+    return null;
+  }
   if (!key) return null;
   const pages = board?.pages || [];
-  return (pages.find((page) => pageSlug(page.name) === key) || pages.find((page) => page.id === key))?.id ?? null;
+  const match =
+    pages.find((page) => pageSlug(page.name) === key) || pages.find((page) => page.id === key || `~${page.id}` === key);
+  return match?.id ?? null;
 }
 
 export const pageHash = (board, pageId) => {
   const page = board?.pages?.find((item) => item.id === pageId);
-  return page ? `#${pageSlug(page.name)}` : "";
+  if (!page) return "";
+  const hash = `#${pageSlug(page.name)}`;
+  return pageFromHash(board, hash) === pageId ? hash : `#~${pageId}`;
 };
 
 // Checks a proposed page name the way the controller does. Returns a message

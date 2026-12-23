@@ -18,6 +18,10 @@ const LIMIT = 8;
 // Leaving the dashboard in this tab, kept apart so tests can watch it.
 export const navigation = { assign: (href) => window.location.assign(href) };
 
+// A card's link never runs a javascript: address (React refuses it), so
+// search doesn't either. Read as the card's own link would be.
+const runsScript = (href) => Object.assign(document.createElement("a"), { href }).protocol === "javascript:";
+
 // Everything on the dashboard that can be found: every widget, service and
 // bookmark on every page, with its page.
 export function searchableItems(board, data) {
@@ -154,7 +158,7 @@ export default function StudioSearch({ board, data, query, onQuery, onClose, onS
     onClose();
     if (result.type !== "item") return open(result.href);
     // A link opens; anything else takes you to its page.
-    if (result.item.href) return open(result.item.href);
+    if (result.item.href && !runsScript(result.item.href)) return open(result.item.href);
     return onShowPanel(result.item);
   };
   const optionId = (index) => `${listId}-${index}`;

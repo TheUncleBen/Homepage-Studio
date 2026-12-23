@@ -1,25 +1,25 @@
 import { useEffect, useId, useState } from "react";
 
 import { useEditorDraft } from "./draft-guard";
-import { COLUMNS, moveUnit, unitMinimum, unstackBoard } from "./geometry.mjs";
+import { COLUMNS, gridColumns, moveUnit, unitMinimum, unstackBoard } from "./geometry.mjs";
 import StudioIcon from "./icons";
 import { ActionRow, Group, Row, Segmented, Switch } from "./ui";
 
-const POSITION_FIELDS = [
-  ["x", "Column", 0, COLUMNS - 1],
+const positionFields = (columns) => [
+  ["x", "Column", 0, columns - 1],
   ["y", "Row", 0, 200000],
-  ["w", "Width", 1, COLUMNS],
+  ["w", "Width", 1, columns],
   ["h", "Height", 1, 2000],
 ];
 
-const positionText = (rect) => Object.fromEntries(POSITION_FIELDS.map(([key]) => [key, String(rect[key])]));
+const positionText = (rect) => Object.fromEntries(["x", "y", "w", "h"].map((key) => [key, String(rect[key])]));
 
 // Validate the raw text of every field without rewriting any of them. Content
 // minimums are not errors here: blur raises a field to its minimum and the
 // shared geometry enforces it on Apply, so older saved sizes still apply.
-export function validatePosition(text) {
+export function validatePosition(text, columns = COLUMNS) {
   const rect = {};
-  for (const [key, label, min, max] of POSITION_FIELDS) {
+  for (const [key, label, min, max] of positionFields(columns)) {
     const raw = String(text[key] ?? "").trim();
     if (!raw) return { field: key, error: `Enter a ${label.toLowerCase()}.` };
     if (!/^\d+$/.test(raw)) return { field: key, error: `${label} must be a whole number.` };
@@ -31,10 +31,10 @@ export function validatePosition(text) {
       };
     rect[key] = value;
   }
-  if (rect.x + rect.w > COLUMNS)
+  if (rect.x + rect.w > columns)
     return {
       field: "x",
-      error: `Column plus width cannot exceed ${COLUMNS}. Lower the column or the width.`,
+      error: `Column plus width cannot exceed ${columns}. Lower the column or the width.`,
     };
   return { rect, field: null, error: null };
 }
@@ -111,18 +111,19 @@ export function PositionFields({
   onChange,
   onValidityChange,
   minimum = { w: 1, h: 1 },
+  columns = COLUMNS,
   title = "Size and position",
 }) {
   const [text, setText] = useState(() => positionText(rect));
   const errorId = useId();
   const idBase = useId();
-  const { error, field } = validatePosition(text);
+  const { error, field } = validatePosition(text, columns);
   useEffect(() => {
     onValidityChange?.(error);
   }, [error, onValidityChange]);
   const update = (next) => {
     setText(next);
-    const result = validatePosition(next);
+    const result = validatePosition(next, columns);
     if (!result.error) onChange({ ...rect, ...result.rect });
   };
   const needs =
@@ -131,9 +132,9 @@ export function PositionFields({
     <Group
       title={title}
       className="studio-position-fields"
-      info={`Positions on the ${COLUMNS}-column layout; columns and rows start at 0. Nearby widgets move down when needed.${needs}`}
+      info={`Positions on the ${columns}-column layout; columns and rows start at 0. Nearby widgets move down when needed.${needs}`}
     >
-      {POSITION_FIELDS.map(([key, label, absoluteMin, max]) => {
+      {positionFields(columns).map(([key, label, absoluteMin, max]) => {
         const min = Math.max(absoluteMin, minimum[key] ?? absoluteMin);
         const id = `${idBase}-${key}`;
         return (
@@ -177,7 +178,7 @@ function BlockedNote() {
   );
 }
 
-export function PositionEditor({ unit, onApply, onClose, blocked = false }) {
+export function PositionEditor({ unit, columns, onApply, onClose, blocked = false }) {
   const [rect, setRect] = useState(unit.rect);
   const [invalid, setInvalid] = useState(null);
   useEditorDraft(Boolean(invalid) || JSON.stringify(rect) !== JSON.stringify(unit.rect));
@@ -185,7 +186,13 @@ export function PositionEditor({ unit, onApply, onClose, blocked = false }) {
     <>
       <div className="studio-dialog-body">
         {blocked && <BlockedNote />}
-        <PositionFields rect={rect} onChange={setRect} onValidityChange={setInvalid} minimum={unit.minimum} />
+        <PositionFields
+          rect={rect}
+          onChange={setRect}
+          onValidityChange={setInvalid}
+          minimum={unit.minimum}
+          columns={columns}
+        />
       </div>
       <footer className="studio-dialog-footer">
         <span className="studio-footer-spacer" />
@@ -399,6 +406,7 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
         </Group>
         <PositionFields
           rect={draft.rect}
+          columns={gridColumns(board)}
           minimum={unitMinimum(
             {
               ...board,

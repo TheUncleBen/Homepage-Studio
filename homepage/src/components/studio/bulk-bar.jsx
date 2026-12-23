@@ -114,14 +114,14 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
 
 // One width and height for several widgets, in grid columns and rows. A
 // size they don't share starts empty ("Mixed") and is left alone.
-export function BulkSizeEditor({ units, onApply, onCancel }) {
+export function BulkSizeEditor({ units, columns = COLUMNS, onApply, onCancel }) {
   const common = commonValues(units.map((unit) => ({ w: unit.rect.w, h: unit.rect.h })));
   const [w, setW] = useState(common.w === MIXED ? "" : String(common.w));
   const [h, setH] = useState(common.h === MIXED ? "" : String(common.h));
   const width = w === "" ? null : Number(w);
   const height = h === "" ? null : Number(h);
   const valid =
-    (width === null || (Number.isInteger(width) && width >= 1 && width <= COLUMNS)) &&
+    (width === null || (Number.isInteger(width) && width >= 1 && width <= columns)) &&
     (height === null || (Number.isInteger(height) && height >= 1 && height <= 40));
   const changed = (width !== null && width !== common.w) || (height !== null && height !== common.h);
   return (
@@ -131,14 +131,14 @@ export function BulkSizeEditor({ units, onApply, onCancel }) {
           <Row
             label="Width"
             htmlFor="studio-bulk-width"
-            info={`In grid columns, 1 to ${COLUMNS}. The page is ${COLUMNS} columns wide.`}
+            info={`In grid columns, 1 to ${columns}. The page is ${columns} columns wide.`}
           >
             <input
               id="studio-bulk-width"
               type="number"
               inputMode="numeric"
               min={1}
-              max={COLUMNS}
+              max={columns}
               placeholder={common.w === MIXED ? "Mixed" : undefined}
               value={w}
               onChange={(event) => setW(event.target.value)}

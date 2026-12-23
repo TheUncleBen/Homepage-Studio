@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FILES } from "./api.mjs";
 import StudioBoard from "./board";
-import { rowStep } from "./geometry.mjs";
+import { rowStep, stackBoard } from "./geometry.mjs";
 
 vi.mock("./native-panel", async () => {
   const { resolveNativePanel } = await import("./native-adapter.mjs");
@@ -907,6 +907,41 @@ describe("Native board save and draft safety", () => {
     expect(native.closest("section").style.cssText).toBe(position);
     await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
   });
+
+  it.each(["Size", "Edit stack", "Create stack"])(
+    "keeps a change applied from %s when another tab saved first",
+    async (dialog) => {
+      const conflict = Object.assign(new Error("Fixture layout changed"), {
+        status: 409,
+        details: { code: "REVISION_CONFLICT" },
+      });
+      const write = vi
+        .fn()
+        .mockRejectedValueOnce(conflict)
+        .mockImplementation(async (_, body) => ({ ...initialState, board: body.board, revision: "merged" }));
+      const initial = structuredClone(initialState);
+      const { panels } = initial.board;
+      panels.push({ ...structuredClone(panels[0]), id: "weather", title: "Weather", rect: { x: 0, y: 6, w: 6, h: 6 } });
+      if (dialog === "Edit stack") initial.board = stackBoard(initial.board, ["clock", "weather"], "stack-1");
+      const { setBackend } = await mountBoard({ write, initial });
+      if (dialog === "Edit stack") fireEvent.click(screen.getByRole("button", { name: "Edit stack" }));
+      else fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+      if (dialog === "Create stack") fireEvent.click(screen.getByRole("checkbox", { name: "Select Weather" }));
+      if (dialog === "Size") fireEvent.click(screen.getByRole("button", { name: "Size" }));
+      if (dialog === "Create stack") fireEvent.click(screen.getByRole("button", { name: "Stack" }));
+      fireEvent.change(screen.getByRole("spinbutton", { name: "Row" }), { target: { value: "20" } });
+      const theirs = structuredClone(initial);
+      theirs.revision = "external-layout-change";
+      theirs.board.panels[1].rect = { x: 16, y: 0, w: 8, h: 6 };
+      setBackend(theirs);
+      fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+      const sent = write.mock.calls[1][1].board;
+      expect(sent.panels.find((panel) => panel.id === "search").rect.x).toBe(16);
+      const changed = dialog === "Size" ? sent.panels.find((panel) => panel.id === "clock") : sent.stacks[0];
+      expect(changed.rect.y).toBe(20);
+    },
+  );
 
   it.each([null, undefined])(
     "treats missing native fingerprints (%s) as unpaired instead of matching absent values",
