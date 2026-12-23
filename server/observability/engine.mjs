@@ -62,7 +62,7 @@ const queries = storage ? createQueryRunner({ dir }) : null;
 
 // ---- Monitoring ----
 const metrics = createMetrics({ db, onEvent: log });
-const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log });
+const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
 
 const effective = monitor => {
   const override = defs.overrides?.[monitor.id];
@@ -109,8 +109,8 @@ const monitoring = createMonitoring({
   },
   onEvent: log,
   onTransition: change => {
-    const { monitor, state, previous, result } = change;
-    notifyTransition(effective(monitor), previous, state, result);
+    const { monitor, state, previous, result, keep } = change;
+    notifyTransition(effective(monitor), previous, state, result, keep);
   },
   // Every check: response time series for charts, Docker details, certificate warnings.
   onResult: (monitor, result) => {
@@ -133,7 +133,7 @@ function message(monitor, kind, result) {
   return { title: titles[kind], text: lines.join('\n'), urgent: kind === 'down' || kind === 'reminder', scope: monitor.scope, topic: kind === 'certificate' ? null : monitor.id, path: `/studio/operations#monitor/${encodeURIComponent(monitor.id)}`, data: { monitor: monitor.name, state: kind === 'certificate' ? 'warning' : kind === 'up' ? 'up' : 'down', dashboard: dashboardName(monitor.scope), at: new Date().toISOString() } };
 }
 function channelsFor(monitor) { return (monitor.notify?.channels ?? []).map(id => defs.channels.find(channel => channel.id === id)).filter(Boolean); }
-function notifyTransition(monitor, previous, state, result) {
+function notifyTransition(monitor, previous, state, result, keep) {
   const channels = channelsFor(monitor);
   if (!channels.length) return;
   let kind = null;
@@ -144,8 +144,11 @@ function notifyTransition(monitor, previous, state, result) {
   for (const channel of channels) notifier.deliver(channel, body);
   const incident = monitoring.state(monitor.id)?.incident_id ?? db.get('SELECT id FROM incident WHERE monitor_id = ? ORDER BY opened DESC LIMIT 1', monitor.id)?.id;
   if (incident) {
-    db.run('UPDATE incident SET notified = ? WHERE id = ?', Date.now(), incident);
-    monitoring.incidentEvent(incident, 'notified', `${kind === 'down' ? 'Down' : 'Recovery'} notice sent to ${channels.map(channel => channel.name).join(', ')}`);
+    const ts = Date.now();
+    keep(() => {
+      db.run('UPDATE incident SET notified = ? WHERE id = ?', ts, incident);
+      monitoring.incidentEvent(incident, 'notified', `${kind === 'down' ? 'Down' : 'Recovery'} notice sent to ${channels.map(channel => channel.name).join(', ')}`, null, ts);
+    });
   }
 }
 const certNotified = new Map();
@@ -158,19 +161,22 @@ function certificateWarning(monitor, result) {
   log({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, category: 'monitoring', severity: 4, event_type: 'monitor.certificate', error_class: 'tls-expired', message: `${monitor.name}: ${result.warning.message}` });
   for (const channel of channelsFor(monitor)) notifier.deliver(channel, message(monitor, 'certificate', result));
 }
-// Reminders while down and not acknowledged (plan 5.10).
+// Reminders while down and not acknowledged (plan 5.10). The time is also kept
+// here, so a full disk doesn't repeat them every minute.
+const reminded = new Map();
 function reminders() {
   for (const incident of db.all('SELECT * FROM incident WHERE closed IS NULL AND ack_at IS NULL')) {
     const monitor = monitoring.byId(incident.monitor_id);
     if (!monitor) continue;
     const m = effective(monitor);
     const every = m.notify?.resendMinutes ?? 0;
-    if (!every || Date.now() - (incident.notified ?? incident.opened) < every * 60e3) continue;
+    if (!every || Date.now() - Math.max(incident.notified ?? incident.opened, reminded.get(incident.id) ?? 0) < every * 60e3) continue;
     const state = monitoring.state(m.id);
     if (state?.state !== 'down') continue;
-    const body = message(m, 'reminder', { message: state.last_message });
+    const body = message(m, 'reminder', { message: clean(state.last_message) });
+    reminded.set(incident.id, Date.now());
     for (const channel of channelsFor(m)) notifier.deliver(channel, body);
-    db.run('UPDATE incident SET notified = ? WHERE id = ?', Date.now(), incident.id);
+    try { db.run('UPDATE incident SET notified = ? WHERE id = ?', Date.now(), incident.id); } catch {}
   }
 }
 
@@ -366,7 +372,7 @@ function targetText(monitor) {
     case 'tls': return `${monitor.tls.host}:${monitor.tls.port}`;
     case 'push': return 'Push URL';
     case 'docker': return `${monitor.docker.container} on ${monitor.docker.server}`;
-    case 'group': return `${monitor.group.members.length} monitors`;
+    case 'group': return plural(monitor.group.members.length, 'monitor');
     default: return '';
   }
 }

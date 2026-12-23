@@ -3,7 +3,7 @@
 // with the main database; check runners are injected so tests stay offline.
 import { randomUUID } from 'node:crypto';
 import { localDay } from './storage.mjs';
-import { plural } from './model.mjs';
+import { plural, serverTimeZone } from './model.mjs';
 
 export const STATES = ['up', 'pending', 'down', 'maintenance', 'paused', 'unreachable', 'unknown'];
 const HOUR = 3600e3;
@@ -123,7 +123,8 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     record.since = ts;
     const severity = next === 'down' ? 3 : next === 'up' && previous === 'down' ? 5 : 6;
     onEvent({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, panel: monitor.panel ?? null, category: 'monitoring', severity, event_type: `monitor.${next}`, error_class: next === 'down' ? result?.cls ?? null : null, message: `${monitor.name}: ${words[next]}${next === 'down' && result?.message ? ` · ${result.message}` : ''}`, fields: { monitor: monitor.id, previous, ...(Number.isFinite(result?.ms) ? { ms: result.ms } : {}), ...(result?.code ? { code: result.code } : {}) }, correlation: record.incident_id ?? incident?.id ?? null });
-    onTransition({ monitor, previous, state: next, result, incident });
+    // What the notice writes is kept and written again in the same way.
+    onTransition({ monitor, previous, state: next, result, incident, keep: fn => { writes.push(fn); fn(); } });
   }
 
   // Applies one check result to a monitor (plan 5.3).
@@ -344,7 +345,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       const hourFirst = db.get('SELECT MIN(start) AS t FROM check_hour WHERE monitor_id = ?', id)?.t ?? null;
       const resultFirst = db.get('SELECT MIN(ts) AS t FROM check_result WHERE monitor_id = ?', id)?.t ?? null;
       const first = hourFirst !== null && resultFirst !== null && resultFirst - hourFirst < HOUR ? resultFirst : hourFirst ?? db.get('SELECT MIN(start) AS t FROM check_day WHERE monitor_id = ?', id)?.t ?? null;
-      return { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, daily, hourly, recent, first, availability: { day: availability(hourly.filter(row => row.start >= t - 24 * HOUR)), week: availability(daily.filter(row => row.start >= dayStart(t) - 6 * 86400e3)), month: availability(daily.filter(row => row.start >= dayStart(t) - 29 * 86400e3)), quarter: availability(daily) } };
+      return { timeZone: serverTimeZone(), daily, hourly, recent, first, availability: { day: availability(hourly.filter(row => row.start >= t - 24 * HOUR)), week: availability(daily.filter(row => row.start >= dayStart(t) - 6 * 86400e3)), month: availability(daily.filter(row => row.start >= dayStart(t) - 29 * 86400e3)), quarter: availability(daily) } };
     },
     incidentEvent,
     localDay,

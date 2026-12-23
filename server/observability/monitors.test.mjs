@@ -170,6 +170,9 @@ test('history names the time zone its days start in', async t => {
     assert.equal(timeZone, zone);
     assert.equal(new Date(daily[0].start).toLocaleTimeString('en-GB', { timeZone }), '00:00:00');
   }
+  // An empty TZ runs on UTC, which the runtime calls "Etc/Unknown".
+  process.env.TZ = '';
+  assert.equal((await setup(t, {})).engine.history('m1').timeZone, 'UTC');
 });
 
 test('a card monitor checks the certificate unless its service opts out (owner decision D1)', async t => {
@@ -362,7 +365,7 @@ test('an outage that began and ended on a full disk is recorded with its own tim
   const env = await setup(t, { monitors: [m] });
   let full = false;
   const db = { ...env.db, transaction: fn => env.db.transaction(() => { const result = fn(); if (full) throw new Error('database or disk is full'); return result; }) };
-  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => ({ ok: true }), onEvent: () => {}, now: () => env.now });
+  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => ({ ok: true }), onEvent: () => {}, onTransition: ({ state, keep }) => { const ts = env.now; keep?.(() => env.db.run('INSERT INTO alert_state (rule_id, last_fired) VALUES (?, ?)', `${state} ${ts}`, ts)); }, now: () => env.now });
   engine.apply(m, { ok: true });
   full = true;
   env.tick(60e3);
@@ -376,6 +379,8 @@ test('an outage that began and ended on a full disk is recorded with its own tim
   engine.apply(m, { ok: true });
   assert.deepEqual(env.db.all('SELECT opened, closed, cause FROM incident').map(row => ({ ...row })), [{ opened, closed, cause: 'Connection refused' }]);
   assert.deepEqual(env.db.all('SELECT ts, kind FROM incident_event ORDER BY ts').map(row => [row.ts, row.kind]), [[opened, 'down'], [closed, 'up']]);
+  // What the notices wrote is recorded too, once.
+  assert.deepEqual(env.db.all('SELECT rule_id FROM alert_state WHERE last_fired >= ? ORDER BY last_fired', opened).map(row => row.rule_id), [`down ${opened}`, `up ${closed}`]);
 });
 
 test('one minute without a ping and one late check are worded in the singular', async t => {

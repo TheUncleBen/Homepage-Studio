@@ -63,3 +63,16 @@ test('a retry gives way to a newer notice about the same monitor, and only to th
   assert.deepEqual(arrived, ['Router is up again', 'Plex is down', 'Router on another channel', 'Certificate']);
   assert.equal(rows.get('Router is down'), 'failed', 'not left as retrying');
 });
+
+test('a key in a channel\'s error is masked before the reason is cut, stored and returned', async t => {
+  const key = 'channelkey-0123456789';
+  const server = http.createServer((req, res) => { res.writeHead(401); res.end(req.url === '/long' ? `${'x'.repeat(145)} ${key}` : `no application with token ${key}`); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const errors = [];
+  const notifier = createNotifier({ db: { run: (sql, id, channel, ts, subject, status, attempts, error) => errors.push(error) }, mask: text => text.replaceAll(key, '[key]') });
+  const channel = path => ({ id: 'c1', name: 'Hook', type: 'webhook', url: `http://127.0.0.1:${server.address().port}${path}` });
+  assert.equal((await notifier.test(channel('/'))).error, 'HTTP 401 · no application with token [key]');
+  await notifier.test(channel('/long'));
+  assert.deepEqual(errors, ['HTTP 401 · no application with token [key]', `HTTP 401 · ${'x'.repeat(145)} [key]`]);
+});

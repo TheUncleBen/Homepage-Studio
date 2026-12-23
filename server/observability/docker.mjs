@@ -2,6 +2,7 @@
 // through a read-only socket proxy). It only ever sends GET requests.
 import http from 'node:http';
 import https from 'node:https';
+import { plural } from './model.mjs';
 
 // Which socket-proxy section each API path needs, for plain-words errors.
 const SECTIONS = [[/^\/containers\/[^/]+\/logs/, 'CONTAINERS'], [/^\/containers/, 'CONTAINERS'], [/^\/events/, 'EVENTS'], [/^\/services/, 'SERVICES'], [/^\/tasks/, 'TASKS'], [/^\/info/, 'INFO'], [/^\/version/, 'VERSION'], [/^\/_ping/, 'PING']];
@@ -126,7 +127,7 @@ export async function checkContainer(client, { container }) {
           const failed = tasks.filter(task => ['failed', 'rejected'].includes(task.Status?.State) && Date.now() - Date.parse(task.Status?.Timestamp) < 3600e3).length;
           const details = { kind: 'service', running, wanted, recentFailures: failed };
           if (running >= wanted && wanted > 0) return { ok: true, docker: details };
-          return { ok: false, cls: 'unreachable', message: `${running} of ${wanted} tasks running${failed ? ` · ${failed} failed in the last hour` : ''}`, docker: details };
+          return { ok: false, cls: 'unreachable', message: `${running} of ${plural(wanted, 'task')} running${failed ? ` · ${failed} failed in the last hour` : ''}`, docker: details };
         }
       } catch (error) { if (error.code !== 'DOCKER_NOT_FOUND' && error.code !== 'DOCKER_PERMISSION') throw error; }
       return { ok: false, cls: 'not-found', message: `No container or service called ${container}` };

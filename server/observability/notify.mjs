@@ -10,7 +10,7 @@ const TIMEOUT_MS = 10000;
 const RETRIES = [5000, 30000, 120000];
 
 // One JSON or text request; no redirects followed (plan 5.10).
-export function send(url, { method = 'POST', headers = {}, body = '', ca, timeoutMs = TIMEOUT_MS } = {}) {
+export function send(url, { method = 'POST', headers = {}, body = '', ca, timeoutMs = TIMEOUT_MS, mask = text => text } = {}) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const transport = target.protocol === 'https:' ? https : target.protocol === 'http:' ? http : null;
@@ -22,7 +22,8 @@ export function send(url, { method = 'POST', headers = {}, body = '', ca, timeou
       res.on('data', chunk => { if (size < 4096) { chunks.push(chunk); size += chunk.length; } });
       res.on('end', () => {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.statusCode);
-        const reason = Buffer.concat(chunks).toString('utf8').replace(/\s+/g, ' ').slice(0, 160);
+        // Masked before it is cut, so no part of a key is left at the end.
+        const reason = mask(Buffer.concat(chunks).toString('utf8').replace(/\s+/g, ' ')).slice(0, 160);
         reject(Object.assign(new Error(`HTTP ${res.statusCode}${reason ? ` · ${reason}` : ''}`), { code: 'HTTP_' + res.statusCode }));
       });
     });
@@ -61,7 +62,7 @@ export function requestFor(channel, message) {
 }
 
 // Delivery with retries, recorded in the database and the log.
-export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, ca = () => undefined, onEvent = () => {}, now = () => Date.now(), sendRequest = send, mailer: injectedMailer }) {
+export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, ca = () => undefined, onEvent = () => {}, now = () => Date.now(), sendRequest = send, mailer: injectedMailer, mask = text => text }) {
   const mailer = injectedMailer ?? (smtp ? createMailer(smtp, siteName) : null);
   const streaks = new Map();
   const latest = new Map(); // channel and topic → the newest notice's id
@@ -75,7 +76,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
       return;
     }
     const request = requestFor(channel, message);
-    await sendRequest(request.url, { method: request.method ?? 'POST', headers: request.headers, body: request.body, ca: ca() });
+    await sendRequest(request.url, { method: request.method ?? 'POST', headers: request.headers, body: request.body, ca: ca(), mask });
   }
 
   function record(id, channel, message, status, attempts, error) {
@@ -101,7 +102,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
         onEvent({ source_type: 'monitor', source_id: 'notifications', category: 'monitoring', severity: 6, event_type: 'notify.sent', resource: channel.name, scope: message.scope ?? 'studio', message: `Sent “${message.title}” to ${channel.name}`, fields: { channel: channel.id, attempt } });
         return { ok: true };
       } catch (error) {
-        const reason = String(error.message ?? error.code ?? 'failed').slice(0, 300);
+        const reason = mask(String(error.message ?? error.code ?? 'failed')).slice(0, 300);
         const final = !retry || attempt > RETRIES.length;
         record(id, channel, message, final ? 'failed' : 'retrying', attempt, reason);
         onEvent({ source_type: 'monitor', source_id: 'notifications', category: 'monitoring', severity: final ? 3 : 4, event_type: final ? 'notify.failed' : 'notify.retrying', resource: channel.name, scope: 'studio', message: `Couldn't send “${message.title}” to ${channel.name}: ${reason}`, fields: { channel: channel.id, attempt } });

@@ -8,7 +8,7 @@ import { constants, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { createEngineHost, createQueryHost } from './host.mjs';
 import { createDefinitions, cleanMonitor, cleanMaintenance, cleanChannel, cleanView, cleanSource, cleanAlert, cleanSettings, publicChannel, publicMonitor, hashToken, newToken, DefinitionError } from './definitions.mjs';
-import { STUDIO_SCOPE, SCOPE, SECRET_FIELD, severityLabel } from './model.mjs';
+import { STUDIO_SCOPE, SCOPE, SECRET_FIELD, serverTimeZone, severityLabel } from './model.mjs';
 import { createHash } from 'node:crypto';
 import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/error-classes.mjs';
 import { resolveEnvironmentVariables } from '../../homepage/src/utils/config/environment.mjs';
@@ -99,8 +99,9 @@ function secretValues(authConfig) {
   walk(authConfig ?? {}, 'sign-in ');
   for (const [key, value] of Object.entries(process.env)) {
     if (key.startsWith('HOMEPAGE_VAR_') || /^(STUDIO|HOMEPAGE)_.*(SECRET|PASSWORD|TOKEN|KEY)$/.test(key)) add(value, key);
-    // A Docker secret read through HOMEPAGE_FILE_*: its contents.
-    if (key.startsWith('HOMEPAGE_FILE_') && value) { try { add(readEnvironmentFile(value).trim(), key); } catch {} }
+    // A Docker secret read through HOMEPAGE_FILE_*: its contents. Marked
+    // incomplete when one couldn't be read.
+    if (key.startsWith('HOMEPAGE_FILE_') && value) { try { add(readEnvironmentFile(value).trim(), key); } catch { out.incomplete = true; } }
   }
   return out;
 }
@@ -171,7 +172,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     const add = (value, label) => { if (typeof value === 'string' && value.length >= 6) list.set(value, label); };
     const addConnection = connection => { for (const field of ['key', 'password']) add(connection.secrets?.[field], `${connection.name} ${field}`); };
     const dashboards = await dashboardsList();
-    let complete = Boolean(dashboards);
+    let complete = Boolean(dashboards) && !list.incomplete;
     const unread = () => { complete = false; return []; };
     for (const entry of dashboards ?? []) {
       for (const connection of await connectionsOf(entry).catch(unread)) addConnection(connection);
@@ -359,7 +360,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
           sources: defs.sources.map(({ tokenHash, ...source }) => ({ ...source, tokenSet: Boolean(tokenHash) })), alerts: defs.alerts, settings: defs.settings, overrides: defs.overrides,
           storage, dashboards: access.dashboards.map(({ id, name }) => ({ id, name })),
           // Daily and weekly maintenance times are in this zone (the stack's TZ).
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
+          timeZone: serverTimeZone(),
         });
       }
       if (route === 'config' && method === 'POST') {
