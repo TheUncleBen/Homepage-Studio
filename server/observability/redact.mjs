@@ -9,23 +9,47 @@ const NAMES = 'api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|tok
 // counts only when they end a longer name (SECRET_KEY: …).
 const SHORT_NAMES = 'pass|key|sig|signature';
 
+// The same names inside a camelCase one (dbPassword, userToken). Capitals
+// count here, so patterns that use NAME are case-sensitive.
+const CAMEL = '(?:Api|API)Key|(?:[Ss]ecret|[Pp]rivate|[Aa]ccess)Key|Token|Secret|Password|Passwd|Pwd|Pass';
+const anyCase = names => names.replace(/[a-z]/g, c => `[${c}${c.toUpperCase()}]`);
+const NAME = `(?:(?<![A-Za-z0-9])(?:${anyCase(`${NAMES}|${SHORT_NAMES}|authorization|cookie`)})|${CAMEL})`;
+const HEADERS = 'authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|api-key';
+// The rest of a quoted text, up to the quote that opened it with as many
+// backslashes (or the end): a and b are the opening's group numbers.
+const REST = (a, b) => `[\\s\\S]*?(?:(?<!\\\\)\\${a}\\${b}|$)`;
+// curl's -u, -sSu, --user and --proxy-user with name:password.
+const CURL_USER = '((?<=\\s)(?:-[A-Za-z]*[uU][ \\t]+|-[uU]|--(?:proxy-)?user(?:[ \\t]+|=)))';
+const CURL_QUOTED = new RegExp(`${CURL_USER}(\\\\*)(["'])(?:(?!\\3)[^:])*:${REST(2, 3)}`, 'g');
+const CURL_PLAIN = new RegExp(`${CURL_USER}(?!:(?:\\s|$)|\\S*\\[secret: )[^\\s:"']*:[^\\s"']*`, 'g');
+
 const PATTERNS = [
   // PEM private keys.
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[private key]'],
+  // Lists of header values: "set-cookie": ["a=b", "c=d"].
+  [new RegExp(`\\b((?:${HEADERS})(?:\\\\*["'])?\\s*[:=]\\s*\\[\\s*)(\\\\*)(["'])${REST(2, 3)}(?:\\s*,\\s*(\\\\*)(["'])${REST(4, 5)})*`, 'gi'), '$1$2$3[redacted]$2$3'],
+  // Quoted values inside a quoted text: \"password\":\"…\".
+  [new RegExp(`(${NAME}(?:\\\\*["'])?\\s*[:=]\\s*)(\\\\+)(["'])${REST(2, 3)}`, 'g'), '$1$2$3[redacted]$2$3'],
   // Authorization, Cookie and similar header values.
-  [/\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|api-key)(\s*[:=]\s*)("?)[^\r\n"]+/gi, '$1$2$3[redacted]'],
+  [new RegExp(`\\b(${HEADERS})(\\s*[:=](?!\\s*(?:\\[\\s*\\\\*|\\\\+)["'])\\s*)("?)[^\\r\\n"]+`, 'gi'), '$1$2$3[redacted]'],
   // Bearer and Basic tokens anywhere.
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]'],
   // JWT-shaped strings.
   [/\beyJ(?:(?!-eyJ)[A-Za-z0-9_-]){6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g, '[token]'],
-  // URL user info (https://user:pass@host).
-  [/(:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/g, '$1[redacted]@'],
+  // URL user info (https://user:pass@host, redis://:pass@host).
+  [/(:\/\/)(?:[^\s/@:]+(?::[^\s/@]*)?|:[^\s/@]+)@/g, '$1[redacted]@'],
+  // curl -u name:password.
+  [/\bcurl\b(?:\\\n|[^\n])*/g, line => line.replace(CURL_QUOTED, '$1$2$3[redacted]$2$3').replace(CURL_PLAIN, '$1[redacted]')],
+  // "password": 12345678, as a text so that JSON stays JSON.
+  [new RegExp(`((?:(?<![A-Za-z0-9])(?:${anyCase(NAMES)})|${CAMEL})(\\\\*["'])\\s*[:=]\\s*)-?\\d[\\w.+-]*`, 'g'), '$1$2[redacted]$2'],
   // password: '…', DB_PASSWORD="…" and "password": "…", up to the closing
   // quote (or the end, when it is missing).
-  ...['"', "'"].map(q => [new RegExp(`(?<![A-Za-z0-9])((?:${NAMES}|${SHORT_NAMES}|authorization|cookie)["']?\\s*[:=]\\s*${q})[^${q}\\\\]*(?:\\\\[\\s\\S][^${q}\\\\]*)*`, 'gi'), '$1[redacted]']),
+  ...['"', "'"].map(q => [new RegExp(`(${NAME}["']?\\s*[:=]\\s*${q})[^${q}\\\\]*(?:\\\\[\\s\\S][^${q}\\\\]*)*`, 'g'), '$1[redacted]']),
   // key=value and password: value in query strings, forms and logs; not the
   // [secret: …] label an exact match left.
-  [new RegExp(`(?<![A-Za-z0-9])(?!(?<=\\[)secret: )((?:${NAMES})[ \\t]*[:=][ \\t]*|(?:${SHORT_NAMES})=|(?<=[_-])(?:${SHORT_NAMES})[ \\t]*[:=][ \\t]*)(?!\\[secret: )[^&\\s"'<>]+`, 'gi'), '$1[redacted]'],
+  [new RegExp(`(?<![A-Za-z0-9])(?!(?<=\\[)secret: )((?:${NAMES})[ \\t]*[:=][ \\t]*|(?:${SHORT_NAMES})=|(?<=[_-])(?:${SHORT_NAMES})[ \\t]*[:=][ \\t]*)(?!\\[secret: |\\\\+["'])[^&\\s"'<>]+`, 'gi'), '$1[redacted]'],
+  // dbPassword=value and dbPassword: value; not "ExpiredToken: …", an error's name.
+  [new RegExp(`(?<![A-Za-z0-9])([A-Za-z0-9]*(?:${CAMEL})[ \\t]*=[ \\t]*|(?=[a-z])[A-Za-z0-9]*(?:${CAMEL})[ \\t]*:[ \\t]*)(?!\\[secret: |\\\\+["'])[^&\\s"'<>]+`, 'g'), '$1[redacted]'],
 ];
 
 // ANSI colour and cursor codes, then other control characters except tab

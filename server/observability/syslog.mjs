@@ -8,6 +8,15 @@ const MAX_MESSAGE = 8192;
 const MAX_CONNECTIONS = 50;
 const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
 
+// One spelling per address: an IPv6 address can be written in many ways, and
+// an IPv4 sender can arrive as ::ffff:192.0.2.5. A zone (%eth0) stays.
+export function canonicalAddress(value) {
+  const [address, zone] = String(value).split('%');
+  if (!net.isIPv6(address)) return String(value);
+  const plain = new net.SocketAddress({ address, family: 'ipv6' }).address.replace(/^::ffff:(?=\d+\.)/, '');
+  return zone ? `${plain}%${zone}` : plain;
+}
+
 export function parseSyslog(raw, now = Date.now()) {
   const text = String(raw).replace(/\r?\n$/, '').slice(0, MAX_MESSAGE);
   const pri = /^<(\d{1,3})>/.exec(text);
@@ -39,11 +48,10 @@ export function parseSyslog(raw, now = Date.now()) {
 // them, so an unlisted host can't hold the connection slots.
 export function createSyslogServer({ port, udp = true, tcp = true, host = '0.0.0.0', allow = () => true, onRefused = () => {}, onMessage, onError = () => {} }) {
   const sockets = [];
-  const clean = address => String(address).replace(/^::ffff:/, '');
   if (udp) {
     let socket = null;
     const onDatagram = (buffer, info) => {
-      const address = clean(info.address);
+      const address = canonicalAddress(info.address);
       if (!allow(address)) return onRefused(address);
       if (buffer.length <= MAX_MESSAGE * 2) onMessage(parseSyslog(buffer.toString('utf8')), address);
     };
@@ -65,7 +73,7 @@ export function createSyslogServer({ port, udp = true, tcp = true, host = '0.0.0
   if (tcp) {
     const open = new Set();
     const server = net.createServer({ allowHalfOpen: false }, connection => {
-      const address = clean(connection.remoteAddress);
+      const address = canonicalAddress(connection.remoteAddress);
       if (!allow(address)) { onRefused(address); return connection.destroy(); }
       if (open.size >= MAX_CONNECTIONS) return connection.destroy();
       open.add(connection);

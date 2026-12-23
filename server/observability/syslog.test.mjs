@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import net from 'node:net';
+import * as syslog from './syslog.mjs';
 import { createSyslogServer, parseSyslog } from './syslog.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -59,3 +60,7 @@ for (const allowed of [true, false]) {
     }
   });
 }
+
+test('an address has one spelling, however it was typed', () => {
+  for (const [typed, same] of [['2001:DB8:0:0:0:0:0:1', '2001:db8::1'], ['2001:db8::1', '2001:db8::1'], ['::ffff:192.0.2.5', '192.0.2.5'], ['::FFFF:c000:205', '192.0.2.5'], ['192.0.2.5', '192.0.2.5'], ['FE80:0::1%eth0', 'fe80::1%eth0'], ['::1', '::1']]) assert.equal(syslog.canonicalAddress(typed), same);
+});

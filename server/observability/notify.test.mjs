@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
-import { requestFor, send } from './notify.mjs';
+import { createNotifier, requestFor, send } from './notify.mjs';
 
 const message = { title: 'Plex is down', text: 'Connection refused', urgent: true, data: { monitor: 'm1' } };
 
@@ -42,4 +42,24 @@ test('send delivers the body and reports a refusal with its status', async t => 
   await assert.rejects(send(base + '/redirect', { body: 'x' }), /HTTP 302/);
   assert.equal(received.filter(item => item.path === '/ok').length, 1);
   await assert.rejects(send('file:///etc/passwd'), { code: 'BAD_ADDRESS' });
+});
+
+test('a retry gives way to a newer notice about the same monitor, and only to that', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const arrived = [], rows = new Map();
+  let failing = true;
+  const notifier = createNotifier({ db: { run: (sql, id, channel, ts, subject, status) => rows.set(subject, status) }, sendRequest: async (url, { body }) => { if (failing) throw new Error('HTTP 502'); arrived.push(JSON.parse(body).title); } });
+  const channel = { id: 'c1', name: 'Hook', type: 'webhook', url: 'http://hook.example.com/' };
+  const notice = (title, topic, to = channel) => notifier.deliver(to, { title, text: 'x', topic });
+  await notice('Router is down', 'router');
+  await notice('Plex is down', 'plex');
+  await notice('Router on another channel', 'router', { ...channel, id: 'c2' });
+  await notice('Certificate', null);
+  failing = false;
+  await notice('Router is up again', 'router');
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual(arrived, ['Router is up again', 'Plex is down', 'Router on another channel', 'Certificate']);
+  assert.equal(rows.get('Router is down'), 'failed', 'not left as retrying');
 });

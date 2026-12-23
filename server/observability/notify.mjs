@@ -64,6 +64,7 @@ export function requestFor(channel, message) {
 export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, ca = () => undefined, onEvent = () => {}, now = () => Date.now(), sendRequest = send, mailer: injectedMailer }) {
   const mailer = injectedMailer ?? (smtp ? createMailer(smtp, siteName) : null);
   const streaks = new Map();
+  const latest = new Map(); // channel and topic → the newest notice's id
   const link = path => (publicOrigin ? new URL(path, publicOrigin).href : null);
 
   async function deliverOnce(channel, message) {
@@ -82,8 +83,13 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
   }
 
   // Sends now and retries in the background. Resolves after the first try.
+  // A newer notice on the same topic (message.topic) ends the retries of an
+  // older one, so a late "down" does not follow "up again".
   async function deliver(channel, message, { retry = true } = {}) {
     const id = randomUUID();
+    const topic = message.topic ? `${channel.id} ${message.topic}` : null;
+    if (topic) latest.set(topic, id);
+    const done = () => { if (latest.get(topic) === id) latest.delete(topic); };
     let attempt = 0;
     const tryOnce = async () => {
       attempt++;
@@ -91,6 +97,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
         await deliverOnce(channel, message);
         record(id, channel, message, 'sent', attempt);
         streaks.set(channel.id, 0);
+        done();
         onEvent({ source_type: 'monitor', source_id: 'notifications', category: 'monitoring', severity: 6, event_type: 'notify.sent', resource: channel.name, scope: message.scope ?? 'studio', message: `Sent “${message.title}” to ${channel.name}`, fields: { channel: channel.id, attempt } });
         return { ok: true };
       } catch (error) {
@@ -101,8 +108,9 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
         if (final) {
           const streak = (streaks.get(channel.id) ?? 0) + 1;
           streaks.set(channel.id, streak);
+          done();
         } else {
-          const timer = setTimeout(tryOnce, RETRIES[attempt - 1]);
+          const timer = setTimeout(() => (topic && latest.get(topic) !== id ? record(id, channel, message, 'failed', attempt, reason) : tryOnce()), RETRIES[attempt - 1]);
           timer.unref?.();
         }
         return { ok: false, error: reason };

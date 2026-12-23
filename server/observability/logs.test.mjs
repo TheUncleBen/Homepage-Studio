@@ -217,6 +217,60 @@ test('secrets are masked under prefixed names, after a colon, in quotes and in J
   }
 });
 
+test('secrets are masked in header lists, numbers, escaped JSON, camelCase names, curl and addresses without a user', () => {
+  for (const [line, masked] of [
+    ['redis://:hunter2hunter2@cache.example.com:6379', 'redis://[redacted]@cache.example.com:6379'],
+    ['{"set-cookie":[ "sid=abc]def; Path=/", "t=xyz987" ],"x":1}', '{"set-cookie":[ "[redacted]" ],"x":1}'],
+    [`{ 'set-cookie': [ 'sid=abcdef', "t='xyz987'" ] }`, `{ 'set-cookie': [ '[redacted]' ] }`],
+    ['set-cookie: [ "sid=abcdef" ]', 'set-cookie: [ "[redacted]" ]'],
+    ['{\\"set-cookie\\":[\\"sid=abcdef\\",\\"t=xyz987\\"]}', '{\\"set-cookie\\":[\\"[redacted]\\"]}'],
+    ['{"X-Api-Key":["abcdef0123"]}', '{"X-Api-Key":["[redacted]"]}'],
+    ['{"password":12345678,"x":1}', '{"password":"[redacted]","x":1}'],
+    ['{\\"db_password\\": -12.5e3}', '{\\"db_password\\": \\"[redacted]\\"}'],
+    ['{\\"password\\":\\"two \\\\\\"words\\",\\"x\\":1}', '{\\"password\\":\\"[redacted]\\",\\"x\\":1}'],
+    ['{\\"password\\":\\"cut off here', '{\\"password\\":\\"[redacted]\\"'],
+    ['{"msg":"password=\\"two words\\" next"}', '{"msg":"password=\\"[redacted]\\" next"}'],
+    ['authorization=\\"rawtoken\\"', 'authorization=\\"[redacted]\\"'],
+    ['dbPassword=hunter2 DBPassword=hunter3', 'dbPassword=[redacted] DBPassword=[redacted]'],
+    ['apiKey: abcdef, sonarrApiKey: abcdef', 'apiKey: [redacted] sonarrApiKey: [redacted]'],
+    ['accessToken=abcdef&userToken=ghijkl', 'accessToken=[redacted]&userToken=[redacted]'],
+    ['secretKey=abcdef', 'secretKey=[redacted]'],
+    [`{"dbPassword":"hunter2","clientSecret":7} smtpPass: 'x y'`, `{"dbPassword":"[redacted]","clientSecret":"[redacted]"} smtpPass: '[redacted]'`],
+    ['curl -u admin:hunter2 https://host.example.com', 'curl -u [redacted] https://host.example.com'],
+    ['curl -sSu "admin:hun ter2" https://host.example.com', 'curl -sSu "[redacted]" https://host.example.com'],
+    ["curl https://host.example.com \\\n --user 'admin:hunter2'", "curl https://host.example.com \\\n --user '[redacted]'"],
+    ['{"cmd":"curl --proxy-user \\"admin:hunter2\\" -uadmin:hunter3"}', '{"cmd":"curl --proxy-user \\"[redacted]\\" -u[redacted]"}'],
+    ['curl -u tok_abcdef: https://host.example.com', 'curl -u [redacted] https://host.example.com'],
+  ]) {
+    assert.equal(mask(line), masked);
+    assert.equal(mask(masked), masked, 'masking twice changes nothing');
+  }
+  const redactor = createRedactor();
+  redactor.setSecrets(new Map([['s3cr3t-api-key-value', 'Sonarr key']]));
+  for (const line of ['curl -u admin:s3cr3t-api-key-value x', 'dbPassword=s3cr3t-api-key-value x']) assert.equal(redactor.text(redactor.text(line)), line.replace('s3cr3t-api-key-value', '[secret: Sonarr key]'));
+});
+
+test('ordinary text next to those forms is not masked', () => {
+  for (const line of [
+    'monkeyBusiness=1', '{"keyboard":"us"}', 'tokenCount=5', '{"tokenCount":5,"maxTokens":100}', '{\\"keyboard\\":\\"us\\"}', 'sortKey=name', 'cacheKey: page-1',
+    'passwordless=true', 'encompass=1', 'ExpiredToken: The security token has expired', 'JsonWebTokenError: invalid signature', '{"key":42,"pass":12}', '{"password":null,"hasPassword":true}',
+    '-u', 'ls -u', 'sort -u a:b', 'docker run --user 1000:1000 app', 'curl -u admin https://host.example.com:8443/x', 'curl --negotiate -u : https://host.example.com', 'curl -v https://host.example.com:8443/', '{"allow":["a","b"],"cookies":["x"]}',
+    'http://:8080/ and redis://cache.example.com:6379', 'listening on tcp://:9000 for jane@example.com',
+  ]) assert.equal(mask(line), line);
+});
+
+test('a megabyte of near misses is masked in linear time', () => {
+  for (const part of ['set-cookie:["a', 'cookie":["a","', "cookie:['a',", 'cookie:[', 'cookie  ', '\\', 'password\\', 'password=\\"', 'password=\\"\\\\\\"', '"password":1', '"password":', 'a', 'A', 'aToken', 'dbPassword=', 'dbPassword: ', 'dbPassword ', 'secretKey', '://:', '://:a', 'curl ', 'curl\n', 'curl -u ', 'curl -u "a', "curl -u 'a:", 'curl -u a:[secret: ', ' -u ', '-uuuuuuuu', 'curl -u a:b', 'curl \\\n']) {
+    const text = part.repeat(1024 * 1024 / part.length);
+    for (const line of [text, `curl ${text}`]) {
+      const start = performance.now();
+      mask(line);
+      const ms = performance.now() - start;
+      assert.ok(ms < 1500, `${JSON.stringify(part)} took ${Math.round(ms)} ms`);
+    }
+  }
+});
+
 test('ordinary text is not masked', () => {
   for (const line of [
     'monkey=banana', 'keyboard: us', 'tokenizer=bert', 'max_tokens=100', 'author: Jane', 'bypass=true', 'compass: north',

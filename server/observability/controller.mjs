@@ -144,8 +144,9 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   const cardTargets = new Map(); // dashboard id → monitors sent
 
   // ---- Keeping the engine current ----
+  // null when the list can't be read: unknown, not "no dashboards".
   async function dashboardsList() {
-    try { return (await listDashboards()).map(entry => ({ id: entry.id, name: entry.name, slug: entry.slug, archived: Boolean(entry.archived) })); } catch { return []; }
+    try { return (await listDashboards()).map(entry => ({ id: entry.id, name: entry.name, slug: entry.slug, archived: Boolean(entry.archived) })); } catch { return null; }
   }
   async function pushDefinitions() {
     const defs = await definitions.read();
@@ -157,7 +158,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       if (server) docker[monitor.id] = server;
     }
     await engine.set('definitions', { definitions: defs, dashboards, docker });
-    for (const id of cardTargets.keys()) if (!dashboards.some(entry => entry.id === id)) { cardTargets.delete(id); engine.forget('bound:' + id); }
+    if (dashboards) for (const id of cardTargets.keys()) if (!dashboards.some(entry => entry.id === id)) { cardTargets.delete(id); engine.forget('bound:' + id); }
   }
   async function pushSecrets() {
     const list = secretValues(authConfig);
@@ -166,20 +167,24 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     for (const monitor of defs.monitors) for (const header of monitor.http?.headers ?? []) list.set(header.value, `${monitor.name} header`);
     const add = (value, label) => { if (typeof value === 'string' && value.length >= 6) list.set(value, label); };
     const addConnection = connection => { for (const field of ['key', 'password']) add(connection.secrets?.[field], `${connection.name} ${field}`); };
-    for (const entry of await dashboardsList()) {
+    const dashboards = await dashboardsList();
+    for (const entry of dashboards ?? []) {
       for (const connection of await connectionsOf(entry).catch(() => [])) addConnection(connection);
       await widgetSecrets(dashboardConfigDir(configRoot, entry.id), add).catch(() => {});
     }
     // Each person's own saved connections too.
     for (const connection of await personalConnections().catch(() => [])) addConnection(connection);
+    // Dashboards unknown: their keys sent before stay masked.
+    if (!dashboards) for (const [value, label] of secretsSent) if (!list.has(value)) list.set(value, label);
     const entries = [...list.entries()].filter(([value]) => typeof value === 'string' && value.length >= 6);
     // Sent again only when something changed (this runs every minute).
     const digest = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
     if (digest === secretsDigest && engine.running) return;
     secretsDigest = digest;
+    secretsSent = entries;
     await engine.set('secrets', { list: entries });
   }
-  let secretsDigest = null;
+  let secretsDigest = null, secretsSent = [];
   async function pushCa() {
     if (!trusted) return;
     try { const { ca } = await trusted.caOptions(); await engine.set('ca', { pem: ca }); } catch {}
@@ -425,7 +430,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     if (!spec) throw new OpsError('Choose what to change.');
     if (spec.fresh && !current.fresh()) throw new OpsError('Confirm it’s you to continue.', 'REAUTH_REQUIRED', 401);
     let token = null;
-    const known = new Set([STUDIO_SCOPE, ...(await dashboardsList()).map(entry => entry.id)]);
+    const known = new Set([STUDIO_SCOPE, ...((await dashboardsList()) ?? []).map(entry => entry.id)]);
     const result = await definitions.mutate(draft => {
       const list = draft[spec.list];
       const index = body.id ? list.findIndex(item => item.id === body.id) : -1;

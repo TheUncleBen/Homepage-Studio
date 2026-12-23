@@ -15,7 +15,7 @@ import { runDns, runHttp, runPing, runTcp, runTls } from './checks.mjs';
 import { createNotifier } from './notify.mjs';
 import { createDockerClient, checkContainer, statsSummary } from './docker.mjs';
 import { createMetrics, createHostSampler } from './metrics.mjs';
-import { createSyslogServer } from './syslog.mjs';
+import { canonicalAddress, createSyslogServer } from './syslog.mjs';
 import { createQueryRunner } from './query.mjs';
 import { DEFAULT_SETTINGS } from './definitions.mjs';
 import { STUDIO_SCOPE } from './model.mjs';
@@ -120,11 +120,11 @@ function message(monitor, kind, result) {
   const titles = { down: `${monitor.name} is down`, up: `${monitor.name} is up again`, certificate: `${monitor.name}: certificate expires soon`, reminder: `${monitor.name} is still down` };
   const lines = [];
   if (kind === 'down' || kind === 'reminder') lines.push(result?.message ?? 'No answer');
-  if (kind === 'up') { const down = db.get('SELECT opened FROM incident WHERE monitor_id = ? ORDER BY opened DESC LIMIT 1', monitor.id); if (down) lines.push(`Down for ${Math.max(1, Math.round((Date.now() - down.opened) / 60000))} minutes`); }
+  if (kind === 'up') { const down = db.get('SELECT opened FROM incident WHERE monitor_id = ? ORDER BY opened DESC LIMIT 1', monitor.id); if (down) { const minutes = Math.max(1, Math.round((Date.now() - down.opened) / 60000)); lines.push(`Down for ${minutes} minute${minutes === 1 ? '' : 's'}`); } }
   if (kind === 'certificate') lines.push(result?.warning?.message ?? 'The certificate expires soon');
   lines.push(`Dashboard: ${dashboardName(monitor.scope)}`);
   lines.push(`At ${timeText(Date.now())}`);
-  return { title: titles[kind], text: lines.join('\n'), urgent: kind === 'down' || kind === 'reminder', scope: monitor.scope, path: `/studio/operations#monitor/${encodeURIComponent(monitor.id)}`, data: { monitor: monitor.name, state: kind === 'certificate' ? 'warning' : kind === 'up' ? 'up' : 'down', dashboard: dashboardName(monitor.scope), at: new Date().toISOString() } };
+  return { title: titles[kind], text: lines.join('\n'), urgent: kind === 'down' || kind === 'reminder', scope: monitor.scope, topic: kind === 'certificate' ? null : monitor.id, path: `/studio/operations#monitor/${encodeURIComponent(monitor.id)}`, data: { monitor: monitor.name, state: kind === 'certificate' ? 'warning' : kind === 'up' ? 'up' : 'down', dashboard: dashboardName(monitor.scope), at: new Date().toISOString() } };
 }
 function channelsFor(monitor) { return (monitor.notify?.channels ?? []).map(id => defs.channels.find(channel => channel.id === id)).filter(Boolean); }
 function notifyTransition(monitor, previous, state, result) {
@@ -265,7 +265,7 @@ async function syncSyslog() {
   if (!wanted) return;
   try {
     // Read the sender list on each check, so senders added later are allowed.
-    const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && item.address === address);
+    const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && canonicalAddress(item.address) === address);
     syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
       const source = senderOf(address);
       if (!source) { unknownSenders++; return; }
@@ -370,10 +370,11 @@ const handlers = {
   definitions({ definitions, dashboards: list, docker: servers }) {
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
     definitionsLoaded = true;
-    dashboards = new Map((list ?? []).map(item => [item.id, item]));
+    // No list: the dashboards couldn't be read, so none counts as deleted.
+    if (list) dashboards = new Map(list.map(item => [item.id, item]));
     dockerServers = servers ?? {};
     // Bound monitors of dashboards that no longer exist go.
-    for (const id of [...boundRaw.keys()]) if (!dashboards.has(id)) { boundRaw.delete(id); monitoring.dropDashboard(id); }
+    if (list) for (const id of [...boundRaw.keys()]) if (!dashboards.has(id)) { boundRaw.delete(id); monitoring.dropDashboard(id); }
     // Overrides (paused, notifications) of card monitors may have changed.
     for (const [id, list] of boundRaw) monitoring.setBound(id, list.map(effective));
     docker.sync().catch(() => {});
