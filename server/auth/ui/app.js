@@ -29,8 +29,20 @@
     }
     return element;
   }
-  // replaceChildren turns null into the text "null"; skip empty slots.
-  const put = (element, ...nodes) => element.replaceChildren(...nodes.flat(Infinity).filter(node => node !== null && node !== undefined && node !== false));
+  // Closing a dialog returns focus to what opened it; when a save redraws
+  // that, focus moves to the page's title instead of nowhere.
+  let dialogOpener = null;
+  function put(element, ...nodes) {
+    const returned = dialogOpener && dialogOpener === document.activeElement && element.contains(dialogOpener);
+    // replaceChildren turns null into the text "null"; skip empty slots.
+    element.replaceChildren(...nodes.flat(Infinity).filter(node => node !== null && node !== undefined && node !== false));
+    if (returned) focusTitle();
+  }
+  function focusTitle() {
+    const title = [...app.querySelectorAll('h1, h2')].find(node => node.getClientRects().length);
+    if (!title || document.activeElement !== document.body || document.querySelector('dialog[open]')) return;
+    title.tabIndex = -1; title.focus({ preventScroll: true }); dialogOpener = title;
+  }
   const render = (...nodes) => { put(app, ...nodes); const focus = app.querySelector('[data-autofocus]'); if (focus) focus.focus(); };
   const notice = (kind = '') => h('div', { class: 'notice ' + kind, role: kind === 'error' ? 'alert' : 'status' });
   // A message below the fold (a long dialog on a phone) is brought into view,
@@ -95,7 +107,7 @@
     button.disabled = true;
     if (label) button.textContent = label;
     try { return await work(); }
-    finally { button.disabled = false; button.replaceChildren(...original); }
+    finally { button.disabled = false; button.replaceChildren(...original); if (lastBusy === button) lastBusy = null; }
   }
 
   // ---- Server calls ---------------------------------------------------------
@@ -126,7 +138,7 @@
   }
   function safeNext(value) {
     const next = typeof value === 'string' ? value : '/';
-    return next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') && !next.startsWith('/studio/auth/') ? next : '/';
+    return next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') && !/[\u0000-\u001f]/.test(next) && !next.startsWith('/studio/auth/') ? next : '/';
   }
   const go = path => location.assign(path);
   const reauthLink = next => '/studio/auth/sign-in?reauth=1&next=' + encodeURIComponent(next ?? location.pathname + location.search);
@@ -807,7 +819,7 @@
     });
     holder.append(...buttons);
     sync();
-    Object.defineProperty(holder, 'value', { get: () => current });
+    Object.defineProperty(holder, 'value', { get: () => current, set: option => { current = option; sync(); } });
     return holder;
   }
   // A tappable row: opens a person, a policy, a passkey, ….
@@ -869,7 +881,7 @@
     const retry = lastBusy;
     box.className = 'notice warn with-action'; box.setAttribute('role', 'alert');
     const confirm = h('button', { type: 'button', class: 'pill', text: 'Confirm it’s you' });
-    put(box, h('span', { text: 'You signed in a while ago. Confirm it’s you, then this change finishes by itself.' }), confirm);
+    put(box, h('span', { text: 'You signed in a while ago. Confirm it’s you, then ' + (retry ? 'this change finishes by itself.' : 'make the change again.') }), confirm);
     let channel = null;
     confirm.addEventListener('click', () => {
       window.open(reauthLink('/studio/account?confirmed=1'), '_blank', 'noopener');
@@ -885,9 +897,10 @@
   }
   function openDialog(title, build) {
     const dialog = h('dialog', { 'aria-label': title });
+    const opener = document.activeElement;
     const close = () => { dialog.close(); dialog.remove(); };
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
-    dialog.addEventListener('close', () => dialog.remove());
+    dialog.addEventListener('close', () => { dialog.remove(); if (opener !== document.body) { dialogOpener = opener; focusTitle(); } });
     document.body.append(dialog);
     // On touch screens focusing a field opens the keyboard over the dialog,
     // so the dialog itself takes focus there (UI review, 11 Nov 2026).
@@ -899,13 +912,15 @@
     return dialog;
   }
   function confirmDialog(title, text, actionLabel, action, { danger = true, cancelLabel = 'Cancel', onCancel } = {}) {
-    openDialog(title, close => {
+    let confirmed = false;
+    const dialog = openDialog(title, close => {
       const box = notice();
       const confirmButton = h('button', { type: 'button', class: danger ? 'danger' : 'primary', text: actionLabel });
-      confirmButton.addEventListener('click', () => busy(confirmButton, 'Working…', async () => { try { await action(); close(); } catch (error) { failure(box, error); } }));
-      const cancel = () => { close(); onCancel?.(); };
-      return h('div', { class: 'stack' }, h('p', { text }), box, h('div', { class: 'actions' }, h('button', { type: 'button', onclick: cancel, text: cancelLabel }), confirmButton));
+      confirmButton.addEventListener('click', () => busy(confirmButton, 'Working…', async () => { try { await action(); confirmed = true; close(); } catch (error) { failure(box, error); } }));
+      return h('div', { class: 'stack' }, h('p', { text }), box, h('div', { class: 'actions' }, h('button', { type: 'button', onclick: close, text: cancelLabel }), confirmButton));
     });
+    // Escape closes it too.
+    dialog.addEventListener('close', () => { if (!confirmed) onCancel?.(); });
   }
   async function copyText(text, box) {
     try { await navigator.clipboard.writeText(text); say(box, 'Copied.', 'ok'); }
@@ -922,7 +937,8 @@
     const languages = Array.isArray(preferenceData.languages) ? preferenceData.languages : [];
     const message = notice();
     if (params.has('linked')) say(message, `Your ${view.oidc?.name ?? 'single sign-on'} account is linked.`, 'ok');
-    if (params.has('confirmed')) {
+    // Cancel on the confirmation page comes back here too, still unconfirmed.
+    if (params.has('confirmed') && view.fresh) {
       say(message, 'Confirmed. You can close this tab; your change finishes in the other one.', 'ok');
       // Tell the tab that asked, then close this one when the browser allows.
       if (typeof BroadcastChannel !== 'undefined') { const channel = new BroadcastChannel(REAUTH_CHANNEL); channel.postMessage('confirmed'); channel.close(); }
@@ -954,8 +970,8 @@
       render(...pageChrome('/studio/account', user, ...parts));
     }
     async function update(work, box, success) {
-      try { const next = await work(); if (next?.user) view = next; draw(); if (success) say(message, success, 'ok'); message.scrollIntoView({ block: 'nearest' }); }
-      catch (error) { failure(box ?? message, error); }
+      try { const next = await work(); if (next?.user) view = next; draw(); if (success) say(message, success, 'ok'); message.scrollIntoView({ block: 'nearest' }); return true; }
+      catch (error) { failure(box ?? message, error); return false; }
     }
     function profileSection(user) {
       const box = notice();
@@ -982,7 +998,8 @@
       const select = h('select', {},
         h('option', { value: '', text: admin ? 'Dashboards page' : 'My group’s default' }),
         shared.map(entry => h('option', { value: entry.id, text: entry.name, selected: entry.id === user.defaultDashboardId })));
-      select.addEventListener('change', () => update(() => api('account/default-dashboard', { dashboardId: select.value || null }), box, 'Default dashboard saved.'));
+      const saved = select.value;
+      select.addEventListener('change', async () => { if (!(await update(() => api('account/default-dashboard', { dashboardId: select.value || null }), box, 'Default dashboard saved.'))) select.value = saved; });
       return [group({ title: 'Default dashboard', info: admin ? 'This site’s address opens the Dashboards page unless you choose a dashboard.' : 'The dashboard this site’s address opens for you. Without a choice, your group’s default opens, or the Dashboards page.' },
         row('Opens at ' + location.host, select)), box];
     }
@@ -1003,6 +1020,10 @@
         try { preferences = (await api('account/preferences', { preferences: next })).preferences; say(box, 'Saved.', 'ok'); return true; }
         catch (error) { failure(box, error); return false; }
       }
+      function choices(label, key, options) {
+        const control = segmented({ label, value: read(key), options, onChange: async next => { if (!(await save({ [key]: next }))) control.value = read(key); } });
+        return control;
+      }
       // The search group redraws itself when a choice shows or hides rows.
       const searchSlot = h('div', {});
       function drawSearch() { put(searchSlot, searchGroup()); }
@@ -1012,7 +1033,7 @@
         select.addEventListener('change', async () => {
           // Custom needs its address first; it saves once one is typed.
           if (select.value === 'custom' && !preferences.searchUrl) { preferences = { ...preferences, searchEngine: 'custom' }; return drawSearch(); }
-          if (await save({ searchEngine: select.value })) drawSearch();
+          if (await save({ searchEngine: select.value })) drawSearch(); else select.value = read('searchEngine');
         });
         const rows = [row('Search with', select)];
         if (engine === 'custom') {
@@ -1020,11 +1041,11 @@
           url.addEventListener('change', async () => { if (await save({ searchEngine: 'custom', searchUrl: url.value.trim() })) drawSearch(); });
           rows.push(row('Search address', url, { stacked: true, className: 'dependent', info: 'Put %s where the search words go. Suggestions are not offered for a custom engine.' }));
         }
-        const switchRow = (label, key, info) => row(label, toggle({ checked: read(key), label, onChange: on => save({ [key]: on }) }), { info });
+        const switchRow = (label, key, info) => row(label, toggle({ checked: read(key), label, onChange: async (on, button) => { if (!(await save({ [key]: on }))) button.checked = read(key); } }), { info });
         if (SUGGESTS.has(engine)) rows.push(switchRow('Suggestions', 'searchSuggestions', 'Show suggestions from your search engine as you type.'));
         rows.push(switchRow('Descriptions', 'searchDescriptions', 'Also find widgets by their description.'));
         rows.push(switchRow('Addresses', 'searchAddresses', 'Offer to open a web address you type.'));
-        rows.push(row('Open results', segmented({ label: 'Open results', value: read('searchOpens'), options: [['same', 'This tab'], ['new', 'New tab']], onChange: choice => save({ searchOpens: choice }) })));
+        rows.push(row('Open results', choices('Open results', 'searchOpens', [['same', 'This tab'], ['new', 'New tab']])));
         return group({ title: 'Search', info: 'Search opens with / or Ctrl K on any dashboard, or when you start typing. It finds widgets on every page and searches the web with your engine.' }, rows);
       }
       // Each language named in itself, so anyone can find their own.
@@ -1033,11 +1054,11 @@
         const current = read('language');
         const select = h('select', { 'aria-label': 'Language' }, [h('option', { value: 'dashboard', text: 'Dashboard’s language', selected: current === 'dashboard' }),
           ...languages.map(code => [code, name(code)]).sort((a, b) => a[1].localeCompare(b[1])).map(([code, label]) => h('option', { value: code, text: label, selected: code === current }))]);
-        select.addEventListener('change', () => save({ language: select.value }));
+        select.addEventListener('change', async () => { if (!(await save({ language: select.value }))) select.value = read('language'); });
         return row('Language', select, { info: 'Words, numbers and dates on dashboards you view. Reload a dashboard to see the change.' });
       }
       function drawDisplay() {
-        const choice = (label, key, options, info) => row(label, segmented({ label, value: read(key), options, onChange: next => save({ [key]: next }) }), { info, stacked: true });
+        const choice = (label, key, options, info) => row(label, choices(label, key, options), { info, stacked: true });
         return group({ title: 'Display', info: 'These apply while you view a dashboard. Editing always shows the dashboard as it is set up.' },
           choice('Light or dark', 'mode', [['dashboard', 'Dashboard’s choice'], ['system', 'Follow device'], ['dark', 'Dark'], ['light', 'Light']]),
           choice('Motion', 'motion', [['system', 'Follow device'], ['reduced', 'Reduced'], ['full', 'Full']]),
@@ -1356,7 +1377,7 @@
   // the default look and sign-in data, kept in the state volume.
   const fileSize = bytes => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   const BACKUP_KINDS = { 'before-restore': 'Saved before a restore', 'before-upgrade': 'Saved before an upgrade', uploaded: 'Uploaded' };
-  function backupsPanel() {
+  function backupsPanel({ signIn = true } = {}) {
     const holder = h('div', { class: 'stack' });
     const message = notice();
     let items = [];
@@ -1364,11 +1385,11 @@
       try { items = (await call('/studio/api/backups')).backups; draw(); if (success) say(message, success, 'ok'); }
       catch (error) { failure(message, error); }
     }
-    async function download(item) {
+    async function download(item, box) {
       let response;
       try { response = await fetch('/studio/api/backups/file/' + encodeURIComponent(item.name), { credentials: 'same-origin', cache: 'no-store' }); }
-      catch { return say(message, "Studio can't be reached. Check your connection and try again."); }
-      if (!response.ok) { let data = {}; try { data = await response.json(); } catch {} return failure(message, new RequestError(data.error || `The download failed (${response.status}).`, data.code, response.status)); }
+      catch { return say(box, "Studio can't be reached. Check your connection and try again."); }
+      if (!response.ok) { let data = {}; try { data = await response.json(); } catch {} return failure(box, new RequestError(data.error || `The download failed (${response.status}).`, data.code, response.status)); }
       const link = h('a', { href: URL.createObjectURL(await response.blob()), download: item.name });
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -1395,6 +1416,7 @@
         clearTimeout(timer);
         if (!live) wentDown = true;
         const fresh = live && (staged.start ? live.start !== staged.start : (wentDown || Date.now() - started > 20000));
+        if (fresh && !signIn) { status.textContent = 'Restored.'; return setTimeout(() => location.reload(), 800); }
         if (fresh) { status.textContent = 'Restored. Sign in again.'; return setTimeout(() => go('/studio/auth/sign-in?next=%2Fstudio%2Fadmin%23backups'), 800); }
         if (!late && Date.now() - started > 180000) { late = true; status.textContent = 'Studio is taking longer than usual to come back. Check that its container restarted; this page keeps waiting.'; }
         setTimeout(poll, late ? 5000 : 1500);
@@ -1407,7 +1429,7 @@
         const restore = actionRow('Restore this backup', { iconName: 'restore', danger: true, onClick: () => { close(); confirmDialog('Restore this backup?', `Everything in Studio is replaced with this backup from ${when(Date.parse(item.createdAt))}: every dashboard, the dashboard list, the default look, people and sign-in settings. What is there now is saved as a backup first. Studio restarts, and everyone signs in again.`, 'Restore', async () => restarting(await call('/studio/api/backups', { action: 'restore', name: item.name, confirmed: true }))); } });
         const remove = actionRow('Delete backup', { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog('Delete this backup?', 'It is removed from the state volume. Downloaded copies are not affected.', 'Delete', async () => { await call('/studio/api/backups', { action: 'delete', name: item.name }); await load('Backup deleted.'); }); } });
         const get = actionRow('Download', { iconName: 'download' });
-        get.addEventListener('click', () => busy(get, 'Preparing…', () => download(item).then(() => say(box, ''))));
+        get.addEventListener('click', () => busy(get, 'Preparing…', () => { say(box, ''); return download(item, box); }));
         return h('div', { class: 'stack' },
           group({}, row('Created', value(when(Date.parse(item.createdAt)))), row('Size', value(fileSize(item.bytes))), BACKUP_KINDS[item.kind] ? row('Kind', value(BACKUP_KINDS[item.kind])) : null, row('File', value(item.name, true), { stacked: true })),
           group({}, get), group({}, restore, remove), box,
@@ -1580,7 +1602,7 @@
     // With sign-in off, Administration only holds the dashboards' default look.
     const overview = await call('/studio/api/overview');
     if (!overview.authEnabled) {
-      render(...pageChrome('/studio/admin', null, h('div', { class: 'admin-plain' }, h('h1', { text: 'Administration' }), await platformAppearance(), savedItemsPanel(), trustedPanel(), backupsPanel())));
+      render(...pageChrome('/studio/admin', null, h('div', { class: 'admin-plain' }, h('h1', { text: 'Administration' }), await platformAppearance(), savedItemsPanel(), trustedPanel(), backupsPanel({ signIn: false }))));
       return;
     }
     let view = await api('admin/overview');
@@ -1731,7 +1753,8 @@
         const accountActions = [];
         if (user.source === 'local') {
           const invited = user.status === 'invited';
-          accountActions.push(actionRow(invited ? 'New invitation link' : 'Reset sign-in', { iconName: 'key', onClick: () => {
+          // Resetting your own sign-in would sign you out before the link shows.
+          if (!self) accountActions.push(actionRow(invited ? 'New invitation link' : 'Reset sign-in', { iconName: 'key', onClick: () => {
             close();
             confirmDialog(invited ? 'Create a new invitation link?' : `Reset sign-in for ${name}?`, invited ? 'The previous link stops working.' : 'Their password, authenticator app, passkeys and backup codes are removed and they are signed out. They set up new ones with a one-time link.', invited ? 'Create link' : 'Reset sign-in', async () => {
               const result = await api('admin/reset', { id: user.id, sendEmail: view.email && Boolean(user.email) });
@@ -1741,8 +1764,10 @@
           } }));
           if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, 'That provider account can no longer sign in as them, and its sign-ins are ended. They keep their local sign-in methods.', 'Unlink', () => act(() => api('admin/unlink', { id: user.id }), null, 'Unlinked.'), { danger: true }); } }));
         }
-        const sessions = actionRow(`Sign out everywhere (${user.sessionCount})`, { iconName: 'signOut', disabled: !user.sessionCount });
-        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, 'Signed out of other sessions.')) close(); }));
+        // Your own current session is never ended here, so it isn't counted.
+        const sessionCount = user.sessionCount - (self ? 1 : 0);
+        const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut', disabled: sessionCount < 1 });
+        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other sessions.' : 'Signed out everywhere.')) close(); }));
         accountActions.push(sessions);
         const toggleAccount = actionRow(user.disabled ? 'Enable account' : 'Disable account', { danger: !user.disabled, disabled: self });
         toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close(); }));
@@ -1825,7 +1850,13 @@
         const policyName = view.policies.find(entry => entry.id === item.policyId)?.name;
         const move = (direction, label) => {
           const button = h('button', { type: 'button', class: 'icon-button', 'aria-label': `${label}: ${item.name}`, title: label, disabled: direction === 'up' ? index === 0 : index === view.groups.length - 1 }, icon(direction === 'up' ? 'up' : 'down', 16));
-          button.addEventListener('click', () => act(() => api('admin/group', { action: 'move', id: item.id, direction }), box, 'Group order saved.'));
+          button.addEventListener('click', async () => {
+            await busy(button, null, () => act(() => api('admin/group', { action: 'move', id: item.id, direction }), box, 'Group order saved.'));
+            // The list was redrawn: stay on this group, for the next move.
+            const [up, down] = panel.querySelectorAll(`[data-group-id="${CSS.escape(item.id)}"] .reorder-buttons button`);
+            const same = direction === 'up' ? up : down;
+            (same?.disabled ? (same === up ? down : up) : same)?.focus();
+          });
           return button;
         };
         const grip = h('span', { class: 'drag-handle', title: 'Drag to reorder', 'aria-hidden': 'true' }, icon('grip', 18));
@@ -2010,7 +2041,7 @@
         if (!on) confirmDialog('Turn off local sign-in?', `Passwords, passkeys and authenticator codes stop working and local sessions end. Everyone signs in with ${provider()}. The command-line recovery link still works.`, 'Turn off', () => act(() => api('admin/settings', { localSignIn: false }), box, 'Local sign-in turned off.'));
         else act(() => api('admin/settings', { localSignIn: true }), box, 'Local sign-in turned on.');
       } });
-      const emailToggle = toggle({ checked: view.settings.emailCode, label: 'Emailed sign-in codes', disabled: !view.email, onChange: on => act(() => api('admin/settings', { emailCode: on }), box, 'Saved.') });
+      const emailToggle = toggle({ checked: view.settings.emailCode, label: 'Emailed sign-in codes', disabled: !view.email, onChange: async on => { if (!(await act(() => api('admin/settings', { emailCode: on }), box, 'Saved.'))) emailToggle.checked = !on; } });
       parts.push(group({ title: 'Sign-in methods' },
         row('Local sign-in', localToggle, { info: ['Passwords, passkeys, authenticator apps and backup codes.', view.settings.localSignIn && !view.canDisableLocal ? (view.oidc ? ` To turn this off, sign in through ${view.oidc.name} as someone in a mapped administrator group. That proves single sign-on works before local access goes away.` : ' Set up single sign-on before turning local sign-in off.') : ''].join('') }),
         row('Email', value(view.email ? 'Set up' : 'Not set up'), { info: view.email ? 'Invitations, password resets and security alerts can be sent.' : 'Set STUDIO_SMTP_HOST and the related settings to send invitations, resets and alerts.' }),
@@ -2109,7 +2140,17 @@
     let view = await call('/studio/api/overview');
     const message = notice();
     const isAdmin = !view.authEnabled || view.user?.role === 'admin';
-    const registry = change => call('/studio/api/dashboards', { revision: view.revision, ...change });
+    const registry = async change => {
+      const send = () => call('/studio/api/dashboards', { revision: view.revision, ...change });
+      try { return await send(); }
+      catch (error) {
+        // The list changed elsewhere. A name or address is a draft its dialog
+        // asks about; anything else applies to the latest list as it is.
+        if (error?.code !== 'DASHBOARD_REVISION_CONFLICT' || ['create', 'update'].includes(change.action)) throw error;
+        view = await call('/studio/api/overview');
+        return send();
+      }
+    };
     // The Archived list stays open across a reload made from inside it.
     let openArchived = false;
     async function reload(success, { open = false } = {}) {
@@ -2389,9 +2430,8 @@
       ];
       if (archived.length) {
         // How long archived dashboards are kept before they are deleted for good.
-        const keep = isAdmin ? h('div', { class: 'archive-retention' },
-          h('span', { class: 'small', text: 'Delete archived dashboards after' }),
-          segmented({ value: view.archiveRetention ?? 30, label: 'Delete archived dashboards after', options: [[7, '7 days'], [30, '30 days'], [90, '90 days'], ['never', 'Never']], onChange: async days => {
+        const putBack = () => { retention.value = view.archiveRetention ?? 30; };
+        const retention = isAdmin ? segmented({ value: view.archiveRetention ?? 30, label: 'Delete archived dashboards after', options: [[7, '7 days'], [30, '30 days'], [90, '90 days'], ['never', 'Never']], onChange: async days => {
             const change = async () => { await registry({ action: 'retention', days }); await reload(days === 'never' ? 'Archived dashboards are kept until you delete them.' : `Archived dashboards are deleted ${days} days after archiving.`, { open: true }); };
             // A shorter time can make archives due at once: say which, and ask.
             const due = days === 'never' ? [] : archived.filter(entry => entry.archivedAt && Date.parse(entry.archivedAt) + days * 24 * 60 * 60 * 1000 <= Date.now());
@@ -2399,11 +2439,12 @@
               const names = due.map(entry => entry.name).join(', ');
               return confirmDialog(due.length === 1 ? `Delete ${names} now?` : `Delete ${due.length} archived dashboards now?`,
                 `With ${days} days, ${names} ${due.length === 1 ? 'is' : 'are'} past ${due.length === 1 ? 'its' : 'their'} time and will be deleted for good within the hour. This can’t be undone.`,
-                'Change and delete', change, { cancelLabel: 'Keep them', onCancel: () => reload(undefined, { open: true }) });
+                'Change and delete', change, { cancelLabel: 'Keep them', onCancel: putBack });
             }
             try { await change(); }
-            catch (error) { failure(message, error); }
-          } })) : null;
+            catch (error) { putBack(); failure(message, error); }
+          } }) : null;
+        const keep = retention ? h('div', { class: 'archive-retention' }, h('span', { class: 'small', text: 'Delete archived dashboards after' }), retention) : null;
         parts.push(h('details', { class: 'archived-list', ...(openArchived ? { open: true } : {}) }, h('summary', {}, icon('chevron', 15), h('span', { text: `Archived (${archived.length})` })), keep, h('div', { class: 'dashboard-list' }, archived.map(card))));
       }
       render(...pageChrome('/studio/dashboards', view.user, ...parts));

@@ -230,6 +230,40 @@ test('the [hidden] attribute always hides, whatever a component class sets', asy
   assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
 });
 
+test('the sign-in page only follows an address on this site', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const script = await readFile(new URL('./ui/app.js', import.meta.url), 'utf8');
+  const safeNext = new Function(/function safeNext\(value\) \{[\s\S]*?\n  \}/.exec(script)[0] + '; return safeNext;')();
+  const page = 'https://studio.example.test/studio/auth/sign-in';
+  // Browsers drop tabs and newlines from an address, and read \ as /.
+  for (const query of ['/%09/evil.example', '/%0a/evil.example', '/%0D/evil.example', '%09//evil.example', '/%00/evil.example', '/%1f/evil.example', '/home%09', '//evil.example', '/%2Fevil.example', '%2F%2Fevil.example', '/%5Cevil.example', '%5C%5Cevil.example', '/%09%5Cevil.example', 'https://evil.example', '/studio/auth/sign-in']) {
+    assert.equal(safeNext(new URLSearchParams('next=' + query).get('next')), '/', query);
+  }
+  for (const next of ['/', '/home', '/studio/account?confirmed=1', '/studio/admin#backups', '/home?q=//a', '/%2F/evil.example', '/%09/evil.example', '/.//evil.example']) {
+    assert.equal(safeNext(next), next);
+    assert.equal(new URL(next, page).host, 'studio.example.test', next);
+  }
+});
+
+test('placeholder text in grouped rows is readable in every base and mode', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { appearanceTokens, BASES } = await import('../../homepage/src/components/studio/appearance.mjs');
+  const css = await readFile(new URL('./ui/app.css', import.meta.url), 'utf8');
+  const [, token, opacity] = /\.row-control input::placeholder \{ color: var\(--([\w-]+)\); opacity: ([\d.]+); \}/.exec(css);
+  const channels = color => [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+  const luminance = values => { const [r, g, b] = values.map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  for (const base of Object.keys(BASES)) for (const mode of ['light', 'dark']) {
+    const { tokens } = appearanceTokens({ studioTheme: { mode, accent: '#b299be', base } }, mode === 'dark');
+    for (const behind of ['surface', 'raised']) {
+      const under = channels(tokens[behind]);
+      const shown = channels(tokens[token]).map((value, index) => value * opacity + under[index] * (1 - opacity));
+      const [high, low] = [luminance(shown), luminance(under)].sort((a, b) => b - a);
+      const ratio = (high + 0.05) / (low + 0.05);
+      assert.ok(ratio >= 4.5, `${base} ${mode} on ${behind}: ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
 test('the email sender name and address are separate settings', () => {
   const origin = 'https://studio.example.test';
   const base = { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_SMTP_HOST: 'smtp.example.test' };

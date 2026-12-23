@@ -528,6 +528,7 @@
           summary.setAttribute('aria-expanded', String(opening));
           if (!opening) { detail.remove(); detail = null; return; }
           const fields = Object.entries(event.fields ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== '');
+          const copied = notice();
           detail = h('div', { class: 'ops-event-detail' },
             h('p', { class: 'mono ops-wrap', text: event.message }),
             h('dl', { class: 'facts small' },
@@ -536,7 +537,7 @@
             h('div', { class: 'row' },
               h('button', { type: 'button', class: 'small-button', text: 'Show surrounding', onclick: () => surrounding(event) }),
               h('button', { type: 'button', class: 'small-button', text: 'Find similar', onclick: () => { queryInput.value = `group:${event.fingerprint}`; search(); } }),
-              h('button', { type: 'button', class: 'small-button', text: 'Copy', onclick: event2 => copyText(JSON.stringify(event, null, 2), message) })));
+              h('button', { type: 'button', class: 'small-button', text: 'Copy', onclick: event2 => copyText(JSON.stringify(event, null, 2), copied) })), copied);
           holder.append(detail);
         });
         holder.append(summary);
@@ -602,9 +603,14 @@
 
     // ---- Editors (administrators) ----
     let configCache = null;
-    async function config() { configCache = await ops('config'); return configCache; }
+    // Null, with the reason on the page, when the settings can't be loaded.
+    async function config() {
+      try { configCache = await ops('config'); return configCache; }
+      catch (error) { say(message, error.message); return null; }
+    }
     async function monitorEditor(existing, { onSaved, onDeleted }) {
       const cfg = await config();
+      if (!cfg) return;
       const types = [['http', 'Web address'], ['tcp', 'Port'], ['ping', 'Ping'], ['dns', 'DNS record'], ['tls', 'Certificate'], ['push', 'Push (heartbeat)'], ['docker', 'Docker container'], ['group', 'Group']];
       openDialog(existing ? `Edit ${existing.name}` : 'New monitor', close => {
         const box = notice();
@@ -735,6 +741,7 @@
     }
     async function cardMonitorDialog(m, override, onSaved) {
       const cfg = await config();
+      if (!cfg) return;
       openDialog(`${m.name}: notifications`, close => {
         const box = notice();
         const chosen = new Set(override?.notify?.channels ?? []);
@@ -749,6 +756,7 @@
     // confirmed), like channels and sources.
     async function maintenanceDialog(onChanged) {
       const cfg = await config();
+      if (!cfg) return;
       openDialog('Maintenance', close => {
         const reopen = () => { close(); onChanged?.(); maintenanceDialog(onChanged); };
         const list = group({ title: 'Windows' }, cfg.maintenance.length ? cfg.maintenance.map(item => navRow({ title: item.name, detail: `${scopeName(item.scope)} · ${windowText(item)}`, onClick: () => { close(); maintenanceEditor(cfg, item, reopen); } })) : [emptyRow('None yet.')]);
