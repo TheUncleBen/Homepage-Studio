@@ -410,6 +410,24 @@ test('back-channel logout ends the provider session', async t => {
   assert.equal((await ctx.request('/studio/auth/account', { cookie: sso.cookie })).status, 401);
 });
 
+test('back-channel logout with only a session id records the person who was signed out', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, { cookie: admin.cookie });
+  const alice = await oidcSignIn(ctx);
+  ctx.provider.state.user = { sub: 'sub-2', preferred_username: 'bob', name: 'Bob', groups: ['studio-users'] };
+  const bob = await oidcSignIn(ctx);
+  const bobId = (await ctx.request('/studio/auth/account', { cookie: bob.cookie })).json.user.id;
+  const token = await new SignJWT({ sid: 'sid-sub-2', events: { 'http://schemas.openid.net/event/backchannel-logout': {} }, jti: randomUUID() }).setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'logout+jwt' }).setIssuer(ctx.provider.issuer).setAudience('studio').setIssuedAt().sign(ctx.provider.privateKey);
+  const res = await ctx.request('/studio/auth/oidc/backchannel-logout', { method: 'POST', body: 'logout_token=' + token, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  assert.equal(res.status, 200);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: bob.cookie })).status, 401);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: alice.cookie })).status, 200);
+  const event = (await fs.readFile(path.join(ctx.stateDir, 'auth', 'audit.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).find(item => item.type === 'provider-logout');
+  assert.equal(event.userId, bobId);
+  assert.equal(event.count, 1);
+});
+
 test('the recovery command refuses to promote a provider account while administrator groups decide roles', async t => {
   const ctx = await setup(t);
   const admin = await createAdmin(ctx);
@@ -783,4 +801,21 @@ test('confirming it is you through the provider needs a sign-in that just happen
   assert.equal(fresh.response.headers.location, '/studio/account');
   const { events } = (await ctx.request('/studio/auth/admin/audit', { cookie: admin.cookie })).json;
   assert.ok(events.some(event => event.type === 'reauthenticated' && event.method === 'oidc'));
+});
+
+test('a plain provider sign-in counts as recent only when the provider signed the person in recently', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: ['studio-admins'], allowedGroups: [] } }, { cookie: admin.cookie });
+  ctx.provider.state.user.groups = ['studio-admins'];
+  ctx.provider.state.authTime = Math.floor(Date.now() / 1000) - 3600;
+  const remembered = await oidcSignIn(ctx);
+  assert.ok(remembered.cookie, 'a remembered provider sign-in still signs in');
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: remembered.cookie })).json.fresh, false);
+  const exported = await ctx.request('/home/studio/api/export', { cookie: remembered.cookie });
+  assert.equal(exported.status, 401);
+  assert.equal(exported.json.code, 'REAUTH_REQUIRED');
+  ctx.provider.state.authTime = undefined;
+  const recent = await oidcSignIn(ctx);
+  assert.equal((await ctx.request('/home/studio/api/export', { cookie: recent.cookie })).status, 200);
 });

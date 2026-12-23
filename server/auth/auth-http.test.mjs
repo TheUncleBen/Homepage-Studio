@@ -9,9 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
+import { checkHealth } from '../../scripts/healthcheck.mjs';
 // The main dashboard lives at /home. Its own addresses (native API, editor
 // API, native data) move with it; Studio-wide addresses stay at the root.
-const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|preview|platform|backups|saved-items|trusted-certificates)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
+const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|ops\/|preview|platform|backups|saved-items|trusted-certificates)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 
 const HOST = 'localhost:3001';
@@ -42,6 +43,7 @@ async function setup(t, options = {}) {
     upstreamCalls.push({ method: req.method, url: req.url, headers: req.headers });
     if (req.url === '/api/studio/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ protocolVersion: NATIVE_PROTOCOL, upstreamCommit: UPSTREAM_COMMIT, buildRevision: 'unreleased' })); }
     if (req.url === '/api/studio/sources') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ protocolVersion: NATIVE_PROTOCOL, upstreamCommit: UPSTREAM_COMMIT, sources: [], warnings: [] })); }
+    if (req.url === '/api/studio/connection-test') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, kind: 'key', message: 'The key was refused.', errorClass: 'auth' })); }
     res.writeHead(200, { 'content-type': 'text/html' });
     res.end('<!doctype html><title>native</title>');
   });
@@ -71,7 +73,7 @@ async function setup(t, options = {}) {
     });
   }
   const post = (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(value ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
-  return { request, post, configDir, stateDir, upstreamPort, upstreamCalls, app };
+  return { request, post, port, configDir, stateDir, upstreamPort, upstreamCalls, app };
 }
 
 const sessionCookie = response => {
@@ -386,6 +388,84 @@ test('auth pages accept cross-site navigation but sign-in actions do not', async
   assert.equal(foreignOrigin.status, 403);
 });
 
+test('the request-origin rules cover every editor endpoint at a dashboard address, and links to the editor still open', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const { cookie } = await createAdmin(context);
+  for (const name of ['preferences', 'my-images', 'my-images/delete', 'my-images/use', 'my-connections', 'my-connections/use', 'library', 'library/use', 'client-errors', 'access', 'panel-status']) {
+    const target = '/home/studio/api/' + name;
+    assert.equal((await post(target, {}, { cookie, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403, target + ' cross-site');
+    assert.equal((await post(target, {}, { cookie, headers: { origin: 'https://evil.example' } })).status, 403, target + ' foreign origin');
+    assert.equal((await request(target, { method: 'POST', cookie, body: '{}', headers: { 'content-type': 'application/json', origin: ORIGIN } })).status, 403, target + ' without the editor header');
+  }
+  assert.equal((await post('/home/studio/api/preferences', { preferences: {} }, { cookie, headers: { 'sec-fetch-site': 'same-origin' } })).status, 200);
+  for (const target of ['/home', '/home/studio/edit', '/home/studio/settings']) {
+    assert.equal((await request(target, { cookie, headers: { ...html, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' } })).status, 200, target);
+  }
+});
+
+test('one authenticator code completes one sign-in, even in overlapping requests', async t => {
+  const context = await setup(t);
+  const { post } = context;
+  const started = await post('/studio/auth/setup/start', { username: 'admin', password: PASSWORD });
+  const { secret } = (await post('/studio/auth/enroll/totp/start', { token: started.json.token })).json;
+  await post('/studio/auth/enroll/totp/confirm', { token: started.json.token, code: currentCode(secret) });
+  assert.equal((await post('/studio/auth/enroll/finish', { token: started.json.token })).status, 200);
+  const tokens = [];
+  for (let index = 0; index < 2; index++) tokens.push((await post('/studio/auth/password', { username: 'admin', password: PASSWORD })).json.token);
+  // The next step's code: the current one was used for enrolment.
+  const code = hotp(base32Decode(secret), totpStep() + 1);
+  const results = await Promise.all(tokens.map(token => post('/studio/auth/second-factor', { token, method: 'totp', code })));
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 401]);
+});
+
+test("an administrator can't reset their own sign-in", async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const { cookie } = await createAdmin(context);
+  const member = await inviteMember(context, cookie);
+  assert.equal((await post('/studio/auth/admin/update', { id: member.invited.id, role: 'admin' }, { cookie })).status, 200);
+  const id = (await request('/studio/auth/account', { cookie })).json.user.id;
+  const refused = await post('/studio/auth/admin/reset', { id }, { cookie });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.code, 'SELF_RESET');
+  assert.equal((await request('/studio/auth/account', { cookie })).status, 200, 'the session carries on');
+  assert.equal((await post('/studio/auth/admin/reset', { id: member.invited.id }, { cookie })).status, 200);
+});
+
+test('with sign-in on, liveness gives the start id but not the version', async t => {
+  const { request } = await setup(t);
+  for (const target of ['/studio/live', '/studio/health']) {
+    const live = await request(target);
+    assert.equal(live.status, 200);
+    // The page that waits for a restore is signed out and compares start ids.
+    assert.ok(live.json.start);
+    assert.equal(live.json.version, undefined, target);
+  }
+});
+
+test('a malformed preview or backup name is not found, not a server error', async t => {
+  const context = await setup(t);
+  const { cookie } = await createAdmin(context);
+  for (const target of ['/studio/api/preview/%E0%A4%A', '/studio/api/backups/file/%E0%A4%A']) {
+    assert.equal((await context.request(target, { cookie })).status, 404, target);
+  }
+});
+
+test('a failed connection test is logged with its error class, which the browser is not sent', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const { cookie } = await createAdmin(context);
+  const tested = await post('/studio/api/connection-test', { widget: { type: 'jellyfin', url: 'https://media.example.test', key: 'typed-in' } }, { cookie });
+  assert.deepEqual(tested.json, { ok: false, kind: 'key', message: 'The key was refused.' });
+  let event;
+  for (let index = 0; index < 100 && !event; index++) {
+    event = (await request('/studio/api/ops/logs/search?range=1h&q=jellyfin', { cookie })).json.events?.find(item => item.event_type === 'connection.test-failed');
+    if (!event) await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(event?.error_class, 'auth');
+});
+
 test('an unsafe next address after sign-in falls back to the home page', async t => {
   const context = await setup(t);
   const admin = await createAdmin(context);
@@ -424,15 +504,20 @@ test('sign-in data that cannot be read fails closed', async t => {
 });
 
 test('plain HTTP with sign-in on starts locked and explains the fix', async t => {
-  const context = await setup(t, { publicOrigin: 'http://dashboard.example.test:3001', allowedHosts: 'dashboard.example.test:3001,' + HOST });
+  const rendererDir = await fs.mkdtemp(path.join(os.tmpdir(), 'homepage-studio-runtime-'));
+  t.after(() => fs.rm(rendererDir, { recursive: true, force: true }));
+  for (const name of ['.next/static', 'public']) await fs.mkdir(path.join(rendererDir, name), { recursive: true });
+  for (const name of ['server.js', '.next/BUILD_ID', '.next/build-manifest.json']) await fs.writeFile(path.join(rendererDir, name), 'fixture');
+  const context = await setup(t, { rendererDir, publicOrigin: 'http://dashboard.example.test:3001', allowedHosts: 'dashboard.example.test:3001,' + HOST });
   const page = await context.request('/', { headers: { ...html, host: 'dashboard.example.test:3001' } });
   assert.equal(page.status, 503);
   assert.match(page.text, /needs HTTPS/);
   const api = await context.request('/studio/api/board', { headers: { host: 'dashboard.example.test:3001' } });
   assert.equal(api.status, 503);
   assert.equal(api.json.code, 'HTTPS_REQUIRED');
-  const ready = await context.request('/studio/application-ready', { headers: { host: 'dashboard.example.test:3001' } });
-  assert.equal(ready.status, 200);
+  // The container's own health check still passes, so the page stays reachable.
+  const health = await checkHealth({ url: `http://127.0.0.1:${context.port}/studio/application-ready`, host: 'dashboard.example.test:3001', kind: 'application' });
+  assert.equal(health.status, 'ready');
 });
 
 test('the command-line recovery link signs in once, for one browser session', async t => {

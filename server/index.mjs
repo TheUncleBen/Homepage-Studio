@@ -592,7 +592,7 @@ function createDashboardHandlers(options = {}) {
             try {
               const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
               if (response.statusCode !== 200) return rejectTest(Object.assign(new Error(typeof value?.error === 'string' ? value.error : 'The test could not run.'), { status: response.statusCode === 400 ? 400 : 502 }));
-              resolveTest({ ok: value.ok === true, kind: String(value.kind || 'unknown'), message: String(value.message || '') });
+              resolveTest({ ok: value.ok === true, kind: String(value.kind || 'unknown'), message: String(value.message || ''), errorClass: value.errorClass });
             } catch { rejectTest(Object.assign(new Error('The test could not run.'), { status: 502 })); }
           });
         });
@@ -725,7 +725,7 @@ function createDashboardHandlers(options = {}) {
     try {
       checkRequest(req);
       const path = req.url.split('?')[0];
-      if ((path === '/studio/health' || path === '/studio/live') && req.method === 'GET') return json(res, 200, { status: 'ok', check: 'liveness', version: studioVersion, start: startId });
+      if ((path === '/studio/health' || path === '/studio/live') && req.method === 'GET') return json(res, 200, { status: 'ok', check: 'liveness', ...(options.signIn ? {} : { version: studioVersion }), start: startId });
       if (path === '/studio/ready' && req.method === 'GET') return await readiness(req, res, dashboard);
       if (path === '/studio/config-ready' && req.method === 'GET') return await readiness(req, res, dashboard, true);
       if (!path.startsWith('/studio/')) await prepareNative();
@@ -897,8 +897,8 @@ function createDashboardHandlers(options = {}) {
           const allowed = references.every(([field, value]) => saved.some(config => JSON.stringify(config[field] ?? null) === JSON.stringify(value ?? null)));
           if (!allowed) return json(res, 200, { ok: false, kind: 'address', message: 'A secret or variable reference is only sent to the address it is saved with. Save the widget with this address first, or type the key in to test it.' });
         }
-        const tested = await rendererTest(req, dashboard, change.widget, null, change.skipCertificateCheck === true);
-        if (!tested.ok) options.onIntegration?.({ source_type: 'integration', source_id: String(change.widget.type ?? 'widget').slice(0, 64), scope: dashboard.id, resource: String(change.widget.type ?? 'widget').slice(0, 64), category: 'integration', severity: 4, event_type: 'connection.test-failed', actor: req.studioActor, error_class: ERROR_CLASSES.includes(tested.errorClass) ? tested.errorClass : null, message: `Test connection (${String(change.widget.type ?? 'widget').slice(0, 64)}) failed: ${tested.message || tested.kind}`, fields: { kind: tested.kind } });
+        const { errorClass, ...tested } = await rendererTest(req, dashboard, change.widget, null, change.skipCertificateCheck === true);
+        if (!tested.ok) options.onIntegration?.({ source_type: 'integration', source_id: String(change.widget.type ?? 'widget').slice(0, 64), scope: dashboard.id, resource: String(change.widget.type ?? 'widget').slice(0, 64), category: 'integration', severity: 4, event_type: 'connection.test-failed', actor: req.studioActor, error_class: ERROR_CLASSES.includes(errorClass) ? errorClass : null, message: `Test connection (${String(change.widget.type ?? 'widget').slice(0, 64)}) failed: ${tested.message || tested.kind}`, fields: { kind: tested.kind } });
         return json(res, 200, tested);
       }
       // Saved connections (server/connections.mjs). Administrators only, like
@@ -1071,7 +1071,7 @@ export function createStudioServer(options = {}) {
   function forDashboard(entry) {
     let handler = handlers.get(entry.id);
     if (!handler) {
-      handler = createDashboardHandlers({ ...options, onIntegration: event => observability?.log(event), onSecretsChanged: () => observability?.refreshSecrets(), onBoardChanged: () => cardSyncSoon(entry.id), internalToken, platform, rendererPool, nativeBodyBudget, privateCookies, configDir: dashboardConfigDir(configRoot, entry.id), stateDir: dashboardStateDir(stateRoot, entry.id) });
+      handler = createDashboardHandlers({ ...options, onIntegration: event => observability?.log(event), onSecretsChanged: () => observability?.refreshSecrets(), onBoardChanged: () => cardSyncSoon(entry.id), internalToken, platform, rendererPool, nativeBodyBudget, privateCookies, signIn: authConfig.enabled, configDir: dashboardConfigDir(configRoot, entry.id), stateDir: dashboardStateDir(stateRoot, entry.id) });
       handlers.set(entry.id, handler);
     }
     // Only immutable-id storage is retained. Each request carries its own
@@ -1220,6 +1220,8 @@ export function createStudioServer(options = {}) {
     return json(res, 503, { error: authConfig.blocked, code: 'HTTPS_REQUIRED' });
   }
   const pathOf = req => String(req.url).split('?')[0];
+  // Malformed percent-encoding stays as sent, so it matches no name.
+  const decodedName = value => { try { return decodeURIComponent(value); } catch { return value; } };
   const STUDIO_PAGES = new Map([['/studio/edit', '/studio-edit'], ['/studio/settings', '/studio-settings']]);
   const NATIVE_STUDIO_PAGE = /^\/(?:studio-(?:edit|settings)(?:\/|$)|_next\/data\/[^/]+\/studio-(?:edit|settings)\.json$)/;
   function forbidden(res, message = 'Your account does not have access to this.') {
@@ -1428,7 +1430,8 @@ export function createStudioServer(options = {}) {
         const handled = await observability.handlePublic(req, res, path, { json, readBody, clientIp: clientAddress });
         if (handled !== false) return;
       }
-      if (authConfig.blocked) return authBlocked(req, res);
+      // The container's own health check gets the full answer while locked too.
+      if (authConfig.blocked && !(path === '/studio/application-ready' && isLoopback(req.socket.remoteAddress))) return authBlocked(req, res);
       let current = null;
       if (auth) {
         await authInitialization;
@@ -1543,7 +1546,7 @@ export function createStudioServer(options = {}) {
       // saved files; the dashboard itself isn't started.
       if (path.startsWith('/studio/api/preview/')) {
         if (req.method !== 'GET') return json(res, 405, { error: 'Use GET for a dashboard preview.' });
-        const id = decodeURIComponent(path.slice('/studio/api/preview/'.length));
+        const id = decodedName(path.slice('/studio/api/preview/'.length));
         const entry = manifest.dashboards.find(item => item.id === id && !item.archived);
         if (!entry || (auth && current.level(entry.id) === 'none')) return json(res, 404, { error: 'That dashboard is unavailable.', code: 'DASHBOARD_NOT_FOUND' });
         const preview = dashboardPreview(await forDashboard(entry).store.load(), await platform.read());
@@ -1602,7 +1605,7 @@ export function createStudioServer(options = {}) {
         if (path === '/studio/api/backups' && req.method === 'GET') return json(res, 200, { backups: await backups.list() });
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
         if (path.startsWith('/studio/api/backups/file/') && req.method === 'GET') {
-          const name = decodeURIComponent(path.slice('/studio/api/backups/file/'.length));
+          const name = decodedName(path.slice('/studio/api/backups/file/'.length));
           const bytes = await backups.read(name);
           res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': bytes.length, 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
           return res.end(bytes);
@@ -1660,6 +1663,9 @@ export function createStudioServer(options = {}) {
       const level = auth ? current.level(route.dashboard.id) : 'admin';
       // A dashboard you can't open looks exactly like one that doesn't exist.
       if (level === 'none') throw new DashboardError('That dashboard is unavailable. Its address may have changed or it may be archived.', 'DASHBOARD_NOT_FOUND', 404);
+      // The request-origin rules again, now that the dashboard's address is
+      // gone from the path. The editor pages stay reachable from a link.
+      if (!STUDIO_PAGES.has(local)) original.checkRequest(req);
       // Why the dashboard can't load, if it can't: shown to signed-in people
       // who can arrange it. With sign-in off everyone counts as an
       // administrator, and the public never sees it (owner rule, 6 Nov 2026).

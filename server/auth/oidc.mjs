@@ -76,6 +76,7 @@ export function createOidc(settings, { origin }) {
         emailUnverified: hasEmail && merged.email_verified !== true,
         groups: groupsFrom(Array.isArray(claims?.[settings.groupsClaim]) ? claims : info),
         sid: typeof claims.sid === 'string' ? claims.sid : undefined,
+        authTime: typeof claims.auth_time === 'number' ? claims.auth_time * 1000 : 0,
         refreshToken: tokens.refresh_token, idToken: tokens.id_token,
       };
     },

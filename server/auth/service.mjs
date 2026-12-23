@@ -291,14 +291,14 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   }
   const clearSessionCookie = res => appendCookie(res, cookie(config.cookieName, '', { maxAge: 0 }));
 
-  async function createSession(req, res, user, { method, remember = true, recovery = false, oidcState = null }) {
+  async function createSession(req, res, user, { method, remember = true, recovery = false, oidcState = null, authAt }) {
     const data = store.read();
     const policy = effectivePolicy(data, user);
     const token = randomToken();
     const time = now();
     const persistent = Boolean(remember && policy.persistent);
     const session = {
-      id: tokenHash(token), userId: user.id, createdAt: time, lastSeenAt: time, authAt: time,
+      id: tokenHash(token), userId: user.id, createdAt: time, lastSeenAt: time, authAt: authAt ?? time,
       method, persistent, recovery, ip: clientIp(req), userAgent: String(req.headers['user-agent'] ?? '').slice(0, 200),
       oidc: oidcState,
     };
@@ -470,7 +470,11 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       if (!user.totp) genericSignInFailure();
       const step = verifyTotp(openSecret(user.totp.secret, config.key), String(body.code ?? ''), { now: now(), lastStep: user.totp.lastStep ?? -1 });
       if (step === null) return null;
-      return data => { const target = findUser(data, user.id); target.totp.lastStep = step; };
+      return data => {
+        const target = findUser(data, user.id);
+        if ((target.totp.lastStep ?? -1) >= step) genericSignInFailure();
+        target.totp.lastStep = step;
+      };
     }
     if (method === 'backup') {
       const hash = backupCodeHash(body.code);
@@ -1222,6 +1226,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     },
     async reset(current, body) {
       requireAdmin(current);
+      if (body?.id === current.user.id) fail("You can't reset your own sign-in.", 'SELF_RESET', 409);
       let token, user;
       await store.mutate(async data => {
         user = findUser(data, body?.id);
@@ -1546,7 +1551,8 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       await audit('reauthenticated', { userId: user.id, method: 'oidc' }, req);
       return flow.next;
     }
-    await createSession(req, res, user, { method: 'oidc', oidcState });
+    // A sign-in the provider remembers from earlier is not a recent one.
+    await createSession(req, res, user, { method: 'oidc', oidcState, authAt: Math.min(now(), result.authTime) });
     await audit('signed-in', { userId: user.id, method: 'oidc' }, req);
     return flow.next;
   }
@@ -1661,9 +1667,12 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     try { claims = await oidc.verifyLogoutToken(String(body?.logout_token ?? '')); }
     catch { fail('Invalid logout token.', 'INVALID_LOGOUT_TOKEN', 400); }
     const data = store.read();
-    const user = data.users.find(item => item.oidc && item.oidc.issuer === claims.issuer && (!claims.subject || item.oidc.subject === claims.subject));
-    const removed = await store.sessions.remove(item => item.method === 'oidc' && (claims.sid ? item.oidc?.sid === claims.sid : item.userId === user?.id));
-    await audit('provider-logout', { userId: user?.id, count: removed });
+    // A token with only a session id names whoever that session belongs to.
+    const userId = claims.subject
+      ? data.users.find(item => item.oidc && item.oidc.issuer === claims.issuer && item.oidc.subject === claims.subject)?.id
+      : store.sessions.all().find(item => item.method === 'oidc' && item.oidc?.sid === claims.sid)?.userId;
+    const removed = await store.sessions.remove(item => item.method === 'oidc' && (claims.sid ? item.oidc?.sid === claims.sid : item.userId === userId));
+    await audit('provider-logout', { userId, count: removed });
     return { ok: true };
   }
 
