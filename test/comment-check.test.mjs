@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as commentCheck from '../scripts/check-comments.mjs';
 
 const { allowedDirectives, checkTree, readUpstreamList, trackedFiles } = commentCheck;
@@ -57,6 +57,7 @@ const failing = {
   'an HTML comment inside a script, also after a pattern that holds a quote': ['a.html', '<script>\n<!-- one -->\nrun(); // two\n</script>\n', [[2, '<!-- one -->'], [3, '// two']], true],
   'an HTML comment mark in a script that still parses': ['a.html', '<script>\nvar x = 1\n<!-- y\n</script>\n<script>run() <!-- note\n</script>\n', [[3, '<!-- y'], [5, '<!-- note']], true],
   'comments in HTML beside script and style tags in attribute values': ['a.html', '<p title="<script>">// text</p><script>run(); // one\n</script>\n<p title=\'<style>\' lang=en>/* text */</p><style>/* two */</style>\n<p title=it\'s><!-- three --></p><script>// don\'t\n</script>\n', [[1, '// one'], [3, '/* two */'], [4, '<!-- three -->'], [4, "// don't"]], true],
+  'an HTML comment after an unquoted value that holds a quote': ['a.html', '<a b=c="><!-- real --><p title="x">y</p>\n', [[1, '<!-- real -->']]],
   'comments in JSON data in HTML': ['a.html', '<script type="application/json">{ "a": "// text" } // one\n</script>\n', [[1, '// one']]],
   'comments in files with capital endings': ['A.YML', 'a: b # one\n', [[1, '# one']]],
   'comments in a script with a capital ending': ['A.TS', 'export const a = <T,>(b: T) => b; // one\n', [[1, '// one']], true],
@@ -84,6 +85,16 @@ for (const [name, [file, text, expected, script]] of Object.entries(failing)) {
     assert.deepEqual(brief(await check(t, { [file]: text })), expected);
   });
 }
+
+test('finishes within two seconds on an unclosed tag with 200 KB of attributes', async t => {
+  for (const part of [' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '=']) {
+    const directory = await fixture(t, { 'a.html': `<a${part.repeat(Math.ceil(200 * 1024 / part.length))}` });
+    const code = `import { checkTree } from ${JSON.stringify(pathToFileURL(script).href)}; process.stdout.write(JSON.stringify(checkTree({ root: ${JSON.stringify(directory)}, files: ['a.html'] })));`;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 2000 });
+    assert.equal(run.error, undefined, JSON.stringify(part));
+    assert.equal(run.stdout, '[]', `${JSON.stringify(part)} ${run.stderr}`);
+  }
+});
 
 const passing = {
   'comment marks in script strings, patterns and templates': ['a.mjs', 'export const a = ["https://example.com", \'/* x */\', `// ${b} /* y */ // z`, /\\/\\/[/*]*/g, 4 / 2 / 1];\n', true],

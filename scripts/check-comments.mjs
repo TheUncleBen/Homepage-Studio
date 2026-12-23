@@ -164,7 +164,7 @@ function markupRanges(text, file) {
   const ranges = [];
   if (/\.html$/i.test(file)) {
     const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
-    for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>|<(?!(?:script|style)[\s\/>])[a-z](?:=\s*(?:"[^"]*"|'[^']*')|[^=>]|=(?!\s*["']))*>/gi)) {
+    for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>|<(?!(?:script|style)[\s\/>])[a-z][^\s\/>]*(?=[\s\/>])(?:[\s\/]|[^\s\/>][^\s\/>=]*(?=[\s\/>=])(?:\s*=\s*(?:"[^"]*"|'[^']*'|(?!["'])[^\s>]+(?=[\s>])|(?=>))|(?!\s*=)))*>/gi)) {
       if (isComment(value)) ranges.push([index, index + value.length]);
       if (!open) continue;
       const code = blank(text.slice(0, index + open.length)) + content;
