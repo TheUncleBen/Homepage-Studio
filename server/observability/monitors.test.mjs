@@ -348,6 +348,7 @@ for (const at of ['statement', 'commit']) test(`a full disk (reported at the ${a
   assert.deepEqual(escaped, []);
   assert.equal(checks, 2, 'the other checks keep running');
   assert.equal(events.filter(event => event.event_type === 'monitoring.write-failed').length, 1);
+  assert.deepEqual(changes.toSorted(), ['b down', 'h paused', 'm1 down'], 'announced while the disk is full');
   // Space again: each change is recorded, and noticed once.
   full = false;
   clock += 61e3;
@@ -360,20 +361,25 @@ for (const at of ['statement', 'commit']) test(`a full disk (reported at the ${a
   assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident_event WHERE incident_id NOT IN (SELECT id FROM incident)').n, 0);
 });
 
-test('an outage that began and ended on a full disk is recorded with its own times', async t => {
+for (const at of ['statement', 'commit']) test(`an outage that began and ended on a full disk (reported at the ${at}) is announced at once and recorded with its own times`, async t => {
   const m = monitor({ failures: 1 });
   const env = await setup(t, { monitors: [m] });
   let full = false;
-  const db = { ...env.db, transaction: fn => env.db.transaction(() => { const result = fn(); if (full) throw new Error('database or disk is full'); return result; }) };
-  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => ({ ok: true }), onEvent: () => {}, onTransition: ({ state, keep }) => { const ts = env.now; keep?.(() => env.db.run('INSERT INTO alert_state (rule_id, last_fired) VALUES (?, ?)', `${state} ${ts}`, ts)); }, now: () => env.now });
+  const changes = [];
+  const failWhenFull = where => { if (full && where === at) throw new Error('database or disk is full'); };
+  const db = { ...env.db, run: (...args) => { failWhenFull('statement'); return env.db.run(...args); }, transaction: fn => env.db.transaction(() => { const result = fn(); failWhenFull('commit'); return result; }) };
+  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => ({ ok: true }), onEvent: () => {}, onTransition: ({ state, keep }) => { const ts = env.now; changes.push(state); keep?.(() => db.run('INSERT INTO alert_state (rule_id, last_fired) VALUES (?, ?)', `${state} ${ts}`, ts)); }, now: () => env.now });
   engine.apply(m, { ok: true });
   full = true;
   env.tick(60e3);
   const opened = env.now;
-  assert.throws(() => engine.apply(m, { ok: false, cls: 'refused', message: 'Connection refused' }));
+  assert.throws(() => engine.apply(m, { ok: false, cls: 'refused', message: 'Connection refused' }), /full/);
+  assert.equal(engine.state('m1').state, 'down');
   env.tick(60e3);
   const closed = env.now;
-  assert.throws(() => engine.apply(m, { ok: true }));
+  assert.throws(() => engine.apply(m, { ok: true }), /full/);
+  assert.equal(engine.state('m1').state, 'up');
+  assert.deepEqual(changes, ['up', 'down', 'up']);
   full = false;
   env.tick(60e3);
   engine.apply(m, { ok: true });

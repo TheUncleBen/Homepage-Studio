@@ -234,6 +234,12 @@ export function createQueryRunner({ dir }) {
           if (!prior) groups.set(row.f, { fingerprint: row.f, count: row.n, first: row.first, last: row.last, severity: row.severity, sample: row.sample, stream: segment.stream, seq: segment.seq });
           else { prior.count += row.n; prior.first = Math.min(prior.first, row.first); if (row.last > prior.last) { prior.last = row.last; prior.sample = row.sample; prior.stream = segment.stream; prior.seq = segment.seq; } prior.severity = Math.min(prior.severity, row.severity); }
         }
+        // An entry counts each repeat, as in count().
+        const repeats = mainDb().get('SELECT json_group_object(id, repeat) AS list FROM event_repeat WHERE stream = ? AND seq = ? AND last_ts >= ?', segment.stream, segment.seq, from).list;
+        for (const row of db.all(`SELECT e.fingerprint AS f, SUM(r.value - 1) AS n FROM json_each(?) r JOIN event e ON e.id = r.key WHERE ${filter.sql} GROUP BY e.fingerprint`, repeats, ...filter.args)) {
+          const group = groups.get(row.f);
+          if (group) group.count += row.n;
+        }
       }
       const list = [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 100);
       // Each group's newest event, for its words.
@@ -243,8 +249,7 @@ export function createQueryRunner({ dir }) {
         const row = segmentDb(segment.stream, segment.file).get(`SELECT ${COLUMNS} FROM event e WHERE e.id = ?`, group.sample);
         if (row) group.event = rowToEvent(row, segment);
       }
-      const repeats = withRepeats(list.map(group => group.event).filter(Boolean));
-      for (const event of repeats) { const group = list.find(item => item.event === event); if (group && event.repeat > 1) group.count += event.repeat - 1; }
+      withRepeats(list.map(group => group.event).filter(Boolean));
       return { groups: list, partial };
     },
     // How many events match, for log alert rules; an entry counts each repeat.

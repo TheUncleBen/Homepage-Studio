@@ -83,20 +83,27 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     db.run('INSERT INTO incident_event (incident_id, ts, seq, kind, text, actor) VALUES (?, ?, ?, ?, ?, ?)', incidentId, ts, seq, kind, text, actor);
   }
 
-  // Saves one monitor's change. A full disk is reported at the commit, when
-  // the record and its notice have moved on already: the incident writes
-  // undone with it are kept and written first the next time.
+  // Saves one monitor's change. A full disk is reported at the commit or,
+  // without a write-ahead log, at the first statement. The record and its
+  // notice move on either way: the incident writes undone with it are kept and
+  // written first the next time.
   function save(id, change) {
     const writes = [...(unsaved.get(id) ?? [])];
-    try { db.transaction(() => { for (const write of [...writes]) write(); change(writes); }); }
-    catch (error) { unsaved.set(id, writes); throw error; }
+    let earlier = false;
+    try { db.transaction(() => { earlier = true; for (const write of [...writes]) write(); earlier = false; change(writes); }); }
+    catch (error) {
+      // An earlier write was refused, so the change hasn't run yet: undone too.
+      if (earlier) try { db.transaction(() => { change(writes); throw error; }); } catch {}
+      unsaved.set(id, writes);
+      throw error;
+    }
     unsaved.delete(id);
   }
 
   function transition(monitor, record, next, result, ts, writes) {
     const previous = record.state;
     const words = { up: 'Up', down: 'Down', pending: 'Not answering, checking again', maintenance: 'In maintenance', paused: 'Paused', unreachable: 'Unreachable because its parent is down', unknown: 'No data' };
-    let incident = null, write = () => {};
+    let incident = null, write = () => {}, failed = null;
     if (next === 'down') {
       // Down again after "unreachable": the same incident goes on.
       const id = record.incident_id ?? randomUUID(), opens = !record.incident_id;
@@ -104,7 +111,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
         if (opens) db.run('INSERT INTO incident (id, monitor_id, scope, name, opened, cause, error_class) VALUES (?, ?, ?, ?, ?, ?, ?)', id, monitor.id, monitor.scope, monitor.name, ts, result?.message ?? null, result?.cls ?? null);
         incidentEvent(id, 'down', `Down · ${result?.message ?? 'no answer'}`, null, ts);
       };
-      write();
+      try { write(); } catch (error) { failed = error; }
       record.incident_id = id;
       incident = { id, opened: ts };
     } else if (record.incident_id && next !== 'pending' && next !== 'unreachable') {
@@ -113,18 +120,19 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
         db.run('UPDATE incident SET closed = ? WHERE id = ? AND closed IS NULL', ts, id);
         incidentEvent(id, next === 'up' ? 'up' : 'closed', next === 'up' ? 'Up again' : words[next], null, ts);
       };
-      write();
+      try { write(); } catch (error) { failed = error; }
       incident = { id, closed: ts };
       record.incident_id = null;
     }
-    // Only once the incident is written, so a failed write is tried again.
+    // Kept, so a failed write is tried again.
     writes.push(write);
     record.state = next;
     record.since = ts;
     const severity = next === 'down' ? 3 : next === 'up' && previous === 'down' ? 5 : 6;
     onEvent({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, panel: monitor.panel ?? null, category: 'monitoring', severity, event_type: `monitor.${next}`, error_class: next === 'down' ? result?.cls ?? null : null, message: `${monitor.name}: ${words[next]}${next === 'down' && result?.message ? ` · ${result.message}` : ''}`, fields: { monitor: monitor.id, previous, ...(Number.isFinite(result?.ms) ? { ms: result.ms } : {}), ...(result?.code ? { code: result.code } : {}) }, correlation: record.incident_id ?? incident?.id ?? null });
     // What the notice writes is kept and written again in the same way.
-    onTransition({ monitor, previous, state: next, result, incident, keep: fn => { writes.push(fn); fn(); } });
+    onTransition({ monitor, previous, state: next, result, incident, keep: fn => { writes.push(fn); if (!failed) fn(); } });
+    if (failed) throw failed;
   }
 
   // Applies one check result to a monitor (plan 5.3).
@@ -155,9 +163,9 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       else if (record.state !== 'down' && record.state !== 'unreachable') next = 'pending';
     }
     const write = writes => {
+      if (next !== record.state) transition(monitor, record, next, result, ts, writes);
       db.run('INSERT OR REPLACE INTO check_result (monitor_id, ts, state, ms, code, error_class, message) VALUES (?, ?, ?, ?, ?, ?, ?)', monitor.id, ts, window ? 'maintenance' : result.ok ? 'up' : 'down', record.last_ms, record.last_code, result.ok ? null : result.cls ?? null, result.ok ? null : (result.message ?? '').slice(0, 300));
       rollup(monitor.id, window ? 'maintenance' : result.ok ? 'up' : 'down', record.last_ms, Math.round(elapsed / 1000), ts);
-      if (next !== record.state) transition(monitor, record, next, result, ts, writes);
       persist(monitor.id, record);
     };
     // A certificate warning is sent on a full disk too.

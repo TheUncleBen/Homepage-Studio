@@ -330,6 +330,20 @@ test('a log alert counts each repeat of an event; the Logs page still shows one 
   assert.equal(env.query.facets({ query: 'severity:error', ...range(env.now), scopes: null }).total, 2);
 });
 
+test('Similar together counts the repeats of every entry in the group', async t => {
+  const env = await setup(t);
+  for (let i = 0; i < 2; i++) {
+    for (let n = 0; n < 30; n++) env.ingest.add({ message: 'Plex: connection refused', severity: 'error' });
+    env.ingest.add({ message: 'Radarr: too slow', severity: 'warning' });
+    env.ingest.flush();
+    env.tick(10 * 60000);
+  }
+  const groups = query => env.query.groups({ query, ...range(env.now), scopes: null }).groups.map(group => [group.event.message, group.count]);
+  assert.deepEqual(env.query.search({ query: 'refused', ...range(env.now), scopes: null }).events.map(event => event.repeat), [30, 30]);
+  assert.deepEqual(groups(''), [['Plex: connection refused', 60], ['Radarr: too slow', 2]]);
+  assert.deepEqual(groups('Radarr'), [['Radarr: too slow', 2]]);
+});
+
 test('a repeated event that could not be written is forgotten, so the next one is stored', async t => {
   const env = await setup(t);
   const { logs } = env.storage.streams, { write } = logs;
@@ -345,9 +359,9 @@ test('a repeated event that could not be written is forgotten, so the next one i
 
 test('events stored while main.db is full are not counted as dropped, and their details follow once there is space', async t => {
   const refuse = "SELECT RAISE(ABORT, 'database or disk is full')";
-  // As a full disk does: reported at the commit.
+  // A full disk is reported by the statement or, with a write-ahead log, at the commit.
   const atCommit = 'INSERT INTO wanted VALUES (1)';
-  for (const [name, trigger] of [['the segment list', `BEFORE UPDATE ON segment BEGIN ${refuse}`], ['personal details', `BEFORE INSERT ON personal BEGIN ${refuse}`], ['repeat counts', `AFTER INSERT ON event_repeat BEGIN ${atCommit}`]]) {
+  for (const [name, trigger] of [['the segment list', `BEFORE UPDATE ON segment BEGIN ${refuse}`], ['personal details', `BEFORE INSERT ON personal BEGIN ${refuse}`], ['repeat counts at the statement', `BEFORE INSERT ON event_repeat BEGIN ${refuse}`], ['repeat counts at the commit', `AFTER INSERT ON event_repeat BEGIN ${atCommit}`]]) {
     await t.test(name, async t => {
       const env = await setup(t);
       env.ingest.add({ message: 'first' });

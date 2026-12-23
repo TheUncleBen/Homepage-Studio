@@ -402,7 +402,7 @@ test('reminders keep their interval when their time can\'t be saved, and mask a 
   }
 });
 
-test('an incident recorded after a full disk says when its notice was sent', async () => {
+for (const [at, trigger] of [['statement', "BEFORE INSERT ON incident BEGIN SELECT RAISE(ABORT, 'database or disk is full')"], ['commit', 'AFTER INSERT ON monitor_state BEGIN INSERT INTO wanted VALUES (1)']]) test(`an incident recorded after a full disk (reported at the ${at}) says when its notice was sent`, async () => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   const dir = join(root, 'observability');
   const host = createEngineHost({ dir, stateRoot: root });
@@ -412,8 +412,8 @@ test('an incident recorded after a full disk says when its notice was sent', asy
     host.start();
     await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1'] } }], channels: [channel] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
     db = openMain(dir);
-    // Every state change fails at its commit, as on a full disk.
-    db.exec('CREATE TABLE space (id INTEGER PRIMARY KEY); CREATE TABLE wanted (id INTEGER REFERENCES space (id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER full AFTER INSERT ON monitor_state BEGIN INSERT INTO wanted VALUES (1); END');
+    // Every state change fails, as on a full disk.
+    db.exec(`CREATE TABLE space (id INTEGER PRIMARY KEY); CREATE TABLE wanted (id INTEGER REFERENCES space (id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER full ${trigger}; END`);
     await assert.rejects(host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' }));
     const sent = Date.now();
     assert.ok(await until(() => received.length === 1));
