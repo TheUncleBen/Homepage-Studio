@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { widgetFields } from "./card-look";
 import ContentEditor, { ContentPicker, customApiMappingsMissing, ResizeCorner } from "./content-editor";
+import StudioDialog from "./dialog";
 import { EditorDraftContext } from "./draft-guard";
 
 const media = (matches) => () => ({ matches, addEventListener() {}, removeEventListener() {} });
@@ -310,6 +311,59 @@ describe("widget look in the widget dialog", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps a chart colour it can't read when More is closed, and opens it on save", async () => {
+    const fetchMock = vi.fn(async (url) =>
+      String(url).includes("/history/probe")
+        ? new Response(JSON.stringify({ values: [{ field: "app.cpu", format: "number" }] }), { status: 200 })
+        : new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const report = vi.fn();
+    const panel = {
+      id: "sw-1",
+      kind: "serviceWidget",
+      title: "App",
+      pageId: "home",
+      rect: { x: 0, y: 0, w: 6, h: 2 },
+    };
+    widgetFields.set("sw-1", [{ field: "app.cpu", label: "CPU" }]);
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <EditorDraftContext.Provider value={report}>
+          <ContentEditor
+            state={{
+              revision: "r1",
+              services: [{ id: "s1", name: "App", group: "G", config: {} }],
+              serviceWidgets: [{ id: "sw-1", serviceId: "s1", type: "app", config: {} }],
+              groups: [],
+              bookmarks: [],
+            }}
+            catalog={{ service: [{ type: "app", name: "App" }], info: [] }}
+            panel={panel}
+            wholeBoard={{ ...board, panels: [panel] }}
+            onSaved={vi.fn()}
+            onCancel={vi.fn()}
+            onReload={vi.fn()}
+            onDuplicate={vi.fn()}
+          />
+        </EditorDraftContext.Provider>
+      </SWRConfig>,
+    );
+    const more = screen.getByRole("button", { name: /^More: each value/ });
+    fireEvent.click(more);
+    const colour = await screen.findByRole("textbox", { name: "Chart colour for CPU" });
+    fireEvent.change(colour, { target: { value: "#22aa5" } });
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(report.mock.lastCall[0].dirty).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(colour).toHaveValue("#22aa5");
+    expect(fetchMock.mock.calls.some(([url]) => /\/(board|service-widget)$/.test(url))).toBe(false);
+    widgetFields.delete("sw-1");
+    vi.unstubAllGlobals();
+  });
+
   it("sends the arrangement along with a content edit", async () => {
     const fetchMock = ok();
     renderBookmark(fetchMock);
@@ -540,6 +594,17 @@ describe("widget dialog sections", () => {
     expect(screen.getByText("Turn on the API.")).toBeVisible();
   });
 
+  it("opens a closed section whose field stops the save", () => {
+    renderEditor(customApi);
+    const link = screen.getByRole("button", { name: /^Link/ });
+    fireEvent.click(link);
+    fireEvent.change(document.getElementById("studio-widget-link"), { target: { value: "status.example.com" } });
+    fireEvent.click(link);
+    expect(link).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" }));
+    expect(link).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("flags a closed section whose settings need fixing", () => {
     renderEditor({
       ...customApi,
@@ -705,6 +770,56 @@ describe("adding a widget", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps focus on a saved widget's row as it is renamed or deleted", async () => {
+    let widgets = ["Edge", "Lab"].map((name) => ({
+      id: name,
+      kind: "widget",
+      name,
+      scope: "everyone",
+      type: "pfsense",
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init) => {
+        const body = init?.body && JSON.parse(init.body);
+        if (body?.action === "delete") widgets = widgets.filter((entry) => entry.id !== body.id);
+        return json({ scopes: ["everyone"], looks: [], widgets });
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <StudioDialog title="Add" onClose={vi.fn()}>
+          <ContentPicker
+            catalog={catalog}
+            state={{ hiddenDiscoveredIds: [] }}
+            initial={{ category: "saved" }}
+            onChoose={vi.fn()}
+            onRestore={vi.fn()}
+            onPlace={vi.fn()}
+          />
+        </StudioDialog>
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Manage saved widgets" }));
+    const press = async (name, next) => {
+      const button = screen.getAllByRole("button", { name })[0];
+      button.focus();
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(next));
+      expect(document.activeElement.tagName).toBe("BUTTON");
+    };
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0]);
+    await press("Cancel", /^Rename$/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0]);
+    await press("Save", /^Rename$/);
+    await press("Delete saved widget Edge", /^Keep it$/);
+    await press("Keep it", /^Rename$/);
+    await press("Delete saved widget Edge", /^Keep it$/);
+    await press("Delete", /^Rename$/);
+    expect(screen.queryByText("Edge")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("saves a widget as a saved widget from Management, for the chosen people", async () => {
     const fetchMock = vi.fn(async (url, init) =>
       init?.method === "POST"
@@ -723,31 +838,38 @@ describe("adding a widget", () => {
     };
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <ContentEditor
-          state={{
-            revision: "r1",
-            services: [],
-            groups: [],
-            bookmarks: [],
-            infoWidgets: [{ id: "info-1", type: "datetime", config: {} }],
-          }}
-          catalog={catalog}
-          panel={{ ...board.panels[0], nativeLocator: { index: 0, type: "datetime" } }}
-          wholeBoard={board}
-          renderPreview={() => null}
-          onSaved={vi.fn()}
-          onCancel={vi.fn()}
-          onReload={vi.fn()}
-          onDuplicate={vi.fn()}
-        />
+        <StudioDialog title="Edit Clock" onClose={vi.fn()}>
+          <ContentEditor
+            state={{
+              revision: "r1",
+              services: [],
+              groups: [],
+              bookmarks: [],
+              infoWidgets: [{ id: "info-1", type: "datetime", config: {} }],
+            }}
+            catalog={catalog}
+            panel={{ ...board.panels[0], nativeLocator: { index: 0, type: "datetime" } }}
+            wholeBoard={board}
+            renderPreview={() => null}
+            onSaved={vi.fn()}
+            onCancel={vi.fn()}
+            onReload={vi.fn()}
+            onDuplicate={vi.fn()}
+          />
+        </StudioDialog>
       </SWRConfig>,
     );
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Save as a saved widget" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Clock" } });
     fireEvent.click(screen.getByRole("radio", { name: "Everyone" }));
+    screen.getByRole("button", { name: "Save" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(/Saved as “Clock” for everyone/);
+    // Focus follows the form to its note, then back to the menu it came from.
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
     const body = JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === "POST")[1].body);
     expect(body).toEqual({ action: "add", kind: "widget", scope: "everyone", name: "Clock", panelId: "info-1" });
     vi.unstubAllGlobals();

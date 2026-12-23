@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import StudioDialog, { ErrorMessage } from "./dialog";
@@ -29,6 +30,83 @@ describe("Dialog pending focus", () => {
     expect(input).toHaveFocus();
     fireEvent(dialog, new Event("cancel", { bubbles: false, cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("focus on a control that goes away", () => {
+  function Steps() {
+    const [step, setStep] = useState("list");
+    return (
+      <StudioDialog title="Steps" onClose={vi.fn()}>
+        <div className="studio-dialog-body">
+          <button type="button">Upload</button>
+          <div>
+            {step === "list" && (
+              <>
+                <button type="button" onClick={() => setStep("ask")}>
+                  Delete
+                </button>
+                <button type="button" onClick={() => setStep("gone")}>
+                  Remove
+                </button>
+              </>
+            )}
+            {step === "ask" && (
+              <p>
+                <button type="button" onClick={() => setStep("list")}>
+                  Keep it
+                </button>
+              </p>
+            )}
+          </div>
+        </div>
+      </StudioDialog>
+    );
+  }
+  const press = (name) => {
+    const button = screen.getByRole("button", { name });
+    button.focus();
+    fireEvent.click(button);
+  };
+
+  it("moves to what took its place, else to the nearest control left", async () => {
+    render(<Steps />);
+    press("Delete");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus());
+    press("Keep it");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus());
+    press("Remove");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Upload" })).toHaveFocus());
+  });
+
+  it("returns to a control that was disabled while it worked, unless focus has moved on", async () => {
+    const view = (busy) => (
+      <StudioDialog title="Save" onClose={vi.fn()}>
+        <button type="button" disabled={busy}>
+          Save
+        </button>
+        <input aria-label="Name" />
+      </StudioDialog>
+    );
+    const { rerender } = render(view(false));
+    const save = screen.getByRole("button", { name: "Save" });
+    const settle = () => new Promise((resolve) => setTimeout(resolve));
+    save.focus();
+    rerender(view(true));
+    await settle();
+    // A browser takes focus from a control as it is disabled; this DOM doesn't.
+    Object.defineProperty(document, "activeElement", { configurable: true, get: () => document.body });
+    const focus = vi.spyOn(save, "focus");
+    rerender(view(false));
+    await settle();
+    delete document.activeElement;
+    expect(focus).toHaveBeenCalledTimes(1);
+    rerender(view(true));
+    await settle();
+    screen.getByRole("textbox", { name: "Name" }).focus();
+    rerender(view(false));
+    await settle();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
   });
 });
 
@@ -76,6 +154,13 @@ describe("Conflict message", () => {
   it("tells editors with copyable drafts to copy their changes", () => {
     render(<ErrorMessage error={conflict} onReload={vi.fn()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Copy any changes you need");
+  });
+  it("gives the server's own sentence for a saved widget's name that is taken", () => {
+    const message = "There is already a saved widget called “Clock” here.";
+    render(<ErrorMessage error={{ status: 409, message, details: { error: message, code: "LIBRARY_NAME_TAKEN" } }} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).not.toHaveTextContent(/Another change was saved|reloading/);
   });
   it("does not ask for an arrangement draft to be copied and says reloading discards it", () => {
     const onReload = vi.fn();

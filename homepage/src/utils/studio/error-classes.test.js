@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyError } from "./error-classes.mjs";
+import { classifyError, STATUS_IN_MESSAGE } from "./error-classes.mjs";
 
 describe("classifyError", () => {
   it("doesn't call an https request to a plain http port an untrusted certificate", () => {
@@ -21,6 +21,11 @@ describe("classifyError", () => {
     expect(classifyError({ message: "http://status:500/ closed the socket" })).toBeNull();
     expect(classifyError({ message: "socket closed by nas.example.com:443" })).toBeNull();
     expect(classifyError({ message: "socket closed by [2001:db8::7]:443" })).toBeNull();
+  });
+
+  it("finds the status a message names, for cards too", () => {
+    expect(STATUS_IN_MESSAGE.exec("statusCode:503")?.[1]).toBe("503");
+    expect(STATUS_IN_MESSAGE.exec("connect ECONNREFUSED nas.status:500")).toBeNull();
   });
 
   it("still reads a status in a message", () => {

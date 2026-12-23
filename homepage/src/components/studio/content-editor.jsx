@@ -1446,7 +1446,10 @@ export default function ContentEditor({
                     changed={
                       name !== initialName || serviceChanged || editorDraftChanged(initial, draft) || lookChanged
                     }
-                    onDone={() => setSavingAs(false)}
+                    onDone={() => {
+                      setSavingAs(false);
+                      deleteButton.current?.focus();
+                    }}
                   />
                 )}
                 {deleting && deleteQuestion}

@@ -161,6 +161,8 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
                     placeholder="Search saved looks"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
+                    // Enter searches; it doesn't send the form around it.
+                    onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
                   />
                 )}
                 {all.length > 0 && (

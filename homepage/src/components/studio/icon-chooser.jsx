@@ -86,6 +86,8 @@ function BuiltInIcons({ value, onPick }) {
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setQuery(event.target.value)}
+          // Enter searches; it doesn't send the form around it.
+          onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
         />
       </label>
       {icons && !results.length && <p className="studio-muted">No logo matches “{query.trim()}”.</p>}

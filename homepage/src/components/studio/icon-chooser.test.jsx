@@ -69,7 +69,10 @@ describe("icon chooser", () => {
     stubFetch();
     const onPick = vi.fn();
     render(<IconChooser value="" onPick={onPick} />);
-    fireEvent.change(await screen.findByRole("searchbox", { name: "Search logos" }), { target: { value: "graf" } });
+    const search = await screen.findByRole("searchbox", { name: "Search logos" });
+    fireEvent.change(search, { target: { value: "graf" } });
+    // The browser sends the form around it on Enter unless the key is answered.
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
     const grid = await screen.findByRole("radiogroup", { name: "Built-in logos" });
     expect(within(grid).getAllByRole("radio")).toHaveLength(1);
     fireEvent.click(within(grid).getByRole("radio", { name: "grafana" }));

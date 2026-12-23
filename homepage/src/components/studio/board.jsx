@@ -43,6 +43,7 @@ import {
   tidyBoard,
   unitMinimum,
   unitsForBoard,
+  unstackBoard,
   updatePage,
 } from "./geometry.mjs";
 import StudioIcon from "./icons";
@@ -480,7 +481,8 @@ export default function StudioBoard({
   const operation = useRef(null);
   const generation = useRef(0);
   const controllers = useRef(new Map());
-  const saveInFlight = useRef(false);
+  // How many content requests are out.
+  const saveInFlight = useRef(0);
   // Set the moment an arrangement change is made, cleared once it is saved.
   const draftPending = useRef(false);
   const nativeRefreshLock = useRef(true);
@@ -777,7 +779,8 @@ export default function StudioBoard({
     (next, source, { pageId } = {}) => {
       // An autosave in flight never blocks the next change: it saves next.
       // A content request's answer replaces the board, so nothing changes until then.
-      if (nativeRefreshLock.current || saveInFlight.current) return false;
+      // The widget editor docked beside the board sends its own (pending).
+      if (nativeRefreshLock.current || saveInFlight.current || editorGuardRef.current.pending) return false;
       const previous = wholeRef.current;
       if (next === previous) return true;
       // Pointer cancellation may arrive before React commits the queued draft.
@@ -818,11 +821,23 @@ export default function StudioBoard({
     },
     [commitWhole],
   );
-  // A dialog's change is made on the board as it was when the dialog opened
-  // (modal.whole). It goes onto the board as it is now, so an arrangement
-  // someone else saved in between stays.
-  const applyFromDialog = (nextView) =>
-    commitWhole(rebaseBoard(modal.whole, mergeSizeView(modal.whole, nextView), wholeRef.current));
+  // Size and the stack dialogs work on the board as it is now, on the page and
+  // layout they were opened for, so an arrangement someone else saved in
+  // between stays.
+  const dialogBoard = () => {
+    const { pageId, layoutSize: size = "desktop" } = modal.board;
+    return pageId === currentPage && size === layoutSize ? board : sizeView(pageBoard(wholeBoard, pageId), size);
+  };
+  // A stack can't keep a member deleted, moved or stacked elsewhere meanwhile.
+  const withoutLostMembers = (view, id) => {
+    const taken = new Set(view.stacks.flatMap((stack) => (stack.id === id ? [] : stack.panelIds)));
+    const free = new Set(view.panels.map((panel) => panel.id).filter((panelId) => !taken.has(panelId)));
+    const stacks = view.stacks.map((stack) =>
+      stack.id === id ? { ...stack, panelIds: stack.panelIds.filter((panelId) => free.has(panelId)) } : stack,
+    );
+    const next = { ...view, stacks };
+    return stacks.find((stack) => stack.id === id)?.panelIds.length < 2 ? unstackBoard(next, id) : next;
+  };
 
   const select = (id) => {
     if (saveInFlight.current || nativeRefreshLock.current) return;
@@ -1087,9 +1102,9 @@ export default function StudioBoard({
     }
   };
   const contentRequest = (path, body) => {
-    saveInFlight.current = true;
+    saveInFlight.current += 1;
     return studioRequest(path, body).finally(() => {
-      saveInFlight.current = false;
+      saveInFlight.current -= 1;
     });
   };
   // A committed change from anywhere (a dialog, a bulk action, undo).
@@ -1165,28 +1180,26 @@ export default function StudioBoard({
     }
   };
   const editStack = (stack) => {
-    if (saveInFlight.current || nativeRefreshLock.current) return;
+    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
     setModal({
       type: "stack",
       stack,
       board,
-      whole: wholeRef.current,
     });
     setEditorData(null);
   };
   const position = (id) => {
-    if (saveInFlight.current || nativeRefreshLock.current) return;
+    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
     const unit = unitsForBoard(board).find((item) => item.id === id);
     if (unit)
       setModal({
         type: "position",
         board,
-        whole: wholeRef.current,
         unit: { ...unit, minimum: unitMinimum(board, id) },
       });
   };
   const createStack = () => {
-    if (saveInFlight.current || nativeRefreshLock.current) return;
+    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
     // A stack is made on the desktop layout; tablet and phone place it.
     const desktop = pageBoard(wholeRef.current, currentPage);
     const next = stackBoard(desktop, selection, uuid());
@@ -1197,8 +1210,8 @@ export default function StudioBoard({
         setModal({
           type: "stack",
           stack,
-          previewBoard: next,
-          whole: wholeRef.current,
+          board: desktop,
+          fitting: true,
         });
         return;
       }
@@ -1209,7 +1222,7 @@ export default function StudioBoard({
   };
 
   const manipulate = (event, id, mode) => {
-    if (saveInFlight.current || nativeRefreshLock.current || !envelope) return;
+    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending || !envelope) return;
     if ((event.button !== undefined && event.button !== 0) || event.isPrimary === false) return;
     event.preventDefault?.();
     event.stopPropagation?.();
@@ -2984,11 +2997,13 @@ export default function StudioBoard({
               ) : modal.type === "stack" ? (
                 <StackEditor
                   stack={modal.stack}
-                  board={modal.previewBoard || modal.board || board}
-                  fitting={Boolean(modal.previewBoard)}
+                  board={
+                    modal.fitting ? stackBoard(dialogBoard(), modal.stack.panelIds, modal.stack.id) : dialogBoard()
+                  }
+                  fitting={Boolean(modal.fitting)}
                   blocked={nativeContentStale}
                   onApply={(next) => {
-                    if (applyFromDialog(next)) {
+                    if (changeBoard(withoutLostMembers(next, modal.stack.id))) {
                       focusBack.current.stack = modal.stack;
                       setSelection([]);
                       dismissEditor();
@@ -3008,7 +3023,7 @@ export default function StudioBoard({
                   columns={gridColumns(modal.board)}
                   blocked={nativeContentStale}
                   onApply={(rect) => {
-                    if (applyFromDialog(moveUnit(modal.board, modal.unit.id, rect))) dismissEditor();
+                    if (changeBoard(moveUnit(dialogBoard(), modal.unit.id, rect))) dismissEditor();
                   }}
                   onClose={closeModal}
                 />

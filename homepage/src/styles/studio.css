@@ -1033,6 +1033,10 @@ body {
 .studio-saved-widget-row {
   cursor: default;
 }
+.studio-saved-widget-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .studio-dialog-header h2 {
   font-size: 22px;
   font-weight: 600;
@@ -1040,6 +1044,11 @@ body {
   letter-spacing: -0.7px;
   margin: 0;
   overflow-wrap: anywhere;
+  /* The header stays in view, so a very long name may not fill the dialog. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .studio-dialog-header .studio-eyebrow {
   margin-bottom: 5px;
@@ -1296,6 +1305,7 @@ body {
   color: var(--studio-muted);
   line-height: 1.8;
   margin: 14px 0;
+  overflow-wrap: anywhere;
 }
 .studio-note code {
   color: var(--studio-accent);
@@ -2359,6 +2369,7 @@ body {
   border-radius: 12px;
   font-size: 14px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .studio-callout-warn {
   border: 1px solid var(--studio-danger-line);
@@ -2729,14 +2740,9 @@ body {
   border: 1px solid var(--studio-line);
   color: var(--studio-text);
   font-size: 12.5px;
+  width: max-content;
   max-width: min(360px, calc(100vw - 32px));
   overflow-wrap: anywhere;
-}
-/* Beside a tab far along the row there may be no room for it. */
-@media (max-width: 1279px) {
-  .studio-page-problem {
-    left: 16px;
-  }
 }
 .studio-page-icon-preview {
   display: flex;

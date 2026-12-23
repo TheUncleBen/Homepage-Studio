@@ -103,6 +103,7 @@ describe("a saved connection's name", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(failed.textContent).not.toMatch(/no longer exists/);
+    expect(failed.querySelector('[role="alert"]')).toHaveTextContent("The dashboard is busy.");
     const gone = choose(answer(200, { connections: [] }));
     await waitFor(() => expect(gone.textContent).toMatch(/A connection that no longer exists/));
   });

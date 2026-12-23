@@ -29,7 +29,7 @@ const twoPages = {
   stacks: [],
 };
 
-async function mount({ board = twoPages, mode = "live" } = {}) {
+async function mount({ board = twoPages, mode = "live", undoGate } = {}) {
   let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board) };
   const writes = [];
   // A small stand-in for the server's editing session: undo and redo step
@@ -42,6 +42,7 @@ async function mount({ board = twoPages, mode = "live" } = {}) {
       const body = JSON.parse(options.body);
       writes.push({ path, body });
       if (path.endsWith("/studio/api/undo") || path.endsWith("/studio/api/redo")) {
+        await undoGate;
         const [from, to] = path.endsWith("/undo") ? [past, future] : [future, past];
         to.push(state);
         state = from.pop();
@@ -212,6 +213,50 @@ describe("Pages on a dashboard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("already a page called");
     fireEvent.keyDown(name, { key: "Enter" });
     expect(screen.getByRole("textbox", { name: "Page name" })).toBeInTheDocument();
+  });
+
+  it("keeps a name confirmed while Undo is answered in its field, to confirm again", async () => {
+    let answer;
+    const undoGate = new Promise((resolve) => (answer = resolve));
+    const { writes } = await mount({ mode: "edit", undoGate });
+    const tab = (name) => screen.getByRole("button", { name, exact: true });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Move clock\./ }), { key: "ArrowDown" });
+    await waitFor(() => expect(tab("Undo")).toBeEnabled());
+    fireEvent.click(tab("Undo"));
+    await waitFor(() => expect(writes.at(-1).path).toBe("/studio/api/undo"));
+    fireEvent.keyDown(tab("Overview"), { key: "F2" });
+    const name = await screen.findByRole("textbox", { name: "Page name" });
+    fireEvent.change(name, { target: { value: "Renamed" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    fireEvent.blur(name);
+    await act(async () => answer());
+    await screen.findByText("Undone");
+    expect(screen.getByRole("textbox", { name: "Page name" })).toHaveValue("Renamed");
+    await waitFor(() => expect(tab("Media")).toBeEnabled());
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(tab("Renamed")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["under its field", 300, 300],
+    ["left of a field too far along the row", 1100, 964],
+    ["at the window's edge when its field is scrolled away", -40, 16],
+  ])("keeps the page-name problem in the window: %s", async (_, fieldLeft, barLeft) => {
+    vi.stubGlobal("innerWidth", 1280);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLInputElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: fieldLeft }));
+    try {
+      await mount({ mode: "edit" });
+      fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+      const name = await screen.findByRole("textbox", { name: "Page name" });
+      fireEvent.change(name, { target: { value: "media" } });
+      expect(screen.getByRole("alert").style.left).toBe(`${barLeft}px`);
+      vi.stubGlobal("innerWidth", 390);
+      fireEvent(window, new Event("resize"));
+      expect(screen.getByRole("alert").style.left).toBe(`${Math.max(16, Math.min(fieldLeft, 74))}px`);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("deletes a page by moving its widgets, and moves selected widgets to another page", async () => {

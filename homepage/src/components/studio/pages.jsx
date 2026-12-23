@@ -131,6 +131,7 @@ function LiveTabs({ board, pages, currentId, onSelect, dropTarget }) {
 function RenameField({ board, page, onDone, onCancel, onEscape = onCancel }) {
   const [value, setValue] = useState(page.name);
   const input = useRef(null);
+  const bar = useRef(null);
   const finished = useRef(false);
   useEffect(() => {
     input.current?.focus();
@@ -141,8 +142,20 @@ function RenameField({ board, page, onDone, onCancel, onEscape = onCancel }) {
     if (finished.current) return;
     finished.current = true;
     if (problem || value.trim() === page.name) onCancel();
-    else onDone(value.trim());
+    // Refused while something else is being saved: the name stays here to confirm again.
+    else if (!onDone(value.trim())) finished.current = false;
   };
+  // Under its field, moved left where the window would cut it off.
+  useLayoutEffect(() => {
+    const place = () => {
+      if (!bar.current) return;
+      const { left } = input.current.getBoundingClientRect();
+      bar.current.style.left = `${Math.max(16, Math.min(left, window.innerWidth - bar.current.offsetWidth - 16))}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  });
   return (
     <span className="studio-page-tab studio-page-renaming">
       <input
@@ -168,7 +181,7 @@ function RenameField({ board, page, onDone, onCancel, onEscape = onCancel }) {
         }}
       />
       {problem && value.trim() !== page.name && (
-        <span className="studio-page-problem" id={`page-name-problem-${page.id}`} role="alert">
+        <span ref={bar} className="studio-page-problem" id={`page-name-problem-${page.id}`} role="alert">
           {problem}
         </span>
       )}
@@ -268,9 +281,10 @@ function EditTabs({
               board={board}
               page={page}
               onDone={(name) => {
+                if (!actions.rename(page.id, name)) return false;
                 keepFocus(page.id);
                 setRenaming(null);
-                actions.rename(page.id, name);
+                return true;
               }}
               onCancel={() => {
                 keepFocus(page.id);

@@ -171,22 +171,21 @@ export function MultiSegmented({ value = [], onChange, options, label, id, requi
   );
 }
 
-// A row that opens more below it, for content most people never need.
+// A row that opens more below it, for content most people never need. The body
+// stays mounted while closed, and opens when a field in it stops a save.
 export function Disclosure({ title, icon, children, defaultOpen = false, className = "" }) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   return (
-    <section className={`studio-disclosure ${className}`.trim()}>
+    <section className={`studio-disclosure ${className}`.trim()} onInvalidCapture={() => setOpen(true)}>
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)}>
         {icon && <StudioIcon name={icon} size={17} />}
         <span>{title}</span>
         <StudioIcon name="chevron" size={15} className="studio-disclosure-chevron" />
       </button>
-      {open && (
-        <div id={id} className="studio-disclosure-body">
-          {children}
-        </div>
-      )}
+      <div id={id} className="studio-disclosure-body" hidden={!open}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -204,7 +203,16 @@ export function Section({ title, detail, summary, open, onToggle, attention, chi
     opened.current = open;
   }, [open]);
   return (
-    <section ref={ref} className={`studio-section${open ? " studio-section-open" : ""} ${className}`.trim()}>
+    <section
+      ref={ref}
+      className={`studio-section${open ? " studio-section-open" : ""} ${className}`.trim()}
+      // The first field in it that stops a save opens it, so the browser can
+      // show its message.
+      onInvalidCapture={(event) => {
+        const first = event.currentTarget.querySelector(":is(input, select, textarea):invalid");
+        if (!open && event.target === first) onToggle();
+      }}
+    >
       <h3 className="studio-section-heading">
         <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}>
           <span className="studio-section-text">

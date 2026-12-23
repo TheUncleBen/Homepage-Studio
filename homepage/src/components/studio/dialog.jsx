@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import StudioIcon from "./icons";
 
+const CONTROL = ':is(button, input, select, textarea, a[href]):not(:disabled, [tabindex="-1"])';
+
 // docked: a widget's editor on a wide screen, a panel down the right with
 // the board visible beside it (owner T26, 6 Nov 2026).
 export default function StudioDialog({
@@ -73,6 +75,44 @@ export default function StudioDialog({
       onReturnFocus?.(previous);
     };
   }, [onReturnFocus]);
+  // A control that removes or replaces itself, or waits disabled, drops focus
+  // to the page behind. Focus goes to what took its place, else to the nearest
+  // control left, or back to it once it can be used again.
+  useEffect(() => {
+    const dialog = ref.current;
+    let last = null;
+    let waiting = false;
+    const focused = ({ target }) => {
+      last = dialog.contains(target) ? target : null;
+      waiting = false;
+    };
+    const observer = new MutationObserver((records) => {
+      if (!last || ![document.body, last].includes(document.activeElement)) return;
+      if (last.isConnected) {
+        if (last.matches(":disabled")) waiting = true;
+        else if (waiting) last.focus({ preventScroll: true });
+        return;
+      }
+      let place = last;
+      for (const { removedNodes, target } of records)
+        if ([...removedNodes].some((node) => node.contains(place))) place = target;
+      const spots = records.flatMap(({ addedNodes, target }) => (target === place ? [...addedNodes] : []));
+      for (let spot = place; dialog.contains(spot); spot = spot.parentElement) spots.push(spot);
+      last = null;
+      for (const spot of spots)
+        for (const control of spot.querySelectorAll?.(CONTROL) ?? []) {
+          if (control.closest("[hidden]")) continue;
+          control.focus({ preventScroll: true });
+          if (document.activeElement === control) return;
+        }
+    });
+    document.addEventListener("focusin", focused);
+    observer.observe(dialog, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+    return () => {
+      document.removeEventListener("focusin", focused);
+      observer.disconnect();
+    };
+  }, []);
   // Moving on to another view (Dashboard settings to Images) removes the
   // focused control: keep focus on the dialog, which its new title names.
   const shownTitle = useRef(title);
@@ -110,7 +150,9 @@ export default function StudioDialog({
         )}
         <div>
           {eyebrow && <p className="studio-eyebrow">{eyebrow}</p>}
-          <h2 id="studio-dialog-title">{title}</h2>
+          <h2 id="studio-dialog-title" title={title}>
+            {title}
+          </h2>
         </div>
         <button className="studio-icon-button" aria-label="Close dialog" disabled={busy} onClick={onClose}>
           <StudioIcon name="close" />
@@ -158,13 +200,13 @@ export function ErrorMessage({ error, onReload, heading, arrangement = false }) 
         <p>{action.after}</p>
       </div>
     );
+  // A saved widget's name that is taken is a 409 too, but nobody else's change.
+  const conflict = error.status === 409 && error.details?.code !== "LIBRARY_NAME_TAKEN";
   return (
     <div className="studio-error" role="alert">
-      <strong>
-        {heading || (error.status === 409 ? "Another change was saved" : "This change could not be saved")}
-      </strong>
+      <strong>{heading || (conflict ? "Another change was saved" : "This change could not be saved")}</strong>
       <p>{error.message || String(error)}</p>
-      {error.status === 409 && (
+      {conflict && (
         <p>
           {arrangement
             ? "Your unsaved arrangement is still shown. Reloading the current configuration discards it; afterwards, repeat any moves you still want."

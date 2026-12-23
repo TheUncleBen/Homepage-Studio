@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import StudioDialog from "./dialog";
 import { ImagesEditor, UploadedImages } from "./uploaded-images";
 
 const ours = { id: "a".repeat(24), kind: "logo", name: "ours.svg", type: "image/svg+xml", size: 10 };
@@ -111,6 +112,46 @@ describe("uploads in two places", () => {
     dropFocus();
     await waitFor(() => expect(onPick).toHaveBeenCalled());
     await waitFor(() => expect(document.activeElement).toBe(upload));
+  });
+
+  it("keeps focus in the dialog after Cancel and Keep it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path) => {
+        const where = String(path);
+        if (where.endsWith("/images/delete"))
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({ error: "In use.", code: "IMAGE_IN_USE", details: { usedIn: [{ name: "Router" }] } }),
+          };
+        const value = where.endsWith("/access")
+          ? { authEnabled: true, level: "arrange", user: { username: "sam" } }
+          : { images: where.endsWith("/my-images") ? [mine] : [ours] };
+        return { ok: true, status: 200, json: async () => value };
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <StudioDialog title="Images" onClose={vi.fn()}>
+          <UploadedImages kind="logo" value={null} onPick={vi.fn()} />
+        </StudioDialog>
+      </SWRConfig>,
+    );
+    await screen.findByRole("radiogroup", { name: "Your logos" });
+    const press = (name) => {
+      const button = screen.getByRole("button", { name });
+      button.focus();
+      fireEvent.click(button);
+    };
+    fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [svgFile()] } });
+    await screen.findByRole("group", { name: "Who can reuse it?" });
+    press("Cancel");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Upload" })));
+    press("Remove ours.svg");
+    await screen.findByRole("button", { name: "Keep it" });
+    press("Keep it");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Upload" })));
   });
 
   it("clears a failed list's error once the list loads", async () => {

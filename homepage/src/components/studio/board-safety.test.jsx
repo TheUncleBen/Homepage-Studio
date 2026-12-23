@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FILES } from "./api.mjs";
 import StudioBoard from "./board";
-import { rowStep, stackBoard } from "./geometry.mjs";
+import { intersects, rowStep, stackBoard, unitsForBoard } from "./geometry.mjs";
 
 vi.mock("./native-panel", async () => {
   const { resolveNativePanel } = await import("./native-adapter.mjs");
@@ -972,6 +972,213 @@ describe("Native board save and draft safety", () => {
       expect(changed.rect.y).toBe(20);
     },
   );
+
+  // Opens a dialog on Clock (or its stack), saves `change` from another tab,
+  // then applies the dialog. Returns the boards sent.
+  async function applyAfterTheirSave({ dialog, fields, change, before = () => {}, layout, members = ["weather"] }) {
+    const initial = structuredClone(initialState);
+    const { panels } = initial.board;
+    panels.push({ ...structuredClone(panels[0]), id: "weather", title: "Weather", rect: { x: 0, y: 6, w: 6, h: 6 } });
+    panels.push({ ...structuredClone(panels[0]), id: "notes", title: "Notes", rect: { x: 0, y: 12, w: 8, h: 6 } });
+    if (dialog === "Edit stack") initial.board = stackBoard(initial.board, ["clock", ...members], "stack-1");
+    // As the server stores it, with every page spelled out.
+    initial.board.pages = [{ id: "home", name: "Home" }];
+    for (const unit of [...panels, ...initial.board.stacks]) unit.pageId = "home";
+    before(initial.board);
+    const write = vi.fn(async (_, body) => ({ ...initial, board: body.board, revision: "after" }));
+    const { setBackend, pollBoard } = await mountBoard({ write, initial });
+    if (layout)
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Layout size" })).getByRole("button", { name: layout, exact: true }),
+      );
+    if (dialog === "Edit stack") fireEvent.click(screen.getByRole("button", { name: "Edit stack" }));
+    else fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    if (dialog === "Size") fireEvent.click(screen.getByRole("button", { name: "Size" }));
+    if (dialog === "Create stack") {
+      for (const id of members)
+        fireEvent.click(screen.getByRole("checkbox", { name: `Select ${id === "notes" ? "Notes" : "Weather"}` }));
+      fireEvent.click(screen.getByRole("button", { name: "Stack" }));
+    }
+    for (const [name, value] of Object.entries(fields))
+      fireEvent.change(screen.getByRole("spinbutton", { name }), { target: { value } });
+    const theirs = structuredClone(initial);
+    theirs.revision = "their-save";
+    change(theirs.board);
+    setBackend(theirs);
+    await act(async () => pollBoard());
+    fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // Past the autosave delay, whether or not there was anything to save.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(screen.queryByRole("alert")).toBeNull();
+    return write.mock.calls.map(([, body]) => body.board);
+  }
+  const removePanel = (id) => (saved) => {
+    saved.panels = saved.panels.filter((panel) => panel.id !== id);
+    saved.stacks = saved.stacks
+      .map((stack) => ({ ...stack, panelIds: stack.panelIds.filter((member) => member !== id) }))
+      .filter((stack) => stack.panelIds.length > 1);
+  };
+  const expectNoOverlap = (sent) => {
+    const units = unitsForBoard(sent);
+    for (const unit of units)
+      for (const other of units) if (other !== unit) expect(intersects(unit.rect, other.rect)).toBe(false);
+  };
+
+  it.each([
+    ["Size", "Tablet"],
+    ["Edit stack", "Tablet"],
+    ["Size", "Phone"],
+    ["Edit stack", "Phone"],
+  ])("applies %s without undoing another tab's %s layout", async (dialog, layout) => {
+    const size = layout.toLowerCase();
+    const w = layout === "Phone" ? 4 : 8;
+    const [sent] = await applyAfterTheirSave({
+      dialog,
+      layout,
+      fields: { Row: "40" },
+      before: (saved) => {
+        saved.layouts = {
+          [size]: Object.fromEntries(
+            unitsForBoard(saved).map(({ id }, index) => [id, { x: 0, y: index * 6, w, h: 6 }]),
+          ),
+        };
+      },
+      change: (saved) => {
+        saved.layouts[size].search.y = 60;
+      },
+    });
+    expect(sent.layouts[size].search.y).toBe(60);
+    expect(sent.layouts[size][dialog === "Size" ? "clock" : "stack-1"].y).toBe(40);
+  });
+
+  it.each(["Size", "Edit stack", "Create stack"])(
+    "applies %s and keeps the look another tab gave a widget it pushes aside",
+    async (dialog) => {
+      const [sent] = await applyAfterTheirSave({
+        dialog,
+        fields: { Width: "16" },
+        change: (saved) => {
+          saved.panels.find((panel) => panel.id === "search").look = { header: "hidden" };
+        },
+      });
+      const search = sent.panels.find((panel) => panel.id === "search");
+      expect(search.look).toEqual({ header: "hidden" });
+      expect(search.rect.y).toBeGreaterThan(0);
+    },
+  );
+
+  it.each(["Size", "Edit stack", "Create stack"])(
+    "applies %s onto a place another tab filled meanwhile without an overlap",
+    async (dialog) => {
+      const [sent] = await applyAfterTheirSave({
+        dialog,
+        fields: { Column: "16" },
+        change: (saved) => {
+          saved.panels.find((panel) => panel.id === "search").rect.x = 16;
+        },
+      });
+      const changed = dialog === "Size" ? sent.panels.find((panel) => panel.id === "clock") : sent.stacks[0];
+      expect(changed.rect.x).toBe(16);
+      expectNoOverlap(sent);
+    },
+  );
+
+  it.each(["Size", "Edit stack", "Create stack"])(
+    "applies %s as nothing to do when its widget was deleted meanwhile",
+    async (dialog) => {
+      expect(await applyAfterTheirSave({ dialog, fields: { Row: "20" }, change: removePanel("clock") })).toEqual([]);
+    },
+  );
+
+  it.each(["Edit stack", "Create stack"])("applies %s with the members that are left", async (dialog) => {
+    const [sent] = await applyAfterTheirSave({
+      dialog,
+      members: ["weather", "notes"],
+      fields: { Row: "20" },
+      change: removePanel("weather"),
+    });
+    expect(sent.stacks).toEqual([expect.objectContaining({ panelIds: ["clock", "notes"] })]);
+    expect(sent.stacks[0].rect.y).toBe(20);
+  });
+
+  it("keeps refusing moves until the last of two content requests is answered", async () => {
+    const undo = deferred();
+    const duplicate = deferred();
+    const write = vi.fn(async (path, body) => {
+      if (path === "/studio/api/undo") await undo.promise;
+      if (path === "/studio/api/widgets-duplicate") await duplicate.promise;
+      return {
+        ...initialState,
+        revision: `after-${write.mock.calls.length}`,
+        ...(body.board ? { board: body.board } : {}),
+        canUndo: true,
+        ids: [],
+      };
+    });
+    await mountBoard({ write });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Move Clock\./ }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith("/studio/api/undo", expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith("/studio/api/widgets-duplicate", expect.anything()));
+    const search = screen.getByRole("button", { name: /^Move Search\./ });
+    const place = () => screen.getByLabelText("Native state search").closest("section").style.top;
+    const before = place();
+    await act(async () => undo.reject(Object.assign(new Error("Busy"), { status: 503 })));
+    await screen.findByText(/Busy/);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(place()).toBe(before);
+    await act(async () => duplicate.resolve());
+    await waitFor(() => expect(search).toBeEnabled());
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(place(), "moves work again once both are answered").not.toBe(before);
+  });
+
+  it("refuses a move and keeps a page name open while the docked widget dialog saves", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    vi.stubGlobal("matchMedia", (query) => ({
+      matches: /min-width: 1400px/.test(query),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    Element.prototype.scrollIntoView ??= () => {};
+    const initial = structuredClone(initialState);
+    initial.board.pages = [
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    const gate = deferred();
+    const write = vi.fn(async (path, body) => {
+      if (path === "/studio/api/info-widget") await gate.promise;
+      return { ...initial, revision: "after", ...(body.board ? { board: body.board } : {}) };
+    });
+    await mountBoard({ write, initial });
+    fireEvent.click(screen.getByRole("button", { name: "Edit Clock" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Data" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Locale" }), { target: { value: "en-GB" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith("/studio/api/info-widget", expect.anything()));
+    const search = screen.getByRole("button", { name: /^Move Search\./ });
+    const place = () => screen.getByLabelText("Native state search").closest("section").style.top;
+    const before = place();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(place()).toBe(before);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Home", exact: true }), { key: "F2" });
+    const field = await screen.findByRole("textbox", { name: "Page name" });
+    fireEvent.change(field, { target: { value: "Renamed" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field).toBeInTheDocument();
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(search).toBeEnabled());
+    expect(screen.getByRole("textbox", { name: "Page name" })).toHaveValue("Renamed");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Renamed", exact: true })).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(place(), "moves work again once it is answered").not.toBe(before);
+  });
 
   it.each([
     ["undo", "Undo"],

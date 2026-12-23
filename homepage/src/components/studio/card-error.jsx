@@ -1,7 +1,7 @@
 import { useTranslation } from "next-i18next/pages";
 import { useEffect } from "react";
 
-import { CLASS_SENTENCES, classifyError } from "../../utils/studio/error-classes.mjs";
+import { CLASS_SENTENCES, classifyError, STATUS_IN_MESSAGE } from "../../utils/studio/error-classes.mjs";
 
 import CardValues, { lastValues } from "./card-values";
 import { reportClientError } from "./client-errors.mjs";
@@ -35,8 +35,7 @@ export function errorClassOf(error) {
 export function errorSummary(error) {
   const detail = errorDetail(error);
   const message = typeof detail?.message === "string" ? detail.message : "";
-  // A number right after a host ("192.0.2.7:500") is its port, not a status.
-  const status = /(?:^|[^\w:]|[^\w.\]-]:|\b(?:status|code|error|http):)([45]\d\d)\b/i.exec(message)?.[1];
+  const status = STATUS_IN_MESSAGE.exec(message)?.[1];
   const hints = {
     401: "the API key or password was refused",
     403: "the account is missing a permission",

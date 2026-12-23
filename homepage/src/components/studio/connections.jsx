@@ -67,7 +67,7 @@ const usedText = (count) =>
 // Data › Connection in the widget dialog: use a saved connection, or type the
 // address and key here. Hidden while there is nothing saved to choose (Rule 1).
 export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
-  const { personal, dashboard, mine, reload } = useSavedConnections();
+  const { personal, dashboard, mine, error: loadError, reload } = useSavedConnections();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const selectId = useId();
@@ -138,9 +138,9 @@ export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
           This widget uses a saved connection that was removed. Choose another one, or enter the address here.
         </p>
       )}
-      {error && (
+      {(error || (saved && loadError)) && (
         <p className="studio-field-error" role="alert">
-          {error}
+          {error || loadError.message}
         </p>
       )}
     </>

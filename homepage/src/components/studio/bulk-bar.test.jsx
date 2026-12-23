@@ -23,4 +23,21 @@ describe("look for several widgets", () => {
     expect(onApply).toHaveBeenCalledTimes(1);
     expect(onApply.mock.calls[0][0].look).toEqual({ colour: "#22aa66" });
   });
+
+  it("Enter in the saved looks search doesn't apply", () => {
+    const panel = (id) => ({ id, kind: "serviceWidget" });
+    const savedLooks = ["Day", "Night", "Quiet", "Loud", "Flat"].map((name, index) => ({
+      id: name,
+      name,
+      look: { edge: "both", corners: index % 2 ? "round" : "square" },
+    }));
+    render(
+      <BulkLookEditor panels={[panel("a"), panel("b")]} savedLooks={savedLooks} onApply={vi.fn()} onCancel={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "None picked" }));
+    // The browser sends a form on Enter unless the key is answered.
+    expect(fireEvent.keyDown(screen.getByRole("searchbox", { name: "Search saved looks" }), { key: "Enter" })).toBe(
+      false,
+    );
+  });
 });

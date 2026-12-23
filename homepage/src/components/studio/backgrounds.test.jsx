@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { BackgroundGrid, PageBackgroundEditor } from "./background-picker";
+import { BackgroundField, BackgroundGrid, PageBackgroundEditor } from "./background-picker";
 import { ABSTRACT, builtInFamily, PATTERNS, SCENES, themedSvg } from "./backgrounds.mjs";
 import { autoShade, backgroundSource } from "./card-background";
+import StudioDialog from "./dialog";
 import { validateLook } from "./look.mjs";
 
 const dark = {
@@ -102,5 +104,23 @@ describe("background settings", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Coast" }));
     // Choosing the dashboard's own background again follows it again.
     expect(screen.getByRole("button", { name: "Apply to arrangement" })).toBeDisabled();
+  });
+});
+
+describe("a page background in a form", () => {
+  it("moves focus to Choose once Remove is gone", async () => {
+    function Field() {
+      const [value, setValue] = useState({ source: "builtin", id: SCENES[0].id });
+      return (
+        <StudioDialog title="Dashboard settings" onClose={vi.fn()}>
+          <BackgroundField label="Page" fill="page" value={value} tokens={dark} onChange={setValue} allowNone />
+        </StudioDialog>
+      );
+    }
+    render(<Field />);
+    const remove = screen.getByRole("button", { name: "Remove" });
+    remove.focus();
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choose" })).toHaveFocus());
   });
 });

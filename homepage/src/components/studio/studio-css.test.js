@@ -19,6 +19,19 @@ describe("menus", () => {
   });
 });
 
+describe("long names without a space", () => {
+  it("take at most three lines of a dialog's title, which stays in view", () => {
+    const title = rule(".studio-dialog-header h2");
+    expect(title).toMatch(/-webkit-line-clamp: 3;/);
+    expect(title).toMatch(/overflow: hidden;/);
+  });
+  it("wrap in notes, and leave a saved widget's buttons in its row", () => {
+    for (const selector of [".studio-note", ".studio-callout", ".studio-saved-widget-row > span"])
+      expect(rule(selector), selector).toMatch(/overflow-wrap: anywhere;/);
+    expect(rule(".studio-saved-widget-row > span")).toMatch(/min-width: 0;/);
+  });
+});
+
 describe("widget dialog", () => {
   it("leaves the preview caption clear of the tab bar, which reaches up over the gap", () => {
     const gap = Number(/gap: (\d+)px;/.exec(rule(".studio-widget-layout"))[1]);
