@@ -25,7 +25,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Secret | `secret` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Show Summary | `showSummary` | On/off | Example: `true`. |
 | Show Stacks | `showStacks` | On/off | Example: `true`. |
-| Visible fields | `fields` | List | Allowed fields (max 4): `["total", "running", "stopped", "unhealthy", "unknown"]`.: `total`, `running`, `stopped`, `unhealthy`, `unknown`. Allowed fields with `showStacks` (max 4): `["total", "running", "down", "unhealthy", "unknown"]`.: `total`, `running`, `down`, `unhealthy`, `unknown`. Allowed fields with `showSummary`: `["servers", "stacks", "containers"]`.: `servers`, `stacks`, `containers`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
+| Visible fields | `fields` | List | Containers (default): `total`, `running`, `stopped`, `unhealthy`, `unknown`. Stacks (showStacks: true): `total`, `running`, `down`, `unhealthy`, `unknown`. Summary (showSummary: true): `servers`, `stacks`, `containers`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

@@ -98,7 +98,7 @@ const MAX_LISTED = 6;
 const humanize = (key) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, (char) => char.toUpperCase());
 const lookup = (strings, key) => key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), strings);
 
-async function componentText(source, path) {
+export async function componentText(source, path) {
   const folder = join(source, 'src/widgets', path.replace(/^\.\//, '').replace(/\/component$/, ''));
   let names = [];
   try { names = (await readdir(folder, { recursive: true })).filter(name => /\.jsx$/.test(name) && !/\.test\./.test(name)).sort(); }

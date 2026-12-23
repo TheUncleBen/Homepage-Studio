@@ -18,6 +18,8 @@ To use the Health Checks widget, you first need to generate an API key.
 2. Click on API key (read-only) and then click _Create_.
 3. Copy the API key that is generated for you.
 
+Allowed fields: `["status", "last_ping"]` for single checks, `["up", "down"]` for total stats.
+
 ## Settings
 
 What the widget dialog shows. Anything else the widget accepts goes in the dialog's YAML view.
@@ -27,7 +29,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://healthchecks.host.or.ip:port`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
 | Uuid | `uuid` | Text | Example: `<CHECK_UUID>`. |
-| Visible fields | `fields` | List | Choices: `status`, `last_ping`. Leave unset for its usual fields. |
+| Visible fields | `fields` | List | Single check (uuid set): `status`, `last_ping`. All checks (uuid omitted): `up`, `down`. Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default. |
 
 ## Keeping its secrets out of the files
 

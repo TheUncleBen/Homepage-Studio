@@ -394,6 +394,12 @@ test('official promotion preserves image bytes, creates one fresh ref and publis
   assert.equal(f.state.uploads.length, 8);
   assert.equal(f.state.layerReads.length, 1, 'Shared layers are verified once within the application repository.');
   assert.deepEqual(f.state.writes.map(item => [item.method, item.suffix]), [['POST', '/git/refs'], ['POST', '/releases'], ['PATCH', '/releases/999'], ['PATCH', '/git/refs/heads/main']]);
+  const notes = f.state.writes[1].body.body;
+  assert.ok(notes.includes(`/blob/${f.release.version}/docs/UPGRADING.md)`), 'the release text links the update guide of that release');
+  assert.match(notes, /change the image digest/);
+  assert.match(notes, /follow `latest`/);
+  assert.match(notes, /saves a backup, then converts it/);
+  assert.doesNotMatch(notes, /Upgrade manually|dashboard origin/);
   assert.equal(f.state.writes[2].body.draft, false);
   assert.equal(f.state.writes[2].body.make_latest, 'true');
   assert.equal(f.state.main, commit, 'main fast-forwards to the accepted release (GS-006)');
@@ -874,4 +880,14 @@ test('workflow contracts run full native qualification once per push and retain 
   assert.equal(originalBundle.with['digest-mismatch'], 'error');
   const artifactPaths = Object.values(candidate.jobs).flatMap(job => job.steps).filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with.path);
   assert.deepEqual(artifactPaths, ['candidate-targets/${{ matrix.arch }}.json', 'candidate-bundle/']);
+});
+
+test('the dependency records agree with the manifests and lockfiles they describe', async () => {
+  const read = name => fs.readFile(new URL(`../${name}`, import.meta.url), 'utf8');
+  const manifest = JSON.parse(await read('package.json'));
+  assert.deepEqual(JSON.parse(await read('package-lock.json')).packages[''].engines, manifest.engines, 'package-lock.json mirrors engines');
+  const locked = await read('homepage/pnpm-lock.yaml');
+  for (const patch of JSON.parse(await read('upstream.lock.json')).dependencyPatches) {
+    assert.ok(locked.includes(`\n  ${patch.name}@${patch.toVersion}:\n    resolution: {integrity: ${patch.toIntegrity}}\n`), `upstream.lock.json records the locked ${patch.name}`);
+  }
 });

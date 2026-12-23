@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { describeCatalog, describeSecrets } from './catalog-descriptions.mjs';
+import { componentText, describeCatalog, describeSecrets } from './catalog-descriptions.mjs';
 
 export const HOMEPAGE_VERSION = '2.7.0';
 export const SOURCE_COMMIT = '2e5f10134ae3961bb936d3e7c441f9a1f4a4bf4f';
@@ -119,6 +119,40 @@ export function documentedFields(markdown) {
   }
   return result;
 }
+
+// The names a widget's `fields` option can match, read from the values its
+// component draws: a Block's field, else its label (services/widget/
+// container.jsx). A Block without a value is only the loading placeholder.
+// Returns null when a name is made at run time, so the source can't list them.
+export function drawnFields(text, folder) {
+  const names = new Set();
+  for (const [, block] of text.matchAll(/<Block\b([\s\S]*?)\/>/g)) {
+    if (!/\svalue=/.test(block)) continue;
+    const name = (/\sfield=("[^"]+"|\{[^}]*\})/.exec(block) || /\slabel=("[^"]+"|\{[^}]*\})/.exec(block))?.[1];
+    if (!name) continue; // A message, such as "No data".
+    const literals = /\bt\(|`/.test(name) ? [] : [...name.matchAll(/"(\w+\.[\w.]+)"/g)].map(match => match[1]);
+    if (!literals.length) return null;
+    for (const literal of literals) names.add(literal.startsWith(`${folder}.`) ? literal.slice(folder.length + 1) : literal);
+  }
+  return [...names];
+}
+
+// Widgets that show different values per mode or version, whose pages name the
+// modes in ways documentedFields can't read. Checked against their components.
+const REVIEWED_FIELD_MODES = {
+  fileflows: [
+    { context: 'Version 1 (default)', choices: ['queue', 'processing', 'processed', 'time'] },
+    { context: 'Version 2 (version: 2)', choices: ['queue', 'processing', 'processed', 'failed'] },
+  ],
+  healthchecks: [
+    { context: 'Single check (uuid set)', choices: ['status', 'last_ping'] },
+    { context: 'All checks (uuid omitted)', choices: ['up', 'down'] },
+  ],
+  lubelogger: [
+    { context: 'All vehicles (vehicleID omitted)', choices: ['vehicles', 'serviceRecords', 'reminders'] },
+    { context: 'Single vehicle (vehicleID set)', choices: ['vehicle', 'serviceRecords', 'reminders', 'nextReminder'] },
+  ],
+};
 
 // Setup guidance for the widget dialog and the widget reference: a page's
 // prose, lists, tables, notes and shell commands, as plain blocks. YAML
@@ -296,6 +330,7 @@ function applyReviewedCorrections(byType) {
   // cannot safely be treated as a generic documentation schema. Keep the
   // original documented order and leave native defaults absent.
   const reviewedFieldLists = {
+    arcane: ['running', 'stopped', 'total', 'images', 'images_used', 'images_unused', 'image_updates'],
     backrest: ['num_success_latest', 'num_failure_latest', 'num_success_30', 'num_plans', 'num_failure_30', 'bytes_added_30'],
     dockhand: ['running', 'stopped', 'paused', 'total', 'cpu', 'memory', 'images', 'volumes', 'events_today', 'pending_updates', 'stacks'],
     emby: ['movies', 'series', 'episodes', 'songs'],
@@ -325,7 +360,14 @@ function applyReviewedCorrections(byType) {
   note('info', 'openmeteo', 'Without a latitude and longitude, the card says “Click to allow” and, once clicked, uses the location of the browser viewing it. That works only over HTTPS or on localhost; a VPN or private network alone is not enough. Enter both to show one place for everyone.');
   // These pages introduce each list in preceding prose rather than in its
   // "Allowed fields" line. Retain the documented context explicitly.
-  for (const [type, contexts] of [['azuredevops', ['Pipelines', 'Pull requests']], ['uptimerobot', ['Monitor-Specific API Key', 'Read-Only API Key']]]) {
+  for (const [type, contexts] of [
+    ['azuredevops', ['Pipelines', 'Pull requests']],
+    ['beszel', ['All systems (systemId omitted)', 'Single system (systemId set)']],
+    ['komodo', ['Containers (default)', 'Stacks (showStacks: true)', 'Summary (showSummary: true)']],
+    ['openmediavault', ['Services (services.getStatus)', 'S.M.A.R.T. (smart.getListBg)', 'Downloads (downloader.getDownloadList)']],
+    ['tracearr', ['Summary view (view: summary or both)']],
+    ['uptimerobot', ['Monitor-Specific API Key', 'Read-Only API Key']],
+  ]) {
     const groups = byType.service.get(type)?.fields.find(field => field.key === 'fields')?.optionGroups;
     if (groups?.length === contexts.length) groups.forEach((group, index) => { group.context = contexts[index]; });
   }
@@ -383,7 +425,7 @@ export async function buildCatalog(sourceDirectory) {
 
   for (const doc of docRecords) {
     if (doc.kind !== 'service' || doc.types.length !== 1) continue;
-    const options = documentedFields(doc.markdown);
+    const options = REVIEWED_FIELD_MODES[doc.types[0]] || documentedFields(doc.markdown);
     if (!options.length) continue;
     const item = byType.service.get(doc.types[0]);
     const field = defineField(item, 'fields', ['array'], { exampleValue: null, source: doc.docs, description: 'Optional ordered list of visible native fields. Leave unset for the native default.' });
@@ -397,6 +439,14 @@ export async function buildCatalog(sourceDirectory) {
     }
   }
   applyReviewedCorrections(byType);
+  // Homepage's pages can list a value the widget never draws, or leave one out.
+  for (const item of byType.service.values()) {
+    const field = item.fields.find(entry => entry.key === 'fields');
+    const path = new RegExp(`^\\s+${item.type}: dynamic\\(\\(\\) => import\\("([^"]+)"`, 'm').exec(serviceRegistry)?.[1];
+    if (!field?.choices || !path) continue;
+    const drawn = drawnFields(await componentText(source, path), path.split('/')[1]);
+    if (drawn) field.choices = [...field.choices.filter(choice => drawn.includes(choice)), ...drawn.filter(name => !field.choices.includes(name))];
+  }
   for (const doc of docRecords) {
     for (const type of doc.types) {
       const item = byType[doc.kind].get(type);

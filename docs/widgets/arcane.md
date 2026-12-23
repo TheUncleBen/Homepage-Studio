@@ -1,6 +1,6 @@
 # Arcane
 
-Docker management. Running, Stopped, Total, Images, Used, Unused and 1 more.
+Docker management. Running, Stopped, Total, Images, Images used, Unused and 1 more.
 
 Integration · type `arcane` · [Homepage documentation](https://gethomepage.dev/widgets/services/arcane/)
 
@@ -25,7 +25,7 @@ What the widget dialog shows. Anything else the widget accepts goes in the dialo
 | Service URL | `url` | Text | Example: `http://localhost:3552`. |
 | Environment ID | `env` | Number | Example: `0`. |
 | API key | `key` | Text | Secret: hidden while you type. Prefer a `{{HOMEPAGE_VAR_…}}` or `{{HOMEPAGE_FILE_…}}` reference. |
-| Visible fields | `fields` | List |  |
+| Visible fields | `fields` | List | Choices: `running`, `stopped`, `total`, `images`, `images_used`, `images_unused`, `image_updates`. Leave unset for its usual fields. |
 
 ## Keeping its secrets out of the files
 

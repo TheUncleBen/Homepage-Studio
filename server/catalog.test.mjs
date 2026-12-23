@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +64,60 @@ test('prose field choices are an ordered optional list and never become defaults
   assert.deepEqual(widget('qnap').defaults,{type:'qnap'});
   assert.deepEqual(documentedFields('Allowed fields: `["first", "last"]`.')[0].choices,['first','last']);
   const bounded=documentedFields('Allowed fields (limited to a max of 4): `["first", "last"]`.')[0];assert.equal(bounded.unconditional,true);assert.equal(bounded.maxItems,'4');
+});
+
+// A value the widget never draws matches nothing, and a value left out can't be
+// chosen. Every valued <Block> in a component is one value, named by its field,
+// else its label; one without a value is only the loading placeholder.
+test('every Visible fields choice is a value the widget draws, and every value it draws is a choice', async () => {
+  const folders = new Map([...(await readFile(join(nativeSource, 'src/widgets/components.js'), 'utf8')).matchAll(/^\s+(\w+): dynamic\(\(\) => import\("\.\/(\w+)\/component"\)\)/gm)].map(match => [match[1], match[2]]));
+  // Names made at run time, spelled out from each widget's own code.
+  const madeAtRunTime = {
+    argocd: ['apps', 'synced', 'outOfSync', 'healthy', 'progressing', 'degraded', 'suspended', 'missing'], // Any Argo CD status.
+    homeassistant: ['people_home', 'lights_on', 'switches_on'], // proxy.js, the default queries.
+    openmediavault: ['running', 'stopped', 'total', 'passed', 'failed', 'downloading'], // methods/*.jsx, items.
+    suwayomi: ['download', 'nondownload', 'read', 'unread', 'downloadedread', 'downloadedunread', 'nondownloadedread', 'nondownloadedunread'], // proxy.js, countsToExtract.
+    unraid: [1, 2, 3, 4].flatMap(pool => ['UsedSpace', 'FreeSpace', 'UsedPercent'].map(param => `pool${pool}${param}`)), // POOLS and POOL_FIELDS.
+    // The component hands over translated text instead of its field names.
+    sparkyfitness: ['eaten', 'burned', 'remaining', 'steps'],
+  };
+  for (const source of [catalog, shipped]) {
+    const seen = new Set();
+    const wrong = [];
+    for (const item of source.service) {
+      const selection = item.fields.find(entry => entry.key === 'fields');
+      if (!selection) continue;
+      seen.add(item.type);
+      const folder = folders.get(item.type);
+      assert.ok(folder, `${item.type} has no component`);
+      const drawn = new Set(madeAtRunTime[item.type]);
+      const files = (await readdir(join(nativeSource, 'src/widgets', folder), { recursive: true })).filter(name => name.endsWith('.jsx') && !name.includes('.test.'));
+      for (const file of files) {
+        for (const chunk of (await readFile(join(nativeSource, 'src/widgets', folder, file), 'utf8')).split(/<Block(?=\s)/).slice(1)) {
+          const block = chunk.slice(0, chunk.indexOf('/>'));
+          const name = block.split(/\sfield=/)[1] ?? block.split(/\slabel=/)[1];
+          if (!name || !/\svalue=/.test(block)) continue;
+          const expression = /^(?:"[^"]*"|\{[^}]*\})/.exec(name)[0];
+          const names = /[`(]/.test(expression) ? [] : [...expression.matchAll(/"([^"]+)"/g)].map(match => match[1].replace(new RegExp(`^${folder}\\.`), ''));
+          if (!names.length) assert.ok(madeAtRunTime[item.type], `${item.type} draws ${expression}; list its values here`);
+          for (const value of names) drawn.add(value);
+        }
+      }
+      const offered = new Set(selection.choices || (selection.optionGroups || []).flatMap(group => group.choices));
+      const nothing = [...offered].filter(choice => !drawn.has(choice));
+      const absent = [...drawn].filter(value => !offered.has(value));
+      if (nothing.length || absent.length) wrong.push(`${item.type}: matches nothing [${nothing}], not offered [${absent}]`);
+    }
+    assert.ok(seen.size > 140);
+    assert.deepEqual(wrong, []);
+  }
+});
+
+test('a widget with modes offers each mode its own values', () => {
+  const groups = type => field(type, 'fields', 'service', shipped).optionGroups?.map(group => group.choices);
+  assert.deepEqual(groups('fileflows'), [['queue', 'processing', 'processed', 'time'], ['queue', 'processing', 'processed', 'failed']]);
+  assert.deepEqual(groups('healthchecks'), [['status', 'last_ping'], ['up', 'down']]);
+  assert.deepEqual(groups('lubelogger'), [['vehicles', 'serviceRecords', 'reminders'], ['vehicle', 'serviceRecords', 'reminders', 'nextReminder']]);
 });
 
 test('mode-dependent field groups remain contextual rather than a misleading universal enum', () => {
@@ -172,7 +226,6 @@ test('generated full catalog keeps every pinned registered type exactly once', (
 // Owner request, 4 Nov 2026 (NetBird was missing): nothing Homepage registers
 // or documents may be missing from what Studio offers.
 test('every widget Homepage registers or documents is in the shipped catalog', async () => {
-  const { readdir } = await import('node:fs/promises');
   const registered = text => [...text.matchAll(/^\s+([a-z0-9_]+):\s*dynamic\(/gm)].map(match => match[1]);
   const registries = { service: 'src/widgets/components.js', info: 'src/components/widgets/widget.jsx' };
   for (const [kind, folder] of [['service', 'services'], ['info', 'info']]) {

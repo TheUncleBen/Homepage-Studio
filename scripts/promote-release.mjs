@@ -152,9 +152,10 @@ export async function promoteRelease(candidate, release, assets, {
     const published = await readers[name]('manifests', release.version);
     if (`${repository}@sha256:${sha256(published)}` !== candidate.images[name].reference) throw new Error('Promoted image bytes differ; stop and inspect the partial publication.');
   }
+  const guides = `https://github.com/${RELEASE_REPOSITORY}/blob/${release.version}/docs`;
   const draft = await refApi('/releases', { method: 'POST', body: {
     tag_name: release.version, target_commitish: candidate.sourceCommit, name: release.version, draft: true, prerelease: false,
-    body: `Owner-approved Homepage Studio ${release.version}\n\nSource: ${candidate.sourceCommit}\nCandidate artifact set: ${candidate.artifactSetSha256}\nRelease artifact set: ${authorization.releaseArtifactSetSha256}\n\nInstall with the digest-pinned Portainer Compose or Swarm asset and set the dashboard origin. The application image digest and corresponding source are preserved from the accepted candidate. Upgrade manually and retain the previous application image and matching data backup for rollback.\n`,
+    body: `Owner-approved Homepage Studio ${release.version}\n\nSource: ${candidate.sourceCommit}\nCandidate artifact set: ${candidate.artifactSetSha256}\nRelease artifact set: ${authorization.releaseArtifactSetSha256}\n\nThe application image digest and corresponding source are preserved from the accepted candidate.\n\nTo install, follow [the Docker Swarm guide](${guides}/DEPLOY.md) or [the Docker Compose guide](${guides}/DEPLOY-COMPOSE.md).\n\nTo update, change the image digest on your stack's \`image:\` line to the one in this release's template and deploy. If you follow \`latest\`, deploy again with the image pulled fresh. Your data stays: when its stored format has changed, the first start saves a backup, then converts it. [Updating Homepage Studio](${guides}/UPGRADING.md) has the steps, and how to go back.\n`,
   } });
   if (!Number.isSafeInteger(draft.id) || draft.draft !== true || draft.tag_name !== release.version) throw new Error('Draft release creation did not return the expected identity.');
   const uploadAsset = upload || (async (name, bytes) => {

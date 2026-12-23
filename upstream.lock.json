@@ -24,9 +24,9 @@
       "name": "follow-redirects",
       "fromSpecifier": "^1.16.0",
       "fromVersion": "1.16.0",
-      "toVersion": "1.16.1",
+      "toVersion": "1.16.2",
       "fromIntegrity": "sha512-y5rN/uOsadFT/JfYwhxRS5R7Qce+g3zG97+JrtFZlC9klX/W5hD7iiLzScI4nZqUS7DNUdhPgw4xI8W2LuXlUw==",
-      "toIntegrity": "sha512-FNvFGzoMLWmE6Yj9spb/zjd7yiNCHiAW9/Tg9CXrQ8wuu32HtlJOwWO11OJafl5FfY3DxTdQ0vj42zU1kvv5jg==",
+      "toIntegrity": "sha512-/kVP2U8z596Ia0gwFrwyIeo74ta5aVmSeU1FfAUMAmcEP5EP7zydmag3SLiN64NaRKef3lxsq7i/g7ltJQDGow==",
       "advisories": [
         "GHSA-q3jh-wrc6-jgq8",
         "GHSA-8r9p-f939-6h3c"

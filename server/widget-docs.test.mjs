@@ -24,6 +24,12 @@ test('a widget page says what the service needs and lists every setting the dial
   assert.doesNotMatch(page, /<img|<br/i);
 });
 
+test('the Visible fields note names each mode and its values once', () => {
+  const docs = widgetDocs(catalog);
+  for (const [name, text] of docs) for (const row of text.split('\n').filter(line => line.startsWith('| Visible fields |'))) assert.doesNotMatch(row, /Allowed fields[^|]*\[/, name);
+  assert.match(docs.get('openmediavault.md'), /\| List \| Services \(services\.getStatus\): `running`, `stopped`, `total`\. S\.M\.A\.R\.T\. /);
+});
+
 test('every page links back to the index and the index links every page', () => {
   const docs = widgetDocs(catalog);
   const index = docs.get('README.md');

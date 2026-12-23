@@ -200,14 +200,19 @@
           "valueTypes": [
             "array"
           ],
-          "exampleValue": [
+          "exampleValue": null,
+          "sensitive": false,
+          "source": "https://gethomepage.dev/widgets/services/arcane/",
+          "choices": [
             "running",
             "stopped",
             "total",
+            "images",
+            "images_used",
+            "images_unused",
             "image_updates"
           ],
-          "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/arcane/"
+          "description": "Optional ordered list of visible native fields. Leave unset for the native default."
         }
       ],
       "defaults": {
@@ -244,7 +249,7 @@
           "text": "Using an API key for the widget requires permissions for: `containers:list`, `images:list`, and `image-updates:read`."
         }
       ],
-      "description": "Docker management. Running, Stopped, Total, Images, Used, Unused and 1 more.",
+      "description": "Docker management. Running, Stopped, Total, Images, Images used, Unused and 1 more.",
       "secrets": [
         {
           "key": "key",
@@ -1175,14 +1180,14 @@
           "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
           "optionGroups": [
             {
-              "context": "Allowed fields for 'overview' mode: `[\"systems\", \"up\"]`",
+              "context": "All systems (systemId omitted)",
               "choices": [
                 "systems",
                 "up"
               ]
             },
             {
-              "context": "Allowed fields for a single system: `[\"name\", \"status\", \"updated\", \"cpu\", \"memory\", \"disk\", \"network\"]`",
+              "context": "Single system (systemId set)",
               "choices": [
                 "name",
                 "status",
@@ -3646,12 +3651,26 @@
           "exampleValue": null,
           "sensitive": false,
           "source": "https://gethomepage.dev/widgets/services/fileflows/",
-          "description": "Optional ordered list of visible native fields. Leave unset for the native default.",
-          "choices": [
-            "queue",
-            "processing",
-            "processed",
-            "time"
+          "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
+          "optionGroups": [
+            {
+              "context": "Version 1 (default)",
+              "choices": [
+                "queue",
+                "processing",
+                "processed",
+                "time"
+              ]
+            },
+            {
+              "context": "Version 2 (version: 2)",
+              "choices": [
+                "queue",
+                "processing",
+                "processed",
+                "failed"
+              ]
+            }
           ]
         }
       ],
@@ -3675,6 +3694,10 @@
         {
           "type": "p",
           "text": "Learn more about [FileFlows](https://github.com/revenz/FileFlows)."
+        },
+        {
+          "type": "p",
+          "text": "Allowed fields: `[\"queue\", \"processing\", \"processed\", \"time\"]` (version 1) or `[\"queue\", \"processing\", \"processed\", \"failed\"]` (version 2)."
         },
         {
           "type": "table",
@@ -4535,10 +4558,10 @@
           "source": "https://gethomepage.dev/widgets/services/gitlab/",
           "description": "Optional ordered list of visible native fields. Leave unset for the native default.",
           "choices": [
-            "events",
             "issues",
             "merges",
-            "projects"
+            "projects",
+            "groups"
           ]
         }
       ],
@@ -4572,7 +4595,7 @@
           "text": "Your Gitlab user ID can be found on [your profile page](https://support.circleci.com/hc/en-us/articles/20761157174043-How-to-find-your-GitLab-User-ID)."
         }
       ],
-      "description": "Git hosting. Events, Issues, Merge Requests, Projects.",
+      "description": "Git hosting. Issues, Merge Requests, Projects, Groups.",
       "secrets": [
         {
           "key": "key",
@@ -5379,10 +5402,22 @@
           "exampleValue": null,
           "sensitive": false,
           "source": "https://gethomepage.dev/widgets/services/healthchecks/",
-          "description": "Optional ordered list of visible native fields. Leave unset for the native default.",
-          "choices": [
-            "status",
-            "last_ping"
+          "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
+          "optionGroups": [
+            {
+              "context": "Single check (uuid set)",
+              "choices": [
+                "status",
+                "last_ping"
+              ]
+            },
+            {
+              "context": "All checks (uuid omitted)",
+              "choices": [
+                "up",
+                "down"
+              ]
+            }
           ]
         }
       ],
@@ -5422,6 +5457,10 @@
             "Click on API key (read-only) and then click _Create_.",
             "Copy the API key that is generated for you."
           ]
+        },
+        {
+          "type": "p",
+          "text": "Allowed fields: `[\"status\", \"last_ping\"]` for single checks, `[\"up\", \"down\"]` for total stats."
         }
       ],
       "description": "Cron job monitoring. Status, Last Ping.",
@@ -5738,7 +5777,8 @@
           "description": "Optional ordered list of visible native fields. Leave unset for the native default.",
           "choices": [
             "updates",
-            "child_bridges"
+            "child_bridges",
+            "widget.status"
           ]
         }
       ],
@@ -5768,7 +5808,7 @@
           "text": "The Homebridge API is actually provided by the Config UI X plugin that has been included with Homebridge for a while, still it is required to be installed for this widget to work."
         }
       ],
-      "description": "Smart home bridge. Updates, Child Bridges.",
+      "description": "Smart home bridge. Updates, Child Bridges, Status.",
       "secrets": [
         {
           "key": "password",
@@ -6941,7 +6981,7 @@
           "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
           "optionGroups": [
             {
-              "context": "Allowed fields (max 4): `[\"total\", \"running\", \"stopped\", \"unhealthy\", \"unknown\"]`.",
+              "context": "Containers (default)",
               "choices": [
                 "total",
                 "running",
@@ -6951,7 +6991,7 @@
               ]
             },
             {
-              "context": "Allowed fields with `showStacks` (max 4): `[\"total\", \"running\", \"down\", \"unhealthy\", \"unknown\"]`.",
+              "context": "Stacks (showStacks: true)",
               "choices": [
                 "total",
                 "running",
@@ -6961,7 +7001,7 @@
               ]
             },
             {
-              "context": "Allowed fields with `showSummary`: `[\"servers\", \"stacks\", \"containers\"]`.",
+              "context": "Summary (showSummary: true)",
               "choices": [
                 "servers",
                 "stacks",
@@ -7374,11 +7414,25 @@
           "exampleValue": null,
           "sensitive": false,
           "source": "https://gethomepage.dev/widgets/services/lubelogger/",
-          "description": "Optional ordered list of visible native fields. Leave unset for the native default.",
-          "choices": [
-            "vehicles",
-            "serviceRecords",
-            "reminders"
+          "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
+          "optionGroups": [
+            {
+              "context": "All vehicles (vehicleID omitted)",
+              "choices": [
+                "vehicles",
+                "serviceRecords",
+                "reminders"
+              ]
+            },
+            {
+              "context": "Single vehicle (vehicleID set)",
+              "choices": [
+                "vehicle",
+                "serviceRecords",
+                "reminders",
+                "nextReminder"
+              ]
+            }
           ]
         }
       ],
@@ -7406,6 +7460,10 @@
         {
           "type": "p",
           "text": "The widget comes in two 'flavors', one shows data for all vehicles or for just a specific vehicle with the `vehicleID` parameter."
+        },
+        {
+          "type": "p",
+          "text": "Allowed fields: `[\"vehicles\", \"serviceRecords\", \"reminders\"]`. For the single-vehicle version: `[\"vehicle\", \"serviceRecords\", \"reminders\", \"nextReminder\"]`."
         }
       ],
       "description": "Vehicle maintenance. Vehicles, Service Records, Reminders.",
@@ -9603,7 +9661,7 @@
           "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
           "optionGroups": [
             {
-              "context": "`services.getStatus`: Shows status of running services. Allowed fields: `[\"running\", \"stopped\", \"total\"]`",
+              "context": "Services (services.getStatus)",
               "choices": [
                 "running",
                 "stopped",
@@ -9611,14 +9669,14 @@
               ]
             },
             {
-              "context": "`smart.getListBg`: Shows S.M.A.R.T. status from disks. Allowed fields: `[\"passed\", \"failed\"]`",
+              "context": "S.M.A.R.T. (smart.getListBg)",
               "choices": [
                 "passed",
                 "failed"
               ]
             },
             {
-              "context": "`downloader.getDownloadList`: Displays the number of tasks from the Downloader plugin currently being downloaded and total. Allowed fields: `[\"downloading\", \"total\"]`",
+              "context": "Downloads (downloader.getDownloadList)",
               "choices": [
                 "downloading",
                 "total"
@@ -13707,7 +13765,8 @@
           "choices": [
             "numActiveSessions",
             "numConnections",
-            "bytesProxied"
+            "dataRelayed",
+            "transferRate"
           ]
         }
       ],
@@ -13737,7 +13796,7 @@
           "text": "Pulls stats from the [relay server](https://docs.syncthing.net/users/strelaysrv.html). [See here](https://github.com/gethomepage/homepage/pull/230#issuecomment-1253053472) for more information on configuration."
         }
       ],
-      "description": "Syncthing relay. Sessions, Connections, Bytes Proxied."
+      "description": "Syncthing relay. Sessions, Connections, Relayed, Rate."
     },
     {
       "type": "diskstation",
@@ -14549,7 +14608,7 @@
           "description": "Allowed fields depend on the native mode or version. Review the contextual lists in the documentation; keep their order. Leave unset for the native default.",
           "optionGroups": [
             {
-              "context": "Allowed fields (for summary view): `[\"streams\", \"transcodes\", \"directplay\", \"bitrate\"]`.",
+              "context": "Summary view (view: summary or both)",
               "choices": [
                 "streams",
                 "transcodes",
