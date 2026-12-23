@@ -280,7 +280,9 @@ On a phone the left-hand buttons show icons only.
 
 If someone else changes the same dashboard while you're arranging it, both
 changes are kept: a widget they removed drops out of your arrangement and one
-they added keeps its place, or moves to free space.
+they added keeps its place, or moves to free space. A widget only they moved to
+another page or took out of a stack stays that way. If you both changed the same
+widget's size or look, the one saved last is used.
 
 ## Stacks and slideshows
 

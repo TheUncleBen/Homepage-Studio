@@ -50,6 +50,11 @@ build is identified by its source commit and image digest
   notification channel that repeats a key in its error.
 - Keys stay masked when a list of dashboards, a saved connection, a widget
   file or a secret file can't be read for a moment.
+- Saved keys are also masked in lines logged while Studio starts or its
+  monitoring engine restarts. A long line is masked before it is shortened, so
+  no part of a key is left at the cut. A field name that holds a saved key, in
+  what your apps send, is left out, and the answer shown by **Test now** for a
+  DNS monitor is masked.
 - With sign-in on, `/studio/live` and `/studio/health` no longer show the
   version.
 
@@ -77,10 +82,11 @@ build is identified by its source commit and image digest
 - After you confirm it's you, the change that asked for it finishes by itself,
   deleting a person, group or policy, unlinking and uploading a backup
   included. A change whose notice has been replaced by a later one isn't made.
+  With two such notices on a page, each finishes its own change.
 - A person's or dashboard's name can no longer reorder the words around it, on
-  Studio's pages or in email, and long names wrap. A dashboard whose name
-  holds a hidden text-direction character can be deleted for good by typing
-  the name as shown.
+  Studio's pages, in their tooltips and labels for screen readers, or in email,
+  and long names wrap. A dashboard whose name holds a hidden text-direction
+  character can be deleted for good by typing the name as shown.
 - A trusted certificate's name is shown without backslashes, for example
   *Smith, Jones Home CA*.
 - **Used** on a saved item names only dashboards you can open.
@@ -90,6 +96,16 @@ build is identified by its source commit and image digest
 - A group order that can't be saved goes back to the saved order.
 - **Sign out everywhere** no longer counts the session you are using.
 - When a setting can't be saved, its control goes back to the saved value.
+- What you typed or chose but haven't saved stays when the page redraws, for
+  example because something else was saved: a note on an incident, your profile,
+  sign-in settings, the default look, Storage and Syslog settings, and the
+  other fields when you switch a new monitor's or channel's type and back.
+  Unsaved Dashboard access changes also stay when you press that section again;
+  leaving it still asks.
+- A monitor's response time range, the monitor search, the incidents shown and
+  the log search stay as you chose them when their section is drawn again.
+  Leaving Logs just after typing no longer puts the search back in the address.
+- **Add note** pressed twice on a slow connection adds the note once.
 - Archiving, restoring or deleting a dashboard works when the list changed in
   another tab. A rename still asks first.
 - Errors show where you are: a failed backup download in its dialog, **Copy** on
@@ -111,6 +127,20 @@ build is identified by its source commit and image digest
   another tab saved first, and no longer undoes what that save changed, on
   desktop, tablet or phone. It also applies when another widget took the chosen
   place, or a widget of the stack was deleted, meanwhile.
+- A move, size, stack or look changed in a tab that hasn't yet seen someone
+  else's save is merged with it, instead of being refused or undoing theirs.
+  Widgets in the way move down. What only they changed stays, such as a widget
+  deleted, moved to another page or taken out of a stack; where both changed
+  the same widget's size or look, the one saved last is used.
+- With the widget dialog docked beside the board, everything that would replace
+  or close it asks before discarding what you typed: the page menus, the
+  selection's buttons, **Widgets**, **Keyboard shortcuts** and **Done** too.
+- A widget moved to another page keeps its place on a tablet or phone layout you
+  arranged when that place is free on the new page; otherwise it goes to the end
+  of the page, instead of on top of another widget.
+- Deleting a page works when the page chosen for its widgets was deleted
+  meanwhile: they go to a page that is still there and keep their sizes.
+- Cancelling the browser's file picker no longer closes the dialog.
 - Taking a stack apart on a tablet or phone no longer leaves widgets
   overlapping on desktop.
 - **Size** uses the columns of the layout you are editing: tablet, phone or the
@@ -136,7 +166,8 @@ build is identified by its source commit and image digest
   window, under its field where there is room.
 - Enter in a field of the Look dialog for several widgets applies it, as in the
   other dialogs. Enter in the search for saved looks or logos no longer
-  applies or saves the dialog around it.
+  applies or saves the dialog around it. Enter in the name of a new saved
+  widget saves that saved widget, not the whole dialog.
 - Dashboard settings show the page background the administrator set. **Remove**
   appears only for a background of the dashboard's own, and a background of
   *None* no longer offers picture settings.
@@ -144,8 +175,9 @@ build is identified by its source commit and image digest
   is fixed: status colours, chart colours and card colours alike.
 - A closed section opens when a field in it stops the form from saving; before,
   the button seemed to do nothing.
-- A saved widget's name that is already taken gets a message that says so,
-  instead of *Another change was saved*.
+- A saved widget's or connection's name that is already taken gets a message
+  that says so, instead of *Another change was saved*.
+- After **Update** on a saved look, keyboard focus stays in that look's row.
 - A list option, such as mount paths, keeps its numbers and on/off values when
   you edit another row.
 - A saved connection no longer reads *A connection that no longer exists* while
@@ -186,7 +218,11 @@ build is identified by its source commit and image digest
 - A full disk no longer stops monitoring; the log says that results couldn't be
   saved. Incidents that started or ended meanwhile are recorded, with their own
   times and the time their notice was sent, once there is space again.
-  Reminders keep their interval meanwhile.
+  Reminders keep their interval meanwhile, and log alerts and certificate
+  warnings are still sent, once.
+- A log alert counts each repeat of a line, so a service that logs the same
+  error over and over sets it off. An entry that began before the alert's
+  minutes isn't counted.
 - A push monitor whose job stopped during maintenance goes down when the window
   ends.
 - An outage that goes from down to unreachable and back stays one incident.
@@ -207,6 +243,8 @@ build is identified by its source commit and image digest
 - A slow answer no longer replaces a tab, monitor, response time range, list of
   incidents or log search you chose after it.
 - Long names and values fit a 320 px screen.
+- Removing a person also removes their name and network address from events
+  logged moments before.
 - Exporting logs over a slow connection no longer holds the whole file in the
   server's memory.
 - If the list of dashboards can't be read, monitoring keeps its history instead

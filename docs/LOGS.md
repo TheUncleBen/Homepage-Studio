@@ -124,7 +124,9 @@ Syslog is plain text on the network; keep it on a network you trust.
 
 Administration › Monitoring and logs › **Log alerts** sends a notification
 when a search finds at least so many events within so many minutes, then
-stays quiet for a while. Alerts use the same notification channels as
+stays quiet for a while. Each repeat of an event counts. An entry's repeats
+belong to the time it began, so an entry that began before those minutes isn't
+counted, even if it still repeats. Alerts use the same notification channels as
 monitors. A search that could never find anything (a filter or level Studio
 doesn't know, or a quote left open) is refused when you save, with the
 reason.
