@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import { upgradeData, readDataVersion, confirmDataVersion, DATA_VERSION, DATA_MARKER, UpgradeError } from './upgrade.mjs';
-import { createBackupStore, finishInterruptedRestore } from './backups.mjs';
+import { createBackupStore, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
 
 const quiet = { log() {}, error() {} };
 async function roots() {
@@ -131,4 +131,23 @@ test('a backup whose data version is unreadable is refused before it is staged',
   const store = createBackupStore(r);
   const { name } = await store.create();
   await assert.rejects(store.stageRestore(name), /data version is unreadable/);
+});
+
+test('a backup of newer data is refused when uploaded, staged or applied, and nothing is replaced', async () => {
+  const r = await legacy();
+  const store = createBackupStore(r);
+  await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: DATA_VERSION + 1 }));
+  const { name } = await store.create();
+  await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: DATA_VERSION }));
+  await fs.writeFile(join(r.configRoot, 'services.yaml'), 'current\n');
+  // Staged by the newer version, before this one was deployed.
+  await fs.writeFile(join(r.stateRoot, RESTORE_MARKER), JSON.stringify({ name }));
+  const errors = [];
+  assert.equal(await applyPendingRestore({ ...r, log: { log() {}, error: message => errors.push(message) } }), null);
+  assert.match(errors[0], /was not restored: This backup was made by a newer version of Studio/);
+  assert.equal(await fs.readFile(join(r.configRoot, 'services.yaml'), 'utf8'), 'current\n');
+  assert.equal((await readDataVersion(r.stateRoot)).version, DATA_VERSION);
+  await assert.rejects(store.stageRestore(name), { code: 'BACKUP_VERSION' });
+  await assert.rejects(store.upload(await store.read(name)), { code: 'BACKUP_VERSION' });
+  assert.deepEqual((await store.list()).map(item => item.name), [name], 'the refused upload is not kept');
 });

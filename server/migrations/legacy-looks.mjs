@@ -91,6 +91,12 @@ export function convertLook(look, { inherited = {}, blocks = true } = {}) {
   try { return validateLook(base) ?? {}; }
   catch { return base; }
 }
+// A saved look can't be empty (board.mjs, library.mjs): one that only held the
+// default look keeps it as blocks.
+function savedLook(look) {
+  const out = convertLook(look);
+  return Object.keys(out).length ? out : { blocks: structuredClone(DEFAULT_BLOCKS) };
+}
 const tidy = (look) => (plain(look) && Object.keys(look).length ? look : undefined);
 
 // A board (state.json's board): its widgets and its saved looks.
@@ -114,7 +120,7 @@ export function convertBoard(board, inherited) {
   const looks = Array.isArray(board.looks) ? board.looks.map((entry) => {
     if (!plain(entry) || !isLegacy(entry.look)) return entry;
     changed = true;
-    return { ...entry, look: convertLook(entry.look) };
+    return { ...entry, look: savedLook(entry.look) };
   }) : board.looks;
   return changed ? { ...board, panels, ...(looks ? { looks } : {}) } : board;
 }
@@ -152,7 +158,7 @@ export function convertLibraryText(text) {
   if (!plain(value) || !Array.isArray(value.entries)) return text;
   let changed = false;
   const entries = value.entries.map((entry) => {
-    if (plain(entry) && entry.kind === 'look' && isLegacy(entry.look)) { changed = true; return { ...entry, look: convertLook(entry.look) }; }
+    if (plain(entry) && entry.kind === 'look' && isLegacy(entry.look)) { changed = true; return { ...entry, look: savedLook(entry.look) }; }
     if (plain(entry) && entry.kind === 'widget' && plain(entry.widget) && isLegacy(entry.widget.look)) {
       changed = true;
       const look = tidy(convertLook(entry.widget.look));

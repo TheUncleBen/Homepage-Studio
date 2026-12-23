@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { convertBoard, convertLook, convertSettingsText, convertLibraryText, migrateLegacyLooks } from './migrations/legacy-looks.mjs';
 import { validateLook } from '../homepage/src/components/studio/look.mjs';
 import { createConfigStore } from './config.mjs';
+import { BOARD_COLUMNS, BOARD_VERSION, validateStoredBoard } from './board.mjs';
 
 const quiet = { log() {}, error() {} };
 
@@ -51,6 +52,45 @@ test('hidden values stay hidden and every shown value stays shown (UI review H1,
     [{ id: 'b1', type: 'gauge', values: ['b'] }]);
 });
 
+test('a saved look that only held the default look is kept as the default blocks', () => {
+  const blocks = [{ id: 'b1', type: 'big', first: true }, { id: 'b2', type: 'numbers' }];
+  for (const look of [{ layout: 'hero' }, { heroSize: 'm' }, { show: 'numbers', trend: 'off' }]) {
+    assert.deepEqual(convertBoard({ panels: [], looks: [{ id: 'l', name: 'Mine', look }] }).looks[0].look, { blocks });
+    assert.deepEqual(JSON.parse(convertLibraryText(JSON.stringify({ version: 1, entries: [{ id: 'a', name: 'L', kind: 'look', look }] }))).entries[0].look, { blocks });
+  }
+});
+
+test('every old look converts to one the board accepts', () => {
+  // Every combination of the old settings, each also left out.
+  const options = {
+    layout: ['hero', 'quiet'], heroSize: ['s', 'm', 'l', 'xl'], trend: ['off', 'hour', 'day', 'week'],
+    show: ['numbers', 'line', 'area', 'bar', 'donut', 'pie', 'gauge', 'table', 'status'],
+    chartRange: ['1h', '6h', '24h', '7d', '30d'], columns: ['auto', '1', '2', '3', '4'],
+  };
+  let looks = [{}];
+  for (const [key, choices] of Object.entries(options)) looks = looks.flatMap((look) => [look, ...choices.map((choice) => ({ ...look, [key]: choice }))]);
+  // Three values in every mix of slots (at most one Hero), and no values.
+  let mixes = [[]];
+  for (const field of ['a', 'b', 'c']) mixes = mixes.flatMap((list) => [undefined, 'hero', 'number', 'hidden'].map((slot) => [...list, { field, ...(slot ? { slot } : {}) }]));
+  mixes = [undefined, ...mixes.filter((list) => list.filter((value) => value.slot === 'hero').length < 2)];
+  const accepts = (panelLook, savedLook, inherited) => {
+    const board = {
+      version: BOARD_VERSION, columns: BOARD_COLUMNS, stacks: [],
+      panels: [{ id: 'w', kind: 'serviceWidget', rect: { x: 0, y: 0, w: 4, h: 4 }, look: panelLook }],
+      looks: savedLook ? [{ id: 'l', name: 'Mine', look: savedLook }] : [],
+    };
+    assert.doesNotThrow(() => validateStoredBoard(convertBoard(board, inherited)), JSON.stringify({ panelLook, savedLook, inherited }));
+  };
+  looks.forEach((look, index) => {
+    const values = mixes[index % mixes.length];
+    accepts({ ...look, ...(values ? { values } : {}) }, Object.keys(look).length ? look : undefined, {});
+    // The same settings on the dashboard's card look, with the widget's own values.
+    accepts(values ? { values } : { fill: 'tint' }, undefined, look);
+  });
+  // Every mix of slots with every way of showing them.
+  for (const values of mixes) for (const show of options.show) for (const layout of options.layout) accepts({ show, layout, ...(values ? { values } : {}) }, { show, layout }, {});
+});
+
 test('settings.yaml loses only the old card settings, keeping comments', () => {
   const { text, inherited } = convertSettingsText('# mine\ntitle: T\nstudioTheme:\n  card:\n    layout: quiet\n    fill: tint\n');
   assert.deepEqual(inherited, { layout: 'quiet' });
@@ -77,6 +117,7 @@ test('a dashboard holding an old look loads after the migration (owner report, 1
   const state = JSON.parse(await fs.readFile(join(stateRoot, 'state.json'), 'utf8'));
   const panel = state.board.panels.find((item) => item.kind === 'serviceWidget');
   panel.look = { layout: 'hero', trend: 'week', values: [{ field: 'load', slot: 'hero' }] };
+  state.board.looks = [{ id: 'mine', name: 'Mine', look: { layout: 'hero' } }];
   await fs.writeFile(join(stateRoot, 'state.json'), JSON.stringify(state));
   await fs.writeFile(join(configRoot, 'settings.yaml'), 'studioTheme:\n  card:\n    layout: quiet\n');
   await assert.rejects(createConfigStore({ configDir: configRoot, stateDir: stateRoot }).initialize(), /Unknown widget look setting: layout/);

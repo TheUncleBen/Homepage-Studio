@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { createConfigStore } from './config.mjs';
 import { createBackupStore, applyPendingRestore, parseBackup, run, RESTORE_MARKER, MAX_BACKUP_BYTES } from './backups.mjs';
 
 async function deployment(t) {
@@ -69,6 +70,45 @@ test('a file removed while a backup is being made is left out, and any other rea
   ]);
   fs.readFile.mock.mockImplementation(async () => { throw Object.assign(new Error('unreadable'), { code: 'EIO' }); });
   await assert.rejects(store.create(), { code: 'EIO' });
+});
+
+test('a backup made during a save holds every file from the same moment', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const config = createConfigStore({ configDir: configRoot, stateDir: stateRoot });
+  const services = names => `- Links:\n${names.map(name => `    - ${name}:\n        href: https://${name.toLowerCase()}.example.com\n`).join('')}`;
+  const first = await config.initialize();
+  const saved = await config.save({ revision: first.revision, servicesYaml: services(['One']) });
+  // A whole save lands after the backup read services.yaml and before it
+  // reads state.json.
+  const readFile = fs.readFile, statePath = path.join(stateRoot, 'state.json');
+  let interrupted = false;
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    if (file === statePath && !interrupted) {
+      interrupted = true;
+      await config.save({ revision: saved.revision, servicesYaml: services(['One', 'Two']) });
+    }
+    return readFile(file, ...rest);
+  });
+  const backup = await parseBackup(await store.read((await store.create()).name));
+  assert.ok(interrupted);
+  const text = name => Buffer.from(backup.files.find(file => `${file.volume}/${file.path}` === name).data, 'base64').toString();
+  assert.deepEqual(JSON.parse(text('state/state.json')).board.panels.map(panel => panel.title), ['One', 'Two']);
+  assert.equal(text('config/services.yaml'), services(['One', 'Two']));
+});
+
+test('a backup is refused rather than mixed when files never stop changing', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const readFile = fs.readFile, busy = path.join(stateRoot, 'board.json');
+  let writes = 0;
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    const data = await readFile(file, ...rest);
+    if (file === busy) await fs.writeFile(busy, 'x'.repeat(++writes));
+    return data;
+  });
+  await assert.rejects(store.create(), { code: 'BACKUP_BUSY', status: 409 });
+  assert.deepEqual(await store.list(), []);
 });
 
 test('uploads and restores accept only whole Studio backups with safe paths', async t => {

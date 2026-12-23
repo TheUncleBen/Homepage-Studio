@@ -28,6 +28,7 @@ export const BACKUP_FORMAT = 'homepage-studio-backup';
 export const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
 const tooLarge = () => new BackupError(`Studio's files are too large for a backup in the app (at most ${MAX_BACKUP_BYTES / (1024 * 1024)} MiB). Back up the volumes instead, as docs/OPERATIONS.md describes.`, 'BACKUP_TOO_LARGE', 413);
 const MAX_BACKUP_FILES = 20000;
+const MAX_BACKUP_PASSES = 20;
 const NAME = /^studio-backup-\d{8}-\d{6}(?:-(?:uploaded|before-restore|before-upgrade))?(?:-\d+)?\.json\.gz$/;
 // Never part of a backup: the backups, a staged restore, sessions and the
 // one-time recovery link (a restore signs everyone out), and temporary files.
@@ -87,25 +88,46 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
     await fs.rename(temporary, join(directory, name));
   }
   // Every backup Studio makes can be restored: the files together stay
-  // within the same limit an upload or a restore accepts.
+  // within the same limit an upload or a restore accepts. Studio keeps running
+  // meanwhile, so files that changed are read again until a whole pass finds
+  // none: the backup then holds every file as it was at one moment.
   async function archive() {
-    const files = [];
+    let read = new Map();
+    for (let pass = 0, settled = false; !settled; pass++) {
+      if (pass === MAX_BACKUP_PASSES) throw new BackupError('Studio’s files kept changing while the backup was made. Try again.', 'BACKUP_BUSY', 409);
+      const last = read;
+      read = await readFiles(last);
+      settled = read.size === last.size && [...read].every(([key, file]) => last.get(key) === file);
+    }
+    const files = [...read.values()].map(({ version, bytes, ...file }) => file);
+    const bytes = await gzip(Buffer.from(JSON.stringify({ format: BACKUP_FORMAT, version: 1, createdAt: new Date().toISOString(), buildRevision, files })));
+    if (bytes.length > MAX_BACKUP_BYTES) throw tooLarge();
+    return bytes;
+  }
+  // One pass over both volumes. A file unchanged since the last pass is the
+  // same entry again.
+  async function readFiles(last) {
+    const files = new Map();
     let total = 0;
     for (const [volume, root, skipped] of [['config', configRoot, SKIPPED_CONFIG], ['state', stateRoot, SKIPPED_STATE]]) {
       for (const path of await walk(root, skipped)) {
         const full = join(root, path);
-        let data, stat;
-        // Studio keeps running meanwhile: a file removed since it was listed is left out.
-        try { [data, stat] = await Promise.all([fs.readFile(full), fs.stat(full)]); }
-        catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-        total += data.length;
+        let file = last.get(`${volume}/${path}`);
+        // A file removed since it was listed is left out.
+        try {
+          const stat = await fs.stat(full, { bigint: true });
+          const version = `${stat.size} ${stat.mtimeNs} ${stat.ctimeNs}`;
+          if (file?.version !== version) {
+            const data = await fs.readFile(full);
+            file = { volume, path, mode: Number(stat.mode) & 0o777, data: data.toString('base64'), version, bytes: data.length };
+          }
+        } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+        total += file.bytes;
         if (total > MAX_BACKUP_BYTES) throw tooLarge();
-        files.push({ volume, path, mode: stat.mode & 0o777, data: data.toString('base64') });
+        files.set(`${volume}/${path}`, file);
       }
     }
-    const bytes = await gzip(Buffer.from(JSON.stringify({ format: BACKUP_FORMAT, version: 1, createdAt: new Date().toISOString(), buildRevision, files })));
-    if (bytes.length > MAX_BACKUP_BYTES) throw tooLarge();
-    return bytes;
+    return files;
   }
   return {
     directory,
@@ -131,7 +153,7 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
     },
     // An uploaded file is checked in full before it is kept.
     async upload(bytes) {
-      await parseBackup(bytes);
+      checkDataVersion(await parseBackup(bytes));
       const name = await freeName('uploaded');
       await write(name, bytes);
       return { name, bytes: bytes.length };
@@ -142,9 +164,7 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
     },
     // Checks the backup now and applies it at the next start.
     async stageRestore(name) {
-      const backup = await parseBackup(await this.read(name));
-      if (!Number.isSafeInteger(backupDataVersion(backup))) throw new BackupError('This backup is damaged: its data version is unreadable.');
-      if (backupDataVersion(backup) > DATA_VERSION) throw new BackupError('This backup was made by a newer version of Studio. Deploy that version, or a later one, to restore it.', 'BACKUP_VERSION');
+      checkDataVersion(await parseBackup(await this.read(name)));
       const temporary = join(stateRoot, `${RESTORE_MARKER}.${process.pid}.tmp`);
       await fs.writeFile(temporary, JSON.stringify({ name, requestedAt: new Date().toISOString() }), { mode: 0o600 });
       await fs.rename(temporary, join(stateRoot, RESTORE_MARKER));
@@ -171,6 +191,12 @@ export async function parseBackup(bytes) {
   }
   if (!seen.has('config/studio-dashboards.json')) throw new BackupError('This backup has no dashboard list, so it is not a whole deployment.');
   return value;
+}
+
+// Only data this version of Studio understands is kept or restored.
+function checkDataVersion(backup) {
+  if (!Number.isSafeInteger(backupDataVersion(backup))) throw new BackupError('This backup is damaged: its data version is unreadable.');
+  if (backupDataVersion(backup) > DATA_VERSION) throw new BackupError('This backup was made by a newer version of Studio. Deploy that version, or a later one, to restore it.', 'BACKUP_VERSION');
 }
 
 async function clear(root, keep) {
@@ -237,7 +263,7 @@ export async function applyPendingRestore({ configRoot, stateRoot, buildRevision
   await fs.rm(marker, { force: true });
   const store = createBackupStore({ configRoot, stateRoot, buildRevision });
   let backup;
-  try { backup = await parseBackup(await store.read(request.name)); }
+  try { backup = await parseBackup(await store.read(request.name)); checkDataVersion(backup); }
   catch (error) { log.error(`Studio restore: ${request.name} was not restored: ${error.message}`); return null; }
   let before;
   try { before = await store.create('before-restore'); }
