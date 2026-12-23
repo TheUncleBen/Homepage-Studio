@@ -21,6 +21,7 @@ vi.mock("utils/logger", () => ({
 }));
 
 import handler from "pages/api/widgets/longhorn";
+import { checksCertificate } from "utils/proxy/certificate-check.mjs";
 
 describe("pages/api/widgets/longhorn", () => {
   beforeEach(() => {
@@ -122,5 +123,18 @@ describe("pages/api/widgets/longhorn", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ nodes: null });
+  });
+
+  it("skips the certificate check only when its settings opt out", async () => {
+    const checked = [];
+    httpProxy.mockImplementation(async () => {
+      checked.push(checksCertificate());
+      return [200, "application/json", "null"];
+    });
+    for (const skipCertificateCheck of [true, false, undefined, "true"]) {
+      getSettings.mockReturnValueOnce({ providers: { longhorn: { url: "https://lh", skipCertificateCheck } } });
+      await handler({ query: {} }, createMockRes());
+    }
+    expect(checked).toEqual([false, true, true, true]);
   });
 });

@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { intersects, mergePage, moveUnit, pageBoard, resizeUnit, unitsForBoard } from "./geometry.mjs";
+import { intersects, mergePage, moveUnit, pageBoard, REFERENCE_WIDTH, resizeUnit, unitsForBoard } from "./geometry.mjs";
 import {
   applySizeView,
   centreInRow,
   followDesktop,
   followsDesktop,
+  mergeSizeView,
   setPageGrid,
+  SIZE_WIDTH,
   sizeForWidth,
   sizeProjection,
+  sizeUnits,
   sizeView,
 } from "./layouts.mjs";
 
@@ -211,5 +214,31 @@ describe("resizing moves only the resized widget", () => {
     for (const id of ["b", "c", "d"]) expect(after[id]).toEqual(view.panels.find((panel) => panel.id === id).rect);
     expect(after.a.w).toBe(12);
     disjoint(unitsForBoard(next));
+  });
+});
+
+describe("a size picked in the editor", () => {
+  it("is shown at the width its rows are worked out from", () => {
+    expect(SIZE_WIDTH).toEqual({ tablet: REFERENCE_WIDTH.tablet, phone: REFERENCE_WIDTH.phone });
+  });
+
+  it.each(["tablet", "phone"])("shows a page already laid out for the %s as it is", (size) => {
+    const view = sizeView(pageBoard(board(), "home"), size);
+    const placed = { x: 1, y: 40, w: 5, h: 9 };
+    view.panels = view.panels.map((panel) => (panel.id === "a" ? { ...panel, rect: placed } : panel));
+    const own = unitsForBoard(view);
+    expect(sizeUnits(view, size)).toEqual(own);
+    expect(sizeProjection(view, size).units).toEqual(own);
+  });
+
+  it.each(["tablet", "phone"])("keeps following desktop on the %s when only a look changes there", (size) => {
+    const whole = board();
+    const view = sizeView(pageBoard(whole, "home"), size);
+    view.panels = view.panels.map((panel) => (panel.id === "a" ? { ...panel, look: { corners: "square" } } : panel));
+    const next = mergeSizeView(whole, view);
+    expect(next.panels.find((panel) => panel.id === "a").look).toEqual({ corners: "square" });
+    expect(followsDesktop(next, size)).toBe(true);
+    expect(next.layouts).toBeUndefined();
+    expect(next.panels.map((panel) => panel.rect)).toEqual(whole.panels.map((panel) => panel.rect));
   });
 });

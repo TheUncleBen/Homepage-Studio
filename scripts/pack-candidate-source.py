@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Validate exact Docker inputs and package one reproducible corresponding source.
-
-The controlled Homepage fork and its license are tracked in the same commit as
-Studio. No upstream download, generated overlay or second archive is involved.
-"""
 import argparse
 import fnmatch
 import gzip
@@ -28,7 +23,6 @@ def compress(raw):
 
 
 def docker_inputs(root):
-    """Fail closed on unsupported COPY syntax instead of skipping new inputs."""
     contents = (root / "Dockerfile").read_text()
     sources = set()
     for line in re.sub(r"\\\s*\n", " ", contents).splitlines():

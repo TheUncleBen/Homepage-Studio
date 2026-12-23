@@ -131,6 +131,20 @@ describe("pages/auth/signin", () => {
     expect(replaceMock).toHaveBeenCalledWith("/auth/signin?autologin=0&callbackUrl=%2Fsome%2Fpage");
   });
 
+  it("still redirects when the browser blocks site data", () => {
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("Blocked", "SecurityError");
+    });
+    try {
+      render(<SignInPage providers={OIDC_PROVIDERS} settings={SETTINGS} autoLogin />);
+      expect(blocked).toHaveBeenCalled();
+      expect(signInMock).toHaveBeenCalledTimes(1);
+      expect(replaceMock).not.toHaveBeenCalled();
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
   it("does not auto-login the password provider", () => {
     render(
       <SignInPage

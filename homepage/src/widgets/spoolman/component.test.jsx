@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "test-utils/render-with-providers";
 import { expectBlockValue } from "test-utils/widget-assertions";
+import { CollectContext } from "utils/studio/collect-context";
 
 const { useWidgetAPI } = vi.hoisted(() => ({ useWidgetAPI: vi.fn() }));
 vi.mock("utils/proxy/use-widget-api", () => ({ default: useWidgetAPI }));
@@ -53,5 +54,23 @@ describe("widgets/spoolman/component", () => {
     expect(container.querySelectorAll(".service-block")).toHaveLength(4);
     expectBlockValue(container, "A", 50);
     expectBlockValue(container, "B", 25);
+  });
+
+  it("hands a Studio card every spool, and shows four outside one", () => {
+    const data = ["A", "B", "C", "D", "E", "F"].map((name, id) => ({
+      id,
+      remaining_weight: 1,
+      initial_weight: 2,
+      filament: { name },
+    }));
+    useWidgetAPI.mockReturnValue({ data, error: undefined });
+    const collect = vi.fn();
+    const element = <Component service={{ widget: { type: "spoolman" } }} />;
+
+    renderWithProviders(<CollectContext.Provider value={collect}>{element}</CollectContext.Provider>);
+    expect(collect.mock.calls.at(-1)[1].map((block) => block.props.label)).toEqual(["A", "B", "C", "D", "E", "F"]);
+
+    const { container } = renderWithProviders(element);
+    expect(container.querySelectorAll(".service-block")).toHaveLength(4);
   });
 });

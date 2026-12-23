@@ -57,4 +57,20 @@ describe("widgets/homeassistant/proxy", () => {
       { label: "homeassistant.switches_on", value: "5 / 6" },
     ]);
   });
+
+  it("answers every custom query, however many there are", async () => {
+    const custom = Array.from({ length: 6 }, (_, i) => ({ template: `t${i}`, label: `l${i}` }));
+    getServiceWidget.mockResolvedValue({ url: "http://hass", key: "k", custom });
+    httpProxy.mockImplementation(async (_url, { body }) => [
+      200,
+      "text/plain",
+      Buffer.from(`answer ${JSON.parse(body).template}`),
+    ]);
+
+    const res = createMockRes();
+    await homeassistantProxyHandler({ query: { group: "g", service: "svc", index: "0" } }, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(custom.map(({ template, label }) => ({ label, value: `answer ${template}` })));
+  });
 });

@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { createStorage } from './storage.mjs';
 import { createIngest } from './ingest.mjs';
 import { createRedactor } from './redact.mjs';
-import { createQueryRunner, parseQuery } from './query.mjs';
-import { fingerprint, normalizeEvent } from './model.mjs';
+import { buildFilter, createQueryRunner, parseQuery } from './query.mjs';
+import { createQueryHost } from './host.mjs';
+import { SEGMENT_SCHEMA } from './schema.mjs';
+import { openDatabase } from './sqlite.mjs';
+import { eventId, fingerprint, normalizeEvent } from './model.mjs';
 
 async function setup(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
@@ -385,4 +390,173 @@ test('events stored while main.db is full are not counted as dropped, and their 
       assert.equal(env.storage.main.get('SELECT SUM(events) AS n FROM segment').n, 6);
     });
   }
+});
+
+test('a full queue lets go of its least severe event first, and never of a sign-in or audit event', async t => {
+  const queue = () => {
+    const kept = [];
+    const stream = { write: events => { kept.push(...events.map(event => event.message)); return { stream: 'logs', seq: 1 }; } };
+    const ingest = createIngest({ storage: { streams: { logs: stream, audit: stream }, main: { transaction: fn => fn(), run() {} } }, redactor: { text: text => text }, batchMax: Infinity, now: () => 1e12 });
+    return { kept, ingest };
+  };
+  const audit = message => ({ message, category: 'audit', source_type: 'audit', severity: 7 });
+  await t.test('ordinary events', () => {
+    const { kept, ingest } = queue();
+    ingest.add(audit('audit first'));
+    for (let i = 0; i < 9998; i++) { if (i === 5000) ingest.add({ message: 'debug', severity: 7 }); ingest.add({ message: `info ${i}`, severity: 6, source_id: `s${i % 20}` }); }
+    assert.deepEqual([ingest.stats().queued, ingest.stats().dropped], [10000, 0]);
+    ingest.add({ message: 'error', severity: 3 });
+    assert.deepEqual([ingest.stats().queued, ingest.stats().dropped], [10000, 1]);
+    ingest.add({ message: 'one info too many', severity: 6 });
+    ingest.add(audit('audit last'));
+    assert.deepEqual([ingest.stats().queued, ingest.stats().dropped], [10000, 3]);
+    ingest.flush();
+    assert.equal(kept.filter(message => message.startsWith('info ')).length, 9997);
+    for (const message of ['audit first', 'error', 'audit last']) assert.ok(kept.includes(message), message);
+    for (const message of ['debug', 'one info too many']) assert.equal(kept.includes(message), false, message);
+  });
+  await t.test('only audit events', () => {
+    const { kept, ingest } = queue();
+    for (let i = 0; i < 10000; i++) ingest.add(audit(`audit ${i}`));
+    ingest.add({ message: 'critical', severity: 2 });
+    ingest.flush();
+    assert.equal(kept.length, 10000);
+    assert.equal(kept.includes('critical'), false);
+  });
+});
+
+test('events of one millisecond keep their order, and pages through them show each exactly once', async t => {
+  const env = await setup(t);
+  const ids = Array.from({ length: 500 }, () => eventId(env.now + 5000));
+  assert.deepEqual(ids.toSorted(), ids);
+  for (let i = 0; i < 250; i++) env.ingest.add({ message: `same moment ${i}` });
+  env.ingest.flush();
+  const seen = [];
+  let before = null;
+  do {
+    const page = env.query.search({ query: 'moment', ...range(env.now), scopes: null, limit: 100, before });
+    seen.push(...page.events.map(event => event.message));
+    before = page.next;
+  } while (before && seen.length < 1000);
+  assert.deepEqual(seen, Array.from({ length: 250 }, (_, i) => `same moment ${249 - i}`));
+});
+
+async function threeDays(t) {
+  const env = await setup(t, { now: Date.parse('2026-10-01T12:00:00') });
+  for (let day = 0; day < 3; day++) { env.ingest.add({ message: `day ${day}` }); env.ingest.flush(); env.tick(86400e3); }
+  const all = { query: '', from: env.now - 10 * 86400e3, to: env.now, scopes: null };
+  return { ...env, all, messages: options => env.query.search({ ...all, ...options }).events.map(event => event.message) };
+}
+
+test('a search that runs out of time answers with what it found by then and says so', async t => {
+  const env = await threeDays(t);
+  let calls = 0;
+  t.mock.method(Date, 'now', () => (++calls > 2 ? 1e12 + 5000 : 1e12));
+  const result = env.query.search({ ...env.all, budgetMs: 1000 });
+  assert.deepEqual([result.events.map(event => event.message), result.partial], [['day 2'], true]);
+  assert.ok(result.next);
+});
+
+test('a search returns the newest events overall, also when an older file holds some of them', async t => {
+  const env = await setup(t, { now: Date.parse('2026-10-01T12:00:00') });
+  const start = env.now;
+  const add = (message, ts) => env.ingest.add({ message, ts });
+  add('first', start - 3000); add('third', start - 1000);
+  env.ingest.flush();
+  env.tick(12.5 * 3600e3);
+  add('second', start - 2000); add('last', env.now);
+  env.ingest.flush();
+  assert.equal(env.storage.main.get("SELECT COUNT(*) AS n FROM segment WHERE stream = 'logs'").n, 2);
+  const newest = limit => env.query.search({ query: '', from: start - 86400e3, to: env.now, scopes: null, limit }).events.map(event => event.message);
+  assert.deepEqual([newest(1), newest(2), newest(3)], [['last'], ['last', 'third'], ['last', 'third', 'second']]);
+});
+
+test('a log file that retention removed is let go by the next search', { skip: !existsSync('/proc/self/fd') }, async t => {
+  const env = await threeDays(t);
+  assert.deepEqual(env.messages(), ['day 2', 'day 1', 'day 0']);
+  const open = () => readdirSync('/proc/self/fd').map(fd => { try { return readlinkSync(`/proc/self/fd/${fd}`); } catch { return ''; } }).filter(name => name.startsWith(path.join(env.dir, 'logs')) && name.endsWith(' (deleted)')).length;
+  assert.equal(env.storage.retain({ logDays: 1, auditDays: 400, budgetBytes: 1e12, now: env.now }).length, 2);
+  assert.ok(open() > 0);
+  assert.deepEqual(env.messages(), ['day 2']);
+  assert.equal(open(), 0);
+});
+
+test('a log search before anything was written is an empty answer, not a failure', async t => {
+  for (const [name, prepare] of [['no database', () => {}], ['a database without tables', dir => openDatabase(path.join(dir, 'main.db')).close()]]) {
+    await t.test(name, async t => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
+      prepare(dir);
+      const host = createQueryHost({ dir });
+      t.after(async () => { await host.stop(); await fs.rm(dir, { recursive: true, force: true }); });
+      host.start();
+      for (const method of ['search', 'facets', 'histogram', 'groups']) assert.equal(await host.call(method, { query: '', from: 0, to: 1, scopes: null }), null, method);
+    });
+  }
+});
+
+test('log searches cannot write: every database they open is read-only', async t => {
+  const sqlite = createRequire(import.meta.url)('node:sqlite');
+  const name = sqlite.Database ? 'Database' : 'DatabaseSync';
+  const Real = sqlite[name];
+  const env = await setup(t);
+  env.ingest.add({ message: 'kept' });
+  env.ingest.flush();
+  const opened = [];
+  sqlite[name] = class extends Real { constructor(...args) { super(...args); opened.push(this); } };
+  try { assert.equal(env.query.search({ query: '', ...range(env.now), scopes: null }).events.length, 1); } finally { sqlite[name] = Real; }
+  assert.equal(opened.length, 2);
+  for (const db of opened) assert.throws(() => db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('x', 'y')"), /readonly/);
+});
+
+test('a saved key shorter than six characters is masked after its name, not wherever its letters occur', () => {
+  const redactor = createRedactor();
+  redactor.setSecrets(new Map([['plex1', 'Short key'], ['sonarr-key', 'Long key']]));
+  assert.equal(redactor.text('plex10 and complex1 answered sonarr-key'), 'plex10 and complex1 answered [secret: Long key]');
+  assert.equal(redactor.text('password=plex1 apikey: plex1'), 'password=[redacted] apikey: [redacted]');
+});
+
+test('a saved key that contains another is masked whole', () => {
+  const redactor = createRedactor();
+  redactor.setSecrets(new Map([['abcdef', 'Short'], ['abcdef-ghijkl', 'Long']]));
+  assert.equal(redactor.text('sent abcdef-ghijkl and abcdef'), 'sent [secret: Long] and [secret: Short]');
+});
+
+const panelIndex = db => db.get("SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'event_panel_ts'")?.name;
+
+test('a log file from before the panel index gets it when it is opened again', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const event = message => ({ ...normalizeEvent({ message }, { redact: text => text }), sensitivity: 'normal' });
+  const session = message => { const storage = createStorage({ dir }); storage.streams.logs.write([event(message)]); const { file } = storage.main.get('SELECT file FROM segment ORDER BY seq DESC LIMIT 1'); storage.main.run("UPDATE meta SET value = '1' WHERE key = 'schema'"); storage.close(); return path.join(dir, 'logs', file); };
+  const file = session('before');
+  let db = openDatabase(file);
+  db.exec('DROP INDEX event_panel_ts');
+  assert.equal(panelIndex(db), undefined);
+  db.close();
+  assert.equal(session('after'), file);
+  db = openDatabase(file);
+  try {
+    assert.equal(panelIndex(db), 'event_panel_ts');
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM event').n, 2);
+  } finally { db.close(); }
+});
+
+test('the latest lines of one widget are found through the panel index, without reading or sorting the whole file', () => {
+  const db = openDatabase(':memory:', { journal: 'DELETE' });
+  try {
+    db.exec(SEGMENT_SCHEMA);
+    assert.equal(panelIndex(db), 'event_panel_ts');
+    const filter = buildFilter(parseQuery('panel:p1'), { from: 0, to: 1e13, scopes: ['default'], restricted: false });
+    const plan = db.all(`EXPLAIN QUERY PLAN SELECT e.id FROM event e WHERE ${filter.sql} ORDER BY e.ts DESC, e.id DESC LIMIT ?`, ...filter.args, 11).map(row => row.detail);
+    assert.match(plan[0], /USING INDEX event_panel_ts \(panel=\? AND ts>\? AND ts<\?\)/);
+    assert.ok(plan.every(line => !/^SCAN|TEMP B-TREE FOR ORDER BY/.test(line)), plan.join('\n'));
+  } finally { db.close(); }
+});
+
+test('a clock set back keeps writing to the current file', async t => {
+  const { storage } = await setup(t);
+  const write = day => storage.streams.logs.write([{ ...normalizeEvent({ message: day }, { redact: text => text, now: Date.parse(`${day}T12:00:00`) }), sensitivity: 'normal' }]);
+  for (const day of ['2026-10-05', '2026-10-02', '2026-10-03', '2026-10-05']) assert.deepEqual(write(day), { stream: 'logs', seq: 1 }, day);
+  assert.deepEqual(storage.main.all("SELECT seq, day, closed, events FROM segment WHERE stream = 'logs'").map(row => ({ ...row })), [{ seq: 1, day: '20261005', closed: 0, events: 4 }]);
+  assert.equal(write('2026-10-06').seq, 2);
 });

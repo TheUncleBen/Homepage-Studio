@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,8 @@ const { serviceProxy } = vi.hoisted(() => ({ serviceProxy: vi.fn() }));
 vi.mock("pages/api/services/proxy", () => ({ serviceProxy }));
 const { httpProxy, probe } = vi.hoisted(() => ({ httpProxy: vi.fn(), probe: vi.fn() }));
 vi.mock("utils/proxy/http", () => ({ httpProxy }));
+const { fetchCertificate } = vi.hoisted(() => ({ fetchCertificate: vi.fn() }));
+vi.mock("utils/proxy/certificate-info.mjs", async (original) => ({ ...(await original()), fetchCertificate }));
 vi.mock("ping", () => ({ promise: { probe } }));
 vi.mock("widgets/widgets", () => ({
   default: {
@@ -20,6 +22,9 @@ vi.mock("widgets/widgets", () => ({
         add: { endpoint: "series", method: "POST" },
       },
     },
+    radarr: {
+      mappings: { movie: { endpoint: "movie" }, queue: { endpoint: "queue" }, wanted: { endpoint: "wanted" } },
+    },
   },
 }));
 
@@ -28,6 +33,7 @@ import handler, {
   firstEndpoint,
   statusCheck,
   testEndpoints,
+  withCertificate,
   withReferences,
 } from "pages/api/studio/connection-test";
 import { fromController } from "utils/studio/internal";
@@ -57,6 +63,7 @@ const request = (body, headers = { "x-studio-internal": TOKEN }) => ({
 beforeEach(() => {
   vi.stubEnv("STUDIO_INTERNAL_TOKEN", TOKEN);
   serviceProxy.mockReset();
+  fetchCertificate.mockReset().mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -73,10 +80,9 @@ describe("Test connection endpoint", () => {
   });
 
   it("tests every plain read the widget can make, not only the first (owner T8/T43, 8 Nov)", () => {
-    expect(testEndpoints({ mappings: { a: { segments: ["x"] }, b: { endpoint: "b" }, c: { params: ["all"] } } })).toEqual([
-      "b",
-      "c",
-    ]);
+    expect(
+      testEndpoints({ mappings: { a: { segments: ["x"] }, b: { endpoint: "b" }, c: { params: ["all"] } } }),
+    ).toEqual(["b", "c"]);
     // pfSense API v2 answers on its v2 read; the v1 read's 404 doesn't fail it.
     expect(
       combinedResult([
@@ -150,6 +156,71 @@ describe("Test connection endpoint", () => {
     expect(withReferences({ plain: "no {braces}", n: 3 })).toEqual({ plain: "no {braces}", n: 3 });
   });
 
+  it("sends a widget's reads one after another", async () => {
+    let running = 0;
+    let most = 0;
+    const asked = [];
+    serviceProxy.mockImplementation(async (req, res) => {
+      asked.push(req.query.endpoint);
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      running -= 1;
+      res.status(200).send({});
+    });
+    const res = createRes();
+    await handler(request({ widget: { type: "radarr", url: "https://films.example.org" } }), res);
+    expect(asked).toEqual(["movie", "queue", "wanted"]);
+    expect(most).toBe(1);
+    expect(res.body.ok).toBe(true);
+  });
+
+  it("stops at a failure that applies to the whole widget, and only at such a one", async () => {
+    const run = async (status) => {
+      serviceProxy.mockReset().mockImplementation(async (req, res) => res.status(status).json({ error: "no" }));
+      const res = createRes();
+      await handler(request({ widget: { type: "radarr", url: "https://films.example.org" } }), res);
+      return [res.body.kind, serviceProxy.mock.calls.length];
+    };
+    expect(await run(401)).toEqual(["key", 1]);
+    expect(await run(403)).toEqual(["permission", 1]);
+    expect(await run(404)).toEqual(["address", 3]);
+  });
+
+  it("gives its own answer for a slow address before the controller stops waiting", async () => {
+    const controller = readFileSync(new URL("../../../../../../server/index.mjs", import.meta.url), "utf8");
+    const wait = Number(/path: '\/api\/studio\/connection-test', timeout: (\d+)/.exec(controller)[1]);
+    vi.useFakeTimers();
+    try {
+      serviceProxy.mockImplementation(() => new Promise(() => {}));
+      const res = createRes();
+      handler(request({ widget: { type: "sonarr", url: "https://tv.example.org" } }), res);
+      await vi.advanceTimersByTimeAsync(wait - 1000);
+      expect(res.body).toEqual({
+        ok: false,
+        kind: "unreachable",
+        message: "The address didn't answer in time.",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the certificate the address sent, only when the certificate is what failed", async () => {
+    fetchCertificate.mockResolvedValue({
+      host: "nas.example.org",
+      info: { names: ["nas.local"], issuer: "Home CA", selfSigned: false, expired: false },
+    });
+    const failed = { ok: false, kind: "certificate", message: "Not trusted." };
+    expect((await withCertificate(failed, "https://nas.example.org")).message).toMatch(
+      /^Not trusted\. nas\.example\.org sent a certificate for nas\.local, issued by Home CA\./,
+    );
+    const key = { ok: false, kind: "key", message: "Refused." };
+    expect(await withCertificate(key, "https://nas.example.org")).toEqual(key);
+  });
+
   it("refuses an unknown widget type", async () => {
     const res = createRes();
     await handler(request({ widget: { type: "nope" } }), res);
@@ -196,6 +267,18 @@ describe("Check now (status address before saving)", () => {
     expect(httpProxy).toHaveBeenCalledTimes(2);
     expect(answer.ok).toBe(true);
     expect(answer.message).toMatch(/^Up · (<1|\d+) ms$/);
+  });
+
+  it("counts a sign-in page as up", async () => {
+    for (const status of [401, 403]) {
+      httpProxy.mockResolvedValue([status, null, null, {}]);
+      expect(await statusCheck({ check: "web", address: "https://a.example.org" }), status).toMatchObject({
+        ok: true,
+        kind: "up",
+      });
+    }
+    httpProxy.mockResolvedValue([404, null, null, {}]);
+    expect((await statusCheck({ check: "web", address: "https://a.example.org" })).kind).toBe("down");
   });
 
   it("says down with the answer, or no answer", async () => {

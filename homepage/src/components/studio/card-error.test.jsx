@@ -2,7 +2,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { CLASS_SENTENCES } from "../../utils/studio/error-classes.mjs";
+
 import CardError, { errorClassOf, errorSummary } from "./card-error";
+import { reportClientError } from "./client-errors.mjs";
+
+vi.mock("./client-errors.mjs", () => ({ reportClientError: vi.fn() }));
 
 vi.mock("next-i18next/pages", () => ({ useTranslation: () => ({ t: (key) => key }) }));
 
@@ -114,5 +119,58 @@ describe("card states", () => {
     const line = screen.getByTitle("Can’t reach Glances · The certificate isn’t trusted");
     expect(line.className).toBe("studio-card-error-line");
     expect(screen.getByRole("button", { name: /Fix/ })).toBeTruthy();
+  });
+});
+
+describe("the words and the log of a failure", () => {
+  it.each([
+    ["getaddrinfo ENOTFOUND nas.example.org", "dns"],
+    ["connect ECONNREFUSED 192.0.2.7:80", "refused"],
+    ["connect ETIMEDOUT 192.0.2.7:80", "timeout"],
+    ["self-signed certificate", "tls-untrusted"],
+    ["certificate has expired", "tls-expired"],
+    ["Hostname/IP does not match certificate's altnames", "tls-name"],
+    ["connect EHOSTUNREACH 192.0.2.7:80", "unreachable"],
+    ["socket hang up", "bad-response"],
+  ])("says “%s” in the sentence monitors, Check now and the logs use for %s", (message, cls) => {
+    expect(errorClassOf({ message })).toBe(cls);
+    expect(errorSummary({ message })).toBe(CLASS_SENTENCES[cls]);
+  });
+
+  const card = { id: "w-1" };
+  const service = { name: "NAS", widget: { type: "truenas" } };
+  const show = (error) => <CardError card={card} service={service} error={error} />;
+
+  it("reports what failed to the dashboard's logs, but not a widget that isn't set up yet", () => {
+    reportClientError.mockClear();
+    render(show({ message: "Not configured", code: "WIDGET_NOT_SET_UP" }));
+    expect(reportClientError).not.toHaveBeenCalled();
+    render(show({ message: "connect ECONNREFUSED 192.0.2.7:80" }));
+    expect(reportClientError).toHaveBeenCalledExactlyOnceWith({
+      panel: "w-1",
+      widget: "truenas",
+      message: `NAS: ${CLASS_SENTENCES.refused}`,
+      errorClass: "refused",
+    });
+  });
+
+  it("reports again when the failure changes, not when the same one arrives as a new object", () => {
+    reportClientError.mockClear();
+    const { rerender } = render(show({ message: "HTTP 500" }));
+    rerender(show({ message: "HTTP 500" }));
+    expect(reportClientError).toHaveBeenCalledTimes(1);
+    rerender(show({ message: "HTTP 503" }));
+    expect(reportClientError).toHaveBeenCalledTimes(2);
+    expect(reportClientError.mock.lastCall[0].message).toBe("NAS: 503 · the service is unavailable");
+  });
+
+  it("reports the cause of a failure when only the cause changes", () => {
+    reportClientError.mockClear();
+    const { rerender } = render(show({ message: "HTTP 502" }));
+    rerender(show({ message: "HTTP 502", rawError: { code: "ECONNREFUSED" } }));
+    expect(reportClientError.mock.calls.map(([report]) => [report.message, report.errorClass])).toEqual([
+      ["NAS: 502 · a proxy in front of it didn't get an answer", "http-status"],
+      ["NAS: 502 · a proxy in front of it didn't get an answer", "refused"],
+    ]);
   });
 });

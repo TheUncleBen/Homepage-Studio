@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { applyPendingRestore, createBackupStore, parseBackup } from '../backups.mjs';
+import { cleanChannel, cleanMonitor, createDefinitions, publicChannel, publicMonitor } from './definitions.mjs';
+
+async function setup(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'definitions-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  return root;
+}
+const view = name => ({ id: name, name, query: '', range: '1h' });
+
+test('a backup holds the monitoring settings but not the history, and a restore brings the settings back and leaves the history alone', async t => {
+  const root = await setup(t);
+  const configRoot = path.join(root, 'config'), stateRoot = path.join(root, 'state');
+  const history = path.join(stateRoot, 'observability', 'main.db');
+  await fs.mkdir(configRoot);
+  await fs.mkdir(path.dirname(history), { recursive: true });
+  await fs.writeFile(path.join(configRoot, 'studio-dashboards.json'), '{"dashboards":[]}');
+  await fs.writeFile(history, 'history at the backup');
+  await createDefinitions({ stateRoot }).mutate(draft => { draft.views.push(view('kept')); });
+  const store = createBackupStore({ configRoot, stateRoot });
+  const { name } = await store.create();
+  const inside = (await parseBackup(await store.read(name))).files.filter(file => file.volume === 'state').map(file => file.path);
+  assert.deepEqual(inside.filter(file => file.startsWith('observability')), ['observability.json']);
+  await createDefinitions({ stateRoot }).mutate(draft => { draft.views = [view('later')]; });
+  await fs.writeFile(history, 'history since');
+  await store.stageRestore(name);
+  await applyPendingRestore({ configRoot, stateRoot, log: { log() {}, error() {} } });
+  assert.deepEqual((await createDefinitions({ stateRoot }).read()).views.map(item => item.name), ['kept']);
+  assert.equal(await fs.readFile(history, 'utf8'), 'history since');
+});
+
+test('the settings file is replaced whole: whoever has the old one open still reads all of it', async t => {
+  const stateRoot = await setup(t);
+  const definitions = createDefinitions({ stateRoot });
+  await definitions.mutate(draft => { draft.views.push(view('first')); });
+  const old = await fs.open(definitions.path);
+  try {
+    await definitions.mutate(draft => { draft.views.push(view('second')); });
+    assert.deepEqual(JSON.parse(await old.readFile('utf8')).views.map(item => item.name), ['first']);
+  } finally { await old.close(); }
+  assert.deepEqual(JSON.parse(await fs.readFile(definitions.path, 'utf8')).views.map(item => item.name), ['first', 'second']);
+  assert.deepEqual(await fs.readdir(stateRoot), ['observability.json']);
+});
+
+test('changes started together are all kept, and one that fails does not stop the next', async t => {
+  const stateRoot = await setup(t);
+  const definitions = createDefinitions({ stateRoot });
+  const add = name => definitions.mutate(async draft => { await new Promise(resolve => setImmediate(resolve)); draft.views.push(view(name)); return draft.views.length; });
+  const results = await Promise.allSettled([add('one'), definitions.mutate(() => { throw new Error('refused'); }), add('two'), add('three')]);
+  assert.deepEqual(results.map(result => result.value ?? result.reason.message), [1, 'refused', 2, 3]);
+  assert.deepEqual((await createDefinitions({ stateRoot }).read()).views.map(item => item.name), ['one', 'two', 'three']);
+});
+
+test('an empty header value keeps the saved one, and a published monitor says only that it is set', () => {
+  const save = (value, existing) => cleanMonitor({ name: 'API', scope: 'default', type: 'http', http: { url: 'https://api.example.com/', headers: [{ name: 'Authorization', value }] } }, { existing, channels: [], monitors: [] });
+  const first = save('Bearer header-value-1');
+  assert.deepEqual(save('', first).http.headers, [{ name: 'Authorization', value: 'Bearer header-value-1' }]);
+  assert.deepEqual(save('Bearer header-value-2', first).http.headers, [{ name: 'Authorization', value: 'Bearer header-value-2' }]);
+  assert.deepEqual(publicMonitor(first).http.headers, [{ name: 'Authorization', valueSet: true }]);
+});
+
+test('empty channel secrets keep the saved ones, and a published channel says only that they are set', () => {
+  for (const [type, secrets, extra] of [['webhook', { url: 'https://hook.example.com/a', secret: 'signing-1' }], ['gotify', { url: 'https://push.example.com/', token: 'token-1' }], ['telegram', { token: 'token-2' }, { chat: '42' }]]) {
+    const saved = cleanChannel({ name: 'Phone', type, ...secrets, ...extra }, {});
+    const again = cleanChannel({ name: 'Renamed', type, ...Object.fromEntries(Object.keys(secrets).map(field => [field, ''])), ...extra }, { existing: saved });
+    assert.deepEqual(again, { ...saved, name: 'Renamed' });
+    assert.deepEqual(publicChannel(saved), { id: saved.id, name: 'Phone', type, ...extra, ...Object.fromEntries(Object.keys(secrets).map(field => [`${field}Set`, true])) });
+  }
+  assert.deepEqual(publicChannel({ id: 'c', password: 'pass-1' }), { id: 'c', passwordSet: true });
+});

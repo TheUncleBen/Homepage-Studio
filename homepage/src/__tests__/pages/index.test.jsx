@@ -162,6 +162,19 @@ describe("Studio main page native SSR boundary", () => {
     expect(failed.props.initialSettings).toEqual({});
     expect(failed.props.fallback["/api/services"]).toEqual([]);
   });
+  it("uses the viewer's own language when it differs from the dashboard's, and the dashboard's otherwise", async () => {
+    const { getServerSideProps } = await import("pages/index.jsx");
+    const read = async (language) => {
+      const headers = { host: "localhost:3000", ...(language ? { "x-studio-language": language } : {}) };
+      return (await getServerSideProps({ req: { headers } })).props;
+    };
+    expect(await read("nl")).toMatchObject({ viewerLocale: "nl", _translations: "nl" });
+    for (const language of ["en", undefined]) {
+      const props = await read(language);
+      expect(props).not.toHaveProperty("viewerLocale");
+      expect(props._translations).toBe("en");
+    }
+  });
   it("retains native allowed-host enforcement", async () => {
     const saved = process.env.HOMEPAGE_ALLOWED_HOSTS;
     process.env.HOMEPAGE_ALLOWED_HOSTS = "local.example";

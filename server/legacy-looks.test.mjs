@@ -166,3 +166,50 @@ test('an export from before the block widgets imports with its looks converted',
   const result = await store.importArchive({ revision: current.revision, archive: exported });
   assert.deepEqual(result.board.panels[0].look, { blocks: [{ id: 'b1', type: 'gauge' }] });
 });
+
+test('a save cut off before it replaced a file is settled first, so the converted dashboard loads', async (t) => {
+  const base = await fs.mkdtemp(join(os.tmpdir(), 'legacy-interrupted-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const configRoot = join(base, 'config'), stateRoot = join(base, 'state');
+  const store = createConfigStore({ configDir: configRoot, stateDir: stateRoot });
+  const first = await store.initialize();
+  const before = 'title: Before\nstudioTheme:\n  card:\n    layout: quiet\n    fill: tint\n';
+  await store.save({ revision: first.revision, settingsYaml: 'title: After\n' });
+  const [{ id }] = await store.listBackups();
+  const file = join(stateRoot, 'backups', `${id}.json`);
+  const backup = JSON.parse(await fs.readFile(file, 'utf8'));
+  backup.before['settings.yaml'] = before;
+  await fs.writeFile(file, JSON.stringify(backup));
+  await fs.writeFile(join(configRoot, 'settings.yaml'), before);
+  if (backup.before['state.json'] === null) await fs.rm(join(stateRoot, 'state.json'));
+  else await fs.writeFile(join(stateRoot, 'state.json'), backup.before['state.json']);
+  await fs.writeFile(join(stateRoot, 'transaction.json'), JSON.stringify({ version: 1, backupId: id }));
+  await migrateLegacyLooks({ configRoot, stateRoot, log: quiet });
+  await assert.rejects(fs.access(join(stateRoot, 'transaction.json')), { code: 'ENOENT' });
+  const loaded = await createConfigStore({ configDir: configRoot, stateDir: stateRoot }).initialize();
+  assert.equal(loaded.settingsYaml, 'title: Before\nstudioTheme:\n  card:\n    fill: tint\n');
+});
+
+test('a snapshot taken before the migration restores to a dashboard that loads', async (t) => {
+  const base = await fs.mkdtemp(join(os.tmpdir(), 'legacy-snapshots-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const configRoot = join(base, 'config'), stateRoot = join(base, 'state');
+  const store = createConfigStore({ configDir: configRoot, stateDir: stateRoot });
+  let current = await store.initialize();
+  current = await store.save({ revision: current.revision, widgetsYaml: '- resources:\n    cpu: true\n' });
+  await store.save({ revision: current.revision, customCss: '.later {}' });
+  const [{ id }] = await store.listBackups();
+  const file = join(stateRoot, 'backups', `${id}.json`);
+  const backup = JSON.parse(await fs.readFile(file, 'utf8'));
+  const state = JSON.parse(backup.before['state.json']);
+  state.board.panels[0].look = { show: 'gauge' };
+  backup.before['state.json'] = JSON.stringify(state);
+  backup.before['settings.yaml'] = 'studioTheme:\n  card:\n    layout: quiet\n';
+  await fs.writeFile(file, JSON.stringify(backup));
+  await migrateLegacyLooks({ configRoot, stateRoot, log: quiet });
+  const again = createConfigStore({ configDir: configRoot, stateDir: stateRoot });
+  current = await again.initialize();
+  const restored = await again.restoreBackup({ revision: current.revision, backupId: id });
+  assert.deepEqual(restored.board.panels[0].look, { blocks: [{ id: 'b1', type: 'gauge' }] });
+  assert.equal((await again.load()).revision, restored.revision);
+});

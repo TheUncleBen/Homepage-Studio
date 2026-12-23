@@ -95,4 +95,16 @@ describe("pages/api/search/searchSuggestion", () => {
     expect(cachedRequest).not.toHaveBeenCalled();
     expect(res.body).toEqual(["hello", []]);
   });
+
+  it("leaves the shared provider list as it was after a custom address was used", async () => {
+    widgetsFromConfig.mockResolvedValueOnce([
+      { type: "search", options: { suggestionUrl: "https://custom/suggest?q=" } },
+    ]);
+    cachedRequest.mockResolvedValueOnce(["hello", ["x"]]);
+
+    await handler({ query: { query: "hello", providerName: "Custom" } }, createMockRes());
+
+    expect(cachedRequest).toHaveBeenCalledOnce();
+    expect(providers.custom).toEqual({ name: "Custom", url: false, suggestionUrl: null });
+  });
 });

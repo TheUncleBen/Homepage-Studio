@@ -263,4 +263,21 @@ describe("components/widgets/search", () => {
 
     fetch = originalFetch;
   });
+
+  it("works out the available providers again only when the provider setting itself changes", () => {
+    const provider = ["google", "bing"];
+    provider.filter = vi.fn(Array.prototype.filter);
+    const { rerender } = renderWithProviders(<Search options={{ provider }} />, { settings: {} });
+    const calls = provider.filter.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+
+    rerender(<Search options={{ provider }} />);
+    expect(provider.filter).toHaveBeenCalledTimes(calls);
+
+    rerender(<Search options={{ provider: ["brave", "baidu"] }} />);
+    expect([...document.querySelectorAll("[data-provider]")].map((option) => option.dataset.provider)).toEqual([
+      "Brave",
+      "Baidu",
+    ]);
+  });
 });

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createConfigStore } from './config.mjs';
-import { DEFAULT_PLAYBACK } from './board.mjs';
+import { DEFAULT_PLAYBACK, boardSources } from './board.mjs';
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'homepage-studio-board-'));
@@ -298,4 +298,11 @@ test('an information widget certificate exception is true or nothing', async (t)
   let current = await store.mutateInfoWidget({ revision: (await store.load()).revision, action: 'add', type: 'glances', config: { url: 'https://nas.example.test', skipCertificateCheck: true } });
   assert.equal(current.infoWidgets.at(-1).config.skipCertificateCheck, true);
   for (const value of [false, 'true', 1]) await assert.rejects(store.mutateInfoWidget({ revision: current.revision, action: 'add', type: 'glances', config: { url: 'https://nas.example.test', skipCertificateCheck: value } }), /certificate exception is on or off/);
+});
+
+test('a widget is named after its service, and only a service with several widgets adds which one', () => {
+  const services = [{ id: 'one', name: 'Firewall', group: 'Lab', groupPath: ['Lab'] }, { id: 'two', name: 'Host', group: 'Lab', groupPath: ['Lab'] }];
+  const widget = (id, serviceId, type, index) => ({ id, serviceId, type, index, sourceKey: 'widgets', sourceIndex: index });
+  const sources = boardSources({ services, serviceWidgets: [widget('a', 'one', 'pfsense', 0), widget('b', 'two', 'glances', 0), widget('c', 'two', 'unifi_console', 1)], infoWidgets: [], bookmarks: [] });
+  assert.deepEqual(sources.map((source) => source.title), ['Firewall', 'Host · Glances', 'Host · UniFi Controller']);
 });

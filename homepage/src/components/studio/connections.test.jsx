@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConfigForm from "./config-form";
 import {
+  certificateRemedy,
   ConnectionChooser,
-  ConnectionsEditor,
   connectionPlaceholder,
+  ConnectionsEditor,
   withConnection,
   withoutConnection,
 } from "./connections";
@@ -267,5 +268,51 @@ describe("Test connection", () => {
     stub();
     mount({ type: "sonarr", url: "https://tv.example.org" });
     expect(screen.queryByRole("button", { name: "Test connection" })).toBeNull();
+  });
+});
+
+describe("a certificate that isn't trusted", () => {
+  it("offers both ways out, and names Administration only to people who can open it", () => {
+    expect(certificateRemedy(true)).toBe(
+      "Add its authority in Administration › Trusted certificates, or turn off Check its certificate.",
+    );
+    const other = certificateRemedy(false, " below");
+    expect(other).toBe(
+      "Turn off Check its certificate below, or ask an administrator to add its authority in Trusted certificates.",
+    );
+    expect(other).not.toContain("Administration ›");
+  });
+});
+
+describe("the Save as a connection form", () => {
+  it("comes into view, with its name ready to type, when it opens", async () => {
+    stub({ authEnabled: false });
+    const scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this);
+    };
+    try {
+      mount({ type: "x", url: "https://nas.example.org" });
+      fireEvent.click(await screen.findByRole("button", { name: "Save as a connection…" }));
+      expect(scrolled).toEqual([screen.getByRole("group", { name: "Save as a connection" })]);
+      expect(screen.getByLabelText("Name")).toHaveFocus();
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
+  it("opens for an address that isn't one, and leaves it to the server to say so on saving", async () => {
+    const message = "The address must start with http:// or https://.";
+    stub({
+      authEnabled: false,
+      fail: { path: "/studio/api/connections", status: 400, value: { error: message } },
+    });
+    mount({ type: "x", url: "nas and router" });
+    fireEvent.click(await screen.findByRole("button", { name: "Save as a connection…" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "NAS" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save connection" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 });

@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("utils/config/api-response", () => ({ servicesResponse: vi.fn() }));
 vi.mock("utils/config/service-helpers", () => ({ getServiceItem: vi.fn() }));
 
-import { statusTarget } from "pages/api/studio/status-targets";
+import createMockRes from "test-utils/create-mock-res";
+
+import handler, { statusTarget } from "pages/api/studio/status-targets";
 
 const data = {
   services: [{ name: "Media", services: [{ name: "Plex", href: "https://plex.example" }] }],
@@ -11,6 +13,28 @@ const data = {
 const panel = (check) => ({ id: "p1", kind: "service", nativeLocator: { name: "Plex", groupPath: ["Media"] }, check });
 
 describe("card monitor targets", () => {
+  it("answers only the Studio controller", async () => {
+    vi.stubEnv("STUDIO_INTERNAL_TOKEN", "d".repeat(64));
+    try {
+      const ask = async (headers) => {
+        const res = createMockRes();
+        await handler(
+          { method: "POST", headers: { host: "localhost:3000", ...headers }, body: { panels: [] }, cookies: {} },
+          res,
+        );
+        return res;
+      };
+      for (const headers of [{}, { "x-studio-internal": "e".repeat(64) }]) {
+        const refused = await ask(headers);
+        expect(refused.statusCode).toBe(404);
+        expect(refused.body).toBeFalsy();
+      }
+      const answered = await ask({ "x-studio-internal": "d".repeat(64) });
+      expect(answered.body).toEqual({ targets: {} });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("uses the service's own siteMonitor, else its widget connection, else its link", async () => {
     expect(
       await statusTarget(panel("web"), data, async () => ({ name: "Plex", siteMonitor: "http://plex:32400" })),

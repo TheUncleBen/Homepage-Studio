@@ -55,6 +55,35 @@ describe("Stack pointer/trackpad gestures", () => {
     }
   });
 
+  it("swallows the click that ends a swipe for 400 ms, then lets clicks through", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    const root = document.createElement("div");
+    const controller = createStackPlayback({ ids: ["a", "b"] });
+    const { result, unmount } = renderHook(() => useStackGestures({ controller }));
+    const click = () => {
+      const event = { ...pointer(root, 140), detail: 1, stopPropagation: vi.fn() };
+      result.current.onClickCapture(event);
+      return [event.preventDefault.mock.calls.length, event.stopPropagation.mock.calls.length];
+    };
+    try {
+      expect(click()).toEqual([0, 0]);
+      act(() => {
+        result.current.onPointerDown(pointer(root, 200));
+        result.current.onPointerMove(pointer(root, 140));
+        result.current.onPointerUp(pointer(root, 140));
+      });
+      expect(controller.getSnapshot().activeId).toBe("b");
+      now.mockReturnValue(10_399);
+      expect(click()).toEqual([1, 1]);
+      now.mockReturnValue(10_400);
+      expect(click()).toEqual([0, 0]);
+    } finally {
+      unmount();
+      controller.destroy();
+      now.mockRestore();
+    }
+  });
+
   it.each(["lostpointercapture", "pointercancel"])("still cancels a swipe on genuine %s", (type) => {
     const root = document.createElement("div");
     document.body.append(root);

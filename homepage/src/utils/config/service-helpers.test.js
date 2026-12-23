@@ -788,4 +788,30 @@ describe("utils/config/service-helpers", () => {
     await expect(mod.servicesFromKubernetes()).rejects.toThrow("boom");
     expect(state.logger.error).toHaveBeenCalled();
   });
+
+  it("getServiceItem answers a connection test with the dialog's widget instead of the saved configuration", async () => {
+    const { connectionTest, TEST_GROUP } = await import("./connection-test.mjs");
+    const mod = await import("./service-helpers");
+    const widget = { type: "sonarr", url: "http://dialog", key: "dialog-key" };
+
+    expect(await connectionTest.run({ widget }, () => mod.getServiceItem(TEST_GROUP, "Test"))).toEqual({
+      name: "Test",
+      widget,
+    });
+    expect(fs.readFile).not.toHaveBeenCalled();
+    expect(await mod.getServiceItem(TEST_GROUP, "Test")).toBe(false);
+  });
+
+  it("getServiceWidget uses the dialog's address and key only for the connection test itself", async () => {
+    state.servicesYaml = [{ G: [{ S: { widget: { type: "sonarr", url: "http://saved", key: "saved-key" } } }] }];
+    const { connectionTest, TEST_GROUP } = await import("./connection-test.mjs");
+    const mod = await import("./service-helpers");
+    const widget = { type: "sonarr", url: "http://dialog", key: "dialog-key" };
+
+    await connectionTest.run({ widget }, async () => {
+      expect(await mod.default(TEST_GROUP, "Test", "-1")).toBe(widget);
+      expect(fs.readFile).not.toHaveBeenCalled();
+      expect(await mod.default("G", "S", "-1")).toMatchObject({ url: "http://saved" });
+    });
+  });
 });

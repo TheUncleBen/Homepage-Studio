@@ -475,3 +475,35 @@ test('every image-building workflow gates each architecture build on the require
     }
   }
 });
+
+test('the runtime image refreshes perl-base past the version in the pinned Node base', async () => {
+  const runtime = dockerStages(await fs.readFile(path.join(root, 'Dockerfile'), 'utf8')).at(-1).lines;
+  const install = runtime.find(line => line.startsWith('RUN apt-get update && apt-get install '));
+  assert.ok(install.split('&&')[1].trim().split(/\s+/).includes('perl-base'));
+});
+
+test('the container always starts the controller with native MCP writes switched off', async t => {
+  const { temp } = await directories(t);
+  await fs.writeFile(path.join(temp, 'node'), '#!/bin/sh\necho dashboard.example.test:3000\n', { mode: 0o755 });
+  const environment = { PATH: `${temp}:${process.env.PATH}`, HOMEPAGE_MCP_ALLOW_WRITE: 'true' };
+  const { stdout } = await execute('sh', [path.join(root, 'docker/studio-entrypoint.sh'), 'sh', '-c', 'printf "%s" "$HOMEPAGE_MCP_ALLOW_WRITE"'], { env: environment });
+  assert.equal(stdout, 'false');
+});
+
+test('the Swarm parser checks read no Docker configuration of the user and cannot reach a daemon', async t => {
+  const { temp } = await directories(t);
+  const log = path.join(temp, 'calls');
+  const cli = path.join(temp, 'docker');
+  await fs.writeFile(cli, `#!/bin/sh\nprintf '%s|%s|%s\\n' "$DOCKER_CONFIG" "$DOCKER_HOST" "$(ls -A "$DOCKER_CONFIG")" >> "${log}"\nexit 3\n`, { mode: 0o755 });
+  const { NODE_TEST_CONTEXT: _context, ...environment } = process.env;
+  await assert.rejects(execute(process.execPath, ['--test-name-pattern', 'preserves required image', 'test/swarm-parser.mjs'], {
+    cwd: root, timeout: 20000, env: { ...environment, STUDIO_DOCKER_CLI: cli, DOCKER_CONFIG: '/home/someone/.docker', DOCKER_HOST: 'tcp://127.0.0.1:2375' },
+  }));
+  const calls = (await fs.readFile(log, 'utf8')).trim().split('\n').map(line => line.split('|'));
+  assert.equal(calls.length, 1);
+  for (const [config, host, entries] of calls) {
+    assert.ok(path.basename(config).startsWith('studio-swarm-parser-'));
+    assert.equal(entries, '');
+    assert.equal(host, `unix://${config}/no-daemon.sock`);
+  }
+});

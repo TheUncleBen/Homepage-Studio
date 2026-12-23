@@ -6,10 +6,11 @@ import { FILES } from "./api.mjs";
 import { EditorDraftContext } from "./draft-guard";
 import SettingsEditor, {
   FilesEditor,
+  importNote,
   SNAPSHOT_ACTION_LABELS,
-  SnapshotEditor,
   snapshotActionLabel,
   snapshotAge,
+  SnapshotEditor,
 } from "./settings-editor";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -471,5 +472,42 @@ describe("Unreadable status colours", () => {
     expect(report.mock.lastCall[0].dirty).toBe(true);
     fireEvent.change(good, { target: { value: "#3fb27f" } });
     expect(report.mock.lastCall[0].dirty).toBe(false);
+  });
+});
+
+describe("Dashboard settings form", () => {
+  const form = (settingsConfig) =>
+    render(<SettingsEditor state={{ revision: "target", settingsConfig }} onSaved={vi.fn()} onClose={vi.fn()} />);
+
+  it("names each language in itself", () => {
+    form({ language: "de" });
+    const language = screen.getByRole("combobox", { name: "Language" });
+    expect(language).toHaveTextContent("Deutsch");
+    fireEvent.click(language);
+    const names = screen.getAllByRole("option").map((option) => option.textContent.toLowerCase());
+    for (const name of ["français", "español", "日本語", "polski"]) expect(names).toContain(name);
+    for (const name of ["french", "spanish", "japanese", "polish"]) expect(names).not.toContain(name);
+  });
+
+  it("neither shows nor reports the colours and background Studio sets itself", () => {
+    form({ color: "red", background: "/images/old.png", backgroundOpacity: 40, madeUpSetting: 1 });
+    expect(document.body.textContent).toMatch(/made ?up ?setting/i);
+    expect(screen.queryByDisplayValue("/images/old.png")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/background ?opacity/i);
+    for (const key of ["color", "background", "backgroundOpacity"])
+      expect(document.getElementById(`studio-field-${key}`), key).toBeNull();
+    for (const mention of document.querySelectorAll("code"))
+      expect(mention.textContent).not.toMatch(/^(color|background|backgroundOpacity)$/);
+  });
+});
+
+describe("What an import says", () => {
+  it("names every connection whose key has to be typed in again", () => {
+    expect(
+      importNote({ connectionsNeedingKeys: ["Sonarr", "Proxmox"], importNotes: ["One picture was left out."] }),
+    ).toBe(
+      "Dashboard imported. Add the keys again in Dashboard settings › Saved connections: Sonarr, Proxmox. One picture was left out.",
+    );
+    expect(importNote({ connectionsNeedingKeys: [] })).toBe("");
   });
 });

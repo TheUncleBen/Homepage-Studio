@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { UPSTREAM_COMMIT } from '../scripts/healthcheck.mjs';
 import { artifactFingerprint, previousSameDayVersion } from '../scripts/release-manifest.mjs';
@@ -891,3 +893,129 @@ test('the dependency records agree with the manifests and lockfiles they describ
     assert.ok(locked.includes(`\n  ${patch.name}@${patch.toVersion}:\n    resolution: {integrity: ${patch.toIntegrity}}\n`), `upstream.lock.json records the locked ${patch.name}`);
   }
 });
+
+test('the promote step writes with the owner credential, limited to this repository and to Contents and Workflows', async () => {
+  const workflow = parse(await fs.readFile(path.join(root, '.github/workflows/promote-approved.yml'), 'utf8'));
+  const { steps } = workflow.jobs.promote;
+  const credential = steps.find(step => step.id === 'release-app');
+  assert.match(credential.uses, /^actions\/create-github-app-token@/);
+  assert.deepEqual(credential.with, {
+    'client-id': '${{ vars.STUDIO_RELEASE_APP_CLIENT_ID }}',
+    'private-key': '${{ secrets.STUDIO_RELEASE_APP_PRIVATE_KEY }}',
+    repositories: 'Homepage-Studio',
+    'permission-contents': 'write',
+    'permission-workflows': 'write',
+  });
+  const promote = steps.find(step => step.run?.includes('promote-release.mjs'));
+  assert.ok(steps.indexOf(credential) < steps.indexOf(promote));
+  assert.equal(promote.env.STUDIO_RELEASE_REF_TOKEN, '${{ steps.release-app.outputs.token || secrets.STUDIO_RELEASE_TOKEN }}');
+});
+
+test('promotion refuses, before any write, a source commit whose GitHub record has another identity or tree', async t => {
+  for (const record of [{ sha: 'b'.repeat(40), tree: { sha: tree } }, { sha: commit, tree: { sha: 'b'.repeat(40) } }]) {
+    const f = await publicationFixture(t);
+    const { request } = f.options;
+    f.options.request = async (suffix, options) => suffix === `/git/commits/${commit}` ? record : request(suffix, options);
+    await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options), /source commit\/tree differs/);
+    assert.deepEqual(f.state.writes, []);
+    assert.deepEqual(f.state.docker, []);
+    assert.deepEqual(f.state.uploads, []);
+  }
+});
+
+test('a UTC day change, a withdrawn approval or a moved tag during the uploads leaves the release a draft', async t => {
+  for (const [change, message] of [
+    [f => { f.options.now.setTime(Date.parse('2026-10-22T00:00:01Z')); }, /publication date must be today/],
+    [f => { f.context.responses['/actions/runs/123/approvals'] = []; }, /owner must approve/],
+    [f => { f.state.ref = { ...f.state.ref, object: { sha: 'b'.repeat(40) } }; }, /Reserved tag changed/],
+  ]) {
+    const f = await publicationFixture(t);
+    const { upload } = f.options;
+    f.options.upload = async (...args) => {
+      const result = await upload(...args);
+      if (f.state.uploads.length === 8) change(f);
+      return result;
+    };
+    await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options), message);
+    assert.equal(f.state.uploads.length, 8);
+    assert.ok(!f.state.writes.some(item => item.method === 'PATCH'));
+    assert.equal(f.state.latest.size, 0);
+    assert.equal(f.state.main, 'e'.repeat(40));
+  }
+});
+
+test('a tag that names another commit after publication stops latest and main, whatever the release says', async t => {
+  const f = await publicationFixture(t);
+  const { refRequest } = f.options;
+  f.options.refRequest = async (suffix, options = {}) => {
+    const result = await refRequest(suffix, options);
+    if (suffix === '/releases/999') {
+      assert.equal(result.target_commitish, commit);
+      f.state.ref = { ...f.state.ref, object: { sha: 'b'.repeat(40) } };
+    }
+    return result;
+  };
+  await assert.rejects(promoteRelease(f.candidate, f.release, f.assets, f.options), /Final tag readback differs/);
+  assert.equal(f.state.latest.size, 0);
+  assert.equal(f.state.main, 'e'.repeat(40));
+});
+
+test('running the publisher outside the approved workflow stops before it creates or writes anything', async t => {
+  const { candidate, release, files } = await fixture();
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-direct-promotion-')); t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const inputs = path.join(temp, 'inputs'); await fs.mkdir(inputs);
+  for (const [name, bytes] of Object.entries(files)) await fs.writeFile(path.join(inputs, name), bytes);
+  await materializeCandidate(candidate, inputs, root, path.join(temp, 'bundle'));
+  release.version = new Date().toISOString().slice(0, 10).replaceAll('-', '.');
+  release.approval.approvedAt = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+  release.approval.artifactSetSha256 = artifactFingerprint(release);
+  await fs.writeFile(path.join(temp, 'candidate.json'), json(candidate));
+  await fs.writeFile(path.join(temp, 'release.json'), json(release));
+  const output = path.join(temp, 'official');
+  await assert.rejects(promisify(execFile)(process.execPath, [path.join(root, 'scripts/promote-release.mjs'), path.join(temp, 'candidate.json'), path.join(temp, 'release.json'), path.join(temp, 'bundle'), root, output], { env: { PATH: process.env.PATH, GITHUB_TOKEN: 'synthetic-token' }, timeout: 20000 }), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /fresh, owner-initiated manual run/);
+    return true;
+  });
+  await assert.rejects(fs.lstat(output), { code: 'ENOENT' });
+});
+
+test('an image index is assembled only after every architecture receipt matches the staged bytes', async t => {
+  const f = await candidatePipelineFixture();
+  const receipts = await stageFixtureTargets(f);
+  const temp = await candidateInputs(t, f);
+  receipts[1].images.studio.configDigest = `sha256:${'9'.repeat(64)}`;
+  await assert.rejects(assembleCandidate(receipts, temp, f.options), /differ from the qualification receipt/);
+  assert.equal(f.state.docker.filter(args => args[0] === 'buildx').length, 0);
+});
+
+test('an image descriptor whose digest holds a path is refused before a file outside the blob folder is read', async t => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-image-path-')); t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const f = imageFixture('studio');
+  const outside = json({ outside: true });
+  await fs.mkdir(path.join(temp, 'blobs'));
+  await fs.writeFile(path.join(temp, 'outside.json'), outside);
+  f.index.manifests[0] = { ...f.index.manifests[0], digest: 'sha256:../outside.json', size: outside.length };
+  await fs.writeFile(path.join(temp, 'index.json'), json(f.index));
+  await assert.rejects(inspectImageDirectory(path.join(temp, 'index.json'), path.join(temp, 'blobs'), { imageName: 'studio', sourceCommit: commit }), /Invalid image metadata descriptor/);
+});
+
+for (const [name, purpose, commands] of [
+  ['candidate-manifest', 'checks and renders local files', [['publish', 'x'], ['approve', 'x'], ['push', 'x']]],
+  ['release-manifest', 'checks and renders local files', [['publish', 'x'], ['approve', 'x'], ['push', 'x']]],
+  ['inspect-image-set', 'only reads image bytes', [['run', 'x'], ['publish', 'x'], ['push', 'x']]],
+]) {
+  test(`${name} ${purpose}: it starts no process, opens no connection and has no publish or approve command`, async () => {
+    const script = path.join(root, 'scripts', `${name}.mjs`);
+    const source = await fs.readFile(script, 'utf8');
+    const imported = [...source.matchAll(/(?:\bfrom|\bimport\(?)\s*['"]([^'"]+)['"]/g)].map(match => match[1]);
+    const allowed = new Set(['node:crypto', 'node:fs/promises', 'node:path', 'node:url', './healthcheck.mjs', './candidate-manifest.mjs', './release-manifest.mjs']);
+    assert.deepEqual(imported.filter(item => !allowed.has(item)), []);
+    assert.doesNotMatch(source, /\bfetch\s*\(|\bWebSocket\b|\bcheckHealth\b|\brequire\s*\(/);
+    for (const args of commands) await assert.rejects(promisify(execFile)(process.execPath, [script, ...args], { timeout: 10000 }), error => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /^Usage: /);
+      return true;
+    });
+  });
+}

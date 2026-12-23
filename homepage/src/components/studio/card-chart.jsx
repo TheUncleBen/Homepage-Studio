@@ -532,7 +532,7 @@ export function CardChart({ card, onOpen }) {
   const when = useTimeFormat();
   const history = card.history;
   const labelOf = (label) => t(label);
-  const series = useMemo(() => chartSeries(history, card, labelOf), [history, card]); // eslint-disable-line react-hooks/exhaustive-deps
+  const series = useMemo(() => chartSeries(history, card, (label) => t(label)), [history, card, t]);
   if (!history) return <p className="studio-chart-note">Loading the chart…</p>;
   if (!series.length || !history.latest)
     return (

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StudioTopBar from "./top-bar";
@@ -123,5 +126,141 @@ describe("top bar", () => {
       act(() => screen.getByRole("link", { name: "All dashboards" }).focus());
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     }
+  });
+});
+
+describe("the bar Studio's own pages draw", () => {
+  const answer = {
+    authEnabled: true,
+    operations: true,
+    user: { displayName: "Sam", role: "admin" },
+    dashboards: [
+      { id: "a", name: "Home", path: "/home", archived: false },
+      { id: "b", name: "Kitchen", path: "/kitchen", archived: false },
+    ],
+  };
+  const items = (menu) =>
+    [...menu.querySelectorAll('[role="menuitem"]')].map((item) => [item.textContent, item.getAttribute("href")]);
+  const icons = (menu) => [...menu.querySelectorAll("a > svg:first-child")].map((icon) => icon.getAttribute("width"));
+
+  it("has the same items in the same order and the same sizes as a dashboard's", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => structuredClone(answer) })),
+    );
+    const dashboard = render(
+      <StudioTopBar title="Studio" access={{ authEnabled: true, level: "admin", user: answer.user }} />,
+    );
+    const describeBar = async (bar) => {
+      const [switcher, account] = bar.querySelectorAll('button[aria-haspopup="menu"]');
+      fireEvent.click(switcher);
+      const list = bar.querySelector('[role="menu"]');
+      await waitFor(() => expect(list.textContent).toContain("Kitchen"));
+      const navigation = { items: items(list), icons: icons(list) };
+      fireEvent.click(account);
+      return {
+        navigation,
+        account: items([...bar.querySelectorAll('[role="menu"]')].at(-1)),
+        labels: [switcher, account].map((button) => button.getAttribute("aria-label")),
+        brand: [...bar.querySelectorAll("a")].map((link) => [
+          link.getAttribute("aria-label"),
+          link.getAttribute("href"),
+        ])[0],
+        logo: bar.querySelector("img").getAttribute("width"),
+        buttons: [switcher, account].map((button) => button.querySelector("svg").getAttribute("width")),
+      };
+    };
+    const ours = await describeBar(dashboard.container.querySelector("header"));
+    expect(ours.navigation.items.map(([name]) => name)).toEqual([
+      "All dashboards",
+      "Administration",
+      "Operations",
+      "Home",
+      "Kitchen",
+    ]);
+    dashboard.unmount();
+    document.body.dataset.page = "dashboards";
+    document.body.dataset.deploymentName = "Studio";
+    document.body.innerHTML = '<main id="app"></main>';
+    try {
+      new Function(readFileSync("../server/auth/ui/app.js", "utf8"))();
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      const bar = await waitFor(() => {
+        const found = document.querySelector("header.top-bar");
+        expect(found).not.toBeNull();
+        return found;
+      });
+      expect(await describeBar(bar)).toEqual(ours);
+    } finally {
+      document.body.innerHTML = "";
+      delete document.body.dataset.page;
+      delete document.body.dataset.deploymentName;
+    }
+  });
+});
+
+describe("leaving the dashboard from the bar", () => {
+  const access = { authEnabled: true, level: "admin", user: { displayName: "Sam", role: "admin" } };
+
+  it("loads Studio's own pages in full, never through this app's router", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => ({ operations: true, dashboards: [] }) })),
+    );
+    const router = { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(async () => {}) };
+    render(
+      <RouterContext.Provider value={router}>
+        <StudioTopBar title="Home" access={access} />
+      </RouterContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Home. Open the menu" }));
+    await screen.findByRole("menuitem", { name: "Operations" });
+    const followed = [];
+    const follow = (event) => {
+      followed.push([event.target.closest("a").getAttribute("href"), event.defaultPrevented]);
+      event.preventDefault();
+    };
+    window.addEventListener("click", follow);
+    try {
+      for (const link of screen.getAllByRole("menuitem")) fireEvent.click(link);
+      fireEvent.click(screen.getByRole("link", { name: "All dashboards" }));
+      window.removeEventListener("click", follow);
+      fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
+      window.addEventListener("click", follow);
+      fireEvent.click(screen.getByRole("menuitem", { name: "My account" }));
+    } finally {
+      window.removeEventListener("click", follow);
+    }
+    expect(followed).toEqual(
+      ["/studio/dashboards", "/studio/admin", "/studio/operations", "/studio/dashboards", "/studio/account"].map(
+        (href) => [href, false],
+      ),
+    );
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  async function signOut(fetch) {
+    const assign = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("location", { assign });
+    render(<StudioTopBar title="Home" access={access} />);
+    fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    return assign.mock.calls[0][0];
+  }
+
+  it("goes on to the identity provider's sign-out page when there is one", async () => {
+    const logoutUrl = "https://id.example.org/end-session";
+    expect(await signOut(vi.fn(async () => ({ ok: true, json: async () => ({ logoutUrl }) })))).toBe(logoutUrl);
+  });
+
+  it.each([
+    ["is refused", async () => ({ ok: false, json: async () => ({ error: "No" }) })],
+    ["answers with something else", async () => ({ ok: false, json: async () => Promise.reject(new Error("html")) })],
+    ["can't be reached", async () => Promise.reject(new Error("offline"))],
+  ])("shows the sign-in page even when signing out %s", async (_, fetch) => {
+    expect(await signOut(vi.fn(fetch))).toBe("/studio/auth/sign-in?signedOut=1");
   });
 });

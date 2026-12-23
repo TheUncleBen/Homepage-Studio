@@ -102,6 +102,58 @@ describe("chart history collection endpoint", () => {
   });
 });
 
+describe("text answers", () => {
+  it("stay text when they aren't JSON", async () => {
+    serviceProxy.mockImplementation(async (req, res) => res.status(200).send(Buffer.from("up 3 days")));
+    await expect(proxied("/api/services/proxy?service=a&group=b")).resolves.toBe("up 3 days");
+  });
+});
+
+describe("a widget with status history and charted values", () => {
+  const panel = { id: "pihole", kind: "serviceWidget", nativeLocator: {}, check: "web", values: true };
+  const up = async (req, res) => res.status(200).json({ status: 200, latency: 12 });
+  const collect = async (siteMonitor) =>
+    (await collectPanels([panel], { services: [] }, undefined, { siteMonitor })).pihole;
+  const fields = (result) => result.values.map((value) => [value.field, value.value]);
+
+  beforeEach(() => {
+    resolveNativePanel.mockReturnValue({
+      service: { name: "Pi-hole" },
+      groupName: "Network",
+      widget: { type: "pihole", service_name: "Pi-hole", service_group: "Network" },
+    });
+    serviceProxy.mockImplementation(async (req, res) => res.status(200).json(PIHOLE));
+  });
+
+  it("gets the check's fields first, then its own values", async () => {
+    expect(fields(await collect(up))).toEqual([
+      ["up", 1],
+      ["ms", 12],
+      ["pihole.queries", 84210],
+      ["pihole.blocked", 18021],
+      ["pihole.gravity", 1],
+    ]);
+  });
+
+  it("keeps what one found when the other fails", async () => {
+    const own = await collect(async () => {
+      throw new Error("no answer");
+    });
+    expect(fields(own)).toEqual([
+      ["pihole.queries", 84210],
+      ["pihole.blocked", 18021],
+      ["pihole.gravity", 1],
+    ]);
+    serviceProxy.mockImplementation(async (req, res) => res.status(500).json({ error: "x" }));
+    const checked = await collect(up);
+    expect(fields(checked)).toEqual([
+      ["up", 1],
+      ["ms", 12],
+    ]);
+    expect(checked.error).toEqual(expect.any(String));
+  });
+});
+
 describe("status history collection", () => {
   const answer =
     (body, status = 200) =>

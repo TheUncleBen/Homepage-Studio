@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/react";
+import { useEffect, useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import CardError from "./card-error";
+import { CardFitContext } from "./card-look";
 import CardValues, { blockFields } from "./card-values";
 
 import Block from "components/services/widget/block";
@@ -128,5 +131,39 @@ describe("which values each block shows", () => {
         ["b", "c"],
       ),
     ).toEqual({ 1: ["b", "c"], 2: ["b"], 3: [] });
+  });
+});
+
+describe("a card's values as they arrive and fail", () => {
+  it("says which blocks it drew before the browser paints them", () => {
+    const steps = [];
+    const report = (drawn) => steps.push(drawn);
+    function Paint() {
+      useLayoutEffect(() => {
+        steps.push("drawn");
+      }, []);
+      useEffect(() => {
+        steps.push("painted");
+      }, []);
+      return null;
+    }
+    render(
+      <CardFitContext.Provider value={{ report }}>
+        <Paint />
+        <CardValues card={{ id: "fit" }} items={[<Block key="a" field="a" label="A" value="1" />]} />
+      </CardFitContext.Provider>,
+    );
+    expect(steps).toEqual(["drawn", [[expect.any(String), 1]], "painted"]);
+  });
+
+  it("keeps the last values it showed, greyed, when it fails with errors hidden", () => {
+    const card = { id: "last-values", errors: "hide" };
+    const failed = <CardError card={card} service={{ name: "NAS" }} error={{ message: "HTTP 503" }} />;
+    const { container, rerender } = render(failed);
+    expect(container).toHaveTextContent("Not available right now");
+    rerender(<CardValues card={card} items={[<Block key="a" field="a" label="Free" value="7 TB" />]} />);
+    rerender(failed);
+    expect(container.querySelector(".studio-card-stale")).toHaveTextContent("Free 7 TB");
+    expect(container).not.toHaveTextContent("Not available right now");
   });
 });

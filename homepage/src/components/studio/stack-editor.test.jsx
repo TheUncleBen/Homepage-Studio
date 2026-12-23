@@ -162,6 +162,27 @@ describe("Stack playback editor", () => {
     expect(onApply).toHaveBeenCalledWith(rect);
   });
 
+  it("accepts a saved size below what the content needs, and raises it only on leaving the field", () => {
+    const onApply = vi.fn();
+    const rect = { x: 0, y: 0, w: 4, h: 1 };
+    render(
+      <PositionEditor unit={{ id: "clock", rect, minimum: { w: 5, h: 2 } }} onApply={onApply} onClose={vi.fn()} />,
+    );
+    const width = screen.getByRole("spinbutton", { name: "Width" });
+    const height = screen.getByRole("spinbutton", { name: "Height" });
+    const apply = screen.getByRole("button", { name: "Apply to arrangement" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(apply).toBeEnabled();
+    expect(width).toHaveValue(4);
+    fireEvent.click(apply);
+    expect(onApply).toHaveBeenCalledWith(rect);
+    fireEvent.blur(width);
+    expect(width).toHaveValue(5);
+    expect(height).toHaveValue(1);
+    fireEvent.blur(height);
+    expect(height).toHaveValue(2);
+  });
+
   it("sizes a widget on the grid it is on, not always 24 columns", () => {
     const onApply = vi.fn();
     const rect = { x: 0, y: 0, w: 25, h: 3 };
@@ -337,6 +358,37 @@ describe("Stack playback editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move out Greeting from stack" }));
     expect(screen.queryByRole("button", { name: "Move out Greeting from stack" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^Move out .* from stack$/ })).toHaveLength(1);
+  });
+
+  it("draws each member's focus ring inside its row, where the list can't clip it", () => {
+    const stack = {
+      id: "stack",
+      panelIds: ["clock", "greeting"],
+      rect: { x: 0, y: 0, w: 4, h: 3 },
+      playback: {
+        mode: "manual",
+        intervalMs: 10000,
+        manualHoldMs: 30000,
+        transition: "horizontal",
+        transitionDurationMs: 250,
+        loop: true,
+      },
+    };
+    const board = {
+      version: 2,
+      columns: 12,
+      panels: ["clock", "greeting"].map((id) => ({
+        id,
+        kind: "informationWidget",
+        title: id === "clock" ? "Clock" : "Greeting",
+        group: "",
+        rect: { x: 0, y: 0, w: 4, h: 2 },
+      })),
+      stacks: [stack],
+    };
+    render(<StackEditor stack={stack} board={board} onApply={vi.fn()} onClose={vi.fn()} onPanelEdit={vi.fn()} />);
+    for (const name of ["Clock", "Greeting"])
+      expect(screen.getByRole("group", { name })).toHaveStyle({ outlineOffset: "-2px" });
   });
 
   it("uses grouped rows: choices are segmented, Loop is a switch and Unstack all sits in the body", () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PreferencesContext, searchEngine, viewedSettings, withDisplayPreferences } from "./preferences";
@@ -225,5 +225,40 @@ describe("search dialog", () => {
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(open).toHaveBeenCalledWith("https://duckduckgo.com/?q=vault", "_blank", "noopener,noreferrer");
+  });
+});
+
+describe("typing on in the search dialog", () => {
+  const dialog = (query) => (
+    <StudioSearch board={board} data={data} query={query} onQuery={vi.fn()} onClose={vi.fn()} onShowPanel={vi.fn()} />
+  );
+  const chosen = () =>
+    screen.getAllByRole("option").findIndex((option) => option.getAttribute("aria-selected") === "true");
+
+  it("lists no suggestions that were for what was typed before", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: true, json: async () => ["cat", ["cat food"]] })),
+      );
+      const { rerender } = render(dialog("cat"));
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+      expect(screen.getByRole("option", { name: "cat food" })).toBeInTheDocument();
+      rerender(dialog("cats"));
+      expect(screen.queryByRole("option", { name: "cat food" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes back to the first result when the search changes", () => {
+    const { rerender } = render(dialog("o"));
+    const input = screen.getByRole("combobox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(chosen()).toBe(2);
+    rerender(dialog("do"));
+    expect(chosen()).toBe(0);
   });
 });

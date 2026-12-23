@@ -1203,3 +1203,41 @@ test('a dashboard that cannot load shows its reason to administrators and arrang
     void request;
   } finally { await close(again.server); await again.shutdown({ graceMs: 0 }).catch(() => {}); }
 });
+
+test("viewers load the dashboard's images but not their own uploads", async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const member = await inviteMember(context, admin.cookie);
+  const share = level => post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level }] }, { cookie: admin.cookie });
+  assert.equal((await share('arrange')).status, 200);
+  const image = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 8, 9]).toString('base64');
+  const uploaded = await post('/studio/api/my-images', { kind: 'logo', name: 'mine.png', image }, { cookie: member.cookie });
+  assert.equal(uploaded.status, 200, uploaded.text);
+  const { id } = uploaded.json.image;
+  assert.equal((await post('/studio/api/my-images/use', { id }, { cookie: member.cookie })).status, 200);
+  assert.equal((await share('view')).status, 200);
+  assert.equal((await request('/studio/api/images/' + id, { cookie: member.cookie })).status, 200);
+  assert.equal((await request('/studio/api/my-images/' + id, { cookie: member.cookie })).status, 403);
+});
+
+test('the sign-in pages get the passkey browser library', async t => {
+  const { request } = await setup(t);
+  const library = await request('/studio/auth/assets/webauthn.js');
+  assert.equal(library.status, 200);
+  assert.match(library.headers['content-type'], /^text\/javascript/);
+  assert.match(library.text, /SimpleWebAuthnBrowser/);
+  assert.match(library.text, /startRegistration/);
+});
+
+test('with sign-in off, the Dashboards page and its files are still served', async t => {
+  const { request } = await setup(t, { auth: 'off' });
+  const page = await request('/studio/dashboards', { headers: html });
+  assert.equal(page.status, 200, page.text);
+  assert.match(page.text, /<body data-page="dashboards"/);
+  for (const [name, type] of [['app.js', /javascript/], ['app.css', /css/], ['ops.js', /javascript/]]) {
+    const file = await request('/studio/auth/assets/' + name);
+    assert.equal(file.status, 200, name);
+    assert.match(file.headers['content-type'], type, name);
+  }
+});

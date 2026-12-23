@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -97,6 +98,57 @@ class CorrespondingSourceTests(unittest.TestCase):
             commit = PACKER.git(source, "rev-parse", "HEAD").decode().strip()
             with self.assertRaisesRegex(ValueError, "symlinks"):
                 PACKER.validate_source(source, commit)
+
+    def test_unsupported_copy_syntax_is_refused_instead_of_skipping_an_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, _ = self.source(directory)
+            for instruction, message in [
+                ("ADD server /app/server", "ADD is not supported"),
+                ("add server /app/server", "ADD is not supported"),
+                ("COPY --link server /app/server", "Unsupported Docker COPY flag"),
+                ("COPY --chown=1000:1000 --exclude=secret server /app/server", "Unsupported Docker COPY flag"),
+                ("COPY --link", "Invalid Docker COPY instruction"),
+                ("COPY server", "Invalid Docker COPY sources"),
+                ("COPY serv* /app/", "explicit repository-relative paths"),
+                ("COPY $SOURCE /app/", "explicit repository-relative paths"),
+                ("COPY ../outside /app/", "explicit repository-relative paths"),
+                ("COPY /etc/passwd /app/", "explicit repository-relative paths"),
+                ("COPY server \\\n  missing /app/", "Docker input is missing: missing"),
+                ("COPY <<EOF /app/file", "Docker input is missing"),
+            ]:
+                with self.subTest(instruction=instruction):
+                    (source / "Dockerfile").write_text(f"FROM scratch\nCOPY LICENSE /app/LICENSE\n{instruction}\n")
+                    with self.assertRaisesRegex(ValueError, message):
+                        PACKER.docker_inputs(source)
+            (source / "Dockerfile").write_text('FROM scratch\nCOPY --from=builder /build /app\nCOPY ["LICENSE", "server", "/app/"]\n')
+            self.assertEqual(PACKER.docker_inputs(source), ["LICENSE", "server"])
+
+    def test_a_docker_ignore_exception_is_refused_by_packing_and_by_the_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, _ = self.source(directory)
+            with (source / ".dockerignore").open("a") as rules:
+                rules.write("!homepage/node_modules/kept\n")
+            self.commit(source)
+            commit = PACKER.git(source, "rev-parse", "HEAD").decode().strip()
+            (source / "server/ignored-local.js").write_text("// local only\n")
+            with self.assertRaisesRegex(ValueError, "Unsupported Docker ignore rule"):
+                PACKER.pack(source, commit, Path(directory) / "rejected")
+            check = subprocess.run([sys.executable, str(ROOT / "scripts/pack-candidate-source.py"), "--source", str(source), "--commit", commit, "--check"], capture_output=True, text=True)
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn("Unsupported Docker ignore rule", check.stderr)
+
+    def test_an_ignore_rule_without_a_folder_covers_only_the_root_and_a_double_star_rule_covers_every_depth(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            (source / ".dockerignore").write_text("config\n*.zip\n**/coverage\n")
+            ignored = lambda name: PACKER.ignored_by_docker(source, name)
+            self.assertTrue(ignored("config/settings.yaml"))
+            self.assertFalse(ignored("server/config/settings.yaml"))
+            self.assertTrue(ignored("release.zip"))
+            self.assertFalse(ignored("server/release.zip"))
+            for name in ["coverage/a", "server/coverage/a", "homepage/src/coverage/a"]:
+                self.assertTrue(ignored(name), name)
+            self.assertFalse(ignored("server/coverage.mjs"))
 
 
 if __name__ == "__main__":

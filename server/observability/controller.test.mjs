@@ -1,0 +1,279 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
+import { createObservability, dockerServer } from './controller.mjs';
+import { hashToken } from './definitions.mjs';
+import { openDatabase } from './sqlite.mjs';
+import { createStorage, openMain } from './storage.mjs';
+
+const LAB = '11111111-1111-4111-8111-111111111111';
+const DASHBOARDS = [{ id: 'default', name: 'Home', slug: 'home' }, { id: LAB, name: 'Lab', slug: 'lab' }];
+const ADMIN = { user: { role: 'admin', username: 'robin', id: 'u1' }, fresh: () => true };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const until = async fn => { for (let i = 0; i < 60; i++) { const value = await fn(); if (value) return value; await wait(100); } return null; };
+
+function setup(t, options = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'controller-'));
+  const configRoot = join(root, 'config');
+  mkdirSync(configRoot);
+  t.mock.method(console, 'error', () => {});
+  const studio = createObservability({ stateRoot: root, configRoot, signIn: true, listDashboards: async () => DASHBOARDS, ...options });
+  t.after(async () => { await studio.stop(); rmSync(root, { recursive: true, force: true }); });
+  const api = async (target, { body, current = ADMIN, res = {} } = {}) => {
+    const url = `/studio/api/ops/${target}`;
+    let answer;
+    await studio.handleApi({ method: body ? 'POST' : 'GET', url, headers: {} }, res, url.split('?')[0], { current, json: (_, status, value) => { answer = { status, value }; }, readBody: async () => body, manifest: { dashboards: DASHBOARDS } });
+    return answer;
+  };
+  const search = async q => (await api(`logs/search?range=1h&q=${encodeURIComponent(q)}`)).value.events;
+  return { root, dir: join(root, 'observability'), configRoot, studio, api, search };
+}
+
+function callsTo(t, method) {
+  const calls = [];
+  const post = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { if (message?.call === method) calls.push(message.params); return post.call(this, message, ...rest); });
+  return calls;
+}
+
+test('a secret file that is a pipe, a folder or too large is refused at once, and the key known before stays masked', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'controller-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const url = path => JSON.stringify(new URL(path, import.meta.url).href);
+  const entry = join(root, 'refused.mjs');
+  writeFileSync(entry, `
+    import { execFileSync } from 'node:child_process';
+    import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+    import { createObservability } from ${url('./controller.mjs')};
+    const root = process.argv.at(-1);
+    const file = root + '/key';
+    process.env.HOMEPAGE_FILE_TEST = file;
+    mkdirSync(root + '/config');
+    const good = () => writeFileSync(file, 'filekey-0123456789\\n');
+    good();
+    console.error = () => {};
+    const studio = createObservability({ stateRoot: root, configRoot: root + '/config', signIn: true, listDashboards: async () => [] });
+    await studio.start();
+    const bad = { pipe: () => execFileSync('mkfifo', [file]), folder: () => mkdirSync(file), large: () => writeFileSync(file, 'x'.repeat(1024 * 1024 + 1)) };
+    for (const [name, make] of Object.entries(bad)) {
+      rmSync(file, { recursive: true });
+      make();
+      await studio.refresh();
+      studio.log({ source_type: 'studio', message: name + ' filekey-0123456789' });
+      rmSync(file, { recursive: true });
+      good();
+      await studio.refresh();
+    }
+    await studio.stop();
+  `);
+  await promisify(execFile)(process.execPath, [entry, root], { timeout: 20000, killSignal: 'SIGKILL' });
+  const main = openMain(join(root, 'observability'));
+  const { file } = main.get("SELECT file FROM segment WHERE stream = 'logs'");
+  main.close();
+  const db = openDatabase(join(root, 'observability', 'logs', file), { readOnly: true });
+  try {
+    for (const name of ['pipe', 'folder', 'large']) assert.equal(db.get('SELECT message FROM event WHERE message LIKE ?', `${name} %`)?.message, `${name} [secret: HOMEPAGE_FILE_TEST]`);
+  } finally { db.close(); }
+});
+
+test('a Docker server is read from docker.yaml with its variables, secret files and certificates filled in', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'controller-'));
+  const before = { ...process.env };
+  t.after(() => { for (const name of ['HOMEPAGE_VAR_DOCKER_HOST', 'HOMEPAGE_FILE_DOCKER_TOKEN']) if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name]; rmSync(dir, { recursive: true, force: true }); });
+  assert.equal(await dockerServer(dir, 'local'), null);
+  process.env.HOMEPAGE_VAR_DOCKER_HOST = 'proxy.example.com';
+  process.env.HOMEPAGE_FILE_DOCKER_TOKEN = join(dir, 'token');
+  for (const name of ['token', 'ca', 'cert', 'key']) writeFileSync(join(dir, name), `${name}-text`);
+  const file = join(dir, 'docker.yaml');
+  writeFileSync(file, `local:
+  socket: /var/run/docker.sock
+proxy:
+  host: "{{HOMEPAGE_VAR_DOCKER_HOST}}"
+  port: 2375
+  protocol: https
+  headers:
+    X-Token: "{{HOMEPAGE_FILE_DOCKER_TOKEN}}"
+secure:
+  host: 192.0.2.5
+  port: 2376
+  tls:
+    caFile: ca
+    certFile: cert
+    keyFile: key
+broken:
+  host: 192.0.2.6
+  tls:
+    caFile: missing
+text: nothing
+empty: {}
+`);
+  assert.deepEqual(await dockerServer(dir, 'local'), { socket: '/var/run/docker.sock' });
+  assert.deepEqual(await dockerServer(dir, 'proxy'), { host: 'proxy.example.com', port: 2375, protocol: 'https', headers: { 'X-Token': 'token-text' } });
+  assert.deepEqual(await dockerServer(dir, 'secure'), { host: '192.0.2.5', port: 2376, protocol: 'https', ca: 'ca-text', cert: 'cert-text', key: 'key-text' });
+  for (const name of ['broken', 'text', 'empty', 'unknown']) assert.equal(await dockerServer(dir, name), null, name);
+  writeFileSync(file, 'local: [\n');
+  assert.equal(await dockerServer(dir, 'local'), null);
+});
+
+test('a card\'s status says what kind of failure it is, never the address or the raw error', async t => {
+  const { dir, studio } = setup(t);
+  mkdirSync(dir);
+  const db = openMain(dir);
+  db.run("INSERT INTO monitor_state (monitor_id, scope, state, since, last_check, last_ms, last_code, last_class, last_message, details) VALUES ('card:default:p1', 'default', 'down', 1, 2, 3, 502, 'refused', 'connect ECONNREFUSED private.example.com:1', ?)", JSON.stringify({ warning: { cls: 'tls-expired', message: 'private.example.com expired' } }));
+  db.close();
+  await studio.start();
+  await studio.syncCards({ id: 'default' }, [{ panel: 'p1', check: 'web', url: 'http://127.0.0.1:1/private', name: 'Card' }]);
+  const { p1 } = await studio.panelStatus('default');
+  const { text, ...rest } = p1;
+  assert.deepEqual(rest, { state: 'down', ms: 3, code: 502, since: 1, checked: 2, warning: 'Warning' });
+  assert.ok(text);
+  assert.doesNotMatch(JSON.stringify(p1), /private|ECONN|127\.0\.0\.1/);
+});
+
+test('the list of saved keys goes to the engine again only when it changed', async t => {
+  const sent = callsTo(t, 'secrets');
+  let key = 'first-0123456789';
+  const { studio } = setup(t, { connectionsOf: async () => [{ name: 'Plex', secrets: { key } }] });
+  await studio.start();
+  await studio.refresh();
+  await studio.refresh();
+  assert.equal(sent.length, 1);
+  key = 'second-0123456789';
+  await studio.refresh();
+  await studio.refresh();
+  assert.equal(sent.length, 2);
+  assert.ok(sent[1].list.some(([value]) => value === key));
+});
+
+test('pausing a card\'s check is recorded with the administrator who did it', async t => {
+  const { studio, api, search } = setup(t);
+  await studio.start();
+  await studio.syncCards({ id: 'default' }, [{ panel: 'p1', check: 'web', url: 'http://127.0.0.1:1/', name: 'Router card' }]);
+  assert.equal((await api('config', { body: { kind: 'override', id: 'card:default:p1', paused: true } })).status, 200);
+  const [event] = await until(async () => { const events = await search('type:ops.card-monitor.changed'); return events.length ? events : null; }) ?? [];
+  assert.equal(event?.actor, 'robin');
+  assert.match(event.message, /Router card/);
+});
+
+test('an export that fails part-way is cut off, so it never looks like a complete file', async t => {
+  let searches = 0;
+  const post = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { return post.call(this, message?.call === 'search' && message.params.budgetMs === 20000 && ++searches > 1 ? { ...message, call: 'broken' } : message, ...rest); });
+  const { studio, api } = setup(t);
+  await studio.start();
+  for (let i = 0; i < 700; i++) studio.log({ source_type: 'studio', message: `exported ${i}` });
+  assert.ok(await until(async () => (await api('logs/facets?range=1h&q=exported')).value.total === 700));
+  const res = Object.assign(new EventEmitter(), { rows: 0, destroyed: false, ended: false, writeHead() {}, write() { res.rows++; return true; }, end() { res.ended = true; }, destroy() { res.destroyed = true; } });
+  await api('logs/export?range=1h&q=exported', { res });
+  assert.deepEqual([res.rows, res.destroyed, res.ended], [500, true, false]);
+});
+
+test('log intake takes 60 requests a minute from one address, and other addresses are not held up', async t => {
+  let clock = Date.now();
+  const { root, studio } = setup(t, { now: () => clock });
+  writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, sources: [{ id: 's1', name: 'App', kind: 'https', scope: 'default', resource: '', tokenHash: hashToken('intake-token-0123456789') }] }));
+  await studio.start();
+  const send = async address => {
+    const headers = {};
+    let answer;
+    await studio.handlePublic({ method: 'POST', url: '/studio/ingest/logs', headers: { authorization: 'Bearer intake-token-0123456789' } }, { setHeader: (name, value) => { headers[name] = value; } }, '/studio/ingest/logs', { json: (_, status, value) => { answer = { status, code: value.code, headers }; }, readBody: async () => ({ message: 'hello' }), clientIp: () => address });
+    return answer;
+  };
+  for (let i = 0; i < 60; i++) assert.equal((await send('192.0.2.1')).status, 202, `request ${i + 1}`);
+  const refused = await send('192.0.2.1');
+  assert.deepEqual([refused.status, refused.code], [429, 'RATE_LIMITED']);
+  assert.ok(Number(refused.headers['retry-after']) > 0);
+  assert.equal((await send('192.0.2.2')).status, 202);
+  clock += 60001;
+  assert.equal((await send('192.0.2.1')).status, 202);
+});
+
+test('a card\'s certificate is checked unless its service turned that off (owner decision D1)', async t => {
+  const fixture = name => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
+  const server = https.createServer({ key: fixture('self-signed-localhost.key'), cert: fixture('self-signed-localhost.pem') }, (req, res) => res.end('ok'));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { studio } = setup(t);
+  await studio.start();
+  const url = `https://127.0.0.1:${server.address().port}/`;
+  const cards = [['unset', undefined], ['on', true], ['off', false]];
+  for (const name of ['Card', 'Same card']) await studio.syncCards({ id: 'default' }, cards.map(([panel, checkCertificate]) => ({ panel, check: 'web', url, name, checkCertificate })));
+  const states = await until(async () => { const panels = await studio.panelStatus('default'); return cards.every(([panel]) => panels?.[panel]) ? Object.fromEntries(cards.map(([panel]) => [panel, panels[panel].state])) : null; });
+  assert.deepEqual(states, { unset: 'down', on: 'down', off: 'up' });
+});
+
+test('a sign-in line on the console is not stored as an ordinary log line', async t => {
+  t.mock.method(console, 'log', () => {});
+  const { studio, search } = setup(t);
+  await studio.start();
+  studio.captureConsole();
+  console.log('studio-auth', '{"type":"sign-in-failed","ip":"192.0.2.4"}');
+  console.log('an ordinary line');
+  studio.auditEvent({ type: 'sign-in-failed', ip: '192.0.2.4' }, null);
+  assert.ok(await until(async () => (await search('type:auth.sign-in-failed')).length === 1 && (await search('type:studio.log ordinary')).length === 1));
+  assert.deepEqual((await search('type:studio.log')).filter(event => /studio-auth|192\.0\.2\.4/.test(event.message)), []);
+});
+
+test('no answer about the settings repeats a header value or a channel secret', async t => {
+  const { api, studio } = setup(t);
+  await studio.start();
+  const answers = [];
+  const save = async (kind, item, id) => { const answer = await api('config', { body: { kind, action: 'save', id, item } }); assert.equal(answer.status, 200, JSON.stringify(answer.value)); answers.push(answer.value); return answer.value.item; };
+  const monitor = await save('monitor', { name: 'API', scope: 'default', type: 'http', interval: 600, http: { url: 'http://127.0.0.1:1/', headers: [{ name: 'Authorization', value: 'hidden-header' }] } });
+  const hook = await save('channel', { name: 'Hook', type: 'webhook', url: 'https://hook.example.com/hidden-path', secret: 'hidden-secret' });
+  await save('channel', { name: 'Phone', type: 'gotify', url: 'https://push.example.com/hidden-path', token: 'hidden-token' });
+  await save('channel', { name: 'Renamed', type: 'webhook', url: '', secret: '' }, hook.id);
+  const config = (await api('config')).value;
+  answers.push(config, (await api(`monitors/${monitor.id}`)).value);
+  assert.deepEqual(config.monitors[0].http.headers, [{ name: 'Authorization', valueSet: true }]);
+  assert.deepEqual(config.channels.map(({ name, urlSet, secretSet, tokenSet }) => [name, urlSet, secretSet, tokenSet]), [['Renamed', true, true, undefined], ['Phone', true, undefined, true]]);
+  assert.deepEqual(answers.at(-1).definition.http.headers, [{ name: 'Authorization', valueSet: true }]);
+  assert.doesNotMatch(JSON.stringify(answers), /hidden/);
+});
+
+test('a person reads the metrics of their own dashboards only, never another dashboard\'s or Studio\'s', async t => {
+  const { dir, studio, api } = setup(t);
+  mkdirSync(dir);
+  const db = openMain(dir);
+  for (const scope of ['default', LAB, 'studio']) db.run("INSERT INTO metric_series (scope, resource, name, created, last_seen) VALUES (?, 'host', 'cpu', ?, ?)", scope, Date.now(), Date.now());
+  db.close();
+  await studio.start();
+  const member = { user: { role: 'user', username: 'sam', id: 'u2' }, fresh: () => true, operations: id => ({ monitoring: id === 'default', logs: true }) };
+  const list = async current => [...new Set((await api('metrics/list', { current })).value.series.map(series => series.scope))].sort();
+  assert.deepEqual(await list(member), ['default']);
+  assert.deepEqual(await list(ADMIN), [LAB, 'default', 'studio'].sort());
+  const status = async (scope, current) => (await api(`metrics?scope=${scope}&resource=host&name=cpu`, { current })).status;
+  assert.deepEqual([await status('default', member), await status(LAB, member), await status('studio', member)], [200, 404, 404]);
+  assert.deepEqual([await status(LAB, ADMIN), await status('studio', ADMIN)], [200, 200]);
+});
+
+test('a log search that takes long does not hold up the monitoring engine or the server', async t => {
+  const { dir, studio, search } = setup(t);
+  mkdirSync(dir);
+  const storage = createStorage({ dir, journal: 'DELETE' });
+  storage.streams.logs.write([{ id: 'e1', ts: Date.now(), received: Date.now(), severity: 6, category: 'application', source_type: 'studio', source_id: 's', scope: 'default', event_type: 'log', message: 'slow search target', fields: {}, fingerprint: 'f', resource: null, panel: null, error_class: null, actor: null, correlation: null }]);
+  storage.main.run("UPDATE segment SET closed = 1, day = '20000101'");
+  storage.close();
+  await studio.start();
+  const lock = openDatabase(join(dir, 'logs', '000001.db'), { journal: 'DELETE' });
+  let found = null;
+  try {
+    lock.exec('BEGIN EXCLUSIVE');
+    const searching = search('target').then(events => { found = events; });
+    await wait(200);
+    const start = Date.now();
+    assert.equal((await studio.health()).storage, 'ok');
+    assert.ok(Date.now() - start < 1000, `${Date.now() - start} ms`);
+    assert.equal(found, null);
+    lock.exec('ROLLBACK');
+    await searching;
+    assert.deepEqual(found.map(event => event.message), ['slow search target']);
+  } finally { lock.close(); }
+});

@@ -454,4 +454,37 @@ describe("utils/proxy/http httpProxy", () => {
     expect(data.error.rawError).toEqual({ code: "EHOSTUNREACH", message: "Host unreachable" });
     expect(data.error.url).toBe("example.com (see logs for details)");
   });
+
+  it("replaces agents when the learned certificates change, closing the old ones a minute later", async () => {
+    const learned = { generation: 1 };
+    vi.doMock("./aia.mjs", () => ({
+      learnIntermediates: vi.fn(),
+      learnedGeneration: () => learned.generation,
+      learnedIntermediates: () => [],
+      missingIssuer: () => false,
+    }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const httpMod = await import("./http");
+      const agentNow = async () => {
+        await httpMod.httpProxy("https://example.com");
+        return state.lastAgent;
+      };
+      const old = await agentNow();
+      old.destroy = vi.fn();
+
+      learned.generation = 2;
+      expect(await agentNow()).not.toBe(old);
+      vi.advanceTimersByTime(59_000);
+      expect(old.destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1_000);
+      expect(old.destroy).toHaveBeenCalledTimes(1);
+
+      learned.generation = 1;
+      expect(await agentNow()).not.toBe(old);
+    } finally {
+      vi.useRealTimers();
+      vi.doUnmock("./aia.mjs");
+    }
+  });
 });

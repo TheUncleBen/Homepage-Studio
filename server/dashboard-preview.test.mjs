@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { dashboardPreview, previewIcon } from './dashboard-preview.mjs';
 
 test('preview icons resolve built-in logos to the offline copies and other sets to their CDN, and nothing else', () => {
@@ -45,4 +46,35 @@ test('a preview holds the first page\'s layout, the look and each tile name and 
   const following = dashboardPreview({ ...state, settingsConfig: { studioTheme: { mode: 'system' } } }, null);
   assert.deepEqual(Object.keys(following.tokens).sort(), ['dark', 'light'], 'a dashboard that follows the device carries both');
   assert.deepEqual(dashboardPreview({ settingsConfig: {} }, null).units, []);
+});
+
+test('a tile name that looks like markup is carried and drawn as plain text', async () => {
+  const title = '<img src=x onerror="alert(1)">';
+  const model = dashboardPreview({ settingsConfig: {}, board: { columns: 24, pages: [{ id: 'home' }], stacks: [], panels: [{ id: 'a', kind: 'informationWidget', title, rect: { x: 0, y: 0, w: 4, h: 2 } }] } }, null);
+  assert.equal(model.units[0].title, title);
+  const script = await fs.readFile(new URL('./auth/ui/app.js', import.meta.url), 'utf8');
+  const take = pattern => { const found = pattern.exec(script); assert.ok(found, String(pattern)); return found[0]; };
+  const markup = [];
+  class Node {
+    constructor(tag) { this.tag = tag; this.children = []; this.style = { properties: {}, setProperty(name, value) { this.properties[name] = value; } }; this.classList = { add() {} }; }
+    append(...children) { this.children.push(...children); }
+    setAttribute(name, value) { assert.ok(!name.startsWith('on') && name !== 'style', name); this[name] = value; }
+    addEventListener() {}
+    set innerHTML(value) { markup.push(value); }
+    set outerHTML(value) { markup.push(value); }
+    insertAdjacentHTML(_, value) { markup.push(value); }
+  }
+  const document = { createElement: tag => new Node(tag), createTextNode: text => Object.assign(new Node('#text'), { textContent: text }) };
+  const drawPreview = new Function('document', 'Node', 'call', 'prefersLight', [
+    take(/ {2}function h\(tag, attrs[\s\S]*?\n {2}\}/), take(/ {2}const plain = .*;/), take(/ {2}function setText\(.*\}/),
+    take(/ {4}const PREVIEW_WIDTH = .*;/), take(/ {4}const previewRow = [\s\S]*?\n {4}\};/), take(/ {4}async function drawPreview\([\s\S]*?\n {4}\}/), 'return drawPreview;',
+  ].join('\n'))(document, Node, async () => model, { matches: false });
+  const holder = Object.assign(new Node('div'), { isConnected: true });
+  await drawPreview(holder, { id: 'default', name: title });
+  const texts = [], styles = [];
+  const walk = node => { if (node.textContent !== undefined) texts.push(node.textContent); styles.push(node.style.properties); node.children.forEach(walk); };
+  walk(holder);
+  assert.deepEqual(texts, [title, title]);
+  assert.deepEqual(markup, []);
+  assert.ok(styles.some(properties => properties['--p-bg']));
 });

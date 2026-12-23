@@ -11,6 +11,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from '
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
+import { createOidc } from './oidc.mjs';
 
 const HOST = 'localhost:3001';
 const ORIGIN = `http://${HOST}`;
@@ -21,7 +22,7 @@ const close = async server => { server.closeAllConnections?.(); await new Promis
 async function mockProvider() {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
-  const state = { user: { sub: 'sub-1', preferred_username: 'alice', name: 'Alice', email: 'alice@example.test', email_verified: true, groups: ['studio-users'] }, codes: new Map(), refresh: new Map(), rotate: false, down: false, lastScope: null, refreshCalls: 0 };
+  const state = { user: { sub: 'sub-1', preferred_username: 'alice', name: 'Alice', email: 'alice@example.test', email_verified: true, groups: ['studio-users'] }, codes: new Map(), refresh: new Map(), rotate: false, down: false, lastScope: null, refreshCalls: 0, groupsInToken: true, tokenRequest: null };
   let issuer;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, issuer);
@@ -39,8 +40,9 @@ async function mockProvider() {
     if (url.pathname === '/token') {
       let body = ''; for await (const c of req) body += c;
       const form = new URLSearchParams(body);
+      state.tokenRequest = { authorization: req.headers.authorization, form };
       const sid = 'sid-' + state.user.sub;
-      const idToken = async (nonce, user) => new SignJWT({ nonce, groups: user.groups, preferred_username: user.preferred_username, name: user.name, email: user.email, email_verified: user.email_verified, sid, auth_time: state.authTime ?? Math.floor(Date.now() / 1000) }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('studio').setSubject(user.sub).setIssuedAt().setExpirationTime('5m').sign(privateKey);
+      const idToken = async (nonce, user) => new SignJWT({ nonce, groups: state.groupsInToken ? user.groups : undefined, preferred_username: user.preferred_username, name: user.name, email: user.email, email_verified: user.email_verified, sid, auth_time: state.authTime ?? Math.floor(Date.now() / 1000) }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setAudience('studio').setSubject(user.sub).setIssuedAt().setExpirationTime('5m').sign(privateKey);
       if (form.get('grant_type') === 'authorization_code') {
         const entry = state.codes.get(form.get('code')); state.codes.delete(form.get('code'));
         if (!entry || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== entry.challenge) return send(400, { error: 'invalid_grant' });
@@ -922,8 +924,8 @@ function softPasskey() {
       const attestationObject = Buffer.concat([hex('a3'), hex('63'), Buffer.from('fmt'), hex('64'), Buffer.from('none'), hex('67'), Buffer.from('attStmt'), hex('a0'), hex('68'), Buffer.from('authData'), Buffer.from([0x58, data.length]), data]);
       return answer({ clientDataJSON: clientData('webauthn.create', options.challenge), attestationObject });
     },
-    signIn(options) {
-      const clientDataJSON = clientData('webauthn.get', options.challenge), authenticatorData = authData(0x05);
+    signIn(options, flags = 0x05) {
+      const clientDataJSON = clientData('webauthn.get', options.challenge), authenticatorData = authData(flags);
       return answer({ clientDataJSON, authenticatorData, signature: sign('sha256', Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]), privateKey) });
     },
   };
@@ -1047,4 +1049,66 @@ test('a local session already open on a provider-only account ends, and other se
   assert.deepEqual(await account((await oidcSignIn(ctx)).cookie), [200, 'linked', 'oidc', false]);
   Object.assign(ctx.provider.state.user, { sub: 'sub-2', preferred_username: 'member', email: 'member@example.test' });
   assert.deepEqual(await account((await oidcSignIn(ctx)).cookie), [200, 'member', 'oidc', false]);
+});
+
+async function relyingParty(t) {
+  const provider = await mockProvider();
+  t.after(() => close(provider.server));
+  const oidc = createOidc({ issuer: new URL(provider.issuer), clientId: 'studio', clientSecret: 'secret', name: 'Provider', scopes: 'openid offline_access', groupsClaim: 'groups', allowHttp: true, refreshMinutes: 15 }, { origin: ORIGIN });
+  const signIn = async () => {
+    const flow = await oidc.start();
+    const answered = await fetch(flow.url, { redirect: 'manual' });
+    return oidc.finish(new URL(answered.headers.get('location')), flow);
+  };
+  return { oidc, state: provider.state, signIn };
+}
+
+test('Studio proves itself to the provider with HTTP Basic, never with the secret in the form', async t => {
+  const { state, signIn } = await relyingParty(t);
+  await signIn();
+  assert.equal(state.tokenRequest.authorization, 'Basic ' + Buffer.from('studio:secret').toString('base64'));
+  assert.equal(state.tokenRequest.form.has('client_secret'), false);
+});
+
+test('provider group names are kept once each, as text, within limits', async t => {
+  const { state, signIn } = await relyingParty(t);
+  state.user.groups = ['family', 'family', 7, null, '', 'x'.repeat(201), 'y'.repeat(200), 'family'];
+  assert.deepEqual((await signIn()).groups, ['family', 'y'.repeat(200)]);
+  state.user.groups = Array.from({ length: 250 }, (_, index) => 'group-' + index);
+  assert.deepEqual((await signIn()).groups, state.user.groups.slice(0, 200));
+});
+
+test('groups the provider gives only at its userinfo address are used at sign-in', async t => {
+  const { state, signIn } = await relyingParty(t);
+  state.groupsInToken = false;
+  state.user.groups = ['family'];
+  assert.deepEqual((await signIn()).groups, ['family']);
+});
+
+test('a re-check answered for a different person ends the session instead of being retried', async t => {
+  const { oidc, state, signIn } = await relyingParty(t);
+  const { refreshToken, subject } = await signIn();
+  assert.deepEqual((await oidc.refresh(refreshToken, subject)).groups, ['studio-users']);
+  state.user.sub = 'somebody-else';
+  assert.equal(await oidc.refresh(refreshToken, subject), null);
+});
+
+test('a passkey can sign in without a username and only after the device checked the person', async t => {
+  const ctx = await setup(t, { oidc: false });
+  const admin = await createAdmin(ctx);
+  const passkey = softPasskey();
+  const { options: registration } = (await ctx.post('/studio/auth/account/passkey/options', {}, { cookie: admin.cookie })).json;
+  assert.equal(registration.authenticatorSelection.residentKey, 'required');
+  assert.equal(registration.authenticatorSelection.userVerification, 'required');
+  assert.equal((await addPasskey(ctx, admin.cookie, passkey)).status, 200);
+  const attempt = async flags => {
+    const { token, options } = (await ctx.post('/studio/auth/passkey/options', {})).json;
+    assert.equal(options.userVerification, 'required');
+    return ctx.post('/studio/auth/passkey/verify', { token, response: passkey.signIn(options, flags) });
+  };
+  const unchecked = await attempt(0x01);
+  assert.equal(unchecked.status, 401);
+  assert.equal(unchecked.json.code, 'PASSKEY_INVALID');
+  assert.equal(cookieOf(unchecked), undefined);
+  assert.ok(cookieOf(await attempt(0x05)));
 });

@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { SWRConfig } from "swr";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { widgetFields } from "./card-look";
-import ContentEditor, { ContentPicker, customApiMappingsMissing, ResizeCorner } from "./content-editor";
+import { cardFits, publishFit, widgetFields } from "./card-look";
+import ContentEditor, { ContentPicker, customApiMappingsMissing, duplicateEntry, ResizeCorner } from "./content-editor";
 import StudioDialog from "./dialog";
 import { EditorDraftContext } from "./draft-guard";
+
+vi.mock("components/resolvedicon", () => ({ default: () => null }));
 
 const media = (matches) => () => ({ matches, addEventListener() {}, removeEventListener() {} });
 beforeEach(() => vi.stubGlobal("matchMedia", media(false)));
@@ -960,5 +963,405 @@ describe("values a widget names in full", () => {
     ]);
     widgetFields.delete(panel.id);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("editing a widget that is on the board", () => {
+  const app = {
+    panel: { id: "w-1", kind: "serviceWidget", title: "NAS", pageId: "home", rect: { x: 0, y: 0, w: 6, h: 4 } },
+    catalog: {
+      service: [
+        {
+          type: "truenas",
+          name: "TrueNAS",
+          fields: [
+            { key: "url", label: "Address", type: "string" },
+            { key: "fields", label: "Visible fields", type: "array", choices: ["load", "uptime", "alerts"] },
+          ],
+        },
+      ],
+      info: [],
+    },
+    state: {
+      revision: "r1",
+      groups: [],
+      bookmarks: [],
+      services: [{ id: "s-1", name: "NAS", config: { href: "https://nas.example.org" } }],
+      serviceWidgets: [
+        { id: "w-1", type: "truenas", serviceId: "s-1", config: { type: "truenas", url: "https://api.example.org" } },
+      ],
+    },
+  };
+  const tile = {
+    panel: { id: "s-2", kind: "service", title: "Router", pageId: "home", rect: { x: 0, y: 0, w: 6, h: 2 } },
+    catalog: { service: [], info: [] },
+    state: {
+      revision: "r1",
+      groups: [],
+      bookmarks: [],
+      services: [{ id: "s-2", name: "Router", config: { href: "https://router.example.org" } }],
+    },
+  };
+  const note = {
+    panel: {
+      id: "i-1",
+      kind: "informationWidget",
+      title: "Note",
+      pageId: "home",
+      rect: { x: 0, y: 0, w: 6, h: 2 },
+      nativeLocator: { index: 0, type: "note" },
+    },
+    catalog: {
+      service: [],
+      info: [{ type: "note", name: "Note", fields: [{ key: "text", label: "Text", type: "string" }] }],
+    },
+    state: {
+      revision: "r1",
+      services: [],
+      groups: [],
+      bookmarks: [],
+      infoWidgets: [{ id: "i-1", type: "note", config: { text: "Old" } }],
+    },
+  };
+  const boardOf = (panel, stacks = []) => ({
+    version: 3,
+    columns: 24,
+    pages: [{ id: "home", name: "Home" }],
+    panels: [panel],
+    stacks,
+  });
+  let fetchMock;
+  let scrolled;
+  beforeEach(() => {
+    fetchMock = vi.fn(async (url) => {
+      const value = String(url).includes("/library")
+        ? { scopes: ["dashboard"], looks: [], widgets: [] }
+        : { revision: "r2" };
+      return new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("CSS", { escape: String });
+    scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this);
+    };
+    widgetFields.set("w-1", [{ field: "truenas.load", label: "truenas.load" }]);
+  });
+  afterEach(() => {
+    delete Element.prototype.scrollIntoView;
+    widgetFields.delete("w-1");
+    cardFits.clear();
+    vi.unstubAllGlobals();
+  });
+  function Open({ item, board = boardOf(item.panel), report, ...props }) {
+    return (
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <EditorDraftContext.Provider value={report}>
+          <StudioDialog title="Edit" onClose={vi.fn()}>
+            <ContentEditor
+              state={item.state}
+              catalog={item.catalog}
+              panel={item.panel}
+              wholeBoard={board}
+              renderPreview={() => null}
+              onSaved={vi.fn()}
+              onCancel={vi.fn()}
+              onReload={vi.fn()}
+              onDuplicate={vi.fn()}
+              {...props}
+            />
+          </StudioDialog>
+        </EditorDraftContext.Provider>
+      </SWRConfig>
+    );
+  }
+  const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
+  const action = (name) => {
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+  };
+  const requests = (path) => fetchMock.mock.calls.filter(([url]) => String(url).includes(path));
+  const saved = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const isSave = ([url, init]) => init?.method === "POST" && !String(url).includes("/probe");
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(isSave)).toBe(true));
+    const [url, init] = fetchMock.mock.calls.find(isSave);
+    return { url: String(url), body: JSON.parse(init.body) };
+  };
+
+  it("goes back to the last size that fitted when the settings no longer fit at a smaller one", () => {
+    function Corner() {
+      const [rect, setRect] = useState({ x: 0, y: 0, w: 6, h: 4 });
+      return <ResizeCorner rect={rect} minimum={{ w: 2, h: 2 }} columns={24} onChange={setRect} fitId="preview:w-1" />;
+    }
+    render(<Corner />);
+    const corner = screen.getByRole("button", { name: /^Resize:/ });
+    const step = (key, fits) => {
+      fireEvent.keyDown(corner, { key });
+      act(() => publishFit("preview:w-1", { fits: true, squeezed: !fits, relaxed: false }));
+    };
+    step("ArrowLeft", true);
+    expect(corner).toHaveAccessibleName(/5 columns wide, 4 rows tall/);
+    step("ArrowLeft", false);
+    expect(corner).toHaveAccessibleName(/5 columns wide, 4 rows tall/);
+    step("ArrowUp", false);
+    expect(corner).toHaveAccessibleName(/5 columns wide, 4 rows tall/);
+  });
+
+  it("brings the Save as a saved widget form into view once the library has loaded, ready to name", async () => {
+    render(<Open item={app} />);
+    action("Save as a saved widget");
+    const scope = await screen.findByRole("radiogroup", { name: "Who can use it" });
+    const form = scope.closest(".studio-save-as");
+    expect(scrolled).toEqual([form]);
+    expect(within(form).getByLabelText("Name")).toHaveFocus();
+  });
+
+  it.each([
+    ["glances", true],
+    ["customapi", true],
+    ["unifi_console", true],
+    ["longhorn", false],
+  ])(
+    "offers the certificate switch only where an information widget holds its own address: %s, %s",
+    (type, offered) => {
+      const entry = {
+        kind: "informationWidget",
+        type,
+        name: type,
+        defaults: {},
+        fields: [{ key: "url", label: "Address", type: "string" }],
+      };
+      renderEditor(entry, { service: [], info: [entry] });
+      expect(screen.queryAllByRole("switch", { name: "Check its certificate" })).toHaveLength(offered ? 1 : 0);
+    },
+  );
+
+  it("copies a widget with an entry of its own that has the same link and status check", () => {
+    const state = structuredClone(app.state);
+    Object.assign(state.services[0].config, { id: "s-1", siteMonitor: "https://nas.example.org/health" });
+    const copy = duplicateEntry(app.panel, state, app.catalog);
+    expect(copy.seed.name).toBe("NAS copy");
+    expect(copy.seed.service).toMatchObject({
+      href: "https://nas.example.org",
+      siteMonitor: "https://nas.example.org/health",
+    });
+    expect(copy.defaults).toEqual(state.serviceWidgets[0].config);
+    expect(JSON.stringify(copy)).not.toContain("s-1");
+  });
+
+  it("docked, waits for the board beside it to settle and saves on its latest revision", async () => {
+    let settle;
+    const beforeSave = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    render(<Open item={app} docked beforeSave={beforeSave} />);
+    tab("Data");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Storage" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(beforeSave).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    expect(requests("/service-widget")).toHaveLength(0);
+    await act(async () => settle("r7"));
+    expect(requests("/service-widget")).toHaveLength(1);
+    expect(JSON.parse(requests("/service-widget")[0][1].body).revision).toBe("r7");
+  });
+
+  it("offers no size of its own to a widget in a stack, which takes the stack's", () => {
+    const stack = { id: "st", panelIds: ["w-1", "other"], rect: { x: 0, y: 0, w: 6, h: 4 } };
+    const renderPreview = (panel, override, corner) => corner;
+    const { unmount } = render(<Open item={app} renderPreview={renderPreview} />);
+    expect(screen.getByRole("button", { name: /^Resize:/ })).toBeInTheDocument();
+    expect(screen.getByText(/Desktop size/)).toBeInTheDocument();
+    unmount();
+    render(<Open item={app} board={boardOf(app.panel, [stack])} renderPreview={renderPreview} />);
+    expect(screen.queryByRole("button", { name: /^Resize:/ })).toBeNull();
+    expect(screen.queryByText(/Desktop size/)).toBeNull();
+  });
+
+  it("docked, never takes a resize on the board as its own change nor sends the old size", async () => {
+    const report = vi.fn();
+    const { rerender } = render(<Open item={app} docked report={report} />);
+    const rect = { x: 2, y: 1, w: 9, h: 5 };
+    const board = boardOf({ ...app.panel, rect });
+    rerender(<Open item={app} docked report={report} board={board} />);
+    expect(report.mock.lastCall[0].dirty).toBe(false);
+    tab("Look");
+    fireEvent.click(screen.getByRole("radio", { name: "Round" }));
+    const { url, body } = await saved();
+    expect(url).toContain("/studio/api/board");
+    expect(body.board.panels[0]).toMatchObject({ look: { corners: "round" }, rect });
+  });
+
+  it.each([
+    ["the Look tab", () => tab("Look")],
+    ["Save as a saved widget", () => action("Save as a saved widget")],
+  ])("reads saved looks and widgets only once they are wanted: %s", async (_, want) => {
+    render(<Open item={app} />);
+    tab("Data");
+    tab("Behaviour");
+    await act(async () => {});
+    expect(requests("/studio/api/library")).toHaveLength(0);
+    want();
+    await vi.waitFor(() => expect(requests("/studio/api/library")).toHaveLength(1));
+  });
+
+  it("brings the delete question into view on its safe answer, clear of the footer, and returns to the menu after it", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function offsetHeight() {
+      return this.matches(".studio-dialog-footer") ? 60 : 0;
+    });
+    try {
+      render(<Open item={app} />);
+      action("Delete");
+      const question = screen.getByText("Delete NAS?").closest('[role="alert"]');
+      expect(scrolled).toEqual([question]);
+      expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
+      expect(question.style.scrollMarginBottom).toBe("72px");
+      fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+      expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("opens the setting of the part under the pointer, though the preview itself takes no taps", () => {
+    render(
+      <Open
+        item={app}
+        renderPreview={() => (
+          <section className="studio-card-preview" data-testid="preview">
+            <div inert>
+              <span data-pick="header" />
+              <span data-pick="block-a" />
+            </div>
+          </section>
+        )}
+      />,
+    );
+    const preview = screen.getByTestId("preview");
+    const [header, block] = preview.querySelectorAll("[data-pick]");
+    header.getBoundingClientRect = () => ({ left: 0, right: 100, top: 0, bottom: 20 });
+    block.getBoundingClientRect = () => ({ left: 0, right: 100, top: 30, bottom: 90 });
+    const selected = () => screen.getByRole("tab", { selected: true }).textContent;
+    tab("Data");
+    fireEvent.click(preview, { clientX: 50, clientY: 25 });
+    expect(selected()).toBe("Data");
+    fireEvent.click(preview, { clientX: 50, clientY: 10 });
+    expect(selected()).toBe("Look");
+    fireEvent.click(preview, { clientX: 50, clientY: 60 });
+    expect(selected()).toBe("Show");
+  });
+
+  it("picks an integration's values in the Values list only, which keeps the widget's own list of fields", async () => {
+    const item = structuredClone(app);
+    item.panel.look = { blocks: [{ id: "a", type: "numbers", values: ["truenas.load"] }] };
+    render(<Open item={item} />);
+    expect(screen.queryByRole("heading", { name: "Values it includes", hidden: true })).toBeNull();
+    fireEvent.click(screen.getByRole("combobox", { name: /^Add a value/ }));
+    fireEvent.click(screen.getByRole("option", { name: "truenas.uptime" }));
+    const { body } = await saved();
+    expect(body.config).toEqual({ fields: ["load", "uptime"] });
+  });
+
+  it("saves an integration's logo and description on the entry around it, not in its own settings", async () => {
+    const item = structuredClone(app);
+    item.state.services[0].config.icon = "truenas.png";
+    render(<Open item={item} />);
+    tab("Look");
+    fireEvent.click(screen.getByRole("button", { name: "Remove logo" }));
+    fireEvent.change(screen.getByLabelText("Description text"), { target: { value: "Storage in the attic" } });
+    const { url, body } = await saved();
+    expect(url).toContain("/studio/api/service-widget");
+    expect(body.service).toEqual({ description: "Storage in the attic", icon: null });
+    expect(body.config).toEqual({});
+  });
+
+  it("puts a plain tile's certificate switch beside its status check, and an integration's in Connection only", async () => {
+    const { unmount } = render(<Open item={app} />);
+    const shown = () => screen.queryAllByRole("switch", { name: "Check its certificate" });
+    tab("Data");
+    expect(shown()).toHaveLength(1);
+    tab("Behaviour");
+    expect(shown()).toHaveLength(0);
+    unmount();
+    const item = structuredClone(tile);
+    item.panel.behaviour = { status: "web" };
+    render(<Open item={item} />);
+    tab("Data");
+    expect(shown()).toHaveLength(0);
+    tab("Behaviour");
+    fireEvent.click(shown()[0]);
+    const { url, body } = await saved();
+    expect(url).toMatch(/\/studio\/api\/service$/);
+    expect(body.config).toEqual({ skipCertificateCheck: true });
+  });
+
+  it.each([
+    ["an address of its own", "https://api.example.org", "https://api.example.org", "From the Connection"],
+    [
+      "a saved connection",
+      "{{STUDIO_CONNECTION_ABCDEF0123456789_URL}}",
+      "The saved connection's address",
+      "From the Connection",
+    ],
+    ["another placeholder", "{{HOMEPAGE_VAR_NAS}}", "https://nas.example.org", "From the link"],
+  ])("checks the Connection's address, else the link: %s", (_, address, shown, from) => {
+    const item = structuredClone(app);
+    item.panel.behaviour = { status: "web" };
+    item.state.serviceWidgets[0].config.url = address;
+    render(<Open item={item} />);
+    tab("Behaviour");
+    const field = screen.getByRole("textbox", { name: "Address" });
+    expect(field).toHaveAttribute("placeholder", shown);
+    expect(field).toHaveAccessibleDescription(from);
+  });
+
+  it("has nothing to check without an address or a link", () => {
+    const item = structuredClone(app);
+    item.panel.behaviour = { status: "web" };
+    item.state.services[0].config = {};
+    item.state.serviceWidgets[0].config.url = "{{HOMEPAGE_VAR_NAS}}";
+    render(<Open item={item} />);
+    tab("Behaviour");
+    expect(screen.getByRole("textbox", { name: "Address" })).toHaveAccessibleDescription("Nothing to check yet");
+  });
+
+  it("leaves existing content on its own page", async () => {
+    render(<Open item={app} pageId="media" />);
+    tab("Data");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Storage" } });
+    expect((await saved()).body).not.toHaveProperty("pageId");
+  });
+
+  it("adds new content to the page being edited", async () => {
+    render(
+      <ContentEditor
+        state={app.state}
+        catalog={app.catalog}
+        entry={customApi}
+        pageId="media"
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+        onReload={vi.fn()}
+        onDuplicate={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" }));
+    await vi.waitFor(() => expect(requests("/service-widget")).toHaveLength(1));
+    expect(JSON.parse(requests("/service-widget")[0][1].body).pageId).toBe("media");
+  });
+
+  it("shows a filler's text in the preview as it is typed", () => {
+    render(
+      <Open
+        item={note}
+        renderPreview={(panel, override) => <output data-testid="override">{JSON.stringify(override)}</output>}
+      />,
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Bins out on Monday" } });
+    expect(JSON.parse(screen.getByTestId("override").textContent)).toEqual({ options: { text: "Bins out on Monday" } });
   });
 });

@@ -696,3 +696,113 @@ test('removing a person also clears the details of a sign-in that was not writte
     } finally { db.close(); }
   } finally { await host.stop(); rmSync(root, { recursive: true, force: true }); }
 });
+
+const engineWith = (root, before) => {
+  const entry = join(root, 'changed.mjs');
+  writeFileSync(entry, `${before}\nawait import(${JSON.stringify(new URL('./engine.mjs', import.meta.url).href)});`);
+  return createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir: join(root, 'observability'), stateRoot: root, signIn: true } });
+};
+
+for (const [name, prepare, reason] of [
+  ['a history folder that can\'t be used', root => { writeFileSync(join(root, 'observability'), 'a file'); return createEngineHost({ dir: join(root, 'observability'), stateRoot: root }); }, /can't be used \(EEXIST\)/],
+  ['a runtime without full-text search', root => engineWith(root, "import { createRequire } from 'node:module'; const sqlite = createRequire(import.meta.url)('node:sqlite'); const { prototype } = sqlite.Database ?? sqlite.DatabaseSync; const { exec } = prototype; prototype.exec = function (sql) { if (/fts5/.test(sql)) throw new Error('no such module: fts5'); return exec.call(this, sql); };"), /can't be used \(OBSERVABILITY_FTS5_MISSING\)/],
+]) test(`${name} pauses history with a reason, and monitoring goes on`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const server = http.createServer((req, res) => res.end('ok'));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const host = prepare(root);
+  t.after(async () => { await host.stop(); server.close(); rmSync(root, { recursive: true, force: true }); });
+  host.start();
+  const health = await host.call('health');
+  assert.deepEqual([health.status, health.storage], ['degraded', 'unavailable']);
+  assert.match(health.reason, reason);
+  await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: [] } }, { ...pushMonitor, id: 'web', type: 'http', push: undefined, timeout: 5, notify: { channels: [] }, http: { url: `http://127.0.0.1:${server.address().port}/` } }] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+  await host.call('checkNow', { id: 'web', scopes: null });
+  await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' });
+  const state = async id => (await host.call('monitor', { id, scopes: null })).monitor.state;
+  assert.ok(await until(async () => (await state('web')) === 'up'));
+  assert.equal(await state('router'), 'down');
+});
+
+test('a chatty container\'s place in its log is saved now and then and once at the end, not for every line', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const dir = join(root, 'observability');
+  mkdirSync(dir);
+  const db = openMain(dir);
+  db.exec('CREATE TABLE saved (since INTEGER); CREATE TRIGGER saves AFTER INSERT ON docker_cursor BEGIN INSERT INTO saved VALUES (new.since); END');
+  const first = Date.parse('2026-11-06T10:00:00.000Z');
+  let stream;
+  const server = http.createServer((req, res) => {
+    if (req.url.includes('/containers/json')) return res.end(JSON.stringify([{ Id: 'c1', Names: ['/plex'], Labels: { tty: '1' } }]));
+    if (req.url.includes('/logs')) { stream = res; res.write(Array.from({ length: 300 }, (_, i) => `${new Date(first + i).toISOString()} line ${i}\n`).join('')); return; }
+    if (req.url.includes('/events')) return res.write('\n');
+    res.writeHead(404); res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const host = createEngineHost({ dir, stateRoot: root });
+  t.after(async () => { db.close(); server.closeAllConnections(); server.close(); await host.stop(); rmSync(root, { recursive: true, force: true }); });
+  host.start();
+  await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, id: 'plex', type: 'docker', push: undefined, notify: { channels: [] }, docker: { server: 'local', container: 'plex', collectLogs: true } }] }, dashboards: [{ id: 'default', name: 'Home' }], docker: { plex: { host: '127.0.0.1', port: server.address().port } } });
+  assert.ok(await until(async () => { const { queued, written } = (await host.call('storage')).ingest; return queued + written > 300; }));
+  const saved = () => db.all('SELECT since FROM saved ORDER BY rowid').map(row => row.since - first);
+  assert.deepEqual(saved(), [0]);
+  stream.end();
+  assert.ok(await until(() => saved().length > 1));
+  assert.deepEqual(saved(), [0, 299]);
+});
+
+test('a syslog sender added while the listener runs is heard at once', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, resolve));
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root, signIn: true });
+  const client = dgram.createSocket('udp4');
+  t.after(async () => { client.close(); await host.stop(); rmSync(root, { recursive: true, force: true }); });
+  host.start();
+  const source = (id, address) => ({ id, name: id, kind: 'syslog', scope: 'default', address });
+  const define = sources => host.set('definitions', { definitions: { settings: { batchSeconds: 1, logDays: 14, auditDays: 90, budgetMB: 1024, metricDays: 30, syslog: { enabled: true, port, udp: true, tcp: false } }, monitors: [], sources }, dashboards: [], docker: {} });
+  const send = () => new Promise(resolve => client.send('<11>1 - host app - - - hello', port, '127.0.0.1', resolve));
+  await define([source('other', '192.0.2.1')]);
+  assert.ok(await until(async () => { await send(); return (await host.call('storage')).unknownSyslogSenders; }));
+  const count = async () => { const { queued, written } = (await host.call('storage')).ingest; return queued + written; };
+  const before = await count();
+  await define([source('other', '192.0.2.1'), source('router', '127.0.0.1')]);
+  await send();
+  assert.ok(await until(async () => (await count()) > before));
+});
+
+test('the address and name of a sign-in are deleted after 30 days', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  mkdirSync(join(root, 'observability'));
+  const db = openMain(join(root, 'observability'));
+  const day = 86400e3;
+  for (const [id, age] of [['old', 31], ['recent', 29]]) db.run('INSERT INTO personal (id, ts, user_id, ip, username) VALUES (?, ?, ?, ?, ?)', id, Date.now() - age * day, 'u1', '192.0.2.4', 'robin');
+  const host = engineWith(root, 'const real = setTimeout; globalThis.setTimeout = (fn, ms, ...args) => real(fn, ms === 60000 ? 50 : ms, ...args);');
+  t.after(async () => { db.close(); await host.stop(); rmSync(root, { recursive: true, force: true }); });
+  host.start();
+  await host.call('health');
+  await until(() => db.get('SELECT COUNT(*) AS n FROM personal').n < 2);
+  assert.deepEqual(db.all('SELECT id FROM personal').map(row => row.id), ['recent']);
+});
+
+test('a card whose check is paused, or given a channel, follows that without its dashboard being read again', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const server = http.createServer((req, res) => { res.writeHead(500); res.end(); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
+  t.after(async () => { await host.stop(); server.close(); rmSync(root, { recursive: true, force: true }); });
+  host.start();
+  const id = 'card:default:p1';
+  const define = overrides => host.set('definitions', { definitions: { overrides }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+  const state = async () => (await host.call('monitor', { id, scopes: null })).monitor.state;
+  await define({});
+  await host.set('bound', { dashboardId: 'default', monitors: [{ ...pushMonitor, id, card: true, panel: 'p1', type: 'http', push: undefined, timeout: 5, paused: false, notify: { channels: [] }, http: { url: `http://127.0.0.1:${server.address().port}/`, card: true } }] }, 'bound:default');
+  await host.call('checkNow', { id, scopes: null });
+  assert.ok(await until(async () => (await state()) === 'down'));
+  await define({ [id]: { paused: true, notify: { channels: [] } } });
+  assert.ok(await until(async () => (await state()) === 'paused'));
+  await define({});
+  assert.ok(await until(async () => (await state()) === 'down'));
+});

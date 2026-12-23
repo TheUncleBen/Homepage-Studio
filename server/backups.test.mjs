@@ -216,3 +216,20 @@ test('the command line lists, creates and stages a restore', async t => {
   assert.match(lines.pop(), /will be restored when Studio next starts/);
   assert.equal(JSON.parse(await fs.readFile(path.join(stateRoot, RESTORE_MARKER), 'utf8')).name, name);
 });
+
+test('a start first finishes a restore that was cut off', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-backups-order-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const roots = { configRoot: path.join(root, 'config'), stateRoot: path.join(root, 'state') };
+  await fs.mkdir(roots.configRoot); await fs.mkdir(roots.stateRoot);
+  const store = createBackupStore(roots);
+  await fs.writeFile(path.join(roots.configRoot, 'studio-dashboards.json'), '{"version":1}');
+  await fs.writeFile(path.join(roots.configRoot, 'services.yaml'), 'being restored\n');
+  const { name } = await store.create();
+  for (const file of await fs.readdir(roots.configRoot)) await fs.rm(path.join(roots.configRoot, file));
+  const note = path.join(store.directory, 'replacing.json');
+  await fs.writeFile(note, JSON.stringify({ name }));
+  assert.equal(await applyPendingRestore({ ...roots, log: { log() {}, error() {} } }), null);
+  assert.equal(await fs.readFile(path.join(roots.configRoot, 'services.yaml'), 'utf8'), 'being restored\n');
+  await assert.rejects(fs.access(note), { code: 'ENOENT' });
+});

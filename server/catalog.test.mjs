@@ -314,6 +314,28 @@ test('setup guidance keeps the page prose and leaves out examples, images and li
   ]);
 });
 
+test('setup guidance drops a heading that is left with nothing under it', () => {
+  const markdown = '# Kept\n\nText.\n\n## Example\n\n```yaml\nwidget:\n  type: x\n```\n\n## Also kept\n\nMore.\n\n## Last example\n\n```yaml\na: 1\n```\n';
+  assert.deepEqual(guideBlocks(markdown, 'https://gethomepage.dev/widgets/services/'), [
+    { type: 'heading', text: 'Kept' },
+    { type: 'p', text: 'Text.' },
+    { type: 'heading', text: 'Also kept' },
+    { type: 'p', text: 'More.' },
+  ]);
+});
+
+test('the clock offers the eight text sizes it knows, large by default, and the date and time editor for its format', () => {
+  assert.deepEqual(field('datetime', 'text_size', 'info').choices, ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl']);
+  assert.equal(field('datetime', 'text_size', 'info').defaultChoice, 'lg');
+  assert.equal(field('datetime', 'format', 'info').editor, 'dateTimeFormat');
+});
+
+test('product names are written as their makers write them', () => {
+  const names = { adguard: 'AdGuard Home', pihole: 'Pi-hole', truenas: 'TrueNAS', opnsense: 'OPNsense', gitlab: 'GitLab', mikrotik: 'MikroTik', seerr: 'Seerr', unifi: 'UniFi Controller', healthchecks: 'Healthchecks', openwrt: 'OpenWrt', nzbget: 'NZBGet', calibreweb: 'Calibre-Web', coinmarketcap: 'CoinMarketCap', crowdsec: 'CrowdSec', pyload: 'pyLoad' };
+  assert.deepEqual(Object.fromEntries(Object.keys(names).map(type => [type, widget(type)?.name])), names);
+  assert.deepEqual(['unifi_console', 'weatherapi'].map(type => widget(type, 'info').name), ['UniFi Controller', 'WeatherAPI']);
+});
+
 // Owner feedback T8 on 65f724c (U6): Studio's own fillers, where Homepage has
 // nothing. They are marked as Studio's and never claim Homepage's documentation.
 test('Studio fillers are in the catalog as Studio-made, with their dialog settings', () => {

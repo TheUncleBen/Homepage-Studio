@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import { deflateSync, gzipSync } from "node:zlib";
 
@@ -204,6 +205,46 @@ describe("native HTTP proxy resource bounds", () => {
     const [status, contentType, data] = await httpProxy(origin);
     expect(status).toBe(200);
     expect(contentType).toBe("application/octet-stream");
+    expect(data).toEqual(body);
+  });
+
+  it("gives up on an integration before the controller stops waiting for the renderer", async () => {
+    const controller = readFileSync(new URL("../../../../server/index.mjs", import.meta.url), "utf8");
+    const controllerTimeout = Number(/transport\.request\(upstream, \{[^}]*timeout: (\d+)/.exec(controller)[1]);
+    let arrived;
+    const arrival = new Promise((resolve) => {
+      arrived = resolve;
+    });
+    const origin = await serve(() => arrived());
+    const { httpProxy } = await import("./http");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const answer = httpProxy(origin, { timeout: 10 * controllerTimeout });
+      const settled = vi.fn();
+      answer.then(settled);
+      await arrival;
+      await vi.advanceTimersByTimeAsync(controllerTimeout - 5000);
+      expect(settled).toHaveBeenCalledTimes(1);
+      const [status, , data] = await answer;
+      expect(status).toBe(500);
+      expect(data.error.rawError.code).toBe("ETIMEDOUT");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["gzip", gzipSync, 8],
+    ["deflate", deflateSync, 4],
+  ])("still decodes a %s response that ends without its closing bytes", async (encoding, compress, trailer) => {
+    const body = Buffer.from("a complete answer ".repeat(100));
+    const origin = await serve((_req, res) => {
+      res.writeHead(200, { "content-encoding": encoding });
+      res.end(compress(body).subarray(0, -trailer));
+    });
+    const { httpProxy } = await import("./http");
+    const [status, , data] = await httpProxy(origin);
+    expect(status).toBe(200);
     expect(data).toEqual(body);
   });
 });

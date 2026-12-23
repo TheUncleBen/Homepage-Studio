@@ -10,7 +10,9 @@ import {
   pixelRect,
   projectBoard,
   REFERENCE_WIDTH,
+  removePage,
   stackBoard,
+  tidyBoard,
   unitMinimum,
   unitsForBoard,
   unstackBoard,
@@ -455,5 +457,63 @@ describe("grownUnits (Board 6: grow instead of clipping)", () => {
     );
     expect(grown.get("b")).toEqual({ x: 4, y: 3, w: 4, h: 4 });
     expect(grown.get("c").y).toBe(7);
+  });
+});
+
+describe("tidying and growing boards whose widgets already overlap", () => {
+  it("never moves a widget further down than it was when tidying", () => {
+    const overlapping = {
+      panels: [
+        { id: "a", rect: { x: 0, y: 0, w: 4, h: 4 } },
+        { id: "b", rect: { x: 0, y: 2, w: 4, h: 4 } },
+        { id: "c", rect: { x: 8, y: 3, w: 4, h: 4 } },
+      ],
+      stacks: [],
+    };
+    expect(tidyBoard(overlapping).panels.map((panel) => panel.rect.y)).toEqual([0, 2, 0]);
+  });
+
+  it("never draws grown widgets over each other", () => {
+    const unit = (id, y) => ({ id, kind: "panel", rect: { x: 0, y, w: 8, h: 4 } });
+    const grown = grownUnits([unit("a", 0), unit("b", 2), unit("c", 3)], new Map([["a", 6]]));
+    expect(grown.map((item) => item.id).sort()).toEqual(["a", "b", "c"]);
+    grown.forEach((a, index) =>
+      grown.slice(index + 1).forEach((b) => expect(intersects(a.rect, b.rect), `${a.id} ${b.id}`).toBe(false)),
+    );
+  });
+});
+
+describe("removing the first page", () => {
+  const value = () => ({
+    version: 3,
+    columns: 24,
+    pages: [
+      { id: "home", name: "Home" },
+      { id: "media", name: "Media" },
+    ],
+    panels: [
+      { id: "a", rect: { x: 0, y: 0, w: 8, h: 6 } },
+      { id: "b", rect: { x: 8, y: 0, w: 8, h: 6 } },
+      { id: "c", rect: { x: 8, y: 0, w: 8, h: 6 } },
+      { id: "m", pageId: "media", rect: { x: 0, y: 0, w: 8, h: 6 } },
+    ],
+    stacks: [{ id: "s", panelIds: ["b", "c"], rect: { x: 8, y: 0, w: 8, h: 6 } }],
+  });
+
+  it("drops widgets and stacks that name no page with it", () => {
+    const next = removePage(value(), "home", null);
+    expect(next.pages.map((page) => page.id)).toEqual(["media"]);
+    expect(next.panels.map((panel) => panel.id)).toEqual(["m"]);
+    expect(next.stacks).toEqual([]);
+  });
+
+  it("moves widgets and stacks that name no page below what the other page holds", () => {
+    const next = removePage(value(), "home", "media");
+    expect(next.panels.map((panel) => panel.pageId)).toEqual(["media", "media", "media", "media"]);
+    expect(next.stacks[0].pageId).toBe("media");
+    expect(next.panels.find((panel) => panel.id === "m").rect.y).toBe(0);
+    expect(next.panels.find((panel) => panel.id === "a").rect.y).toBe(6);
+    expect(next.stacks[0].rect.y).toBe(6);
+    disjoint(next);
   });
 });

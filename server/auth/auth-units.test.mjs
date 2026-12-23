@@ -7,6 +7,8 @@ import { emptyAuthData } from './store.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 
 // RFC 6238 appendix B, SHA-1 secret "12345678901234567890". The RFC lists
 // 8-digit codes; Studio uses the last 6 digits of the same values.
@@ -272,4 +274,74 @@ test('the email sender name and address are separate settings', () => {
   assert.throws(() => readAuthConfig({}, { ...base, STUDIO_SMTP_FROM_NAME: 'Name only' }), /needs STUDIO_SMTP_FROM_ADDRESS/);
   assert.throws(() => readAuthConfig({}, { ...base, STUDIO_SMTP_FROM_ADDRESS: 'Name <studio@example.test>' }), /plain email address/);
   assert.throws(() => readAuthConfig({}, base), /STUDIO_SMTP_FROM_ADDRESS/);
+});
+
+test('settings passed as empty text count as not set', () => {
+  const empty = Object.fromEntries(['STUDIO_AUTH', 'STUDIO_DEPLOYMENT_NAME', 'STUDIO_AUTH_KEY', 'STUDIO_TRUSTED_PROXIES', 'STUDIO_ADMIN_USERNAME', 'STUDIO_OIDC_ISSUER', 'STUDIO_OIDC_CLIENT_ID', 'STUDIO_OIDC_CLIENT_SECRET', 'STUDIO_OIDC_NAME', 'STUDIO_OIDC_REFRESH_MINUTES', 'STUDIO_SMTP_HOST', 'STUDIO_SMTP_PORT'].map(name => [name, '']));
+  const origin = { STUDIO_PUBLIC_ORIGIN: 'https://studio.example.test' };
+  const config = readAuthConfig({}, { ...empty, ...origin });
+  assert.equal(config.enabled, true);
+  assert.equal(config.oidc, null);
+  assert.equal(config.smtp, null);
+  assert.deepEqual(config, readAuthConfig({}, origin));
+  const used = readAuthConfig({}, { ...empty, ...origin, STUDIO_OIDC_ISSUER: 'https://id.example.test', STUDIO_OIDC_CLIENT_ID: 'studio', STUDIO_OIDC_CLIENT_SECRET: 'secret', STUDIO_SMTP_HOST: 'smtp.example.test', STUDIO_SMTP_FROM_ADDRESS: 'studio@example.test' });
+  assert.equal(used.oidc.name, 'Single sign-on');
+  assert.equal(used.oidc.refreshMinutes, 15);
+  assert.equal(used.smtp.port, 587);
+});
+
+function holdHashing(t) {
+  const original = crypto.scrypt;
+  const held = [];
+  crypto.scrypt = (password, salt, length, options, done) => { held.push({ options, finish: () => done(null, Buffer.alloc(length)) }); };
+  syncBuiltinESMExports();
+  t.after(() => { crypto.scrypt = original; syncBuiltinESMExports(); });
+  return held;
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('at most two passwords are hashed at once', async t => {
+  const held = holdHashing(t);
+  const hashes = [1, 2, 3].map(() => hashPassword('correct horse battery staple'));
+  await settle();
+  assert.equal(held.length, 2);
+  held[0].finish();
+  await hashes[0];
+  await settle();
+  assert.equal(held.length, 3);
+  held[1].finish();
+  held[2].finish();
+  await Promise.all(hashes);
+});
+
+test('with two passwords hashing and eight waiting, the next is refused at once', async t => {
+  await verifyPassword('anything', undefined);
+  const stored = await hashPassword('correct horse battery staple');
+  const held = holdHashing(t);
+  const accepted = Array.from({ length: 10 }, () => hashPassword('correct horse battery staple'));
+  const busy = { code: 'TOO_MANY_ATTEMPTS', status: 429, retryAfter: 5 };
+  await assert.rejects(hashPassword('correct horse battery staple'), busy);
+  await assert.rejects(verifyPassword('correct horse battery staple', stored), busy);
+  for (let index = 0; index < accepted.length; index++) {
+    await settle();
+    held[index].finish();
+  }
+  assert.equal((await Promise.all(accepted)).length, 10);
+});
+
+test('checking a password for a missing account does the same hashing work as a wrong password', async t => {
+  await verifyPassword('anything', undefined);
+  const stored = await hashPassword('correct horse battery staple');
+  const held = holdHashing(t);
+  const work = async hash => {
+    const checked = verifyPassword('wrong password', hash);
+    await settle();
+    assert.equal(held.length, 1);
+    const { options, finish } = held.pop();
+    finish();
+    assert.equal(await checked, false);
+    assert.equal(held.length, 0);
+    return options;
+  };
+  assert.deepEqual(await work(undefined), await work(stored));
 });

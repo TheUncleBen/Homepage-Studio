@@ -281,3 +281,27 @@ describe("Conflict message", () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("moving on to another view", () => {
+  it("keeps focus on the dialog, named by its new title, when the focused control goes with the old view", () => {
+    const view = (title, control) => (
+      <StudioDialog title={title} onClose={vi.fn()}>
+        {control}
+      </StudioDialog>
+    );
+    const { rerender } = render(view("Dashboard settings", <button type="button">Images</button>));
+    screen.getByRole("button", { name: "Images" }).focus();
+    rerender(view("Images", <p>No images yet</p>));
+    expect(screen.getByRole("dialog", { name: "Images" })).toHaveFocus();
+  });
+});
+
+describe("a save that needs the person to sign in", () => {
+  it.each([
+    ["REAUTH_REQUIRED", "Confirm in a new tab"],
+    ["AUTH_REQUIRED", "Sign in again in a new tab"],
+  ])("opens the sign-in page in a new tab, so unsaved work here stays: %s", (code, name) => {
+    render(<ErrorMessage error={{ status: 401, message: "Sign in.", details: { code } }} />);
+    expect(screen.getByRole("link", { name })).toHaveAttribute("target", "_blank");
+  });
+});

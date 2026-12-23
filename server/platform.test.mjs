@@ -59,3 +59,17 @@ test('logos are recognized by their bytes, and SVGs with scripts or outside refe
     assert.throws(() => logoType(Buffer.from(svg)), { name: 'LogoError' }, svg);
   }
 });
+
+test('a platform look keeps its old revision when its CSS could not be written', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-platform-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createPlatformStore({ configRoot: root });
+  const saved = await store.update({ revision: null, ...DEFAULT_PLATFORM, css: '.old {}' });
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', (from, to) => (to.endsWith('.css') ? Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' })) : rename(from, to)));
+  await assert.rejects(store.update({ revision: saved.revision, ...DEFAULT_PLATFORM, mode: 'light', css: '.new {}' }), { code: 'ENOSPC' });
+  const after = await store.read();
+  assert.equal(after.revision, saved.revision);
+  assert.equal(after.mode, DEFAULT_PLATFORM.mode);
+  assert.equal(after.css, '.old {}');
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -187,4 +187,35 @@ test('nontransient filesystem failure is surfaced immediately without retrying o
   let calls = 0;
   await assert.rejects(removeBrowserProfile(profile, { attempts: 6, retryDelayMs: 5, remove: async path => { calls += 1; await rmdir(join(path, 'Default/late-write')); } }), { code: 'ENOTDIR' });
   assert.equal(calls, 1);
+});
+
+test('a browser that never started gets no signal and closes on its own close event', async t => {
+  const signals = t.mock.method(process, 'kill', () => {});
+  for (const processGroup of [false, true]) {
+    const child = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null, signalCode: null, kill: t.mock.fn(() => false) });
+    const observed = observeChildClose(child, { processGroup });
+    const stopping = stopBrowserProcess(observed, { graceMs: 0, terminateMs: 0, killMs: 1000 });
+    setTimeout(() => child.emit('close', -2, null), 30);
+    assert.deepEqual(await stopping, { method: 'sigkill', code: -2, signal: null });
+    assert.equal(child.kill.mock.callCount(), 0);
+  }
+  assert.equal(signals.mock.callCount(), 0);
+});
+
+test('a close request that fails or is never answered neither fails nor delays shutdown', { timeout: 5000 }, async () => {
+  const requests = [() => Promise.reject(new Error('Transport closed')), () => { throw new Error('Transport closed'); }, () => new Promise(() => {})];
+  for (const requestClose of requests) {
+    const graceful = Object.assign(new EventEmitter(), { pid: 1, exitCode: null, signalCode: null, kill: () => assert.fail('no signal is needed') });
+    const observed = observeChildClose(graceful);
+    const stopping = stopBrowserProcess(observed, { requestClose, graceMs: 2000 });
+    setTimeout(() => graceful.emit('close', 0, null), 20);
+    assert.equal((await stopping).method, 'graceful');
+
+    const signals = [];
+    const stubborn = Object.assign(new EventEmitter(), { pid: 1, exitCode: null, signalCode: null });
+    stubborn.kill = signal => { signals.push(signal); if (signal === 'SIGKILL') stubborn.emit('close', null, signal); return true; };
+    const result = await stopBrowserProcess(observeChildClose(stubborn), { requestClose, graceMs: 10, terminateMs: 10, killMs: 1000 });
+    assert.equal(result.method, 'sigkill');
+    assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+  }
 });

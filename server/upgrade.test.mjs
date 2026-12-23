@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import net from 'node:net';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { upgradeData, readDataVersion, confirmDataVersion, DATA_VERSION, DATA_MARKER, UpgradeError } from './upgrade.mjs';
+import { upgradeData, readDataVersion, confirmDataVersion, CONFIRM_AFTER_MS, DATA_VERSION, DATA_MARKER, MIGRATIONS, UpgradeError } from './upgrade.mjs';
 import { createBackupStore, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
 
 const quiet = { log() {}, error() {} };
@@ -150,4 +153,70 @@ test('a backup of newer data is refused when uploaded, staged or applied, and no
   await assert.rejects(store.stageRestore(name), { code: 'BACKUP_VERSION' });
   await assert.rejects(store.upload(await store.read(name)), { code: 'BACKUP_VERSION' });
   assert.deepEqual((await store.list()).map(item => item.name), [name], 'the refused upload is not kept');
+});
+
+test('every migration gives the same files when it is cut off and run again, and uses no network or renderer', async t => {
+  const oldState = { version: 2, infoWidgets: [], serviceWidgets: [], bookmarks: [], board: { version: 3, columns: 24, pages: [{ id: 'home', name: 'Home' }], stacks: [], looks: [{ id: 'mine', name: 'Mine', look: { layout: 'hero' } }], panels: [{ id: 'w', kind: 'serviceWidget', title: 'W', rect: { x: 0, y: 0, w: 6, h: 4 }, look: { fill: 'tint' } }] } };
+  const settings = '{ title: Home, studioTheme: { card: { layout: quiet } } }\n';
+  const library = JSON.stringify({ version: 1, entries: [{ id: 'a', name: 'L', kind: 'look', look: { layout: 'quiet' } }] });
+  const volumes = async () => {
+    const r = await roots();
+    for (const child of ['', 'dashboards/0c7ad1f0-0000-4000-8000-000000000001']) {
+      const config = join(r.configRoot, child), state = join(r.stateRoot, child);
+      await fs.mkdir(config, { recursive: true }); await fs.mkdir(join(state, 'backups'), { recursive: true });
+      await fs.writeFile(join(config, 'settings.yaml'), settings);
+      await fs.writeFile(join(config, 'services.yaml'), '[ { Lab: [ { App: { href: "http://app.example.test" } } ] } ]\n');
+      await fs.writeFile(join(state, 'state.json'), JSON.stringify(oldState));
+      await fs.writeFile(join(state, 'studio-library.json'), library);
+      await fs.writeFile(join(state, 'backups', 'backup-1.json'), JSON.stringify({ version: 1, before: { 'settings.yaml': settings, 'state.json': JSON.stringify(oldState) } }));
+    }
+    await fs.writeFile(join(r.stateRoot, 'studio-shared-library.json'), library);
+    return r;
+  };
+  const contents = async r => {
+    const out = {};
+    for (const [volume, root] of Object.entries(r)) {
+      for (const entry of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile() || entry.name.endsWith('.tmp')) continue;
+        const file = join(entry.parentPath, entry.name);
+        out[volume + file.slice(root.length)] = await fs.readFile(file, 'utf8');
+      }
+    }
+    return out;
+  };
+  const outside = [];
+  const refuse = name => () => { outside.push(name); throw new Error(name + ' is not available to a migration'); };
+  t.mock.method(globalThis, 'fetch', refuse('fetch'));
+  t.mock.method(net.Socket.prototype, 'connect', refuse('connect'));
+  t.mock.method(childProcess, 'spawn', refuse('spawn'));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  assert.deepEqual(MIGRATIONS.map(step => step.to), Array.from({ length: DATA_VERSION }, (_, index) => index + 1));
+  const rename = fs.rename;
+  for (const step of MIGRATIONS) {
+    const clean = await volumes();
+    const untouched = await contents(clean);
+    let writes = 0;
+    const counting = t.mock.method(fs, 'rename', (...args) => { writes += 1; return rename(...args); });
+    await step.run({ ...clean, log: quiet });
+    counting.mock.restore();
+    const expected = await contents(clean);
+    assert.notDeepEqual(expected, untouched, step.name);
+    await step.run({ ...clean, log: quiet });
+    assert.deepEqual(await contents(clean), expected, step.name);
+    for (let stopAt = 1; stopAt <= writes; stopAt += 1) {
+      const cut = await volumes();
+      let seen = 0;
+      const failing = t.mock.method(fs, 'rename', (...args) => { seen += 1; if (seen === stopAt) throw new Error('stopped'); return rename(...args); });
+      await assert.rejects(step.run({ ...cut, log: quiet }), /stopped/);
+      failing.mock.restore();
+      await step.run({ ...cut, log: quiet });
+      assert.deepEqual(await contents(cut), expected, `${step.name}, cut off at write ${stopAt}`);
+    }
+  }
+  assert.deepEqual(outside, []);
+});
+
+test('an upgrade is confirmed only after Docker Swarm has stopped watching the update', () => {
+  assert.ok(CONFIRM_AFTER_MS > 180 * 1000);
 });

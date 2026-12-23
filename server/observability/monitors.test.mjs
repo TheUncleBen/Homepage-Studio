@@ -419,3 +419,43 @@ test('a paused group stays paused while a member fails', async t => {
   env.engine.tick();
   assert.equal(env.engine.state('g').state, 'down');
 });
+
+test('while a failure is being confirmed the next check comes after the retry interval, and after the usual interval otherwise', async t => {
+  const m = monitor({ interval: 60, retryInterval: 20, failures: 3 });
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-mon-'));
+  const db = openMain(dir);
+  t.after(async () => { db.close(); await fs.rm(dir, { recursive: true, force: true }); });
+  let clock = Date.parse('2026-11-02T10:00:00'), checks = 0;
+  const engine = createMonitoring({ db, definitions: () => ({ monitors: [m], maintenance: [] }), runCheck: async () => { checks++; return { ok: true, ms: 5 }; }, now: () => clock });
+  const wait = async () => {
+    const start = clock, before = checks;
+    while (checks === before && clock - start < 120e3) { clock += 1000; engine.tick(); for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); }
+    return (clock - start) / 1000;
+  };
+  const fail = () => engine.apply(m, { ok: false, cls: 'refused' });
+  engine.apply(m, { ok: true, ms: 5 });
+  assert.equal(await wait(), 60, 'up');
+  fail();
+  assert.equal(engine.state('m1').state, 'pending');
+  assert.equal(await wait(), 20, 'pending');
+  for (let i = 0; i < 3; i++) fail();
+  assert.equal(engine.state('m1').state, 'down');
+  assert.equal(await wait(), 60, 'down');
+});
+
+test('a disk that is still full is tried once a second, not once for every monitor that waits to be saved', async t => {
+  const monitors = ['a', 'b', 'c'].map(id => monitor({ id, name: id, failures: 1 }));
+  const env = await setup(t, { monitors });
+  let full = false, attempts = 0;
+  const db = { ...env.db, transaction: fn => { attempts++; return env.db.transaction(() => { const result = fn(); if (full) throw new Error('database or disk is full'); return result; }); } };
+  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: () => new Promise(() => {}), now: () => env.now });
+  engine.tick();
+  full = true;
+  for (const m of monitors) assert.throws(() => engine.apply(m, { ok: false, cls: 'refused' }), /full/);
+  const tick = () => { attempts = 0; env.tick(1000); engine.tick(); return attempts; };
+  assert.deepEqual([tick(), tick()], [1, 1]);
+  full = false;
+  assert.equal(tick(), 3);
+  assert.deepEqual(env.db.all('SELECT monitor_id, state FROM monitor_state ORDER BY monitor_id').map(row => [row.monitor_id, row.state]), [['a', 'down'], ['b', 'down'], ['c', 'down']]);
+  assert.equal(tick(), 0);
+});

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -296,5 +296,27 @@ describe("remedies and the limit note", () => {
     expect(screen.getByRole("status").textContent).not.toMatch(/To go smaller/);
     rerender(<LimitNote look={{}} inheritedLook={BUILT_IN_LOOK} fit={{ fits: true }} onLook={() => {}} />);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("a block's own card", () => {
+  it("draws its focus ring inside, where the scrolling list can't clip it", () => {
+    renderEditor();
+    const block = screen.getByRole("region", { name: "Block 1: Big number" });
+    expect(block.tabIndex).toBe(-1);
+    expect(block.style.outlineOffset).toBe("-2px");
+  });
+
+  it("offers no more columns than it has values, and keeps the number already set", () => {
+    const columns = (settings) => {
+      const { unmount } = renderEditor({
+        look: { blocks: [{ id: "n", type: "numbers", values: numbers.slice(0, 2), ...settings }] },
+      });
+      const offered = within(screen.getByRole("radiogroup", { name: "Columns" })).getAllByRole("radio");
+      unmount();
+      return offered.map((radio) => radio.textContent).slice(1);
+    };
+    expect(columns({})).toEqual(["1", "2"]);
+    expect(columns({ columns: "4" })).toEqual(["1", "2", "4"]);
   });
 });

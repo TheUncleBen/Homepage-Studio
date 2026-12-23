@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createImageLibrary, imageUsage, MAX_IMAGE_BYTES, MAX_LIBRARY_BYTES } from './image-library.mjs';
+import { MAX_IMPORT_BYTES } from './config.mjs';
 import { requiredLevel } from './auth/access.mjs';
 
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
@@ -78,4 +79,20 @@ test('a library keeps at most MAX_LIBRARY_BYTES of images in all', async () => {
   await fs.writeFile(index, JSON.stringify([{ ...first, size: MAX_LIBRARY_BYTES }]));
   const other = Buffer.concat([png, Buffer.from([0])]);
   await assert.rejects(library.add({ kind: 'background', name: 'two.png', image: dataUrl(other) }), { code: 'IMAGE_LIMIT' });
+});
+
+test('an image whose bytes could not be written is never listed', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-images-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const library = createImageLibrary({ stateDir: root });
+  const kept = await library.add({ kind: 'logo', name: 'kept.png', image: dataUrl(png) });
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', (from, to) => (to.endsWith('.png') ? Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' })) : rename(from, to)));
+  await assert.rejects(library.add({ kind: 'background', name: 'lost.png', image: dataUrl(png) }), { code: 'ENOSPC' });
+  assert.deepEqual((await library.list()).map(entry => entry.id), [kept.id]);
+});
+
+test('a full image library and all nine configuration files at their limit fit in one dashboard import', () => {
+  const FILE_LIMIT = 2 * 1024 * 1024;
+  assert.ok(Math.ceil(MAX_LIBRARY_BYTES / 3) * 4 + 9 * FILE_LIMIT < MAX_IMPORT_BYTES);
 });

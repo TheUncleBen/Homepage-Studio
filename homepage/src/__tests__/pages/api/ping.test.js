@@ -65,6 +65,28 @@ describe("pages/api/ping", () => {
     expect(res.body).toEqual({ alive: true });
   });
 
+  it("with fallback=1 pings the widget's address, else the link, when the service has no ping of its own", async () => {
+    ping.probe.mockResolvedValue({ alive: true });
+    const run = async (service, query = { fallback: "1" }) => {
+      getServiceItem.mockResolvedValueOnce(service);
+      const res = createMockRes();
+      await handler({ query: { groupName: "g", serviceName: "s", ...query } }, res);
+      return res;
+    };
+    const service = { href: "https://link.example.org/app", widget: { url: "http://api.example.org:8080" } };
+
+    await run(service);
+    expect(ping.probe).toHaveBeenLastCalledWith("api.example.org");
+    await run({ href: service.href });
+    expect(ping.probe).toHaveBeenLastCalledWith("link.example.org");
+    await run({ ...service, ping: "own.example.org" });
+    expect(ping.probe).toHaveBeenLastCalledWith("own.example.org");
+    ping.probe.mockClear();
+    const res = await run(service, {});
+    expect(res.statusCode).toBe(400);
+    expect(ping.probe).not.toHaveBeenCalled();
+  });
+
   it("returns 400 when ping throws", async () => {
     getServiceItem.mockResolvedValueOnce({ ping: "example.com" });
     ping.probe.mockRejectedValueOnce(new Error("nope"));

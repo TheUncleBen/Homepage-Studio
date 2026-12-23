@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { withoutHiddenOn } from "./board";
 import StudioDialog from "./dialog";
-import LookEditor, { arrangeValues, storedValues } from "./look-editor";
+import LookEditor, { arrangeValues, lookSections, storedValues } from "./look-editor";
 import { BUILT_IN_BEHAVIOUR, BUILT_IN_LOOK } from "./look.mjs";
 
 vi.mock("./native-panel", () => ({ default: () => null }));
@@ -577,5 +577,100 @@ describe("a value's name", () => {
     expect(onLook.mock.lastCall[0].values).toEqual([{ field: "users", label: "Free space" }]);
     fireEvent.blur(input);
     expect(input.value).toBe("Free space");
+  });
+});
+
+describe("what a kind of widget can be set to", () => {
+  it("offers charts only for integration widgets, which have a collected history", () => {
+    expect(
+      ["service", "serviceWidget", "bookmark", "informationWidget"].filter((kind) => lookSections(kind).charts),
+    ).toEqual(["serviceWidget"]);
+  });
+});
+
+describe("searching saved looks", () => {
+  it("keeps Enter in the search box from sending the form around it", () => {
+    const saved = Array.from({ length: 5 }, (_, i) => ({ id: `l${i}`, name: `Look ${i}`, look: { fill: "tint" } }));
+    renderEditor({ look: {}, savedLooks: saved, onSavedLooks: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "None picked" }));
+    const search = screen.getByRole("searchbox", { name: "Search saved looks" });
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(search, { key: "a" })).toBe(true);
+  });
+});
+
+describe("a value's row", () => {
+  it("lets Lower is worse be turned on only once a threshold is typed", () => {
+    const Rows = () => {
+      const [look, setLook] = useState({});
+      return (
+        <LookEditor
+          kind="serviceWidget"
+          look={look}
+          inheritedLook={BUILT_IN_LOOK}
+          inheritedBehaviour={BUILT_IN_BEHAVIOUR}
+          fields={fields}
+          onLook={(next) => setLook(next || {})}
+          onBehaviour={vi.fn()}
+        />
+      );
+    };
+    render(<Rows />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Rules" })[0]);
+    const lower = () => screen.getByRole("switch", { name: "Lower is worse" });
+    expect(lower()).toBeDisabled();
+    expect(lower()).toHaveAccessibleDescription("Type a threshold first.");
+    fireEvent.change(screen.getByLabelText("Problem from"), { target: { value: "5" } });
+    expect(lower()).toBeEnabled();
+    expect(screen.queryByText("Type a threshold first.")).toBeNull();
+  });
+
+  it("keeps the colour's place when a value has no chart colour, so every row has the same columns", () => {
+    renderEditor({ chartFields: [{ field: "users", format: "number" }] });
+    const rows = [...document.querySelectorAll(".studio-value-styles > li")];
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => [...row.children].findIndex((child) => child.matches(".studio-rules-toggle")))).toEqual([
+      3, 3, 3,
+    ]);
+    expect(rows.map((row) => row.querySelectorAll(".studio-value-no-colour").length)).toEqual([0, 1, 1]);
+  });
+});
+
+describe("a background and the kind of fill", () => {
+  it.each([
+    ["picture", "dots", "coast"],
+    ["pattern", "coast", "dots"],
+  ])("does not show the other kind's background as chosen under %s", (fill, other, own) => {
+    renderEditor({ look: { fill, background: { source: "builtin", id: other } } });
+    expect(screen.queryByRole("button", { name: "Adjust…" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Shade" })).toBeNull();
+    cleanup();
+    renderEditor({ look: { fill, background: { source: "builtin", id: own } } });
+    expect(screen.getByRole("radiogroup", { name: "Shade" })).toBeInTheDocument();
+  });
+});
+
+describe("a service tile's Docker server and certificate", () => {
+  it("offers docker.yaml's servers and takes any other name", () => {
+    const onChange = vi.fn();
+    renderEditor({ kind: "service", fields: [], docker: { server: "", servers: ["alpha", "beta"], onChange } });
+    const input = screen.getByLabelText("Docker server");
+    expect([...input.list.options].map((option) => option.value)).toEqual(["alpha", "beta"]);
+    fireEvent.change(input, { target: { value: "elsewhere" } });
+    expect(onChange).toHaveBeenCalledWith("server", "elsewhere");
+  });
+
+  it("offers the certificate check only with a web status check", () => {
+    const certificate = { skip: false, onChange: vi.fn() };
+    const offered = (props) => {
+      renderEditor({ kind: "service", fields: [], ...props });
+      const shown = screen.queryByRole("switch", { name: "Check its certificate" }) !== null;
+      cleanup();
+      return shown;
+    };
+    expect(offered({ certificate, behaviour: { status: "web" } })).toBe(true);
+    expect(offered({ certificate, behaviour: { status: "ping" } })).toBe(false);
+    expect(offered({ certificate, behaviour: { status: "off" } })).toBe(false);
+    expect(offered({ behaviour: { status: "web" } })).toBe(false);
   });
 });

@@ -4,13 +4,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { rootCertificates } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runHttp, runTls } from './checks.mjs';
+import { createWorkerHost } from './host.mjs';
 import { allowLocalIssuersForTests, forgetIntermediates } from '../../homepage/src/utils/proxy/aia.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'studio-aia-checks-'));
@@ -82,4 +84,49 @@ test('removing the root also stops what was learned through it (security review 
   const after = await runTls({ host: '127.0.0.1', port: ports.srv }, { timeoutMs: 5000, ca: without });
   assert.equal(after.ok, false);
   assert.equal(after.cls, 'tls-untrusted');
+});
+
+test('a missing intermediate that never arrives does not hold a check past its own deadline (security review L3)', async t => {
+  const silent = http.createServer(() => {});
+  await new Promise(resolve => silent.listen(0, '127.0.0.1', resolve));
+  ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'slow.key', '-out', 'slow.csr', '-subj', '/CN=localhost');
+  writeFileSync(join(dir, 'slow.ext'), `subjectAltName=DNS:localhost,IP:127.0.0.1\nauthorityInfoAccess=caIssuers;URI:http://127.0.0.1:${silent.address().port}/int.der\n`);
+  ssl('x509', '-req', '-in', 'slow.csr', '-CA', 'int.pem', '-CAkey', 'int.key', '-CAcreateserial', '-days', '2', '-out', 'slow.pem', '-extfile', 'slow.ext');
+  const server = https.createServer({ key: read('slow.key'), cert: read('slow.pem') }, (req, res) => res.end('ok'));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { silent.closeAllConnections(); silent.close(); server.closeAllConnections(); server.close(); });
+  const { port } = server.address();
+  for (const [name, check] of [['http', () => runHttp({ url: `https://127.0.0.1:${port}/` }, { timeoutMs: 1000, ca: trusted() })], ['certificate', () => runTls({ host: '127.0.0.1', port }, { timeoutMs: 1000, ca: trusted() })]]) {
+    forgetIntermediates();
+    const start = Date.now();
+    const result = await check();
+    const ms = Date.now() - start;
+    assert.equal(result.ok, false, name);
+    assert.ok(ms < 2500, `${name}: ${ms} ms`);
+  }
+});
+
+test('a trusted intermediate, or an app\'s own certificate added as trusted, is enough without its root (owner T43)', async () => {
+  for (const name of ['int.pem', 'srv.pem']) {
+    const http = await runHttp({ url: `https://127.0.0.1:${ports.srv}/` }, { timeoutMs: 5000, ca: [read(name)] });
+    assert.equal(http.ok, true, `http, ${name}: ${http.message}`);
+    const tls = await runTls({ host: '127.0.0.1', port: ports.srv, warnDays: 1 }, { timeoutMs: 5000, ca: [read(name)] });
+    assert.equal(tls.ok, true, `certificate, ${name}: ${tls.message}`);
+  }
+});
+
+test('the engine stops trusting what it learned through a root once its trusted list no longer has that root (security review M2)', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-aia-engine-'));
+  const entry = join(root, 'local-issuers.mjs');
+  const url = path => JSON.stringify(new URL(path, import.meta.url).href);
+  writeFileSync(entry, `import { allowLocalIssuersForTests } from ${url('../../homepage/src/utils/proxy/aia.mjs')}; allowLocalIssuersForTests(true); await import(${url('./engine.mjs')});`);
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir: join(root, 'observability'), stateRoot: root } });
+  t.after(async () => { await host.stop(); rmSync(root, { recursive: true, force: true }); });
+  host.start();
+  const checks = { http: { type: 'http', http: { url: `https://127.0.0.1:${ports.srv}/` } }, tls: { type: 'tls', tls: { host: '127.0.0.1', port: ports.srv, warnDays: 1 } } };
+  const results = async () => Object.fromEntries(await Promise.all(Object.entries(checks).map(async ([name, check]) => [name, (await host.call('test', { monitor: { id: name, name, scope: 'default', timeout: 5, ...check } })).cls ?? 'ok'])));
+  await host.set('ca', { pem: trusted() });
+  assert.deepEqual(await results(), { http: 'ok', tls: 'ok' });
+  await host.set('ca', { pem: [...rootCertificates] });
+  assert.deepEqual(await results(), { http: 'tls-untrusted', tls: 'tls-untrusted' });
 });

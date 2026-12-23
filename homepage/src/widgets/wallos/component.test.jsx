@@ -51,4 +51,27 @@ describe("widgets/wallos/component", () => {
     expectBlockValue(container, "wallos.thisMonthlyCost", "$10");
     expectBlockValue(container, "wallos.nextMonthlyCost", "$10");
   });
+
+  it.each([
+    ["2026-01-15T12:00:00", [12, 2025], [1, 2026], [2, 2026]],
+    ["2026-06-15T12:00:00", [5, 2026], [6, 2026], [7, 2026]],
+    ["2026-12-15T12:00:00", [11, 2026], [12, 2026], [1, 2027]],
+  ])("asks for months numbered from 1 and crosses the year on %s", async (today, previous, current, next) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(today) });
+    vi.resetModules();
+    try {
+      const { default: Wallos } = await import("./component");
+      const { renderWithProviders: renderFresh } = await import("test-utils/render-with-providers");
+      useWidgetAPI.mockReturnValue({ data: undefined, error: undefined });
+      const fields = ["previousMonthlyCost", "thisMonthlyCost", "nextMonthlyCost"];
+      renderFresh(<Wallos service={{ widget: { type: "wallos", fields } }} />);
+
+      const asked = useWidgetAPI.mock.calls
+        .filter(([, endpoint]) => endpoint === "get_monthly_cost")
+        .map(([, , { month, year }]) => [month, year]);
+      expect(asked).toEqual([current, next, previous]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

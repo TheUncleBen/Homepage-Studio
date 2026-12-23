@@ -91,4 +91,38 @@ describe("components/resolvedicon", () => {
     fireEvent.error(screen.getAllByTestId("next-image")[1]);
     expect(screen.getAllByTestId("next-image")[1].getAttribute("data-src")).toContain("/dashboard-icons/png/foo.png");
   });
+
+  it("picks a built-in logo's light or dark version from Studio's mode, not Homepage's theme", () => {
+    renderWithContexts(<ResolvedIcon icon="amazon.webp" />, {
+      settings: { studioTheme: { mode: "light" } },
+      theme: "dark",
+    });
+    expect(screen.getAllByTestId("next-image")[0].getAttribute("data-src")).toBe("/studio-icons/webp/amazon.webp");
+
+    renderWithContexts(<ResolvedIcon icon="amazon.webp" />, {
+      settings: { studioTheme: { mode: "dark" } },
+      theme: "light",
+    });
+    expect(screen.getAllByTestId("next-image")[1].getAttribute("data-src")).toBe(
+      "/studio-icons/webp/amazon-light.webp",
+    );
+  });
+
+  it("requests uploaded images under the dashboard's address and leaves other addresses alone", () => {
+    const meta = document.createElement("meta");
+    meta.name = "studio-dashboard-base";
+    meta.content = "/family";
+    document.head.append(meta);
+    try {
+      for (const icon of ["/studio/api/images/abc.png", "/icons/x.png", "https://example.com/x.png"])
+        renderWithContexts(<ResolvedIcon icon={icon} />);
+      expect(screen.getAllByTestId("next-image").map((image) => image.getAttribute("data-src"))).toEqual([
+        "/family/studio/api/images/abc.png",
+        "/icons/x.png",
+        "https://example.com/x.png",
+      ]);
+    } finally {
+      meta.remove();
+    }
+  });
 });

@@ -163,3 +163,20 @@ test('subscriber may synchronously pause without leaving a timer alive', () => {
   c.subscribe(s=>{if(s.activeId==='weather'&&s.playing)c.pause();}); clock.run(10_000);
   assert.equal(snap().playing,false); assert.equal(clock.count(),0); clock.run(90_000); assert.equal(snap().activeId,'weather');
 });
+
+test('a timer the host fires early waits for the original deadline', () => {
+  const {clock, snap}=fixture({autoplay:true}); const id=clock.nextId();
+  clock.jump(4_000); clock.clearTimer(id); clock.stale(id);
+  assert.equal(snap().activeId,'clock'); assert.equal(snap().dueAt,10_000); assert.equal(clock.count(),1);
+  clock.run(5_999); assert.equal(snap().activeId,'clock');
+  clock.run(1); assert.equal(snap().activeId,'weather');
+});
+
+test('an update with one invalid setting changes none of the others', () => {
+  const {clock, controller:c, snap}=fixture({autoplay:true}); const before=snap();
+  for(const bad of [{intervalMs:0},{manualHoldMs:0}])
+    assert.throws(()=>c.update({ids:['search','clock'],intervalMs:5_000,loop:false,...bad}),/positive/);
+  assert.strictEqual(snap(),before); clock.run(10_000);
+  assert.deepEqual(snap().ids,['clock','weather','search']); assert.equal(snap().activeId,'weather');
+  assert.equal(snap().dueAt,20_000); assert.equal(snap().loop,true);
+});

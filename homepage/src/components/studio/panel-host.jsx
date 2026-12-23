@@ -227,6 +227,7 @@ export default function PanelHost({
       onLongPress?.(stack ? stack.id : panel.id, pointer);
     },
   });
+  const grows = panel.kind === "informationWidget" && !SCROLLS.has(panel.nativeLocator?.type);
   useLayoutEffect(() => {
     // touch-action is fixed when a touch starts. Body content that overflows
     // horizontally keeps native panning; otherwise the body allows only
@@ -241,7 +242,6 @@ export default function PanelHost({
     // content can need more rows than they were given: say how much, and the
     // board grows them instead of cutting them off (Board 6). Widgets meant
     // to scroll or fill their card are left as they are.
-    const grows = panel.kind === "informationWidget" && !SCROLLS.has(panel.nativeLocator?.type);
     // How tall the content is on its own: measured with the box collapsed for
     // one synchronous read (no paint), so a widget that stretches to fill its
     // box (min-height: 100%) reports what it really needs, never the room it
@@ -292,8 +292,7 @@ export default function PanelHost({
       observer.disconnect();
       children?.disconnect();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per widget
-  }, [panel.id]);
+  }, [panel.id, grows]);
   const duration =
     reducedMotion || stack?.playback.transition === "none" ? 0 : (stack?.playback.transitionDurationMs ?? 250);
   const style = {

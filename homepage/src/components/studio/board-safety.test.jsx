@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { readFileSync } from "node:fs";
+import { startTransition, Suspense, use, useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { SWRConfig, useSWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FILES } from "./api.mjs";
 import StudioBoard from "./board";
+import { cardFits, publishFit } from "./card-look";
 import { intersects, rowStep, stackBoard, unitsForBoard } from "./geometry.mjs";
 
 vi.mock("./native-panel", async () => {
@@ -140,6 +144,12 @@ async function mountBoard({
   firstBoardRead,
   mode = "edit",
   onLeave = vi.fn(),
+  settings = { title: "My dashboard" },
+  access = { authEnabled: false, level: "admin", user: null },
+  dashboard,
+  search,
+  cache = () => new Map(),
+  beside = null,
 } = {}) {
   let state = structuredClone(initial);
   let publishNative;
@@ -157,7 +167,7 @@ async function mountBoard({
       value = await writer(path, JSON.parse(options.body));
       state = value;
     } else if (path === "/studio/catalog.json") value = catalog;
-    else if (path === "/studio/api/access") value = { authEnabled: false, level: "admin", user: null };
+    else if (path === "/studio/api/access") value = await (typeof access === "function" ? access() : access);
     else if (path === "/studio/api/backups") value = backups;
     else {
       if (firstBoardRead && path === "/studio/api/board") await firstBoardRead;
@@ -174,7 +184,9 @@ async function mountBoard({
     return (
       <StudioBoard
         nativeData={data}
-        settings={{ title: "My dashboard" }}
+        settings={settings}
+        dashboard={dashboard}
+        search={search}
         onNativeChange={async () => {
           const updated = await refresh();
           if (updated) setData(updated);
@@ -190,17 +202,18 @@ async function mountBoard({
   const view = render(
     <SWRConfig
       value={{
-        provider: () => new Map(),
+        provider: cache,
         dedupingInterval: 0,
         shouldRetryOnError: false,
       }}
     >
       <NativeDataHarness />
+      {beside}
     </SWRConfig>,
   );
   // The editor page opens straight into editing, the settings page straight
   // into the settings dialog.
-  if (!firstBoardRead) {
+  if (!firstBoardRead && typeof access !== "function") {
     if (mode === "edit")
       await waitFor(() => expect(screen.getByRole("button", { name: "Done", exact: true })).toBeEnabled());
     else if (mode === "settings") await screen.findByLabelText(/Tab title/);
@@ -1784,5 +1797,1037 @@ describe("Focus after an action", () => {
     images.focus();
     fireEvent.click(images);
     expect(await screen.findByRole("dialog", { name: "Images" })).toHaveFocus();
+  });
+});
+
+describe("Rules the board keeps while it is arranged", () => {
+  const section = (id) => document.querySelector(`[data-panel-id="${id}"]`);
+  const pixels = (id, key) => parseFloat(section(id).style[key]);
+  const step = rowStep(1200);
+  const column = 1212 / 24;
+  const moveHandle = (title) => screen.getByRole("button", { name: new RegExp(`^Move ${title}\\.`) });
+  const press = (name) => fireEvent.click(screen.getByRole("button", { name, exact: true }));
+  const pause = (ms) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  const pointer = (type, x, y, extra = {}) =>
+    Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      pointerId: 1,
+      button: 0,
+      isPrimary: true,
+      clientX: x,
+      clientY: y,
+      ...extra,
+    });
+  const send = (event) => act(() => void window.dispatchEvent(event));
+  function drag(handle) {
+    fireEvent(handle, pointer("pointerdown", 100, 100));
+    return {
+      to: (columns, rows) => send(pointer("pointermove", 100 + columns * column, 100 + rows * step)),
+      drop: () => send(pointer("pointerup", 100, 100)),
+    };
+  }
+  const resizeClock = () => drag(screen.getByRole("button", { name: /^Resize Clock\./ }));
+  const report = (fits, extra = {}) =>
+    act(() =>
+      publishFit("clock", { fits, box: { w: pixels("clock", "width"), h: pixels("clock", "height") }, ...extra }),
+    );
+  const need = (id, height) => act(() => publishFit(id, { fits: true, need: height }));
+  const cells = (id) => ({
+    w: Math.round((pixels(id, "width") + 12) / column),
+    h: Math.round((pixels(id, "height") + 12) / step),
+  });
+  const withRects = (rects, change = () => {}) => {
+    const initial = structuredClone(initialState);
+    initial.board.panels.forEach((item) => {
+      if (rects[item.id]) item.rect = rects[item.id];
+    });
+    change(initial.board);
+    return initial;
+  };
+  const withPages = (...names) =>
+    withRects({}, (value) => {
+      value.pages = names.map((name) => ({ id: name.toLowerCase(), name }));
+    });
+  const roomy = () => withRects({ clock: { x: 0, y: 0, w: 12, h: 10 }, search: { x: 0, y: 30, w: 8, h: 6 } });
+  const stackedClock = () => {
+    const initial = structuredClone(initialState);
+    initial.board = stackBoard(initial.board, ["clock", "search"], "pair");
+    return initial;
+  };
+  const saved = (body, revision = "after") => ({
+    ...initialState,
+    revision,
+    ...(body.board ? { board: body.board } : {}),
+    canUndo: true,
+  });
+  const css = () => readFileSync("src/styles/studio.css", "utf8");
+  function wideWindow(innerWidth = 1440) {
+    vi.stubGlobal("innerWidth", innerWidth);
+    vi.stubGlobal("matchMedia", (query) => ({
+      matches: /min-width: 1400px/.test(query),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    Element.prototype.scrollIntoView ??= () => {};
+  }
+  async function dock(title = "Clock") {
+    press(`Edit ${title}`);
+    const dialog = await screen.findByRole("dialog", { name: `Edit ${title}` });
+    await within(dialog).findByRole("tab", { name: "Data" });
+    return dialog;
+  }
+  async function typeLocale(value) {
+    fireEvent.click(await screen.findByRole("tab", { name: "Data" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Locale" }), { target: { value } });
+  }
+  const menuOf = async (id) => {
+    fireEvent.contextMenu(screen.getByTestId(`native-value-${id}`));
+    return screen.findByRole("menu", { name: "Widget actions" });
+  };
+  function measured(widthOf) {
+    const observers = new Set();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback) {
+          this.callback = callback;
+        }
+        observe() {
+          observers.add(this.callback);
+        }
+        disconnect() {
+          observers.delete(this.callback);
+        }
+      },
+    );
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function clientWidth() {
+      return widthOf(this);
+    });
+    return () => act(() => [...observers].forEach((callback) => callback([])));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    cardFits.clear();
+    localStorage.clear();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("saves a burst of arrow keys once, with the last position", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { writer } = await mountBoard();
+    for (let count = 0; count < 3; count += 1) {
+      fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+    }
+    expect(writer).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(writer.mock.calls[0][1].board.panels[0].rect.y).toBe(3);
+  });
+
+  it.each(["input", "textarea", "select", "dialog"])(
+    "leaves page keys and Undo alone while focus is in a field: %s",
+    async (tag) => {
+      const { writer } = await mountBoard({ initial: withPages("Home", "Two") });
+      fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+      const field = document.body.appendChild(document.createElement(tag));
+      try {
+        for (const key of [{ key: "2" }, { key: "]" }, { key: "z", ctrlKey: true }])
+          expect(fireEvent.keyDown(field, key), key.key).toBe(true);
+        await pause(20);
+        expect(window.location.hash).toBe("");
+        expect(writer.mock.calls.map(([path]) => path)).toEqual(["/studio/api/board"]);
+      } finally {
+        field.remove();
+      }
+      fireEvent.keyDown(document.body, { key: "2" });
+      expect(window.location.hash).toBe("#two");
+    },
+  );
+
+  it("docks the widget editor at exactly the screen width the stylesheet does", async () => {
+    const [, query] = /@media (\([^)]*\)) \{\s*\.studio-dialog\.studio-dialog-docked \{/.exec(css());
+    wideWindow();
+    vi.stubGlobal("matchMedia", (asked) => ({
+      matches: asked === query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    await mountBoard();
+    expect(await dock()).toHaveClass("studio-dialog-docked");
+  });
+
+  it("lists only the shortcuts that work where the sheet is opened", async () => {
+    const actions = async () => {
+      fireEvent.keyDown(document.body, { key: "?" });
+      const sheet = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+      return [...sheet.querySelectorAll("dd")].map((item) => item.textContent);
+    };
+    const one = await mountBoard({ mode: "live" });
+    expect(await actions()).toEqual(["Search", "Refresh every widget on this page now", "Show these shortcuts"]);
+    one.unmount();
+    const two = await mountBoard({ mode: "live", initial: withPages("Home", "Two") });
+    const viewing = await actions();
+    expect(viewing).toContain("Go to that page");
+    expect(viewing).not.toContain("Undo");
+    two.unmount();
+    await mountBoard();
+    const editing = await actions();
+    expect(editing).toContain("Undo");
+    expect(editing).not.toContain("Go to that page");
+    expect(editing).not.toContain("Search");
+  });
+
+  it("shows the editor's controls disabled until the access answer arrives", async () => {
+    const gate = deferred();
+    await mountBoard({ access: () => gate.promise });
+    await screen.findByLabelText("Native state clock");
+    await pause(20);
+    for (const name of ["Widgets", "Done"]) expect(screen.getByRole("button", { name, exact: true })).toBeDisabled();
+    expect(moveHandle("Clock")).toBeDisabled();
+    await act(async () => gate.resolve({ authEnabled: false, level: "admin", user: null }));
+    for (const name of ["Widgets", "Done"]) expect(screen.getByRole("button", { name, exact: true })).toBeEnabled();
+  });
+
+  it.each([
+    ["fails", () => Promise.reject(new Error("Unavailable"))],
+    ["is not one Studio knows", async () => ({ authEnabled: true, level: "owner", user: null })],
+  ])("leaves only viewing when the access answer %s", async (_, access) => {
+    const { onLeave } = await mountBoard({ access });
+    await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
+    await screen.findByLabelText("Native state clock");
+    expect(screen.queryByRole("toolbar", { name: "Editing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Move|Edit|Resize) / })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("announces the widget a swipe shows to screen readers only", async () => {
+    await mountBoard({ mode: "live", initial: stackedClock() });
+    fireEvent.wheel(section("clock"), { deltaX: 80 });
+    const announced = await screen.findAllByText("Search, 2 of 2");
+    for (const item of announced) {
+      expect(item).toHaveClass("studio-sr-only");
+      expect(item).toHaveAttribute("aria-live", "polite");
+    }
+  });
+
+  it("keeps the row height when only the page's scrollbar comes or goes", async () => {
+    let bar = 0;
+    vi.stubGlobal("innerWidth", 1440);
+    const measure = measured((element) =>
+      element === document.documentElement ? window.innerWidth - bar : window.innerWidth - bar - 40,
+    );
+    await mountBoard({ mode: "live" });
+    const row = () => document.querySelector(".studio-canvas").style.getPropertyValue("--studio-grid-row");
+    const before = row();
+    const width = pixels("clock", "width");
+    bar = 15;
+    measure();
+    expect(pixels("clock", "width")).toBeLessThan(width);
+    expect(row()).toBe(before);
+    bar = 0;
+    measure();
+    expect(row()).toBe(before);
+    vi.stubGlobal("innerWidth", 1300);
+    measure();
+    expect(row()).not.toBe(before);
+  });
+
+  it("renders the same on the server and first in the browser, then measures the screen", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    const page = (
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <StudioBoard mode="edit" settings={{}} onLeave={vi.fn()} />
+      </SWRConfig>
+    );
+    const host = document.body.appendChild(document.createElement("div"));
+    const recovered = vi.fn();
+    let root;
+    try {
+      host.innerHTML = renderToString(page);
+      expect(within(host).getByRole("group", { name: "Layout size" })).toBeInTheDocument();
+      await act(async () => {
+        root = hydrateRoot(host, page, { onRecoverableError: recovered });
+      });
+      expect(recovered).not.toHaveBeenCalled();
+      expect(within(host).queryByRole("group", { name: "Layout size" })).toBeNull();
+    } finally {
+      await act(async () => root?.unmount());
+      host.remove();
+    }
+  });
+
+  it("draws the widget being resized at the size asked for, while others still grow", async () => {
+    await mountBoard({ initial: roomy() });
+    const drawn = pixels("clock", "height");
+    const other = pixels("search", "height");
+    const gesture = resizeClock();
+    need("clock", drawn + 200);
+    need("search", other + 200);
+    expect(pixels("clock", "height")).toBe(drawn);
+    expect(pixels("search", "height")).toBeGreaterThanOrEqual(other + 199);
+    gesture.drop();
+    expect(pixels("clock", "height")).toBeGreaterThanOrEqual(drawn + 199);
+  });
+
+  it("never holds up the way back once the person is done", async () => {
+    const { onLeave } = await mountBoard();
+    const unload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+    expect(unload()).toBe(true);
+    press("Done");
+    await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(moveHandle("Clock")).toBeEnabled());
+    fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+    expect(screen.getByText("Saving…", { exact: true })).toBeInTheDocument();
+    expect(unload()).toBe(false);
+  });
+
+  it("goes back only once however often Done is pressed", async () => {
+    const { onLeave } = await mountBoard();
+    press("Done");
+    await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+    press("Done");
+    await pause(30);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it("never shows a pair from a render React started and dropped", async () => {
+    let block;
+    const never = new Promise(() => {});
+    function Beside() {
+      const [blocked, setBlocked] = useState(false);
+      block = setBlocked;
+      if (blocked) use(never);
+      return null;
+    }
+    const native = (configurationRevision, fixtureValue) => ({
+      configurationRevision,
+      widgets: [{ type: "datetime", options: { index: 0, fixtureValue } }],
+    });
+    const initial = structuredClone(initialState);
+    initial.board.panels[0].nativeLocator = { type: "datetime", index: 0 };
+    const { publishNative, pollBoard, setBackend } = await mountBoard({
+      mode: "live",
+      initial,
+      native: native(CONFIG_A, "first"),
+      beside: (
+        <Suspense>
+          <Beside />
+        </Suspense>
+      ),
+    });
+    setBackend({ ...initial, revision: "newer", configurationRevision: CONFIG_B });
+    await act(async () => pollBoard());
+    expect(screen.getByTestId("native-value-clock")).toHaveTextContent("first");
+    await act(async () =>
+      startTransition(() => {
+        publishNative(native(CONFIG_B, "dropped"));
+        block(true);
+      }),
+    );
+    need("clock", 1);
+    expect(screen.getByTestId("native-value-clock")).toHaveTextContent("first");
+    expect(screen.getByTestId("native-value-clock")).not.toBeVisible();
+  });
+
+  const dockedCanvas = () => {
+    wideWindow();
+    return measured((element) => {
+      const canvas = document.querySelector(".studio-canvas");
+      if (element !== canvas) return window.innerWidth;
+      const limit = parseFloat(canvas.style.maxWidth) || Infinity;
+      return parseFloat(canvas.style.width) || Math.min(limit, document.querySelector("dialog[open]") ? 880 : 1360);
+    });
+  };
+
+  it.each(["Desktop", "Tablet", "Phone"])("keeps editing the %s layout when the widget editor docks", async (size) => {
+    const measure = dockedCanvas();
+    await mountBoard();
+    const button = () => within(screen.getByRole("group", { name: "Layout size" })).getByRole("button", { name: size });
+    fireEvent.click(button());
+    measure();
+    await dock();
+    measure();
+    expect(button()).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps the board as wide as it was when the widget editor docks, unless a smaller size is picked", async () => {
+    const measure = dockedCanvas();
+    await mountBoard();
+    measure();
+    const canvas = document.querySelector(".studio-canvas");
+    const width = section("clock").style.width;
+    expect(canvas.style.width).toBe("");
+    expect(canvas.querySelector(".studio-dock-room")).toBeNull();
+    await dock();
+    measure();
+    expect(canvas.style.width).toBe("1360px");
+    expect(canvas.style.maxWidth).toBe("none");
+    expect(section("clock").style.width).toBe(width);
+    press("Close dialog");
+    expect(canvas.style.width).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Tablet" }));
+    measure();
+    await dock();
+    measure();
+    expect(canvas.style.width).toBe("");
+    expect(canvas.style.maxWidth).toBe("770px");
+  });
+
+  it("leaves room to scroll the board out from under the docked editor, only while it keeps its width", async () => {
+    dockedCanvas();
+    await mountBoard();
+    const room = () => document.querySelector(".studio-canvas > .studio-dock-room");
+    expect(room()).toBeNull();
+    await dock();
+    expect(room()).not.toBeNull();
+    press("Close dialog");
+    expect(room()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tablet" }));
+    await dock();
+    expect(room()).toBeNull();
+  });
+
+  const desktopOnlySearch = () =>
+    withRects({ clock: { x: 0, y: 0, w: 24, h: 6 }, search: { x: 0, y: 6, w: 24, h: 6 } }, (value) => {
+      value.panels[1].behaviour = { showOn: "desktop" };
+      value.panels.push({
+        ...structuredClone(value.panels[0]),
+        id: "notes",
+        title: "Notes",
+        rect: { x: 0, y: 12, w: 24, h: 6 },
+      });
+    });
+
+  it("closes a generated tablet layout up around a widget it leaves out, but not in the editor", async () => {
+    measured(() => 770);
+    const live = await mountBoard({ mode: "live", initial: desktopOnlySearch() });
+    const tablet = rowStep(770, 16);
+    expect(pixels("notes", "top")).toBeCloseTo(6 * tablet, 1);
+    live.unmount();
+    await mountBoard({ initial: desktopOnlySearch() });
+    expect(pixels("notes", "top")).toBeCloseTo(12 * tablet, 1);
+  });
+
+  it("leaves out a widget not shown on this layout when live, and keeps it marked in the editor", async () => {
+    measured(() => 770);
+    const live = await mountBoard({ mode: "live", initial: desktopOnlySearch() });
+    expect(section("clock")).not.toBeNull();
+    expect(section("search")).toBeNull();
+    live.unmount();
+    await mountBoard({ initial: desktopOnlySearch() });
+    expect(section("search")).toHaveClass("studio-off-layout");
+    expect(section("clock")).not.toHaveClass("studio-off-layout");
+  });
+
+  it("holds the page still for one finger only while a widget is dragged or resized", async () => {
+    await mountBoard();
+    const touch = (count) => {
+      const event = Object.assign(new Event("touchmove", { bubbles: true, cancelable: true }), {
+        touches: Array.from({ length: count }, () => ({})),
+      });
+      section("search").dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(touch(1)).toBe(false);
+    for (const handle of [moveHandle("Clock"), screen.getByRole("button", { name: /^Resize Clock\./ })]) {
+      const gesture = drag(handle);
+      expect(touch(1)).toBe(true);
+      expect(touch(2)).toBe(false);
+      gesture.drop();
+      expect(touch(1)).toBe(false);
+    }
+  });
+
+  it("draws a widget taller when its settings need more room, and moves what is below down", async () => {
+    await mountBoard({
+      mode: "live",
+      initial: withRects({ clock: { x: 0, y: 0, w: 8, h: 6 }, search: { x: 0, y: 6, w: 8, h: 6 } }),
+    });
+    const top = pixels("search", "top");
+    need("clock", pixels("clock", "height") + 3 * step);
+    expect(cells("clock").h).toBe(9);
+    expect(pixels("search", "top")).toBeCloseTo(top + 3 * step, 0);
+    expect(cells("search").h).toBe(6);
+  });
+
+  it("keeps a widget's need in pixels as the board's width changes", async () => {
+    let width = 1000;
+    const measure = measured(() => width);
+    await mountBoard({ mode: "live" });
+    need("clock", 700);
+    const rows = () =>
+      (pixels("clock", "height") + 12) /
+      parseFloat(document.querySelector(".studio-canvas").style.getPropertyValue("--studio-grid-row"));
+    const narrow = rows();
+    expect(Math.abs(pixels("clock", "height") - 700)).toBeLessThan(1);
+    width = 1360;
+    vi.stubGlobal("innerWidth", 1400);
+    measure();
+    expect(Math.abs(pixels("clock", "height") - 700)).toBeLessThan(1);
+    expect(rows()).toBeLessThan(narrow - 1);
+  });
+
+  it("grows a widget by the few pixels it needs, not by a whole row", async () => {
+    await mountBoard({ mode: "live" });
+    const height = pixels("clock", "height");
+    need("clock", height + 5);
+    expect(pixels("clock", "height")).toBeGreaterThanOrEqual(height + 5);
+    expect(pixels("clock", "height")).toBeLessThan(height + 5 + step / 50);
+  });
+
+  it("shows the docked editor's unsaved draft on the widget itself", async () => {
+    wideWindow();
+    const { writer } = await mountBoard();
+    const dialog = await dock();
+    expect(section("clock")).not.toHaveAttribute("data-corners", "square");
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Look" }));
+    fireEvent.click(await within(dialog).findByRole("radio", { name: "Square" }));
+    expect(section("clock")).toHaveAttribute("data-corners", "square");
+    expect(section("search")).not.toHaveAttribute("data-corners", "square");
+    expect(writer).not.toHaveBeenCalled();
+    press("Close dialog");
+    press("Discard changes");
+    expect(section("clock")).not.toHaveAttribute("data-corners", "square");
+  });
+
+  it.each([1600, 1000])(
+    "brings the edited widget clear of the docked panel as the stylesheet sizes it, at %s px",
+    async (innerWidth) => {
+      const [, most, share, gap] =
+        /studio-docked-editing \{\s*padding-right: calc\(min\((\d+)px, (\d+)vw\) \+ (\d+)px\)/.exec(css()).map(Number);
+      wideWindow(innerWidth);
+      const scrolled = vi.fn();
+      vi.stubGlobal("scrollBy", scrolled);
+      await mountBoard();
+      const clear = innerWidth - Math.min(most, (innerWidth * share) / 100) - gap;
+      vi.spyOn(section("clock"), "getBoundingClientRect").mockReturnValue({ left: clear - 200, right: clear + 60 });
+      await dock();
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+      expect(scrolled.mock.calls[0][0].left).toBeCloseTo(60 + 24, 5);
+    },
+  );
+
+  it("moves focus to the stack's first widget once the stack is gone", async () => {
+    await mountBoard({ initial: stackedClock() });
+    const edit = screen.getByRole("button", { name: "Edit stack" });
+    edit.focus();
+    fireEvent.click(edit);
+    fireEvent.click(await screen.findByRole("button", { name: "Unstack all" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(moveHandle("Clock")).toHaveFocus();
+  });
+
+  it("holds a save asked for during a drag, and the merge with another tab's, until the drag ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const write = vi.fn(async (_, body) => saved(body));
+    const { pollBoard, setBackend } = await mountBoard({ write, initial: roomy() });
+    const gesture = drag(moveHandle("Clock"));
+    gesture.to(2, 0);
+    const theirs = roomy();
+    theirs.board.panels[1].rect.x = 10;
+    setBackend({ ...theirs, revision: "theirs" });
+    await act(async () => pollBoard());
+    const left = section("search").style.left;
+    fireEvent.keyDown(document.body, { key: "s", ctrlKey: true });
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(write).not.toHaveBeenCalled();
+    expect(section("search").style.left).toBe(left);
+    gesture.drop();
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0][1].revision).toBe("theirs");
+    expect(write.mock.calls[0][1].board.panels.map((item) => item.rect.x)).toEqual([2, 10]);
+  });
+
+  it("saves by itself only after a paused drag ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { writer } = await mountBoard();
+    const gesture = drag(moveHandle("Clock"));
+    gesture.to(0, 2);
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(writer).not.toHaveBeenCalled();
+    gesture.drop();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(writer).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a drag across several cells once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { writer } = await mountBoard();
+    const gesture = drag(moveHandle("Clock"));
+    for (const rows of [1, 2, 3, 4]) {
+      gesture.to(0, rows);
+      await act(async () => vi.advanceTimersByTimeAsync(600));
+    }
+    gesture.drop();
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(writer.mock.calls[0][1].board.panels[0].rect.y).toBe(4);
+  });
+
+  it("opens the editor asked for during a content save once that save is in", async () => {
+    const gate = deferred();
+    const write = vi.fn(async (_, body) => {
+      await gate.promise;
+      return { ...saved(body), ids: [] };
+    });
+    await mountBoard({ write });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    press("Duplicate");
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    press("Widgets");
+    await pause(150);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => gate.resolve());
+    expect(await screen.findByRole("dialog", { name: "Add to your dashboard" })).toBeInTheDocument();
+    await pause(150);
+    expect(screen.getByRole("dialog", { name: "Add to your dashboard" })).toBeInTheDocument();
+  });
+
+  it("saves the arrangement before opening an editor, and opens nothing if that fails", async () => {
+    let fail = true;
+    const write = vi.fn(async (_, body) => {
+      if (fail) throw Object.assign(new Error("Refused"), { status: 422 });
+      return saved(body);
+    });
+    const { fetch } = await mountBoard({ write });
+    const stateReads = () => fetch.mock.calls.findIndex(([path]) => path === "/studio/api/state");
+    fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+    press("Edit Clock");
+    await screen.findByText(/Refused/);
+    await pause(20);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(stateReads()).toBe(-1);
+    fail = false;
+    fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+    press("Edit Clock");
+    expect(await screen.findByRole("dialog", { name: "Edit Clock" })).toBeInTheDocument();
+    await waitFor(() => expect(stateReads()).toBeGreaterThan(0));
+    const lastSave = fetch.mock.calls.findLastIndex(([, options]) => options?.method === "POST");
+    expect(lastSave).toBeLessThan(stateReads());
+  });
+
+  it("counts a change as saved once the server has it, even when keeping its answer fails", async () => {
+    let failed = 0;
+    class Cache extends Map {
+      set(key, value) {
+        if (value?.data?.revision === "after" && !failed) {
+          failed += 1;
+          throw new Error("Cache unavailable");
+        }
+        return super.set(key, value);
+      }
+    }
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    await mountBoard({ cache: () => new Cache(), refresh });
+    press("Edit Clock");
+    await typeLocale("en-GB");
+    press("Save changes");
+    await waitFor(() => expect(failed).toBe(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it("notes a plain save outside the editor only, since the editing bar already says Saved", async () => {
+    const note = () => document.querySelector(".studio-status-message").textContent;
+    const editor = await mountBoard();
+    press("Edit Clock");
+    await typeLocale("en-GB");
+    press("Save changes");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+    expect(editor.writer).toHaveBeenCalledTimes(1);
+    expect(note()).toBe("");
+    editor.unmount();
+    await mountBoard({ mode: "settings" });
+    const dialog = await openSettings();
+    fireEvent.change(within(dialog).getByLabelText(/Tab title/), { target: { value: "Renamed" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(note()).toBe("Changes saved"));
+  });
+
+  it("switches the docked editor to another widget, asking first about unsaved changes", async () => {
+    wideWindow();
+    const initial = withRects({}, (value) =>
+      value.panels.forEach((item, index) => {
+        item.nativeLocator = { type: "datetime", index };
+      }),
+    );
+    initial.infoWidgets[1] = { id: "search", type: "datetime", config: { locale: "fr-FR" } };
+    await mountBoard({ initial });
+    await dock();
+    await typeLocale("en-GB");
+    press("Edit Clock");
+    expect(screen.queryByText("Discard unsaved changes?")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Locale" })).toHaveValue("en-GB");
+    press("Edit Search");
+    expect(await screen.findByText("Discard unsaved changes?")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit Clock" })).toBeInTheDocument();
+    press("Discard changes");
+    expect(await screen.findByRole("dialog", { name: "Edit Search" })).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it.each(["Tablet", "Phone"])("builds a stack made on the %s layout from the desktop sizes", async (size) => {
+    vi.stubGlobal("innerWidth", 1440);
+    const { writer } = await mountBoard({
+      initial: withRects({ clock: { x: 0, y: 0, w: 12, h: 6 }, search: { x: 12, y: 0, w: 12, h: 6 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: size }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Search" }));
+    press("Stack");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(writer).toHaveBeenCalledTimes(1));
+    const { board: sent } = writer.mock.calls[0][1];
+    expect(sent.stacks[0].rect).toMatchObject({ w: 12, h: 6 });
+    expect(sent.panels.map((item) => item.rect.w)).toEqual([12, 12]);
+  });
+
+  it("resizes a widget drawn taller than its size from the height it is drawn at", async () => {
+    await mountBoard({ initial: roomy() });
+    need("clock", pixels("clock", "height") + 4 * step);
+    expect(cells("clock").h).toBe(14);
+    const gesture = resizeClock();
+    gesture.to(0, 1);
+    expect(cells("clock").h).toBe(15);
+    gesture.drop();
+  });
+
+  it("returns a widget to the last size its settings fitted when it is dragged smaller", async () => {
+    await mountBoard({ initial: roomy() });
+    const gesture = resizeClock();
+    gesture.to(-2, 0);
+    report(true);
+    expect(cells("clock")).toEqual({ w: 10, h: 10 });
+    gesture.to(-4, 0);
+    expect(cells("clock")).toEqual({ w: 8, h: 10 });
+    report(false);
+    expect(cells("clock")).toEqual({ w: 10, h: 10 });
+    gesture.drop();
+  });
+
+  it("tries to keep the new width, then the new height, before going back to the last size that fitted", async () => {
+    await mountBoard({ initial: roomy() });
+    const gesture = resizeClock();
+    gesture.to(-4, -4);
+    expect(cells("clock")).toEqual({ w: 8, h: 6 });
+    report(false);
+    expect(cells("clock")).toEqual({ w: 8, h: 10 });
+    report(false);
+    expect(cells("clock")).toEqual({ w: 12, h: 6 });
+    report(false);
+    expect(cells("clock")).toEqual({ w: 12, h: 10 });
+    gesture.drop();
+  });
+
+  it("says once in a drag that a widget can go no smaller, and leaves it to an open editor for it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    wideWindow();
+    await mountBoard({ initial: roomy() });
+    const told = () => screen.queryByText(/as small as its settings allow/);
+    const gesture = resizeClock();
+    gesture.to(-2, 0);
+    report(false);
+    expect(told()).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(6100));
+    expect(told()).toBeNull();
+    gesture.to(-3, 0);
+    report(false);
+    expect(cells("clock").w).toBe(12);
+    expect(told()).toBeNull();
+    gesture.drop();
+    await dock();
+    const beside = resizeClock();
+    beside.to(-2, 0);
+    report(false);
+    expect(cells("clock").w).toBe(12);
+    expect(document.querySelector(".studio-toast")).toBeNull();
+    beside.drop();
+  });
+
+  it("stores the last size known to fit when a resize is let go before a smaller one is measured", async () => {
+    const { writer } = await mountBoard({ initial: roomy() });
+    const gesture = resizeClock();
+    gesture.to(-2, -1);
+    report(true);
+    gesture.to(-5, -3);
+    expect(cells("clock")).toEqual({ w: 7, h: 7 });
+    gesture.drop();
+    expect(cells("clock")).toEqual({ w: 10, h: 9 });
+    await waitFor(() => expect(writer).toHaveBeenCalledTimes(1));
+    expect(writer.mock.calls[0][1].board.panels[0].rect).toEqual({ x: 0, y: 0, w: 10, h: 9 });
+  });
+
+  it("cancels a drag that loses its pointer only when its handle no longer holds it", async () => {
+    await mountBoard();
+    const handle = moveHandle("Clock");
+    let holds = true;
+    Object.assign(handle, {
+      setPointerCapture() {},
+      releasePointerCapture() {},
+      hasPointerCapture: () => holds,
+    });
+    const gesture = drag(handle);
+    gesture.to(0, 2);
+    send(pointer("lostpointercapture", 100, 100));
+    expect(pixels("clock", "top")).toBeCloseTo(2 * step, 1);
+    gesture.to(0, 3);
+    expect(pixels("clock", "top")).toBeCloseTo(3 * step, 1);
+    holds = false;
+    send(pointer("lostpointercapture", 100, 100));
+    expect(pixels("clock", "top")).toBe(0);
+    gesture.to(0, 4);
+    expect(pixels("clock", "top")).toBe(0);
+  });
+
+  it("still changes and adds pages when the browser keeps no storage", async () => {
+    await mountBoard({ initial: withPages("Home", "Two") });
+    const store = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage is full");
+    });
+    press("Two");
+    expect(window.location.hash).toBe("#two");
+    expect(screen.getByRole("button", { name: "Two", exact: true })).toHaveAttribute("aria-pressed", "true");
+    expect(store).toHaveBeenCalled();
+    press("Add page");
+    expect(await screen.findByRole("textbox", { name: "Page name" })).toBeInTheDocument();
+  });
+
+  it.each(["popstate", "hashchange"])("drops a drag and the selection on %s", async (type) => {
+    await mountBoard({ initial: withPages("Home", "Two") });
+    const gesture = drag(moveHandle("Clock"));
+    gesture.to(0, 3);
+    expect(pixels("clock", "top")).toBeGreaterThan(0);
+    expect(screen.getByRole("toolbar", { name: "1 selected" })).toBeInTheDocument();
+    send(new Event(type));
+    expect(pixels("clock", "top")).toBe(0);
+    expect(screen.queryByRole("toolbar", { name: /selected/ })).toBeNull();
+    gesture.to(0, 4);
+    expect(pixels("clock", "top")).toBe(0);
+  });
+
+  it.each([
+    ["Undo", "NOTHING_TO_UNDO", false],
+    ["Undo", "UNDO_UNAVAILABLE", true],
+    ["Redo", "NOTHING_TO_UNDO", false],
+    ["Redo", "UNDO_UNAVAILABLE", true],
+  ])("says quietly that %s has no step to take: %s", async (action, code, told) => {
+    const write = vi.fn(async (path, body) => {
+      if (path === `/studio/api/${action.toLowerCase()}`)
+        throw Object.assign(new Error("That step is gone."), { status: 409, details: { code } });
+      return { ...saved(body), canRedo: true };
+    });
+    await mountBoard({ write });
+    const button = (name) => screen.getByRole("button", { name, exact: true });
+    fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+    await waitFor(() => expect(button("Undo")).toBeEnabled());
+    if (action === "Redo") {
+      press("Undo");
+      await waitFor(() => expect(button("Redo")).toBeEnabled());
+    }
+    press(action);
+    await waitFor(() => expect(button(action)).toBeDisabled());
+    expect(button("Undo")).toBeDisabled();
+    expect(button("Redo")).toBeDisabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    const toast = document.querySelector(".studio-toast")?.textContent ?? "";
+    expect(toast.includes("That step is gone.")).toBe(told);
+  });
+
+  it("copies the page's address on the dashboard itself, not on the editor", async () => {
+    window.history.replaceState(null, "", "/lab/studio/edit?from=dashboards");
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", Object.create(window.navigator, { clipboard: { value: { writeText } } }));
+    await mountBoard({ initial: withPages("Home", "Two"), dashboard: { id: "lab", basePath: "/lab" } });
+    press("Home page options");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy link to page" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/lab#home`);
+  });
+
+  it("selects no page text while a selection box is dragged", async () => {
+    await mountBoard();
+    const text = document.body.appendChild(document.createElement("p"));
+    text.textContent = "Some text on the page";
+    try {
+      window.getSelection().selectAllChildren(text);
+      expect(window.getSelection().rangeCount).toBe(1);
+      const down = pointer("pointerdown", 10, 10, { pointerType: "mouse" });
+      fireEvent(document.querySelector(".studio-canvas"), down);
+      expect(down.defaultPrevented).toBe(true);
+      expect(window.getSelection().rangeCount).toBe(0);
+      send(pointer("pointerup", 10, 10));
+    } finally {
+      text.remove();
+    }
+  });
+
+  it("applies the bulk Look, Duplicate and Delete of a stack to its widgets", async () => {
+    const write = vi.fn(async (_, body) => ({
+      ...stackedClock(),
+      ...(body.board ? { board: body.board } : {}),
+      ids: [],
+    }));
+    await mountBoard({ write, initial: stackedClock() });
+    const select = () => fireEvent.click(screen.getByRole("checkbox", { name: /^Select stack/ }));
+    select();
+    press("Look");
+    const look = await screen.findByRole("dialog", { name: /^Look for/ });
+    fireEvent.click(within(look).getByRole("radio", { name: "Square" }));
+    fireEvent.click(within(look).getByRole("button", { name: "Apply to 2 widgets" }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(write.mock.calls[0][1].board.panels.map((item) => item.look)).toEqual([
+      { corners: "square" },
+      { corners: "square" },
+    ]);
+    await screen.findByText("Saved", { exact: true });
+    if (!screen.queryByRole("button", { name: "Duplicate" })) select();
+    press("Duplicate");
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(write.mock.calls[1]).toEqual([
+      "/studio/api/widgets-duplicate",
+      expect.objectContaining({ ids: ["clock", "search"] }),
+    ]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
+    select();
+    press("Delete");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete 2 widgets" }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(3));
+    expect(write.mock.calls[2]).toEqual([
+      "/studio/api/widgets-delete",
+      expect.objectContaining({ ids: ["clock", "search"] }),
+    ]);
+  });
+
+  it("keeps a copied look for this page when the browser keeps no storage", async () => {
+    await mountBoard();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage is full");
+    });
+    expect(within(await menuOf("search")).getByRole("menuitem", { name: /^Paste look/ })).toBeDisabled();
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    fireEvent.click(within(await menuOf("clock")).getByRole("menuitem", { name: /^Copy look/ }));
+    expect(await screen.findByText(/^Look copied/)).toBeInTheDocument();
+    expect(within(await menuOf("search")).getByRole("menuitem", { name: /^Paste look/ })).toBeEnabled();
+  });
+
+  it("keeps the widget menu beside a docked editor, but not behind any other dialog", async () => {
+    wideWindow();
+    await mountBoard();
+    await dock();
+    expect(await menuOf("search")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    press("Close dialog");
+    press("Keyboard shortcuts");
+    await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+    fireEvent.contextMenu(screen.getByTestId("native-value-search"));
+    await pause(20);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("leaves out of the menus what the docked editor already offers, and asks before leaving it", async () => {
+    wideWindow();
+    const initial = withRects({}, (value) =>
+      value.panels.forEach((item, index) => {
+        item.nativeLocator = { type: "datetime", index };
+      }),
+    );
+    const { writer } = await mountBoard({ initial });
+    const names = async (id) => {
+      const menu = await menuOf(id);
+      const found = within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent);
+      fireEvent.keyDown(document.activeElement, { key: "Escape" });
+      return found.join(", ");
+    };
+    const offered = /Edit|Copy look|Paste look|Delete/;
+    expect(await names("clock")).toMatch(/Edit.*Copy look.*Paste look.*Use this look on every.*Delete/);
+    await dock();
+    await typeLocale("en-GB");
+    expect(await names("clock")).not.toMatch(offered);
+    expect(await names("clock")).toMatch(/Duplicate/);
+    const other = await names("search");
+    expect(other).toMatch(/Edit.*Copy look.*Paste look.*Delete/);
+    expect(other).not.toMatch(/Use this look on every/);
+    for (const action of [/^Duplicate/, /^Delete/]) {
+      fireEvent.click(within(await menuOf("search")).getByRole("menuitem", { name: action }));
+      expect(await screen.findByText("Discard unsaved changes?")).toBeInTheDocument();
+      press("Keep editing");
+    }
+    expect(writer).not.toHaveBeenCalled();
+  });
+
+  it.each(["9", "[", "]"])("claims the page key %s even with no page behind it", async (key) => {
+    window.history.replaceState(null, "", key === "]" ? "/#three" : "/");
+    await mountBoard({ mode: "live", initial: withPages("Home", "Two", "Three") });
+    const hash = window.location.hash;
+    expect(fireEvent.keyDown(document.body, { key })).toBe(false);
+    expect(window.location.hash).toBe(hash);
+  });
+
+  it.each([
+    ["desktop", 1440],
+    ["phone", 390],
+  ])("keeps every tool in the editing bar on a %s, without the dashboard's name", async (_, innerWidth) => {
+    vi.stubGlobal("innerWidth", innerWidth);
+    await mountBoard({ settings: { title: "Home lab" } });
+    const bar = screen.getByRole("toolbar", { name: "Editing" });
+    for (const name of ["Widgets", "Tidy up", "Undo", "Redo", "Keyboard shortcuts", "Done"])
+      expect(within(bar).getByRole("button", { name, exact: true }), name).toBeInTheDocument();
+    expect(bar).not.toHaveTextContent("Home lab");
+    expect(screen.getAllByText("Home lab").length).toBeGreaterThan(0);
+  });
+
+  it("puts the bulk bar away while a widget is resized", async () => {
+    await mountBoard();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    const bar = () => screen.queryByRole("toolbar", { name: "1 selected" });
+    expect(bar()).toBeInTheDocument();
+    const gesture = resizeClock();
+    expect(bar()).toBeNull();
+    gesture.to(1, 0);
+    expect(bar()).toBeNull();
+    gesture.drop();
+    expect(bar()).toBeInTheDocument();
+  });
+
+  it("points out a found widget in a way its next render keeps", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    Element.prototype.scrollIntoView ??= () => {};
+    await mountBoard({
+      mode: "live",
+      initial: stackedClock(),
+      search: { open: true, query: "Clock", onQuery: vi.fn(), onClose: vi.fn() },
+    });
+    fireEvent.click((await screen.findAllByRole("option", { name: /Clock/ }))[0]);
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(section("clock").dataset.found).toBe("true");
+    expect(section("clock")).not.toHaveClass("studio-inactive");
+    fireEvent.wheel(section("clock"), { deltaX: 80 });
+    expect(section("clock")).toHaveClass("studio-inactive");
+    expect(section("clock").dataset.found).toBe("true");
+    await act(async () => vi.advanceTimersByTimeAsync(1700));
+    expect(section("clock").dataset.found).toBeUndefined();
   });
 });

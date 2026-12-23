@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMailer, mailMessages, titleCase } from "./mail.mjs";
+import net from "node:net";
+import { readAuthConfig } from "./config.mjs";
+import {
+  createMailer,
+  describeMailError,
+  mailMessages,
+  titleCase,
+} from "./mail.mjs";
 import { DEFAULT_PLATFORM } from "../platform.mjs";
 
 const smtp = (sent) => ({
@@ -196,4 +203,77 @@ test("every email is one centred card: logo, name, title, button or code, link a
     /<table role="presentation" align="center"[^>]*><tr><td align="center" style="padding:14px 22px;/,
     "the code is centred",
   );
+});
+
+test("without a sender name, mail comes from the deployment name", async () => {
+  const sent = [];
+  const config = readAuthConfig(
+    { mailTransport: smtp(sent).transport },
+    {
+      STUDIO_PUBLIC_ORIGIN: "https://studio.example.test",
+      STUDIO_SMTP_HOST: "smtp.example.test",
+      STUDIO_SMTP_FROM_ADDRESS: "studio@example.test",
+    },
+  );
+  await createMailer(config.smtp, () => "Family Hub").send({
+    to: "ann@example.test",
+    subject: "Hello",
+    text: "Hello",
+  });
+  assert.deepEqual(sent[0].from, {
+    name: "Family Hub",
+    address: "studio@example.test",
+  });
+});
+
+test("the mail password is never sent to a server that does not offer TLS", async (t) => {
+  const commands = [];
+  const server = net.createServer((socket) => {
+    socket.on("error", () => {});
+    socket.write("220 mail.test ESMTP\r\n");
+    socket.on("data", (data) => {
+      for (const line of data.toString().split("\r\n").filter(Boolean)) {
+        commands.push(line.split(" ")[0]);
+        socket.write(
+          line.startsWith("EHLO")
+            ? "250-mail.test\r\n250 AUTH PLAIN LOGIN\r\n"
+            : "502 Not available\r\n",
+        );
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const mailer = createMailer(
+    {
+      host: "127.0.0.1",
+      port: server.address().port,
+      secure: false,
+      user: "studio",
+      password: "mail-password",
+      from: { name: null, address: "studio@example.test" },
+    },
+    () => "Family Hub",
+  );
+  await assert.rejects(
+    mailer.send({ to: "ann@example.test", subject: "Hello", text: "Hello" }),
+  );
+  assert.ok(commands.includes("EHLO"));
+  assert.ok(!commands.includes("AUTH"), commands.join(", "));
+});
+
+test("a mail failure is described in one short line, without the sign-in it was sent with", () => {
+  const described = describeMailError({
+    code: "EAUTH",
+    responseCode: 535,
+    response: `535 5.7.8\r\n\tSender refused\u0007${"x".repeat(400)}`,
+    command: "AUTH PLAIN c3R1ZGlvAG1haWwtcGFzc3dvcmQ=",
+    auth: { user: "smtp-user", pass: "mail-password" },
+  });
+  const [code, answer] = described.split(": ");
+  assert.equal(code, "EAUTH 535");
+  assert.ok(answer.startsWith("535 5.7.8 Sender refused xxx"));
+  assert.equal(answer.length, 200);
+  assert.doesNotMatch(described, /[\u0000-\u001f\u007f]/);
+  assert.doesNotMatch(described, /AUTH PLAIN|smtp-user|mail-password/);
 });

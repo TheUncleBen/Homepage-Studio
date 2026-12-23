@@ -86,4 +86,24 @@ describe("utils/proxy/cookie-jar", () => {
     setCookieHeader(url, params);
     expect(params.headers.Cookie).toBeUndefined();
   });
+
+  it("forgets a long-lived cookie after an hour without use", async () => {
+    const { addCookieToJar, setCookieHeader } = await import("./cookie-jar");
+    const [early, late] = ["http://early.example.test/", "http://late.example.test/"];
+    const sent = (url) => {
+      const params = { headers: {} };
+      setCookieHeader(url, params);
+      return params.headers.Cookie;
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const url of [early, late]) addCookieToJar(url, { "set-cookie": "sid=1; Path=/; Max-Age=86400" });
+      vi.advanceTimersByTime(59 * 60 * 1000);
+      expect(sent(early)).toBe("sid=1");
+      vi.advanceTimersByTime(2 * 60 * 1000);
+      expect(sent(late)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

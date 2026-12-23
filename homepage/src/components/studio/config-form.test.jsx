@@ -485,3 +485,42 @@ describe("Studio filler settings (U6)", () => {
     });
   });
 });
+
+describe("the values a widget includes", () => {
+  const field = { key: "fields", label: "Visible fields", type: "array", choices: ["healthy", "total"] };
+
+  it("draws a focused row's ring inside the row, where the scrolling list can't clip it", () => {
+    render(<Fixture initial={{ fields: ["total"] }} fields={[field]} />);
+    for (const name of ["Healthy", "Total"])
+      expect(screen.getByRole("group", { name }).style.outlineOffset).toBe("-2px");
+  });
+
+  it("calls the widget's own list “Values it includes”, whatever the catalog calls the field", () => {
+    render(<Fixture initial={{}} fields={[field]} />);
+    expect(screen.getByRole("heading", { name: "Values it includes" })).toBeInTheDocument();
+    expect(screen.queryByText(/Visible fields/)).toBeNull();
+  });
+});
+
+describe("testing the connection of a new widget", () => {
+  it("sends the type it is being added as, which its settings don't hold yet", async () => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, message: "It works" }) }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      render(
+        <ConfigForm
+          value={{ url: "https://nas.example.org" }}
+          onChange={vi.fn()}
+          fields={[{ key: "url", label: "Address", type: "string" }]}
+          testable="truenas"
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+      expect(await screen.findByText("It works")).toBeInTheDocument();
+      const [, options] = fetch.mock.calls.find(([path]) => String(path).endsWith("/connection-test"));
+      expect(JSON.parse(options.body).widget).toEqual({ url: "https://nas.example.org", type: "truenas" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

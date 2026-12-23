@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { render, renderHook, screen } from "@testing-library/react";
+import * as i18n from "next-i18next/pages";
+import useSWR from "swr";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   CardChart,
+  PALETTE,
   axes,
   chartRanges,
   chartSeries,
@@ -11,12 +14,16 @@ import {
   heroSeries,
   historyRange,
   niceTicks,
+  partsFormat,
   scales,
   statusBars,
   timeTicks,
   trendOf,
   uptimeOf,
+  useCardHistory,
 } from "./card-chart";
+
+vi.mock("swr", () => ({ default: vi.fn(() => ({})) }));
 
 const HOUR = 3600e3;
 const NOW = 1_800_000_000_000;
@@ -221,5 +228,101 @@ describe("values beside a chart", () => {
     ]);
     const { container } = render(<CardChart card={card} />);
     expect(container.querySelector(".studio-chart-legend").textContent).not.toContain("portainer.stopped");
+  });
+});
+
+describe("how a chart is drawn", () => {
+  const at = (values) => ({
+    fields: [{ field: "a", label: "A", format: "number" }],
+    points: values.map((value, index) => [NOW - (values.length - 1 - index) * HOUR, value]),
+    latest: { at: NOW, values: { a: values.at(-1) } },
+  });
+  const lines = (values) => {
+    const { container } = render(<CardChart card={{ show: "line", chartRange: "6h", history: at(values) }} />);
+    return [...container.querySelectorAll(".studio-chart-svg path")].map((path) =>
+      path
+        .getAttribute("d")
+        .slice(1)
+        .split("L")
+        .map((point) => point.split(",").map(Number)),
+    );
+  };
+
+  it("has a six-digit hex colour for every line, which a colour field can show", () => {
+    expect(PALETTE.length).toBeGreaterThan(0);
+    for (const colour of PALETTE) expect(colour).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it("asks again every 5 seconds until the first numbers arrive, then every minute", () => {
+    renderHook(() => useCardHistory({ id: "w", kind: "serviceWidget" }, { blocks: [{ id: "c", type: "chart" }] }));
+    const [path, , { refreshInterval }] = useSWR.mock.lastCall;
+    expect(path).toContain("/studio/api/history?");
+    expect(refreshInterval(undefined)).toBe(5000);
+    expect(refreshInterval({ latest: null })).toBe(5000);
+    expect(refreshInterval({ latest: { at: NOW, values: {} } })).toBe(60000);
+  });
+
+  it("leaves the status check's own fields out of a widget's series, except for the check itself", () => {
+    const checked = { fields: [{ field: "up" }, { field: "a" }, { field: "ms" }], points: [], latest: null };
+    const keys = (card) => chartSeries(checked, card, String).map((entry) => entry.field.field);
+    expect(keys({})).toEqual(["a"]);
+    expect(keys({ fields: ["ms", "a"] })).toEqual(["a"]);
+    expect(keys({ check: true, fields: ["ms"] })).toEqual(["ms"]);
+  });
+
+  it.each([5, 0, -3])("draws numbers that are all %s as a level line at mid-height", (value) => {
+    const [line] = lines([value, value, value]);
+    expect(line.map(([, y]) => y)).toEqual([50, 50, 50]);
+  });
+
+  it("draws the very first number as a level line across the whole chart", () => {
+    expect(lines([5])).toEqual([
+      [
+        [0, 50],
+        [300, 50],
+      ],
+    ]);
+  });
+
+  it("draws a lone number between gaps as a short level line", () => {
+    const [, [start, end]] = lines([1, 2, null, 3, null, 2, 1]);
+    expect(start[1]).toBe(end[1]);
+    expect(end[0] - start[0]).toBeGreaterThan(0);
+    expect(end[0] - start[0]).toBeLessThan(5);
+  });
+
+  it("makes a pie or donut only of values in the format most of them share, the first on a tie", () => {
+    const of = (...formats) => formats.map((format) => ({ format }));
+    expect(partsFormat(of("bytes", "number", "number"))).toBe("number");
+    expect(partsFormat(of("bytes", "number", "number", "bytes"))).toBe("bytes");
+    expect(partsFormat([{}, { format: "plain" }, { format: "bytes" }])).toBe("plain");
+    for (const show of ["pie", "donut"]) {
+      const { container, unmount } = render(<CardChart card={{ show, history }} />);
+      expect([...container.querySelectorAll(".studio-chart-name")].map((name) => name.textContent)).toEqual([
+        "pihole.queries",
+        "pihole.blocked",
+      ]);
+      expect(container.querySelectorAll(".studio-chart-round path")).toHaveLength(2);
+      unmount();
+    }
+  });
+
+  it("names its values in the new language as soon as the language changes", () => {
+    let language = "en";
+    const translate = { en: (key) => `en ${key}`, sv: (key) => `sv ${key}` };
+    const spy = vi
+      .spyOn(i18n, "useTranslation")
+      .mockImplementation(() => ({ t: translate[language], i18n: { language } }));
+    try {
+      const card = { show: "pie", history };
+      const { container, rerender } = render(<CardChart card={card} />);
+      const first = () => container.querySelector(".studio-chart-name").textContent;
+      expect(first()).toBe("en pihole.queries");
+      language = "sv";
+      rerender(<CardChart card={card} />);
+      expect(first()).toBe("sv pihole.queries");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

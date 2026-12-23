@@ -204,7 +204,7 @@ beforeAll(async () => {
   }
   // The trusted bundle names only the root (and, for the rogue test, not the rogue root).
   writeFileSync(join(dir, "trusted.pem"), read("root.pem"));
-});
+}, 60_000);
 afterAll(() => {
   allowLocalIssuersForTests(false);
   servers.forEach((server) => server.close());
@@ -375,5 +375,36 @@ describe("security review fixes", () => {
     expect(learnedGeneration()).toBe(before + 1);
     forgetIntermediates();
     expect(learnedGeneration()).toBe(before + 2);
+  });
+
+  it("treats a certificate whose extensions can't be read as constrained, and learns nothing under it", async () => {
+    const unreadable = new X509Certificate(read("root.pem"));
+    Object.defineProperty(unreadable, "raw", { value: unreadable.raw.subarray(0, 40) });
+    expect(hasConstraints(unreadable)).toBe(true);
+    expect(await completeChain(new X509Certificate(read("srv.pem")), [unreadable])).toEqual([]);
+  });
+
+  it("never learns a fetched certificate that signed itself", async () => {
+    served.set("/root.der", der("root.pem"));
+    writeFileSync(join(dir, "rootsrv.ext"), `authorityInfoAccess=caIssuers;URI:${base}/root.der\n`);
+    const signing = ["-CA", "root.pem", "-CAkey", "root.key", "-CAcreateserial", "-days", "2"];
+    ssl("x509", "-req", "-in", "srv.csr", ...signing, "-out", "rootsrv.pem", "-extfile", "rootsrv.ext");
+    const leafCertificate = new X509Certificate(read("rootsrv.pem"));
+    const root = new X509Certificate(read("root.pem"));
+    expect(signedBy(leafCertificate, root)).toBe(true);
+    expect(await completeChain(leafCertificate, [root])).toEqual([]);
+    expect(await completeChain(leafCertificate, [new X509Certificate(read("rogue.pem"))])).toEqual([]);
+    expect(hits.get("/root.der")).toBe(1);
+  });
+
+  it("starts over against a changed trusted list: nothing learned, fetched or given up on is kept", async () => {
+    const address = `https://127.0.0.1:${ports.roguesrv}/`;
+    expect(await learnIntermediates(address, [read("root.pem")])).toBe(false);
+    forgetIntermediates();
+    expect(await learnIntermediates(address, [read("rogue.pem")])).toBe(true);
+    expect(hits.get("/rogueint.der")).toBe(2);
+    expect(learnedIntermediates()).toHaveLength(1);
+    forgetIntermediates();
+    expect(learnedIntermediates()).toEqual([]);
   });
 });

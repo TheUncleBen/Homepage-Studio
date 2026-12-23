@@ -1,12 +1,20 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
+import { createHistoryStore } from "../../../../server/history.mjs";
+import { blockFields } from "./card-values";
 import {
   BUILT_IN_LOOK,
   DEFAULT_BLOCKS,
   blocksOf,
   classOf,
   contrast,
+  exactColour,
   fitColour,
+  fromOklch,
   inheritedBehaviour,
   inheritedLook,
   lookAt,
@@ -14,6 +22,7 @@ import {
   readLook,
   ruleLevel,
   setOverride,
+  toOklch,
   validateBehaviour,
   validateLook,
   validateStudioTheme,
@@ -235,5 +244,103 @@ describe("blocks and sizes (mock-ups v4)", () => {
     expect(validateStudioTheme({ card: { fill: "tint", text: "fixed" } })).toEqual({
       card: { fill: "tint", text: "fixed" },
     });
+  });
+});
+
+describe("rules a look keeps for the rest of Studio", () => {
+  it("shows every value no other block shows in a numbers or quiet block with none picked", () => {
+    for (const type of ["numbers", "quiet"]) {
+      const blocks = [
+        { id: "a", type: "big", values: ["one"] },
+        { id: "b", type },
+      ];
+      expect(blockFields(blocks, ["one", "two"]).b).toEqual(["two"]);
+      expect(blockFields(blocks, ["one", "two", "added later"]).b).toEqual(["two", "added later"]);
+    }
+  });
+
+  it("stores the layouts a widget shows on in one order, never empty or repeated", () => {
+    for (const showOn of [
+      "desktop",
+      "tablet",
+      "phone",
+      "desktop+tablet",
+      "desktop+phone",
+      "tablet+phone",
+      "desktop+tablet+phone",
+    ])
+      expect(validateBehaviour({ showOn })).toEqual({ showOn });
+    for (const showOn of ["", "phone+desktop", "desktop+desktop", "desktop+", "watch", null])
+      expect(() => validateBehaviour({ showOn }), String(showOn)).toThrow(/offered choices/);
+  });
+
+  it("takes the same value keys as the collected history", async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), "studio-look-"));
+    try {
+      const store = createHistoryStore({ stateDir });
+      const keys = ["cpu", "Blocked today", "é".repeat(80), "x".repeat(81), "", 1];
+      for (let code = 0; code < 256; code += 1) keys.push(`a${String.fromCharCode(code)}b`);
+      const accepted = (test) =>
+        keys.map((key) => {
+          try {
+            test(key);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+      const collected = [];
+      for (const [index, field] of keys.entries()) {
+        await store.record(`p${index}`, [{ field, label: "", format: "number", value: 1 }], {});
+        collected.push(((await store.read(`p${index}`, "24h"))?.fields?.length ?? 0) > 0);
+      }
+      expect(accepted((field) => validateLook({ values: [{ field }] }))).toEqual(collected);
+      expect(new Set(collected).size).toBe(2);
+    } finally {
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses control characters in a value's name", () => {
+    for (const mark of ["\u0000", "\u0007", "\n", "\u001f", "\u007f"])
+      expect(() => validateLook({ values: [{ field: "a", label: `Us${mark}ers` }] })).toThrow(/cannot be shown/);
+  });
+
+  it("lets no free text or unknown setting through the dashboard's appearance", () => {
+    const text = "{{HOMEPAGE_VAR_SECRET}}";
+    const known = {
+      mode: "dark",
+      accent: "#112233",
+      base: "graphite",
+      spacing: "compact",
+      card: { fill: "tint" },
+      pageBackground: { source: "none" },
+      glass: true,
+      platformCss: false,
+    };
+    expect(validateStudioTheme(known)).toEqual(known);
+    for (const key of Object.keys(known)) expect(() => validateStudioTheme({ [key]: text }), key).toThrow();
+    for (const key of ["title", "customCss", "studioTheme"])
+      expect(() => validateStudioTheme({ [key]: text }), key).toThrow(/Unknown appearance setting/);
+    expect(() => validateStudioTheme({ pageBackground: { source: "library", id: text } })).toThrow();
+    expect(() => validateStudioTheme({ card: { [text]: "x" } })).toThrow();
+  });
+
+  it("moves a colour's hue half way to the accent, by at most five degrees", () => {
+    const hue = (colour) => toOklch(colour)[2];
+    const colour = fromOklch(0.75, 0.12, 250);
+    const moved = (distance) =>
+      hue(fitColour(colour, { ...DARK, accent: fromOklch(0.75, 0.12, 250 + distance) }, "strong").fill) - hue(colour);
+    expect(moved(6)).toBeCloseTo(3, 0);
+    expect(moved(-6)).toBeCloseTo(-3, 0);
+    expect(moved(60)).toBeCloseTo(5, 0);
+    expect(moved(-60)).toBeCloseTo(-5, 0);
+  });
+
+  it("never rounds a contrast just under 4.5 up to it", () => {
+    const { ink, fill, contrast: shown } = exactColour("#777777", { text: "#ffffff", inkDark: "#ffffff" });
+    expect(contrast(ink, fill)).toBeGreaterThan(4.45);
+    expect(contrast(ink, fill)).toBeLessThan(4.5);
+    expect(shown).toBe(4.4);
   });
 });

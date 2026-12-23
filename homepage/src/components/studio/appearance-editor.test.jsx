@@ -195,3 +195,42 @@ describe("dashboard appearance controls", () => {
     expect(media.removeEventListener).toHaveBeenCalledWith("change", listener);
   });
 });
+
+describe("the background choices and the preview", () => {
+  const edit = (studioTheme, props = {}) => {
+    const onChange = vi.fn();
+    const { container } = render(<AppearanceEditor settings={{ studioTheme }} onChange={onChange} {...props} />);
+    return { onChange, container };
+  };
+
+  it.each([
+    ["picture", "dots"],
+    ["pattern", "coast"],
+  ])("shows no chosen card background when the stored one is not of the %s fill's kind", (fill, id) => {
+    const { container } = edit({ card: { fill, background: { source: "builtin", id } } });
+    const field = container.querySelector(".studio-row-dependent");
+    expect(field.querySelector(".studio-row-value")).toHaveTextContent("None");
+    expect(within(field).queryByRole("radiogroup", { name: "Fit" })).toBeNull();
+  });
+
+  it("picking the administrator's page background follows it again instead of storing a copy", () => {
+    const { onChange } = edit(
+      { glass: true, pageBackground: { source: "builtin", id: "dots" } },
+      { platform: { background: { source: "builtin", id: "arcs" } } },
+    );
+    const page = screen.getByRole("heading", { name: "Page" }).closest("section");
+    fireEvent.click(within(page).getByRole("button", { name: "Choose" }));
+    fireEvent.click(within(page).getByRole("radio", { name: "Abstract" }));
+    fireEvent.click(within(page).getByRole("radio", { name: "Arcs" }));
+    expect(onChange).toHaveBeenLastCalledWith({ studioTheme: { glass: true } });
+  });
+
+  it("previews the accent as a selected tab's marker, never as something that looks clickable", () => {
+    edit({});
+    const preview = screen.getByLabelText("Appearance preview");
+    const marker = preview.querySelector(".is-on");
+    expect(marker.closest('[aria-hidden="true"]')).toHaveClass("studio-appearance-preview-tabs");
+    expect(within(preview).queryAllByRole("button", { hidden: true })).toEqual([]);
+    expect(preview.querySelector(".studio-button, a, input")).toBeNull();
+  });
+});

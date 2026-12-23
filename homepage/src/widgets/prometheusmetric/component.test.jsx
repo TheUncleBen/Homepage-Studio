@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "test-utils/render-with-providers";
@@ -118,5 +119,32 @@ describe("widgets/prometheusmetric/component", () => {
 
     expect(screen.getAllByText(/widget\.api_error/i).length).toBeGreaterThan(0);
     expect(screen.getByText("nope")).toBeInTheDocument();
+  });
+
+  it("keeps rendering when the number of configured metrics changes on a mounted widget", () => {
+    useWidgetAPI.mockImplementation((_widget, _endpoint, { query }) => {
+      const [value] = useState(query);
+      return { data: { data: { resultType: "scalar", result: [0, value] } }, error: undefined };
+    });
+    const withMetrics = (...names) => (
+      <Component
+        service={{
+          widget: { type: "prometheusmetric", metrics: names.map((name) => ({ label: `label-${name}`, query: name })) },
+        }}
+      />
+    );
+    const labels = (container) =>
+      [...container.querySelectorAll(".service-block-label")].map((label) => label.textContent);
+
+    const { container, rerender } = renderWithProviders(withMetrics("a", "b"));
+    expect(labels(container)).toEqual(["label-a", "label-b"]);
+    rerender(withMetrics("a", "b", "c"));
+    expect(labels(container)).toEqual(["label-a", "label-b", "label-c"]);
+    expectBlockValue(container, "label-c", "c");
+    rerender(withMetrics("a"));
+    expect(labels(container)).toEqual(["label-a"]);
+    rerender(withMetrics());
+    expect(labels(container)).toEqual([]);
+    expect(container.querySelector(".service-container")).not.toBeNull();
   });
 });

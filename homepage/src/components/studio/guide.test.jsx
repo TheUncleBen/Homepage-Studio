@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import Guide from "./guide";
+import Guide, { GuideText } from "./guide";
 
 describe("setup guide", () => {
   it("names the exact Docker secret, variable and reference for each secret setting", () => {
@@ -34,5 +34,27 @@ describe("setup guide", () => {
   it("shows no secret steps for a widget without secrets", () => {
     render(<Guide blocks={[{ type: "p", text: "Hello" }]} />);
     expect(screen.queryByText(/out of the files/)).toBeNull();
+  });
+});
+
+describe("guide text", () => {
+  it("shows markup as plain text and links only http and https addresses", () => {
+    const text =
+      "<script>alert(1)</script> <img src=x onerror=alert(1)> **bold** [site](https://example.org/a) [plain](http://example.org) [bad](javascript:alert(1) [data](data:text/html,x) [local](/admin)";
+    const { container } = render(<GuideText text={text} />);
+    expect(container.querySelector("script, img")).toBeNull();
+    expect(container.textContent).toContain("<script>alert(1)</script> <img src=x onerror=alert(1)>");
+    expect(container.querySelector("strong").textContent).toBe("bold");
+    expect(screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["site", "https://example.org/a"],
+      ["plain", "http://example.org"],
+    ]);
+    for (const label of ["data", "local"]) expect(container.textContent).toContain(label);
+  });
+
+  it("links no script address", () => {
+    render(<GuideText text="[run](javascript:alert)" />);
+    expect(screen.getByText("run")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

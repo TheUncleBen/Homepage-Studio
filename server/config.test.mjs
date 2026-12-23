@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createConfigStore } from './config.mjs';
+import { createConfigStore, MAX_IMPORT_BYTES } from './config.mjs';
+import { MAX_LIBRARY_BYTES } from './image-library.mjs';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 
@@ -629,4 +630,96 @@ test('a new deployment writes readable block YAML into its empty files, and a fl
   current = await store.save({ revision: current.revision, settingsYaml: '{ title: Mine }\n' });
   await store.mutateSettings({ revision: current.revision, config: { theme: 'light' } });
   assert.equal(await fs.readFile(path.join(configDir, 'settings.yaml'), 'utf8'), '{ title: Mine, theme: light }\n');
+});
+
+test('a YAML error at a secret reference is reported where the reference starts in the original file', async (t) => {
+  const { store } = await fixture(t);
+  const current = await store.load();
+  const settingsYaml = 'title: "{{HOMEPAGE_VAR_A}}" # {{HOMEPAGE_VAR_B}}\ncolor: "x"{{HOMEPAGE_VAR_C}}\n';
+  await assert.rejects(store.save({ revision: current.revision, settingsYaml }), (error) => {
+    assert.equal(error.code, 'INVALID_YAML');
+    assert.deepEqual([error.details.errors[0].line, error.details.errors[0].column], [2, 'color: "x"'.length + 1]);
+    return true;
+  });
+});
+
+test('a dashboard import has room for a full image library beside nine configuration files at their limit', async (t) => {
+  const { store } = await fixture(t);
+  const limit = 2 * 1024 * 1024;
+  let current = await store.load();
+  current = await store.save({ revision: current.revision, customCss: 'x'.repeat(limit) });
+  await assert.rejects(store.save({ revision: current.revision, customCss: 'x'.repeat(limit + 1) }));
+  assert.ok(MAX_IMPORT_BYTES > Math.ceil(MAX_LIBRARY_BYTES / 3) * 4 + 9 * limit);
+});
+
+test('changing a widget writes the identity its service already had, so a new name keeps it', async (t) => {
+  const { store, configDir, options } = await fixture(t);
+  let current = await store.load();
+  const service = current.services.find((entry) => entry.name === 'pfSense');
+  const widget = current.serviceWidgets.find((entry) => entry.serviceId === service.id);
+  assert.equal(service.config.id, undefined);
+  current = await store.mutateServiceWidget({ revision: current.revision, action: 'add', serviceId: service.id, type: 'glances', config: { url: 'http://host.internal' } });
+  assert.ok((await fs.readFile(path.join(configDir, 'services.yaml'), 'utf8')).includes(`id: ${service.id}`));
+  const ids = current.serviceWidgets.filter((entry) => entry.serviceId === service.id).map((entry) => entry.id).sort();
+  assert.equal(ids.length, 2);
+  await store.mutateServiceWidget({ revision: current.revision, action: 'update', id: widget.id, config: {}, service: { name: 'Edge' } });
+  const restarted = await createConfigStore(options).load();
+  assert.equal(restarted.services.find((entry) => entry.name === 'Edge').id, service.id);
+  assert.deepEqual(restarted.serviceWidgets.filter((entry) => entry.serviceId === service.id).map((entry) => entry.id).sort(), ids);
+});
+
+test('deleting services at several levels of one group removes exactly those', async (t) => {
+  const link = (name, indent) => `${indent}- ${name}:\n${indent}    href: https://${name.toLowerCase()}.example.test\n`;
+  const { store } = await fixture(t, `- Outer:\n${link('A', '    ')}    - Inner:\n${link('B', '        ')}${link('C', '        ')}${link('D', '        ')}${link('E', '    ')}`);
+  const current = await store.load();
+  const id = (name) => current.services.find((entry) => entry.name === name).id;
+  const result = await store.deletePanels({ revision: current.revision, ids: [id('A'), id('B'), id('C')] });
+  assert.deepEqual(result.services.map((entry) => entry.name).sort(), ['D', 'E']);
+});
+
+test('a duplicated service with a list of widgets and a single one gives each copy its own original look', async (t) => {
+  const { store } = await fixture(t, '- Lab:\n    - Host:\n        widget:\n          type: portainer\n          url: http://p.internal\n        widgets:\n          - type: glances\n            url: http://g.internal\n          - type: pfsense\n            url: http://f.internal\n');
+  let current = await store.load();
+  assert.deepEqual(current.serviceWidgets.map((entry) => entry.type), ['glances', 'pfsense', 'portainer']);
+  const colours = { glances: '#111111', pfsense: '#222222', portainer: '#333333' };
+  const colour = (panel) => colours[panel.nativeLocator?.type];
+  current = await store.saveBoard({ revision: current.revision, board: { ...current.board, panels: current.board.panels.map((panel) => (colour(panel) ? { ...panel, look: { fill: 'solid', colour: colour(panel) } } : panel)) } });
+  const result = await store.duplicatePanels({ revision: current.revision, ids: current.board.panels.filter(colour).map((panel) => panel.id) });
+  const copies = result.board.panels.filter((panel) => result.ids.includes(panel.id));
+  assert.equal(copies.length, 3);
+  for (const copy of copies) assert.equal(copy.look.colour, colour(copy), copy.nativeLocator.type);
+});
+
+test('a start puts back a file that was missing before an interrupted save, and only then writes its default', async (t) => {
+  const { store, configDir, stateDir, options } = await fixture(t);
+  await fs.rm(path.join(configDir, 'proxmox.yaml'));
+  const current = await store.load();
+  await store.save({ revision: current.revision, proxmoxYaml: 'url: https://proxmox.example.test\n', settingsYaml: 'title: After\n' });
+  const [{ id }] = await store.listBackups();
+  assert.equal((await store.exportBackup(id)).before['proxmox.yaml'], null);
+  await fs.rm(path.join(configDir, 'proxmox.yaml'));
+  await fs.writeFile(path.join(stateDir, 'transaction.json'), JSON.stringify({ version: 1, backupId: id }));
+  const recovered = await createConfigStore(options).initialize();
+  assert.equal(recovered.settingsYaml, current.settingsYaml);
+  assert.equal(await fs.readFile(path.join(configDir, 'proxmox.yaml'), 'utf8'), '{}\n');
+  await assert.rejects(fs.access(path.join(stateDir, 'transaction.json')), { code: 'ENOENT' });
+});
+
+test('listing the snapshot history reads one snapshot at a time', async (t) => {
+  const { store } = await fixture(t);
+  let current = await store.load();
+  for (const title of ['One', 'Two', 'Three']) current = await store.save({ revision: current.revision, settingsYaml: `title: ${title}\n` });
+  const open = fs.open;
+  let reading = 0, most = 0, reads = 0;
+  t.mock.method(fs, 'open', async (file, ...rest) => {
+    if (!/backup-[^/]+\.json$/.test(String(file))) return open(file, ...rest);
+    reads += 1; reading += 1; most = Math.max(most, reading);
+    const handle = await open(file, ...rest);
+    const close = handle.close.bind(handle);
+    handle.close = () => { reading -= 1; return close(); };
+    return handle;
+  });
+  assert.equal((await store.listBackups()).length, 3);
+  assert.equal(reads, 3);
+  assert.equal(most, 1);
 });

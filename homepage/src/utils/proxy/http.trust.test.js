@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,5 +52,26 @@ describe("trusted certificates", () => {
     const [status] = await httpProxy(`https://127.0.0.1:${ports.leaf}/`);
     expect(status).toBe(200);
     vi.unstubAllEnvs();
+  });
+
+  it("checks the certificate of an https address that an http address redirects to", async () => {
+    const redirector = http.createServer((req, res) => {
+      res.writeHead(302, { location: `https://127.0.0.1:${ports.leaf}/` });
+      res.end();
+    });
+    await new Promise((resolve) => redirector.listen(0, "127.0.0.1", resolve));
+    servers.push(redirector);
+    const address = `http://127.0.0.1:${redirector.address().port}/`;
+    try {
+      vi.stubEnv("NODE_EXTRA_CA_CERTS", "");
+      const [refused, , data] = await httpProxy(address);
+      expect(refused).toBe(500);
+      expect([data.error.rawError.code, data.error.rawError.causeCode]).toContain("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+      expect((await httpProxy(address, { checkCertificate: false }))[0]).toBe(200);
+      vi.stubEnv("NODE_EXTRA_CA_CERTS", join(dir, "int.pem"));
+      expect((await httpProxy(address))[0]).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

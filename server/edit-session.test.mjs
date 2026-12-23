@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createConfigStore } from './config.mjs';
+import { createConfigStore, MAX_EDIT_STORE_BYTES } from './config.mjs';
 
 // Owner decision, 4 Nov 2026: editing saves as you go, with Undo and Redo,
 // and Save can never dead-end because content changed underneath.
@@ -149,4 +149,31 @@ test('one sign-in keeps only its latest few editing sessions, and an undo with n
   // Sign-in B's history was not pushed out by sign-in A's editors, though its
   // step is no longer the latest change, so it can't be undone now.
   await assert.rejects(store.undo({ revision: current.revision, editSession: 'sign-in-b:editor' }), { code: 'UNDO_UNAVAILABLE' });
+});
+
+test('undo and redo answer with the board only, never the configuration files', async (t) => {
+  const { store } = await fixture(t);
+  const session = 'session:arranger';
+  const current = await addLink(store, await store.load(), 'First', session);
+  const undone = await store.undo({ revision: current.revision, editSession: session });
+  const redone = await store.redo({ revision: undone.revision, editSession: session });
+  for (const answer of [undone, redone]) {
+    assert.deepEqual(Object.keys(answer).sort(), ['board', 'canRedo', 'canUndo', 'configurationRevision', 'discoveredSources', 'hiddenDiscoveredIds', 'revision', 'warnings']);
+  }
+});
+
+test('over the memory budget the least recently used sessions lose steps first, and the one editing keeps its own', async (t) => {
+  const { store } = await fixture(t);
+  const filler = `#${'x'.repeat(2 * 1024 * 1024 - 64)}\n`;
+  let current = await store.load();
+  current = await store.save({ revision: current.revision, servicesYaml: `${filler}[]\n`, widgetsYaml: `${filler}[]\n`, bookmarksYaml: `${filler}[]\n`, dockerYaml: `${filler}{}\n`, kubernetesYaml: `${filler}{}\n`, customCss: filler, customJs: filler });
+  assert.ok(7 * 14 * 1024 * 1024 > MAX_EDIT_STORE_BYTES && 6 * 14 * 1024 * 1024 < MAX_EDIT_STORE_BYTES);
+  let title = 0;
+  const edit = async (editSession) => { current = await store.mutateSettings({ revision: current.revision, config: { title: `Step ${title += 1}` }, editSession }); };
+  for (const session of ['a:1', 'a:1', 'b:1', 'b:1', 'c:1', 'c:1', 'c:1', 'd:1']) await edit(session);
+  for (const [session, steps] of [['d:1', 1], ['c:1', 3], ['b:1', 2]]) {
+    for (let step = 1; step <= steps; step += 1) current = await store.undo({ revision: current.revision, editSession: session });
+    assert.equal(current.canUndo, false, session);
+  }
+  await assert.rejects(store.undo({ revision: current.revision, editSession: 'a:1' }), { code: 'NOTHING_TO_UNDO' });
 });

@@ -58,3 +58,27 @@ describe("browser widget errors", () => {
     expect(batches.map((batch) => batch.length)).toEqual([4, 3, 3, 10, 3]);
   });
 });
+
+describe("a report that can't be sent", () => {
+  it.each([
+    ["refused by the server", async () => ({ ok: false, status: 403, json: async () => ({ error: "No" }) })],
+    ["lost on the way", async () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("never disturbs the dashboard: %s", async (_, answer) => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(answer);
+    vi.stubGlobal("fetch", fetch);
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      enableClientErrors(true);
+      reportClientError({ panel: "a", message: "Sonarr: 401" });
+      await vi.advanceTimersByTimeAsync(2000);
+      vi.useRealTimers();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+});

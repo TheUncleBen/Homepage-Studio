@@ -97,3 +97,70 @@ describe("Board focus order", () => {
     expect(document.activeElement).toHaveTextContent("Right button");
   });
 });
+
+describe("focus the board has no key press for", () => {
+  function Embedded() {
+    const canvas = useRef(null);
+    useBoardFocusOrder(canvas, ["first", "frame", "last"]);
+    return (
+      <div ref={canvas}>
+        <section data-panel-id="last">
+          <button>Last button</button>
+        </section>
+        <section data-panel-id="frame">
+          <iframe title="Embedded page" tabIndex={0} />
+        </section>
+        <section data-panel-id="first">
+          <button>First button</button>
+        </section>
+      </div>
+    );
+  }
+  const intoFrame = async () => {
+    fireEvent.blur(window);
+    screen.getByTitle("Embedded page").focus();
+    await Promise.resolve();
+  };
+  const arrive = (text) => {
+    const landed = screen.getByText(text);
+    document.activeElement.blur();
+    fireEvent.focusIn(landed);
+  };
+
+  it("goes from an embedded page to the next or previous element in reading order, not its neighbour in the page", async () => {
+    render(<Embedded />);
+    await intoFrame();
+    arrive("First button");
+    expect(screen.getByText("Last button")).toHaveFocus();
+    await intoFrame();
+    arrive("Last button");
+    expect(screen.getByText("First button")).toHaveFocus();
+  });
+
+  it("knows which embedded page took focus though the window loses it first", async () => {
+    render(<Embedded />);
+    screen.getByText("First button").focus();
+    fireEvent.blur(window);
+    expect(screen.getByText("First button")).toHaveFocus();
+    screen.getByTitle("Embedded page").focus();
+    await Promise.resolve();
+    arrive("First button");
+    expect(screen.getByText("Last button")).toHaveFocus();
+  });
+
+  it("stops once at a group of radio buttons: at the checked one, or the first when none is", () => {
+    const { container } = render(
+      <div>
+        <button>Before</button>
+        <input type="radio" name="size" aria-label="Small" />
+        <input type="radio" name="size" aria-label="Medium" />
+        <input type="radio" name="size" aria-label="Large" />
+        <input type="radio" name="other" aria-label="Other" />
+      </div>,
+    );
+    const stops = () => boardFocusOrder(container, []).map(name);
+    expect(stops()).toEqual(["Before", "Small", "Other"]);
+    screen.getByLabelText("Medium").click();
+    expect(stops()).toEqual(["Before", "Medium", "Other"]);
+  });
+});

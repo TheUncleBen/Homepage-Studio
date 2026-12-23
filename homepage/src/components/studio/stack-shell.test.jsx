@@ -197,6 +197,34 @@ describe("Native board stack controls", () => {
     expect(controller.getSnapshot().activeId).toBe("b");
     expect(controller.getSnapshot().playing).toBe(false);
   });
+  it("shows beside Play/Pause what holds the slideshow still, and says plain Playing to screen readers only", () => {
+    const props = {
+      stack,
+      panels,
+      rect: {},
+      editing: false,
+      reducedMotion: false,
+      onActive() {},
+      registerController() {},
+    };
+    const { container, rerender } = render(<StackShell {...props} />);
+    const status = () => container.querySelector(".studio-playback-status");
+    expect(status()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Play slideshow" }));
+    expect(status()).toHaveTextContent("Playing");
+    expect(status()).toHaveClass("studio-sr-only");
+    fireEvent.keyDown(screen.getByRole("region", { name: /Clock/ }), { key: "ArrowRight" });
+    expect(status()).toHaveTextContent("Holding");
+    expect(status()).not.toHaveClass("studio-sr-only");
+    act(() => {
+      vi.advanceTimersByTime(30000);
+    });
+    expect(status()).toHaveTextContent("Playing");
+    expect(status()).toHaveClass("studio-sr-only");
+    rerender(<StackShell {...props} overlayOpen />);
+    expect(status()).toHaveTextContent("Waiting");
+    expect(status()).not.toHaveClass("studio-sr-only");
+  });
   it("survives Strict Mode effect replay and keeps playback available after a real cleanup", async () => {
     let controller;
     const register = (_, value) => {

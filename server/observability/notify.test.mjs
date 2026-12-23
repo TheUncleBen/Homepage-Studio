@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
+import { isBuiltin, registerHooks } from 'node:module';
 import { createNotifier, requestFor, send } from './notify.mjs';
 
 const message = { title: 'Plex is down', text: 'Connection refused', urgent: true, data: { monitor: 'm1' } };
@@ -75,4 +76,16 @@ test('a key in a channel\'s error is masked before the reason is cut, stored and
   assert.equal((await notifier.test(channel('/'))).error, 'HTTP 401 · no application with token [key]');
   await notifier.test(channel('/long'));
   assert.deepEqual(errors, ['HTTP 401 · no application with token [key]', `HTTP 401 · ${'x'.repeat(145)} [key]`]);
+});
+
+test('notifications need no library: only Node itself and Studio\'s mailer are loaded, and Apprise is a server that is called', async () => {
+  const url = new URL('./notify.mjs?imports', import.meta.url).href;
+  const loaded = [];
+  const hooks = registerHooks({ resolve(specifier, context, next) { if (context.parentURL === url) loaded.push(specifier); return next(specifier, context); } });
+  try { await import(url); } finally { hooks.deregister(); }
+  assert.ok(loaded.length >= 3);
+  assert.deepEqual(loaded.filter(specifier => !isBuiltin(specifier)), ['../auth/mail.mjs']);
+  const request = requestFor({ type: 'apprise', url: 'http://apprise.example.com/notify/home' }, message);
+  assert.equal(request.url, 'http://apprise.example.com/notify/home');
+  assert.deepEqual(JSON.parse(request.body), { title: 'Plex is down', body: 'Connection refused', type: 'failure' });
 });

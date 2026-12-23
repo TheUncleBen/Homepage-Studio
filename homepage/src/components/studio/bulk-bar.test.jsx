@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { BulkLookEditor } from "./bulk-bar";
+import { applyChanges, BulkLookEditor } from "./bulk-bar";
 
 vi.mock("./native-panel", () => ({ default: () => null }));
 vi.mock("components/resolvedicon", () => ({ default: () => null }));
@@ -39,5 +39,19 @@ describe("look for several widgets", () => {
     expect(fireEvent.keyDown(screen.getByRole("searchbox", { name: "Search saved looks" }), { key: "Enter" })).toBe(
       false,
     );
+  });
+});
+
+describe("applying one change to several widgets", () => {
+  it("removes a value equal to the dashboard's default from each widget instead of storing it", () => {
+    const inherited = { look: { edge: "line", corners: "default" }, behaviour: { errors: "show", target: "new" } };
+    const panels = [
+      { id: "a", look: { edge: "shadow", corners: "round" }, behaviour: { errors: "hide", target: "same" } },
+      { id: "b", look: { corners: "square" }, behaviour: { target: "none" } },
+    ];
+    expect(applyChanges(panels, { look: { edge: "line" }, behaviour: { errors: "show" } }, inherited)).toEqual([
+      { id: "a", look: { corners: "round" }, behaviour: { target: "same" } },
+      { id: "b", look: { corners: "square" }, behaviour: { target: "none" } },
+    ]);
   });
 });

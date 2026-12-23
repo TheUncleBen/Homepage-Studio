@@ -48,26 +48,21 @@ function formatValue(t, metric, rawValue) {
   return value;
 }
 
-export default function Component({ service }) {
-  const { t } = useTranslation();
-  // Studio: no four-value limit inside a Studio card.
-  const limit = useUncappedFields() ? Infinity : 4;
-
+function MetricQuery({ service, metrics, metricResults }) {
   const { widget } = service;
-
-  const { metrics: allMetrics = [], refreshInterval = 10000 } = widget;
-  const metrics = allMetrics.slice(0, limit);
-
-  const metricResults = metrics.map((metric) => {
-    // disable the rule that hooks should not be called from a callback,
-    // because we don't need a strong guarantee of hook execution order here.
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const { data, error } = useWidgetAPI(widget, "query", {
-      query: metric.query,
-      refreshInterval: Math.max(1000, metric.refreshInterval ?? refreshInterval),
-    });
-    return { key: metric.key ?? metric.label, data, error };
+  const { refreshInterval = 10000 } = widget;
+  const metric = metrics[metricResults.length];
+  const { data, error } = useWidgetAPI(widget, "query", {
+    query: metric.query,
+    refreshInterval: Math.max(1000, metric.refreshInterval ?? refreshInterval),
   });
+  const results = [...metricResults, { key: metric.key ?? metric.label, data, error }];
+  const Next = results.length < metrics.length ? MetricQuery : MetricValues;
+  return <Next service={service} metrics={metrics} metricResults={results} />;
+}
+
+function MetricValues({ service, metrics, metricResults }) {
+  const { t } = useTranslation();
 
   const prometheusmetricError = metricResults.find(({ error }) => error)?.error;
   const prometheusmetricData = new Map(metricResults.map(({ key, data }) => [key, data]));
@@ -113,4 +108,14 @@ export default function Component({ service }) {
       ))}
     </Container>
   );
+}
+
+export default function Component({ service }) {
+  // Studio: no four-value limit inside a Studio card.
+  const limit = useUncappedFields() ? Infinity : 4;
+  const { metrics: allMetrics = [] } = service.widget;
+  const metrics = allMetrics.slice(0, limit);
+
+  const First = metrics.length ? MetricQuery : MetricValues;
+  return <First service={service} metrics={metrics} metricResults={[]} />;
 }

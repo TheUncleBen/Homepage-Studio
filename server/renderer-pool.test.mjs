@@ -346,3 +346,11 @@ test('capacity eviction of a slow worker does not stall a concurrent request for
   assert.equal((await request(replacement.origin)).id, third.id);
   replacement.release(); held.release();
 });
+
+test('a health answer that is not JSON while a worker starts means not ready yet, not a failed start', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(f.workerScript, worker.replace("if (cached.silent) return;", "if ((globalThis.asked = (globalThis.asked ?? 0) + 1) <= 3) { res.statusCode = 503; return res.end('<!doctype html><title>Starting</title>'); }"));
+  const lease = await f.pool.acquire(await f.entry('warming'), host);
+  assert.equal((await request(lease.origin)).basePath, '/warming');
+  lease.release();
+});

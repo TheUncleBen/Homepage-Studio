@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import createMockRes from "test-utils/create-mock-res";
+import { certificateCheck } from "utils/proxy/certificate-check.mjs";
 
 const { getServiceWidget, logger, sockets, behavior } = vi.hoisted(() => ({
   getServiceWidget: vi.fn(),
@@ -169,5 +170,36 @@ describe("widgets/truenas/proxy transport limits", () => {
     // A late socket error after cleanup must not be an unhandled 'error' event.
     expect(socket.handlers.get("error")?.size).toBeGreaterThan(0);
     for (const call of logger.error.mock.calls) expect(JSON.stringify(call)).not.toContain("hunter2");
+  });
+
+  it.each([
+    ["http://tn.example.test", "apikey", "wss:"],
+    ["https://tn.example.test", undefined, "wss:"],
+    ["http://tn.example.test", undefined, "ws:"],
+  ])("connects to %s with key %s over %s", async (url, key, protocol) => {
+    getServiceWidget.mockResolvedValue({ type: "truenas", url, version: 2, key, username: "u", password: "p" });
+    const res = createMockRes();
+    await truenasProxyHandler(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(sockets[0].url.protocol).toBe(protocol);
+  });
+
+  it("checks the websocket's certificate unless the service opts out", async () => {
+    await truenasProxyHandler(req, createMockRes());
+    await certificateCheck.run({ check: false }, () => truenasProxyHandler(req, createMockRes()));
+
+    expect(sockets.map((socket) => socket.options.rejectUnauthorized)).toEqual([true, false]);
+  });
+
+  it("reports an address it can't read without repeating it", async () => {
+    getServiceWidget.mockResolvedValue({ ...widget, url: "tn-private-address" });
+    const res = createMockRes();
+    await truenasProxyHandler(req, res);
+
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error).not.toHaveProperty("url");
+    expect(JSON.stringify(res.body)).not.toContain("tn-private-address");
+    expect(sockets).toHaveLength(0);
   });
 });

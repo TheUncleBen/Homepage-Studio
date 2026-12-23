@@ -3,6 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_RETENTION_DAYS, RETENTION_DAYS } from "../../../../server/history.mjs";
+
 import WidgetDefaults from "./widget-defaults";
 
 function Draft({ initial, onChange, pageCount }) {
@@ -99,5 +101,16 @@ describe("dashboard widget defaults", () => {
     fireEvent.change(input, { target: { value: "rgb(1, 2, 3)" } });
     save();
     expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("chart history", () => {
+  it("offers exactly the days the collector keeps, starting from its default", () => {
+    render(<WidgetDefaults settings={{}} onChange={vi.fn()} hasCharts />);
+    const days = within(screen.getByRole("radiogroup", { name: "Chart history" })).getAllByRole("radio");
+    expect(days.map((day) => day.textContent)).toEqual(RETENTION_DAYS.map((count) => `${count} days`));
+    expect(days.filter((day) => day.getAttribute("aria-checked") === "true").map((day) => day.textContent)).toEqual([
+      `${DEFAULT_RETENTION_DAYS} days`,
+    ]);
   });
 });

@@ -39,3 +39,37 @@ describe("How fresh a card's numbers are", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the clock behind the notes", () => {
+  it("is one for every card, rests while the tab is hidden and catches up when it shows again", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100000);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const turn = (value) =>
+      act(() => {
+        hidden.mockReturnValue(value);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    for (const id of ["clock-a", "clock-b"]) Object.assign(cardLive(id), { updatedAt: 95000, interval: 0 });
+    try {
+      render(
+        <>
+          <Freshness panelId="clock-a" title="Radarr" />
+          <Freshness panelId="clock-b" title="Sonarr" />
+        </>,
+      );
+      expect(vi.getTimerCount()).toBe(1);
+      turn(true);
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => vi.advanceTimersByTime(10000));
+      expect(screen.getAllByText("Updated 5 s ago")).toHaveLength(2);
+      turn(false);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(screen.getAllByText("Updated 15 s ago")).toHaveLength(2);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getAllByText("Updated 16 s ago")).toHaveLength(2);
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+});

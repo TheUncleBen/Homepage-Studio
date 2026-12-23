@@ -38,7 +38,6 @@ def landscape(w,h,sky_top,sky_bot,sun,layers,seed,name,haze):
 W, H = 1600, 1000
 
 def save(img, name):
-    """Saves a scene as WebP plus a 480x300 thumbnail for the picker."""
     stem = name.rsplit('.', 1)[0].replace('bg-', '')
     img.save(OUT + stem + '.webp', 'WEBP', quality=78, method=6)
     img.resize((480, 300), Image.LANCZOS).save(OUT + stem + '-thumb.webp', 'WEBP', quality=76, method=6)

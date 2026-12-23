@@ -90,4 +90,28 @@ describe("components/services/widget/block", () => {
     expect(el.getAttribute("data-highlight-level")).toBe("warn");
     expect(el.className).toContain("warn-class");
   });
+
+  it.each([null, NaN, "NaN%", "NaN / 3"])("shows a dash in a card for the unknown value %s", (value) => {
+    const { container } = renderWithProviders(
+      <ValueSlotContext.Provider value={{ slot: "row" }}>
+        <Block label="some.label" value={value} />
+      </ValueSlotContext.Provider>,
+      { settings: {} },
+    );
+    expect(container.querySelector(".studio-value-number").textContent).toBe("-");
+    expect(container.innerHTML).not.toContain("NaN");
+  });
+
+  it.each([
+    ["7", "2"],
+    ["1234567", "7"],
+  ])("tells the stylesheet how long the Big number %s is, counting at least two characters", (value, length) => {
+    const { container } = renderWithProviders(
+      <ValueSlotContext.Provider value={{ slot: "big" }}>
+        <Block label="some.label" value={value} />
+      </ValueSlotContext.Provider>,
+      { settings: {} },
+    );
+    expect(container.querySelector(".studio-value").style.getPropertyValue("--n")).toBe(length);
+  });
 });

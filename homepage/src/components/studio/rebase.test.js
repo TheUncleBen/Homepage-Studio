@@ -148,4 +148,12 @@ describe("rebaseBoard", () => {
     const merged = rebaseBoard(base, setPageGrid(base, "home", "even"), theirs);
     expect(merged.panels[1]).toMatchObject({ pageId: "home", rect: { x: 16, w: 8 } });
   });
+  it("keeps theirs' pages when each side deleted every page the other kept", () => {
+    const base = board([at("a", "home", 0, 0), at("b", "two", 0, 0)], { pages: three.slice(0, 2) });
+    const mine = removePage(base, "two", "home");
+    const theirs = removePage(base, "home", "two");
+    const merged = rebaseBoard(base, mine, theirs);
+    expect(merged.pages).toEqual(theirs.pages);
+    expect(merged.panels.map((item) => item.pageId)).toEqual(["two", "two"]);
+  });
 });

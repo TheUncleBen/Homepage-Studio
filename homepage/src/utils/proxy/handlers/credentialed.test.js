@@ -515,4 +515,16 @@ describe("utils/proxy/handlers/credentialed", () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ ok: true, v: 1 });
   });
+
+  it("sends no Authorization header for a speedtest widget without a key", async () => {
+    getServiceWidget.mockResolvedValue({ type: "speedtest", url: "http://x" });
+    httpProxy.mockResolvedValue([200, "application/json", { ok: true }]);
+
+    const req = { method: "GET", query: { group: "g", service: "s", endpoint: "e", index: 0 } };
+    const res = createMockRes();
+    await credentialedProxyHandler(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(httpProxy.mock.calls.at(-1)[1].headers).not.toHaveProperty("Authorization");
+  });
 });

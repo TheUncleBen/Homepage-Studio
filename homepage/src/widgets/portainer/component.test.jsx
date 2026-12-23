@@ -77,4 +77,34 @@ describe("widgets/portainer/component", () => {
     expectBlockValue(container, "portainer.services", 2);
     expectBlockValue(container, "portainer.namespaces", 3);
   });
+
+  it("shows an error when the Kubernetes applications count is an error object", () => {
+    useWidgetAPI.mockImplementation((_widget, endpoint) =>
+      endpoint === "kubernetes/applications"
+        ? { data: { message: "applications unavailable" }, error: undefined }
+        : { data: 2, error: undefined },
+    );
+
+    const { container } = renderWithProviders(
+      <Component service={{ widget: { type: "portainer", kubernetes: true } }} />,
+      { settings: { hideErrors: false } },
+    );
+
+    expect(screen.getByText("applications unavailable")).toBeInTheDocument();
+    expect(container.querySelectorAll(".service-block")).toHaveLength(0);
+  });
+
+  it.each([{ message: "environment unavailable" }, { error: { message: "environment unavailable" } }])(
+    "shows an error when the container list is the error object %j",
+    (data) => {
+      useWidgetAPI.mockReturnValue({ data, error: undefined });
+
+      const { container } = renderWithProviders(<Component service={{ widget: { type: "portainer" } }} />, {
+        settings: { hideErrors: false },
+      });
+
+      expect(screen.getByText("environment unavailable")).toBeInTheDocument();
+      expect(container.querySelectorAll(".service-block")).toHaveLength(0);
+    },
+  );
 });

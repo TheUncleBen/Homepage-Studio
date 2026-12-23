@@ -64,6 +64,7 @@ export default function CardError({ card, service, error, title, compact = false
   const { t } = useTranslation();
   const name = service?.name || "this service";
   const summary = error?.code === "WIDGET_NOT_SET_UP" ? null : errorSummary(error);
+  const errorClass = errorClassOf(error) ?? undefined;
   // What failed goes to this dashboard's logs too (sign-in on only).
   useEffect(() => {
     if (summary)
@@ -71,11 +72,10 @@ export default function CardError({ card, service, error, title, compact = false
         panel: card.id,
         widget: service?.widget?.type ?? service?.name,
         message: `${name}: ${summary}`,
-        errorClass: errorClassOf(error) ?? undefined,
+        errorClass,
       });
     // The summary already changes with the error; the class follows it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary, card.id, service?.widget?.type, service?.name, name]);
+  }, [summary, errorClass, card.id, service?.widget?.type, service?.name, name]);
   // A new widget without its address yet points straight at its settings.
   if (error?.code === "WIDGET_NOT_SET_UP") {
     return (
