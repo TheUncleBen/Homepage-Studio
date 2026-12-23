@@ -9,17 +9,40 @@ export function splitValue(text) {
   return { number: match[1].trim(), unit: match[2].trim() };
 }
 
+// How a language writes numbers: German has 1.234,5 where English has 1,234.5.
+function separators(language) {
+  try {
+    const parts = new Intl.NumberFormat(language.replace("_", "-")).formatToParts(1234567.8);
+    const of = (type) => parts.find((part) => part.type === type)?.value;
+    return { group: of("group"), decimal: of("decimal") };
+  } catch {
+    return { group: ",", decimal: "." };
+  }
+}
+
+// The digits with a dot for decimals. Text that doesn't follow a language with
+// a decimal comma, such as a service's own "12.5", is read the English way.
+function plainNumber(number, group, decimal) {
+  const digits = number.replace(/\s/g, "");
+  const whole = group === "." ? "(\\d+|[1-9]\\d{0,2}(\\.\\d{3})+)" : "\\d+";
+  if (decimal === "," && new RegExp(`^[-+]?${whole}(,\\d+)?$`).test(digits))
+    return digits.replaceAll(".", "").replace(",", ".");
+  return digits.replaceAll(",", "");
+}
+
 // Short: at most one decimal and k/M from ten thousand. Compact: whole
 // numbers and k/M from a thousand. Text that isn't a plain number is left alone.
-export function formatValue(text, style = "full") {
+export function formatValue(text, style = "full", language = "en") {
   if (style === "full" || text === undefined || text === null) return text;
   const { number, unit } = splitValue(text);
-  const plain = number.replace(/[\s  ,]/g, "");
+  const { group, decimal } = separators(language);
+  const plain = typeof text === "number" ? number : plainNumber(number, group, decimal);
   if (!/^[-+]?\d+(\.\d+)?$/.test(plain)) return text;
   const value = Number(plain);
   const floor = style === "compact" ? 1000 : 10000;
   const digits = style === "compact" ? 0 : 1;
-  const scaled = (amount, suffix) => `${Number((value / amount).toFixed(digits))}${suffix}`;
+  const written = (amount) => `${Number(amount.toFixed(digits))}`.replace(".", decimal);
+  const scaled = (amount, suffix) => `${written(value / amount)}${suffix}`;
   let out;
   if (Math.abs(value) >= 1e9 && Math.abs(value) >= floor) out = scaled(1e9, "B");
   else if (Math.abs(value) >= 1e6 && Math.abs(value) >= floor) out = scaled(1e6, "M");
@@ -28,7 +51,7 @@ export function formatValue(text, style = "full") {
     // Below the threshold only extra decimals go; grouping stays as given.
     const decimals = plain.split(".")[1]?.length ?? 0;
     if (decimals <= digits) return text;
-    out = `${Number(value.toFixed(digits))}`;
+    out = written(value);
   }
   return unit ? `${out}${/^[%°]/.test(unit) ? "" : " "}${unit}` : out;
 }

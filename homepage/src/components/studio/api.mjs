@@ -42,6 +42,14 @@ export function currentEditSession() {
   return editSession;
 }
 
+// Uploads carry a picture, so the server gives them their own request limits
+// (the images, my-images and logo handlers in server/index.mjs).
+const IMAGE_LIMITS = {
+  "/studio/api/images": 5 * 1024 * 1024,
+  "/studio/api/my-images": 5 * 1024 * 1024,
+  "/studio/api/logo": 512 * 1024,
+};
+
 export function studioRequest(path, body) {
   if (editSession && body && typeof body === "object" && !Array.isArray(body) && EDIT_PATHS.has(path))
     body = { ...body, editSession };
@@ -65,12 +73,14 @@ async function request(path, body, scoped) {
           return value;
         });
   const importing = path === "/studio/api/import";
-  const maxBytes = (importing ? 100 : 2) * 1024 * 1024;
+  const maxBytes = IMAGE_LIMITS[path] ?? (importing ? 100 : 2) * 1024 * 1024;
   if (encoded !== undefined && new TextEncoder().encode(encoded).length > maxBytes) {
     throw new StudioRequestError(
       importing
         ? "This dashboard import exceeds the 100 MiB request limit. Your current dashboard has not been changed."
-        : "This save exceeds the 2 MiB request limit. Reduce the changed configuration before saving; your draft is still here.",
+        : IMAGE_LIMITS[path]
+          ? "This image is too large to upload. Use a smaller image."
+          : "This save exceeds the 2 MiB request limit. Reduce the changed configuration before saving; your draft is still here.",
       413,
     );
   }

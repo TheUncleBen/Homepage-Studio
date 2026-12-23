@@ -19,4 +19,15 @@ describe("card value formats", () => {
     expect(formatValue("1200000 ms", "compact")).toBe("1M ms");
     expect(formatValue("Up", "compact")).toBe("Up");
   });
+  it("reads numbers the way the dashboard's language writes them", () => {
+    expect(formatValue("12.345", "short", "de")).toBe("12,3k");
+    expect(formatValue("12.345", "compact", "de")).toBe("12k");
+    expect(formatValue("1.234.567,8", "short", "pt_BR")).toBe("1,2M");
+    expect(formatValue("12\u202f345,6", "short", "fr")).toBe("12,3k");
+    expect(formatValue("21,47\u00a0%", "short", "de")).toBe("21,5%");
+    // Numbers and text the language didn't write keep their decimal point.
+    expect(formatValue(1.234, "compact", "de")).toBe("1");
+    expect(formatValue("12.57", "short", "de")).toBe("12,6");
+    expect(formatValue("84,210", "short", "not a language")).toBe("84.2k");
+  });
 });

@@ -68,6 +68,21 @@ describe("Studio request boundary", () => {
     ).rejects.toMatchObject({ status: 413 });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("gives image uploads the server's own request limits", async () => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetch);
+    const picture = (bytes) => ({ image: `data:image/webp;base64,${"A".repeat(bytes)}` });
+    // A 3 MiB background is 4 MiB of base64.
+    for (const path of ["/studio/api/images", "/studio/api/my-images"]) {
+      await studioRequest(path, picture(4 * 1024 * 1024));
+      await expect(studioRequest(path, picture(5 * 1024 * 1024))).rejects.toMatchObject({
+        status: 413,
+        message: expect.stringMatching(/image is too large/),
+      });
+    }
+    await expect(studioRequest("/studio/api/logo", picture(512 * 1024))).rejects.toMatchObject({ status: 413 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it("rejects oversized UTF-8 saves before sending and retains server conflict details", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);

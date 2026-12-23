@@ -59,6 +59,41 @@ describe("Coherent native option drafts", () => {
       extra: { enabled: false, fields: ["one"] },
     });
   });
+  it("keeps on/off, number and empty entries of a name/value option while others are edited", () => {
+    render(
+      <Fixture
+        initial={{ cluster: { show: false, digits: 1, unset: null, label: "cluster" } }}
+        fields={[{ key: "cluster", label: "Cluster", type: "object" }]}
+      />,
+    );
+    const saved = () => JSON.parse(screen.getByTestId("config-value").textContent).cluster;
+    const type = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    type("Cluster 4 value", "homelab");
+    expect(saved()).toEqual({ show: false, digits: 1, unset: null, label: "homelab" });
+    // Clearing and retyping an entry keeps its kind of value.
+    type("Cluster 1 value", "");
+    type("Cluster 1 value", "true");
+    type("Cluster 2 value", "");
+    type("Cluster 2 value", "2");
+    type("Cluster 2 name", "decimals");
+    expect(saved()).toEqual({ show: true, decimals: 2, unset: null, label: "homelab" });
+  });
+  it("offers a text box for a text option left empty in YAML", () => {
+    render(
+      <Fixture
+        initial={{ description: null }}
+        fields={[{ key: "description", label: "Description", type: "string" }]}
+      />,
+    );
+    expect(screen.queryByRole("group", { name: "Description" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("");
+    expect(screen.getByTestId("config-value")).toHaveTextContent('{"description":null}');
+  });
+  it("saves nothing for a number field holding only a space", () => {
+    render(<Fixture initial={{}} fields={[{ key: "limit", label: "Limit", type: "number" }]} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Limit" }), { target: { value: " " } });
+    expect(screen.getByTestId("config-value")).toHaveTextContent("{}");
+  });
   it("updates form input type after advanced YAML changes a native union value", () => {
     render(
       <Fixture

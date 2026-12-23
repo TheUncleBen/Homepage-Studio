@@ -10,7 +10,7 @@ import { SettingsContext } from "utils/contexts/settings";
 import { evaluateHighlight, getHighlightClass } from "utils/highlights";
 
 export default function Block({ value, highlightValue, label, field }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const highlightConfig = useContext(BlockHighlightContext);
   const { settings } = useContext(SettingsContext);
   const refined = settings?.blockStyle === "refined";
@@ -46,7 +46,7 @@ export default function Block({ value, highlightValue, label, field }) {
     const loading = value === undefined;
     // A number the widget couldn't work out (missing fields) never shows as "NaN".
     const unknown = value === null || (typeof value === "string" ? /\bNaN\b/.test(value) : Number.isNaN(value));
-    const shown = loading || unknown ? "-" : formatValue(value, slot.format);
+    const shown = loading || unknown ? "-" : formatValue(value, slot.format, i18n?.language);
     // A Big number writes its unit smaller beside the number.
     const { number, unit } = slot.slot === "big" ? splitValue(shown) : { number: shown, unit: "" };
     const text = slot.label || t(label);

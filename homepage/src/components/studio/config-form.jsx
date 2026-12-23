@@ -102,7 +102,9 @@ export function humanize(name) {
 const TYPE_NAMES = { string: "Text", number: "Number", boolean: "On/Off", array: "List", object: "Settings" };
 const scalar = (entry) => entry === null || ["string", "number", "boolean"].includes(typeof entry);
 
-function Field({ field, value, onChange, onError }) {
+function Field({ field, value: stored, onChange, onError }) {
+  // An option left empty in YAML is null; it is drawn like one that isn't set.
+  const value = stored ?? undefined;
   const actualType = value === undefined ? field.type : Array.isArray(value) ? "array" : typeof value;
   const [kind, setKind] = useState(actualType === "null" ? field.type : actualType);
   const [text, setText] = useState(encode(value));
@@ -136,7 +138,7 @@ function Field({ field, value, onChange, onError }) {
     let parsed;
     let message = "";
     try {
-      if (!next) parsed = undefined;
+      if (newKind === "number" ? !next.trim() : !next) parsed = undefined;
       else if (newKind === "number") {
         parsed = Number(next);
         if (!Number.isFinite(parsed)) throw new Error("Use a valid number.");
@@ -413,18 +415,27 @@ function DateTimeFormat({ id, value, info, onChange }) {
   );
 }
 
-// Name/value pairs, such as request headers.
+// Name/value pairs, such as request headers. Each row keeps the value it was
+// opened with, so on/off, number and empty values are not saved as text.
+const pairRows = (value) => Object.entries(value || {}).map(([name, entry]) => [name, encode(entry), entry]);
+function pairValue(text, original) {
+  if (typeof original === "number" && text.trim() && Number.isFinite(Number(text))) return Number(text);
+  if (typeof original === "boolean" && ["true", "false"].includes(text)) return text === "true";
+  return original === null && text === "null" ? null : text;
+}
 function PairsEditor({ label, value, onChange, sensitive = false }) {
-  const [rows, setRows] = useState(() => Object.entries(value || {}).map(([name, entry]) => [name, encode(entry)]));
+  const [rows, setRows] = useState(() => pairRows(value));
   const [previous, setPrevious] = useState(value);
   if (previous !== value && JSON.stringify(previous) !== JSON.stringify(value)) {
     setPrevious(value);
-    setRows(Object.entries(value || {}).map(([name, entry]) => [name, encode(entry)]));
+    setRows(pairRows(value));
   }
   const commit = (next) => {
     setRows(next);
     const named = next.filter(([name]) => name.trim());
-    const object = Object.fromEntries(named.map(([name, entry]) => [name.trim(), entry]));
+    const object = Object.fromEntries(
+      named.map(([name, entry, original]) => [name.trim(), pairValue(entry, original)]),
+    );
     setPrevious(named.length ? object : undefined);
     onChange(named.length ? object : undefined);
   };
@@ -437,7 +448,9 @@ function PairsEditor({ label, value, onChange, sensitive = false }) {
             placeholder="Name"
             value={name}
             spellCheck={false}
-            onChange={(event) => commit(rows.map((row, at) => (at === index ? [event.target.value, row[1]] : row)))}
+            onChange={(event) =>
+              commit(rows.map((row, at) => (at === index ? [event.target.value, row[1], row[2]] : row)))
+            }
           />
           <input
             aria-label={`${label} ${index + 1} value`}
@@ -446,7 +459,9 @@ function PairsEditor({ label, value, onChange, sensitive = false }) {
             value={entry}
             spellCheck={false}
             autoComplete="off"
-            onChange={(event) => commit(rows.map((row, at) => (at === index ? [row[0], event.target.value] : row)))}
+            onChange={(event) =>
+              commit(rows.map((row, at) => (at === index ? [row[0], event.target.value, row[2]] : row)))
+            }
           />
           <button
             type="button"
