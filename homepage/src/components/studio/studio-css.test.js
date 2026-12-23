@@ -30,6 +30,11 @@ describe("long names without a space", () => {
       expect(rule(selector), selector).toMatch(/overflow-wrap: anywhere;/);
     expect(rule(".studio-saved-widget-row > span")).toMatch(/min-width: 0;/);
   });
+  it("wrap in the message about a page name, inside a tab that doesn't wrap", () => {
+    expect(rule(".studio-page-tab")).toMatch(/white-space: nowrap;/);
+    expect(rule(".studio-page-problem")).toMatch(/white-space: normal;/);
+    expect(rule(".studio-page-problem")).toMatch(/max-width: min\(360px, calc\(100vw - 32px\)\);/);
+  });
 });
 
 describe("widget dialog", () => {

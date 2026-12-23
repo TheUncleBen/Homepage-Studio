@@ -665,6 +665,19 @@ export function moveToPage(board, unitId, pageId, rect) {
     panels: board.panels.map((item) => (memberIds.has(item.id) ? { ...item, pageId } : item)),
     stacks: board.stacks.map((item) => (item.id === unitId ? { ...item, pageId } : item)),
   };
+  // On a size arranged by hand it keeps its place when that is free there too,
+  // else it goes to the end.
+  if (from !== pageId && board.layouts) {
+    const others = unitsOnPage(board, pageId);
+    const arrive = ([size, stored]) => {
+      const taken = others.map((unit) => stored[unit.id]).filter(Boolean);
+      const own = stored[unitId];
+      if (!own || !taken.some((other) => intersects(own, other))) return [size, stored];
+      const bottom = Math.max(...taken.map((other) => other.y + other.h));
+      return [size, { ...stored, [unitId]: { ...own, x: 0, y: bottom } }];
+    };
+    next.layouts = Object.fromEntries(Object.entries(board.layouts).map(arrive));
+  }
   if (from !== pageId || rect) next = mergePage(next, moveUnit(pageBoard(next, pageId), unitId, placement));
   return next;
 }

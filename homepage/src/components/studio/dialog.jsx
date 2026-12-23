@@ -2,7 +2,25 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import StudioIcon from "./icons";
 
-const CONTROL = ':is(button, input, select, textarea, a[href]):not(:disabled, [tabindex="-1"])';
+const CONTROL = ':is(button, input, select, textarea, a[href]):not([tabindex="-1"])';
+// How long a control may stay disabled before focus goes to one beside it.
+const HANDOVER_MS = 250;
+
+// The dialog's controls by closeness to the point in `box` before its child
+// `next` (null: its end). In each box, what precedes the point comes first.
+function nearestControls(dialog, box, next) {
+  const found = [];
+  for (; dialog.contains(box); next = box.nextSibling, box = box.parentElement) {
+    const nodes = [...box.childNodes];
+    const at = nodes.includes(next) ? nodes.indexOf(next) : nodes.length;
+    found.push(...[...nodes.slice(0, at).reverse(), ...nodes.slice(at)].flatMap(controlsIn));
+  }
+  return found;
+}
+const controlsIn = (node) =>
+  [...(node.matches?.(CONTROL) ? [node] : []), ...(node.querySelectorAll?.(CONTROL) ?? [])].filter(
+    (control) => !control.closest("[hidden]"),
+  );
 
 // docked: a widget's editor on a wide screen, a panel down the right with
 // the board visible beside it (owner T26, 6 Nov 2026).
@@ -57,6 +75,8 @@ export default function StudioDialog({
     const previous = previousFocus.current;
     const dialog = ref.current;
     const cancel = (event) => {
+      // A file field's own cancel (its picker was closed) bubbles up to here.
+      if (event.target !== dialog) return;
       event.preventDefault();
       close.current?.();
     };
@@ -77,39 +97,102 @@ export default function StudioDialog({
   }, [onReturnFocus]);
   // A control that removes or replaces itself, or waits disabled, drops focus
   // to the page behind. Focus goes to what took its place, else to the nearest
-  // control left, or back to it once it can be used again.
+  // control left. A disabled one gets it back once it can be used again; if
+  // that takes long, or never comes, the nearest control holds it meanwhile.
   useEffect(() => {
     const dialog = ref.current;
     let last = null;
-    let waiting = false;
-    const focused = ({ target }) => {
-      last = dialog.contains(target) ? target : null;
-      waiting = false;
+    let waiting = null;
+    let timer = null;
+    const settle = () => {
+      clearTimeout(timer);
+      timer = null;
+      waiting = null;
     };
-    const observer = new MutationObserver((records) => {
-      if (!last || ![document.body, last].includes(document.activeElement)) return;
-      if (last.isConnected) {
-        if (last.matches(":disabled")) waiting = true;
-        else if (waiting) last.focus({ preventScroll: true });
+    const focused = ({ target }) => {
+      settle();
+      last = dialog.contains(target) ? target : null;
+    };
+    // Going on elsewhere, even to a spot that takes no focus, ends the wait.
+    const pressed = ({ target }) => {
+      if (!waiting || waiting.contains(target)) return;
+      if (last === waiting) last = null;
+      settle();
+    };
+    const typed = () => {
+      if (waiting && last !== waiting) settle();
+    };
+    const dropped = () => last && [document.body, last].includes(document.activeElement);
+    const handOver = () => {
+      timer = null;
+      if (!dropped() || !waiting?.isConnected) return;
+      const from = waiting;
+      for (const control of nearestControls(dialog, from.parentElement, from)) {
+        if (control.matches(":disabled")) continue;
+        control.focus();
+        if (document.activeElement !== control) continue;
+        waiting = from;
         return;
       }
-      let place = last;
-      for (const { removedNodes, target } of records)
-        if ([...removedNodes].some((node) => node.contains(place))) place = target;
-      const spots = records.flatMap(({ addedNodes, target }) => (target === place ? [...addedNodes] : []));
-      for (let spot = place; dialog.contains(spot); spot = spot.parentElement) spots.push(spot);
-      last = null;
-      for (const spot of spots)
-        for (const control of spot.querySelectorAll?.(CONTROL) ?? []) {
-          if (control.closest("[hidden]")) continue;
-          control.focus({ preventScroll: true });
-          if (document.activeElement === control) return;
+    };
+    const wait = (control) => {
+      waiting = control;
+      timer ??= setTimeout(handOver, HANDOVER_MS);
+    };
+    const observer = new MutationObserver((records) => {
+      if (!dropped()) return;
+      const from = waiting ?? last;
+      if (from.isConnected) {
+        if (from.matches(":disabled")) {
+          if (!last.isConnected || last.matches(":disabled")) wait(from);
+        } else if (waiting) {
+          settle();
+          from.focus({ preventScroll: true });
         }
+        return;
+      }
+      let place = from;
+      let next = null;
+      let gone = null;
+      for (const { removedNodes, target, nextSibling } of records) {
+        const removed = [...removedNodes];
+        const taken = removed.find((node) => node.contains(place));
+        if (taken) {
+          gone = taken;
+          place = target;
+          next = nextSibling;
+        } else if (removed.includes(next)) next = nextSibling;
+      }
+      settle();
+      if (!dialog.contains(place)) return;
+      const fresh = records.filter(({ target }) => target === place);
+      const inPlace = fresh.filter(({ nextSibling }) => nextSibling === next);
+      // The next item, where the one that went was in a list.
+      const following = next && next.nodeName === gone.nodeName && next.className === gone.className ? [next] : [];
+      const spots = [inPlace, fresh].map((some) => some.flatMap(({ addedNodes }) => [...addedNodes]));
+      const near = [...spots[0], ...following, ...spots[1]].flatMap(controlsIn);
+      for (const control of [...near, ...nearestControls(dialog, place, next)]) {
+        if (!dialog.contains(control)) continue;
+        // Often disabled only until the same task ends.
+        if (control.matches(":disabled")) {
+          if (!last.isConnected) last = control;
+          wait(control);
+          return;
+        }
+        control.focus();
+        if (document.activeElement === control) return;
+      }
+      last = null;
     });
     document.addEventListener("focusin", focused);
+    document.addEventListener("pointerdown", pressed, true);
+    document.addEventListener("keydown", typed, true);
     observer.observe(dialog, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
     return () => {
+      settle();
       document.removeEventListener("focusin", focused);
+      document.removeEventListener("pointerdown", pressed, true);
+      document.removeEventListener("keydown", typed, true);
       observer.disconnect();
     };
   }, []);
@@ -200,8 +283,8 @@ export function ErrorMessage({ error, onReload, heading, arrangement = false }) 
         <p>{action.after}</p>
       </div>
     );
-  // A saved widget's name that is taken is a 409 too, but nobody else's change.
-  const conflict = error.status === 409 && error.details?.code !== "LIBRARY_NAME_TAKEN";
+  // A name that is taken is a 409 too, but nobody else's change.
+  const conflict = error.status === 409 && !/_NAME_TAKEN$/.test(error.details?.code ?? "");
   return (
     <div className="studio-error" role="alert">
       <strong>{heading || (conflict ? "Another change was saved" : "This change could not be saved")}</strong>

@@ -148,6 +148,18 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
   useEffect(() => {
     if (library.loaded) revealForm(box.current);
   }, [library.loaded]);
+  const save = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      await library.change({ action: "add", kind: "widget", scope: chosen, name: name.trim(), panelId });
+      setSaved(name.trim());
+    } catch (err) {
+      setError(err);
+    } finally {
+      setPending(false);
+    }
+  };
   if (!library.loaded) return <p className="studio-muted">Loading…</p>;
   if (saved)
     return (
@@ -162,7 +174,19 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
     <div className="studio-save-as" ref={box}>
       <ErrorMessage error={error} />
       <Row label="Name" htmlFor={id}>
-        <input id={id} maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
+        <input
+          id={id}
+          maxLength={60}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          // Enter saves the copy; it doesn't send the form around it.
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (name.trim() && !pending) save();
+            }
+          }}
+        />
       </Row>
       <Row
         label="Who can use it"
@@ -194,18 +218,7 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
           type="button"
           className="studio-button studio-primary"
           disabled={pending || !name.trim()}
-          onClick={async () => {
-            setPending(true);
-            setError(null);
-            try {
-              await library.change({ action: "add", kind: "widget", scope: chosen, name: name.trim(), panelId });
-              setSaved(name.trim());
-            } catch (err) {
-              setError(err);
-            } finally {
-              setPending(false);
-            }
-          }}
+          onClick={save}
         >
           {pending ? "Saving…" : "Save"}
         </button>

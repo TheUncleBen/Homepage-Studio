@@ -858,6 +858,9 @@ export default function StudioBoard({
       setDiscardAction(() => action);
     } else action();
   };
+  // For a control that replaces or closes the dialog that is open: the board
+  // stays usable beside a docked one.
+  const overEditor = (action) => (modal ? requestEditorAction(action) : action());
   // A widget's editor docks beside the board on wide screens (T26): the real
   // card shows the draft as it changes.
   const [liveDraft, setLiveDraft] = useState(null);
@@ -923,10 +926,29 @@ export default function StudioBoard({
   const retrySave = useRef(null);
   const saveArrangement = useCallback(() => {
     if (pendingSave.current) return pendingSave.current;
+    const startFrom = (saved) => {
+      draftSourceRef.current = {
+        revision: saved.revision,
+        configurationRevision: saved.configurationRevision,
+        data: draftSourceRef.current?.data,
+        board: saved.board,
+      };
+      setDraftSource(draftSourceRef.current);
+    };
     const run = async () => {
       for (let attempt = 0; ; attempt += 1) {
-        const whole = wholeRef.current;
+        // A drag works on the board it started from; merge once it ends.
+        while (operation.current) await new Promise((resolve) => setTimeout(resolve, 100));
         const base = latestEnvelope.current;
+        // Someone else saved since this draft started: take theirs, make this
+        // draft's changes on it.
+        if (draftPending.current && draftSourceRef.current && draftSourceRef.current.revision !== base?.revision) {
+          const merged = rebaseBoard(draftSourceRef.current.board, wholeRef.current, base?.board);
+          wholeRef.current = merged;
+          setDraft(merged);
+          startFrom(base);
+        }
+        const whole = wholeRef.current;
         if (!draftPending.current || !whole || equal(whole, base?.board)) {
           draftPending.current = false;
           setDraft(null);
@@ -949,27 +971,12 @@ export default function StudioBoard({
             return true;
           }
           // Changed while saving: the newer board saves next, on this base.
-          setDraftSource({
-            revision: saved.revision,
-            configurationRevision: saved.configurationRevision,
-            data: draftSourceRef.current?.data,
-            board: saved.board,
-          });
+          startFrom(saved);
         } catch (err) {
           if (err?.status === 409 && err.details?.code === "REVISION_CONFLICT" && attempt < 3) {
-            // Someone else saved: take theirs, keep what this draft changed.
             const theirs = await mutate();
             if (theirs?.board) {
-              const merged = rebaseBoard(draftSourceRef.current?.board, wholeRef.current, theirs.board);
               latestEnvelope.current = theirs;
-              wholeRef.current = merged;
-              setDraft(merged);
-              setDraftSource({
-                revision: theirs.revision,
-                configurationRevision: theirs.configurationRevision,
-                data: draftSourceRef.current?.data,
-                board: theirs.board,
-              });
               continue;
             }
           }
@@ -1053,15 +1060,23 @@ export default function StudioBoard({
     ]);
     return { state, catalog, backups, platform: appearance?.platform ?? null };
   };
+  const busy = (reload = false) =>
+    saveInFlight.current || (!reload && (nativeRefreshLock.current || editorGuardRef.current.pending));
+  // Waits for a save that is still landing.
+  const settle = async (reload) => {
+    for (let waited = 0; waited < 10000 && busy(reload); waited += 100)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+  };
   const openEditor = async (type, detail = {}, reload = false) => {
     // A click while a save is still landing (the docked editor shows the
     // change before it is stored) opens once it has, instead of doing
     // nothing or being closed by that save (browser suite, 9 Nov 2026).
-    const busy = () =>
-      saveInFlight.current || (!reload && (nativeRefreshLock.current || editorGuardRef.current.pending));
-    for (let waited = 0; waited < 10000 && busy(); waited += 100)
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    if (busy()) return;
+    if (busy(reload)) await settle(reload);
+    if (busy(reload)) return;
+    if (!reload && editorGuardRef.current.dirty) {
+      requestEditorAction(() => openEditor(type, detail));
+      return;
+    }
     // Anything still saving lands first, so the editor starts from it.
     if (savePending() && !(await flushArrangement())) return;
     const token = ++generation.current;
@@ -1167,36 +1182,41 @@ export default function StudioBoard({
   const editPanel = async (panel, { section } = {}) => {
     if (saveInFlight.current || nativeRefreshLock.current) return;
     if (panel.nativeLocator?.discovered) {
-      if (!(await flushArrangement())) return;
-      setModal({ type: "discovery", panel });
-      setEditorData(null);
+      overEditor(async () => {
+        if (!(await flushArrangement())) return;
+        setModal({ type: "discovery", panel });
+        setEditorData(null);
+      });
     } else if (isAdmin) {
       // With the editor docked the board stays usable: editing another widget
       // switches the panel to it, asking first about unsaved changes.
       if (modal?.type === "content" && modal.panel?.id === panel.id) return;
       const detail = { panel, ...(section ? { section } : {}) };
-      if (modal) requestEditorAction(() => openEditor("content", detail));
-      else openEditor("content", detail);
+      overEditor(() => openEditor("content", detail));
     }
   };
   const editStack = (stack) => {
     if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
-    setModal({
-      type: "stack",
-      stack,
-      board,
+    overEditor(() => {
+      setModal({
+        type: "stack",
+        stack,
+        board,
+      });
+      setEditorData(null);
     });
-    setEditorData(null);
   };
   const position = (id) => {
     if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
     const unit = unitsForBoard(board).find((item) => item.id === id);
     if (unit)
-      setModal({
-        type: "position",
-        board,
-        unit: { ...unit, minimum: unitMinimum(board, id) },
-      });
+      overEditor(() =>
+        setModal({
+          type: "position",
+          board,
+          unit: { ...unit, minimum: unitMinimum(board, id) },
+        }),
+      );
   };
   const createStack = () => {
     if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
@@ -1207,12 +1227,14 @@ export default function StudioBoard({
       const stack = next.stacks.at(-1);
       const members = desktop.panels.filter((panel) => stack.panelIds.includes(panel.id));
       if (members.some((panel) => panel.rect.w !== stack.rect.w || panel.rect.h !== stack.rect.h)) {
-        setModal({
-          type: "stack",
-          stack,
-          board: desktop,
-          fitting: true,
-        });
+        overEditor(() =>
+          setModal({
+            type: "stack",
+            stack,
+            board: desktop,
+            fitting: true,
+          }),
+        );
         return;
       }
       if (changeBoard(next)) focusBack.current = { from: document.activeElement, stack };
@@ -1575,6 +1597,12 @@ export default function StudioBoard({
   }, [settingsPage, modal, leave]);
   // Done waits for anything still saving, then leaves.
   const finishEditing = async () => {
+    if (busy()) await settle();
+    if (busy()) return;
+    if (editorGuardRef.current.dirty) {
+      requestEditorAction(finishEditing);
+      return;
+    }
     setSaving(true);
     const saved = await flushArrangement();
     setSaving(false);
@@ -1666,8 +1694,8 @@ export default function StudioBoard({
     move: (id, index) => {
       if (commitWhole(movePage(wholeRef.current, id, index))) showToast("Page moved", true);
     },
-    icon: (page) => setModal({ type: "pageIcon", page }),
-    background: (page) => setModal({ type: "pageBackground", page }),
+    icon: (page) => overEditor(() => setModal({ type: "pageIcon", page })),
+    background: (page) => overEditor(() => setModal({ type: "pageBackground", page })),
     grid: (page, grid) => {
       if (commitWhole(setPageGrid(wholeRef.current, page.id, grid)))
         showToast(grid === "centred" ? "Centred grid: 25 columns" : "Even grid: 24 columns", true);
@@ -1675,25 +1703,26 @@ export default function StudioBoard({
     // Copies every widget on the page as real widgets (administrators only),
     // saved at once like any content change.
     duplicate: isAdmin
-      ? async (page) => {
-          if (!(await flushArrangement())) return;
-          try {
-            const state = await contentRequest("/studio/api/page-duplicate", {
-              revision: latestEnvelope.current.revision,
-              pageId: page.id,
-            });
-            changeSaved();
-            await savedContent(state);
-            showPage(state.pageId);
-            showToast(
-              state.skipped
-                ? `Duplicated “${page.name}”. ${state.skipped} discovered widget${state.skipped === 1 ? " stays" : "s stay"} on the original page only.`
-                : `Duplicated “${page.name}”`,
-            );
-          } catch (err) {
-            setError(err);
-          }
-        }
+      ? (page) =>
+          overEditor(async () => {
+            if (!(await flushArrangement())) return;
+            try {
+              const state = await contentRequest("/studio/api/page-duplicate", {
+                revision: latestEnvelope.current.revision,
+                pageId: page.id,
+              });
+              changeSaved();
+              await savedContent(state);
+              showPage(state.pageId);
+              showToast(
+                state.skipped
+                  ? `Duplicated “${page.name}”. ${state.skipped} discovered widget${state.skipped === 1 ? " stays" : "s stay"} on the original page only.`
+                  : `Duplicated “${page.name}”`,
+              );
+            } catch (err) {
+              setError(err);
+            }
+          })
       : undefined,
     copyLink: async (page) => {
       // The page's address on the dashboard itself, not on the editor.
@@ -1702,7 +1731,7 @@ export default function StudioBoard({
         await navigator.clipboard.writeText(url);
         showToast("Link copied");
       } catch {
-        setModal({ type: "pageLink", url });
+        overEditor(() => setModal({ type: "pageLink", url }));
       }
     },
     // Esc while naming a page just added takes it back (board 14), quietly.
@@ -1719,7 +1748,7 @@ export default function StudioBoard({
           showPage(target, { replace: true });
           showToast(`Deleted “${page.name}”`, true);
         }
-      } else setModal({ type: "deletePage", page });
+      } else overEditor(() => setModal({ type: "deletePage", page }));
     },
   };
   const deletePage = (page, target) => {
@@ -1727,7 +1756,10 @@ export default function StudioBoard({
       if (!commitWhole(removePage(wholeRef.current, page.id, target))) return;
       dismissEditor();
       showPage(target, { replace: true });
-      showToast(`Deleted “${page.name}”. Its widgets moved to ${pages.find((item) => item.id === target).name}.`, true);
+      showToast(
+        `Deleted “${page.name}”. Its widgets moved to ${pages.find((item) => item.id === target)?.name}.`,
+        true,
+      );
     }
   };
   // Discovered widgets that arrived since the arrangement was last saved
@@ -1884,15 +1916,15 @@ export default function StudioBoard({
     },
   };
   const runBulk = (id, event) => {
-    if (id === "look") setModal({ type: "bulkLook" });
+    if (id === "look") overEditor(() => setModal({ type: "bulkLook" }));
     else if (id === "size")
-      movableSelection.length === 1 ? position(movableSelection[0]) : setModal({ type: "bulkSize" });
+      movableSelection.length === 1 ? position(movableSelection[0]) : overEditor(() => setModal({ type: "bulkSize" }));
     else if (id === "page") {
       const box = event.currentTarget.getBoundingClientRect();
       setPageMenu({ x: box.left, y: box.bottom + 4, above: box.top - 4, from: event.currentTarget });
     } else if (id === "stack") createStack();
-    else if (id === "duplicate") bulkContent.duplicate();
-    else if (id === "delete") setModal({ type: "bulkDelete" });
+    else if (id === "duplicate") overEditor(bulkContent.duplicate);
+    else if (id === "delete") overEditor(() => setModal({ type: "bulkDelete" }));
   };
   const bulkActions = () => {
     const panels = selectedPanels();
@@ -2010,7 +2042,7 @@ export default function StudioBoard({
     // With the editor docked, an action that opens another editor asks
     // about its unsaved changes first; the widget being edited keeps its
     // look and its Delete in the editor, so they aren't offered twice.
-    const guarded = (action) => () => (modal ? requestEditorAction(action) : action());
+    const guarded = (action) => () => overEditor(action);
     const beingEdited = docked && modal?.panel?.id === id;
     const panel = wholeBoard.panels.find((item) => item.id === id);
     const stack = wholeBoard.stacks.find((item) => item.id === id);
@@ -2043,7 +2075,7 @@ export default function StudioBoard({
     }
     if (stack)
       return [
-        { id: "edit", icon: "edit", label: "Edit stack", onSelect: guarded(() => editStack(stack)) },
+        { id: "edit", icon: "edit", label: "Edit stack", onSelect: () => editStack(stack) },
         centreItem,
         moveItem,
       ];
@@ -2121,7 +2153,7 @@ export default function StudioBoard({
         label: "Delete",
         shortcut: "Del",
         danger: true,
-        onSelect: () => deletePanel(panel),
+        onSelect: guarded(() => deletePanel(panel)),
       },
     ]
       .filter(Boolean)
@@ -2424,7 +2456,7 @@ export default function StudioBoard({
             aria-label="Keyboard shortcuts"
             aria-keyshortcuts="Shift+?"
             title="Keyboard shortcuts (?)"
-            onClick={() => setModal({ type: "shortcuts" })}
+            onClick={() => overEditor(() => setModal({ type: "shortcuts" }))}
           >
             <StudioIcon name="keyboard" size={17} />
           </button>
@@ -2653,7 +2685,7 @@ export default function StudioBoard({
                 <button
                   className="studio-button"
                   disabled={controlsDisabled}
-                  onClick={() => setModal({ type: "moveHere" })}
+                  onClick={() => overEditor(() => setModal({ type: "moveHere" }))}
                 >
                   <StudioIcon name="move" size={17} />
                   Move widgets here

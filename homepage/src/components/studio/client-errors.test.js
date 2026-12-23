@@ -36,4 +36,25 @@ describe("browser widget errors", () => {
       { panel: "b", widget: "plex", message: "Plex: refused" },
     ]);
   });
+
+  it("sends long messages whole, in requests the controller accepts, and never part of one", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async () => ({ ok: true, status: 202, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetch);
+    enableClientErrors(true);
+    const key = "savedkey-0123456789-abcdefghij";
+    // The key begins 15 characters before the 500th.
+    const crossing = `${"x".repeat(484)} ${key} tail`;
+    // Three bytes a character: the request's limit is in bytes.
+    const long = Array.from({ length: 11 }, (_, index) => `${index} ${"€".repeat(1500)} ${key}`);
+    const short = Array.from({ length: 11 }, (_, index) => `Sonarr: ${index}`);
+    reportClientError({ panel: "a", message: `${"x".repeat(16 * 1024)} ${key}` });
+    for (const message of [crossing, ...long, ...short]) reportClientError({ panel: "a", message });
+    await vi.advanceTimersByTimeAsync(60000);
+    const bodies = fetch.mock.calls.map(([, options]) => options.body);
+    const batches = bodies.map((body) => JSON.parse(body).errors.map((report) => report.message));
+    expect(batches.flat()).toEqual([crossing, ...long, ...short]);
+    for (const body of bodies) expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(16 * 1024);
+    expect(batches.map((batch) => batch.length)).toEqual([4, 3, 3, 10, 3]);
+  });
 });

@@ -137,9 +137,9 @@ function OtherIcon({ value, onPick }) {
           spellCheck={false}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && trimmed) {
+            if (event.key === "Enter") {
               event.preventDefault();
-              onPick(trimmed);
+              if (trimmed) onPick(trimmed);
             }
           }}
         />

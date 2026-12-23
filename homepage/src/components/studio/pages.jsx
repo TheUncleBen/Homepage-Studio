@@ -495,6 +495,8 @@ export function DeletePageDialog({
   const others = pages.filter((item) => item.id !== page.id);
   const [choice, setChoice] = useState("move");
   const [target, setTarget] = useState(others[0]?.id);
+  // The page chosen may be deleted by someone else while this is open.
+  const to = others.some((item) => item.id === target) ? target : others[0]?.id;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
   const describe = [
@@ -504,7 +506,7 @@ export function DeletePageDialog({
     .filter(Boolean)
     .join(" and ");
   const submit = async () => {
-    if (choice === "move") return onMove(target);
+    if (choice === "move") return onMove(to);
     setPending(true);
     setError(null);
     try {
@@ -528,7 +530,7 @@ export function DeletePageDialog({
               {choice === "move" && (
                 <Select
                   label="Page to move them to"
-                  value={target}
+                  value={to}
                   onChange={setTarget}
                   options={others.map((item) => [item.id, item.name])}
                 />

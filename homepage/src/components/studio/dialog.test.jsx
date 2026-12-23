@@ -110,7 +110,101 @@ describe("focus on a control that goes away", () => {
   });
 });
 
+describe("focus on a control that stays disabled, or goes from a list", () => {
+  const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+  const button = (name) => screen.getByRole("button", { name });
+  // A browser takes focus from a control as it is disabled; this DOM doesn't.
+  const dropFocus = () =>
+    Object.defineProperty(document, "activeElement", { configurable: true, get: () => document.body });
+  const restore = () => delete document.activeElement;
+  const view = (off) => (
+    <StudioDialog title="Looks" onClose={vi.fn()} docked>
+      <button type="button">First</button>
+      <div>
+        <button type="button">Rename</button>
+        <button type="button" disabled={off}>
+          Update
+        </button>
+        <button type="button">Delete</button>
+      </div>
+    </StudioDialog>
+  );
+
+  it("goes to the control beside one that is not usable again, and back if it is after all", async () => {
+    const { rerender } = render(view(false));
+    button("Update").focus();
+    rerender(view(true));
+    await waitFor(() => expect(button("Rename")).toHaveFocus());
+    rerender(view(false));
+    await waitFor(() => expect(button("Update")).toHaveFocus());
+    // Once the person uses the control beside it, focus stays there.
+    rerender(view(true));
+    await waitFor(() => expect(button("Rename")).toHaveFocus());
+    fireEvent.keyDown(button("Rename"), { key: "Shift" });
+    rerender(view(false));
+    await settle();
+    expect(button("Rename")).toHaveFocus();
+  });
+
+  it("does not come back after a press on a spot that takes no focus", async () => {
+    const { rerender } = render(view(false));
+    button("Update").focus();
+    rerender(view(true));
+    await settle();
+    const focus = vi.spyOn(button("Update"), "focus");
+    dropFocus();
+    try {
+      fireEvent.pointerDown(document.body);
+      rerender(view(false));
+      await settle();
+    } finally {
+      restore();
+    }
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("goes to the next item of the list, else to the one before, also while they are disabled", async () => {
+    const list = (names, busy = false) => (
+      <StudioDialog title="Connections" onClose={vi.fn()}>
+        <section>
+          <button type="button">About</button>
+          {names.map((name) => (
+            <div key={name} className="row">
+              <button type="button" disabled={busy}>{`Remove ${name}`}</button>
+            </div>
+          ))}
+          {names.length < 4 && <button type="button">Add</button>}
+        </section>
+      </StudioDialog>
+    );
+    const { rerender } = render(list(["A", "B", "C", "D"]));
+    button("Remove B").focus();
+    rerender(list(["A", "C", "D"]));
+    await waitFor(() => expect(button("Remove C")).toHaveFocus());
+    // A slow removal: focus waits beside the list, then goes to the next item.
+    rerender(list(["A", "C", "D"], true));
+    await waitFor(() => expect(button("About")).toHaveFocus());
+    rerender(list(["A", "D"], true));
+    await settle();
+    rerender(list(["A", "D"]));
+    await waitFor(() => expect(button("Remove D")).toHaveFocus());
+    rerender(list(["A"]));
+    await waitFor(() => expect(button("Remove A")).toHaveFocus());
+  });
+});
+
 describe("Dialog dismissal", () => {
+  it("stays open when a file field's picker is cancelled", () => {
+    const onClose = vi.fn();
+    render(
+      <StudioDialog title="Images" onClose={onClose}>
+        <input type="file" aria-label="Picture" />
+      </StudioDialog>,
+    );
+    fireEvent(screen.getByLabelText("Picture"), new Event("cancel", { bubbles: true }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("answers every Esc itself, so the browser never closes a dialog whose form is still mounted", () => {
     const onClose = vi.fn();
     render(
@@ -155,9 +249,9 @@ describe("Conflict message", () => {
     render(<ErrorMessage error={conflict} onReload={vi.fn()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Copy any changes you need");
   });
-  it("gives the server's own sentence for a saved widget's name that is taken", () => {
+  it.each(["LIBRARY_NAME_TAKEN", "CONNECTION_NAME_TAKEN"])("gives the server's own sentence for %s", (code) => {
     const message = "There is already a saved widget called “Clock” here.";
-    render(<ErrorMessage error={{ status: 409, message, details: { error: message, code: "LIBRARY_NAME_TAKEN" } }} />);
+    render(<ErrorMessage error={{ status: 409, message, details: { error: message, code } }} />);
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent(message);
     expect(alert).not.toHaveTextContent(/Another change was saved|reloading/);

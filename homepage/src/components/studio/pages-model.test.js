@@ -92,6 +92,26 @@ describe("pages", () => {
     expect(stack.panels.find((item) => item.id === "d").pageId).toBe("home");
   });
 
+  it("moves widgets to a free place on a tablet or phone layout arranged by hand", () => {
+    const at = (x, y, w) => ({ x, y, w, h: 6 });
+    const layouts = {
+      tablet: { a: at(0, 0, 8), b: at(8, 0, 8), c: at(0, 0, 16), s: at(8, 20, 8) },
+      phone: { a: at(0, 6, 4), b: at(4, 0, 4), c: at(0, 0, 4), s: at(0, 3, 4) },
+    };
+    const arranged = { ...board(), layouts };
+    const moved = moveToPage(arranged, "a", "media").layouts;
+    expect(moved.tablet).toEqual({ ...layouts.tablet, a: at(0, 26, 8) });
+    expect(moved.phone).toEqual({ ...layouts.phone, a: at(0, 9, 4) });
+    // A place that is free there too is kept.
+    const stack = moveToPage(arranged, "s", "home").layouts;
+    expect(stack.tablet).toEqual(layouts.tablet);
+    expect(stack.phone).toEqual({ ...layouts.phone, s: at(0, 12, 4) });
+    const deleted = removePage(arranged, "media", "home").layouts;
+    expect(deleted.tablet).toEqual({ ...layouts.tablet, c: at(0, 6, 16) });
+    expect(deleted.phone).toEqual({ ...layouts.phone, s: at(0, 12, 4) });
+    expect(moveToPage(arranged, "a", "home", { x: 0, y: 9, w: 8, h: 6 }).layouts).toEqual(layouts);
+  });
+
   it("deletes a page, moving or dropping its widgets", () => {
     const moved = removePage(board(), "media", "home");
     expect(moved.pages.map((page) => page.id)).toEqual(["home"]);

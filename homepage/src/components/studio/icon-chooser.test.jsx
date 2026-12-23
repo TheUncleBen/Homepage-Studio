@@ -94,6 +94,10 @@ describe("icon chooser", () => {
     render(<IconChooser value="mdi-server" onPick={onPick} />);
     const input = screen.getByLabelText("Icon name or address");
     expect(input).toHaveValue("mdi-server");
+    // Enter never sends the form around it, also with nothing to use.
+    fireEvent.change(input, { target: { value: "" } });
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+    expect(onPick).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "si-github" } });
     fireEvent.click(screen.getByRole("button", { name: "Use" }));
     expect(onPick).toHaveBeenCalledWith("si-github");

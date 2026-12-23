@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { withoutHiddenOn } from "./board";
+import StudioDialog from "./dialog";
 import LookEditor, { arrangeValues, storedValues } from "./look-editor";
 import { BUILT_IN_BEHAVIOUR, BUILT_IN_LOOK } from "./look.mjs";
 
@@ -335,6 +336,37 @@ describe("saved looks", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete saved look Mine" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(change).toHaveBeenCalledWith({ action: "delete", kind: "look", scope: "me", id: "m1" }));
+  });
+});
+
+describe("updating a saved look", () => {
+  it("keeps focus in its row once the look is this widget's and Update is off", async () => {
+    function Editor() {
+      const [saved, setSaved] = useState([{ id: "l0", name: "Night", look: { edge: "line" } }]);
+      return (
+        <StudioDialog title="Edit" onClose={vi.fn()}>
+          <LookEditor
+            kind="serviceWidget"
+            look={{ fill: "tint" }}
+            inheritedLook={BUILT_IN_LOOK}
+            inheritedBehaviour={BUILT_IN_BEHAVIOUR}
+            fields={fields}
+            savedLooks={saved}
+            onSavedLooks={setSaved}
+            onLook={vi.fn()}
+            onBehaviour={vi.fn()}
+          />
+        </StudioDialog>
+      );
+    }
+    render(<Editor />);
+    fireEvent.click(screen.getByRole("button", { name: "None picked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage saved looks" }));
+    const update = screen.getByRole("button", { name: "Update" });
+    update.focus();
+    fireEvent.click(update);
+    await waitFor(() => expect(update).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus());
   });
 });
 

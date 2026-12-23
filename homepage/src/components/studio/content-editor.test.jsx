@@ -863,8 +863,9 @@ describe("adding a widget", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Save as a saved widget" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Clock" } });
     fireEvent.click(screen.getByRole("radio", { name: "Everyone" }));
-    screen.getByRole("button", { name: "Save" }).focus();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // Enter in the name saves the copy; it doesn't send the widget's form.
+    screen.getByLabelText("Name").focus();
+    expect(fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" })).toBe(false);
     await screen.findByText(/Saved as “Clock” for everyone/);
     // Focus follows the form to its note, then back to the menu it came from.
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toHaveFocus());

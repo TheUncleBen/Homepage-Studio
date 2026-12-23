@@ -974,8 +974,19 @@ describe("Native board save and draft safety", () => {
   );
 
   // Opens a dialog on Clock (or its stack), saves `change` from another tab,
-  // then applies the dialog. Returns the boards sent.
-  async function applyAfterTheirSave({ dialog, fields, change, before = () => {}, layout, members = ["weather"] }) {
+  // then applies the dialog. Returns the boards saved. With `stale` this tab
+  // has not heard of that save yet, so its first one meets a conflict. A
+  // `move` of Clock takes the place of a dialog.
+  async function applyAfterTheirSave({
+    dialog,
+    fields = {},
+    change,
+    before = () => {},
+    layout,
+    members = ["weather"],
+    stale = false,
+    move,
+  }) {
     const initial = structuredClone(initialState);
     const { panels } = initial.board;
     panels.push({ ...structuredClone(panels[0]), id: "weather", title: "Weather", rect: { x: 0, y: 6, w: 6, h: 6 } });
@@ -985,14 +996,22 @@ describe("Native board save and draft safety", () => {
     initial.board.pages = [{ id: "home", name: "Home" }];
     for (const unit of [...panels, ...initial.board.stacks]) unit.pageId = "home";
     before(initial.board);
-    const write = vi.fn(async (_, body) => ({ ...initial, board: body.board, revision: "after" }));
+    let stored = initial.revision;
+    const accepted = [];
+    const write = vi.fn(async (_, body) => {
+      if (body.revision !== stored)
+        throw Object.assign(new Error("Changed"), { status: 409, details: { code: "REVISION_CONFLICT" } });
+      accepted.push(body.board);
+      stored = `after-${accepted.length}`;
+      return { ...initial, board: body.board, revision: stored };
+    });
     const { setBackend, pollBoard } = await mountBoard({ write, initial });
     if (layout)
       fireEvent.click(
         within(screen.getByRole("group", { name: "Layout size" })).getByRole("button", { name: layout, exact: true }),
       );
     if (dialog === "Edit stack") fireEvent.click(screen.getByRole("button", { name: "Edit stack" }));
-    else fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    else if (dialog) fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
     if (dialog === "Size") fireEvent.click(screen.getByRole("button", { name: "Size" }));
     if (dialog === "Create stack") {
       for (const id of members)
@@ -1005,13 +1024,22 @@ describe("Native board save and draft safety", () => {
     theirs.revision = "their-save";
     change(theirs.board);
     setBackend(theirs);
-    await act(async () => pollBoard());
-    fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
+    stored = theirs.revision;
+    if (!stale) await act(async () => pollBoard());
+    let heard = !stale;
+    const hear = () => {
+      heard = true;
+      return act(async () => pollBoard());
+    };
+    if (move) await move(screen.getByRole("button", { name: /^Move Clock\./ }), hear);
+    else fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // Past the autosave delay, whether or not there was anything to save.
     await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     expect(screen.queryByRole("alert")).toBeNull();
-    return write.mock.calls.map(([, body]) => body.board);
+    expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
+    if (accepted.length) expect(write.mock.calls[0][1].revision).toBe(heard ? "their-save" : "before");
+    return accepted;
   }
   const removePanel = (id) => (saved) => {
     saved.panels = saved.panels.filter((panel) => panel.id !== id);
@@ -1100,6 +1128,308 @@ describe("Native board save and draft safety", () => {
     });
     expect(sent.stacks).toEqual([expect.objectContaining({ panelIds: ["clock", "notes"] })]);
     expect(sent.stacks[0].rect.y).toBe(20);
+  });
+
+  const panelIn = (saved, id) => saved.panels.find((panel) => panel.id === id);
+  const twoPages = (saved) => {
+    saved.pages.push({ id: "two", name: "Two" });
+  };
+  const toPageTwo = (id) => (saved) => {
+    panelIn(saved, id).pageId = "two";
+  };
+  // As above, before this tab has heard of the other save.
+  it.each([
+    ["Size", "Tablet"],
+    ["Edit stack", "Tablet"],
+    ["Size", "Phone"],
+    ["Edit stack", "Phone"],
+  ])("applies %s in a stale tab without undoing another tab's %s layout", async (dialog, layout) => {
+    const size = layout.toLowerCase();
+    const w = layout === "Phone" ? 4 : 8;
+    const [sent] = await applyAfterTheirSave({
+      stale: true,
+      dialog,
+      layout,
+      fields: { Row: "40" },
+      before: (saved) => {
+        saved.layouts = {
+          [size]: Object.fromEntries(
+            unitsForBoard(saved).map(({ id }, index) => [id, { x: 0, y: index * 6, w, h: 6 }]),
+          ),
+        };
+      },
+      change: (saved) => {
+        saved.layouts[size].search.y = 60;
+      },
+    });
+    expect(sent.layouts[size].search.y).toBe(60);
+    expect(sent.layouts[size][dialog === "Size" ? "clock" : "stack-1"].y).toBe(40);
+  });
+
+  it.each(["Size", "Edit stack", "Create stack"])(
+    "applies %s in a stale tab next to what another tab changed",
+    async (dialog) => {
+      const [sent] = await applyAfterTheirSave({
+        stale: true,
+        dialog,
+        fields: { Width: "16", Column: "4" },
+        change: (saved) => {
+          panelIn(saved, "search").look = { header: "hidden" };
+          // Into the place the dialog asks for.
+          panelIn(saved, "notes").rect = { x: 16, y: 2, w: 8, h: 6 };
+        },
+      });
+      const changed = dialog === "Size" ? panelIn(sent, "clock") : sent.stacks[0];
+      expect(changed.rect).toMatchObject({ x: 4, w: 16 });
+      expect(panelIn(sent, "search").look).toEqual({ header: "hidden" });
+      expect(panelIn(sent, "notes").rect.x).toBe(16);
+      expectNoOverlap(sent);
+    },
+  );
+
+  it.each([
+    ["Size", "deleted", removePanel("clock")],
+    ["Size", "moved to another page", toPageTwo("clock")],
+    ["Create stack", "deleted", removePanel("weather")],
+    ["Create stack", "moved to another page", toPageTwo("weather")],
+  ])("applies %s in a stale tab as nothing to do when its widget was %s meanwhile", async (dialog, _, change) => {
+    expect(
+      await applyAfterTheirSave({ stale: true, dialog, fields: { Width: "16" }, before: twoPages, change }),
+    ).toEqual([]);
+  });
+
+  it.each(["Edit stack", "Create stack"])(
+    "applies %s in a stale tab with the members that are left",
+    async (dialog) => {
+      const [sent] = await applyAfterTheirSave({
+        stale: true,
+        dialog,
+        members: ["weather", "notes"],
+        fields: { Row: "20" },
+        change: removePanel("weather"),
+      });
+      expect(sent.stacks).toEqual([expect.objectContaining({ panelIds: ["clock", "notes"] })]);
+      expect(sent.stacks[0].rect.y).toBe(20);
+    },
+  );
+
+  const byKeyboard = (handle) => {
+    for (let step = 0; step < 8; step += 1) fireEvent.keyDown(handle, { key: "ArrowRight" });
+  };
+  const byPointer = (handle) => {
+    const pointer = (type, clientX) =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        pointerId: 1,
+        pointerType: "mouse",
+        button: 0,
+        isPrimary: true,
+        clientX,
+        clientY: 10,
+      });
+    fireEvent(handle, pointer("pointerdown", 0));
+    fireEvent(window, pointer("pointermove", 8 * (1212 / 24)));
+    fireEvent(window, pointer("pointerup", 8 * (1212 / 24)));
+  };
+  it.each([
+    ["keyboard", byKeyboard],
+    ["pointer", byPointer],
+  ])("makes a %s move again on the board another tab saved, in a stale tab", async (_, move) => {
+    const [sent] = await applyAfterTheirSave({
+      stale: true,
+      move,
+      change: (saved) => {
+        panelIn(saved, "search").look = { header: "hidden" };
+        panelIn(saved, "search").rect.x = 16;
+        panelIn(saved, "notes").rect = { x: 8, y: 1, w: 8, h: 6 };
+      },
+    });
+    expect(panelIn(sent, "clock").rect).toEqual({ x: 8, y: 0, w: 8, h: 6 });
+    expect(panelIn(sent, "search")).toMatchObject({ look: { header: "hidden" }, rect: { x: 16, y: 0 } });
+    expectNoOverlap(sent);
+  });
+
+  it.each([
+    ["keyboard", byKeyboard],
+    ["pointer", byPointer],
+  ])("leaves a widget on the page another tab moved it to after a %s move in a stale tab", async (_, move) => {
+    expect(await applyAfterTheirSave({ stale: true, move, before: twoPages, change: toPageTwo("clock") })).toEqual([]);
+  });
+
+  it("keeps another tab's save that this tab hears of between a move and its save", async () => {
+    const [sent] = await applyAfterTheirSave({
+      stale: true,
+      move: (handle, hear) => {
+        byKeyboard(handle);
+        return hear();
+      },
+      change: (saved) => {
+        panelIn(saved, "notes").rect.x = 16;
+      },
+    });
+    expect(panelIn(sent, "clock").rect.x).toBe(8);
+    expect(panelIn(sent, "notes").rect.x).toBe(16);
+  });
+
+  it("moves a deleted page's widgets to a page that is still there when the one chosen was deleted meanwhile", async () => {
+    const initial = structuredClone(initialState);
+    initial.board.pages = [
+      { id: "three", name: "Three" },
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    for (const panel of initial.board.panels) panel.pageId = "home";
+    window.history.replaceState(null, "", "/#home");
+    try {
+      const { writer, setBackend, pollBoard } = await mountBoard({ initial });
+      fireEvent.click(screen.getByRole("button", { name: "Home page options" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete page…" }));
+      const target = () => within(screen.getByRole("dialog")).getByRole("combobox", { name: "Page to move them to" });
+      expect(target()).toHaveTextContent("Three");
+      const theirs = structuredClone(initial);
+      theirs.revision = "their-save";
+      theirs.board.pages.shift();
+      setBackend(theirs);
+      await act(async () => pollBoard());
+      expect(target()).toHaveTextContent("Two");
+      fireEvent.click(screen.getByRole("button", { name: "Delete page" }));
+      expect(await screen.findByText(/Its widgets moved to Two\./)).toBeInTheDocument();
+      await waitFor(() => expect(writer).toHaveBeenCalledTimes(1));
+      const sent = writer.mock.calls[0][1].board;
+      expect(sent.panels.map(({ id, pageId, rect }) => [id, pageId, rect.w, rect.h])).toEqual([
+        ["clock", "two", 8, 6],
+        ["search", "two", 8, 6],
+      ]);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  // Opens Clock's editor docked beside the board, with a typed change.
+  async function dockClock({ write, initial = structuredClone(initialState) } = {}) {
+    vi.stubGlobal("innerWidth", 1440);
+    vi.stubGlobal("matchMedia", (query) => ({
+      matches: /min-width: 1400px/.test(query),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    Element.prototype.scrollIntoView ??= () => {};
+    initial.board.pages ??= [
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    const mounted = await mountBoard({ write, initial });
+    fireEvent.click(screen.getByRole("button", { name: "Edit Clock" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Data" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Locale" }), { target: { value: "en-GB" } });
+    return mounted;
+  }
+  const press = (name) => () => fireEvent.click(screen.getByRole("button", { name, exact: true }));
+  const pageItem = (name) => () => {
+    press("Home page options")();
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+  };
+  const onSearch = (name) => () => {
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Search" }));
+    press(name)();
+  };
+  const onSearchAndNotes = (name) => () => {
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Notes" }));
+    onSearch(name)();
+  };
+  const searchItem = (name) => async () => {
+    fireEvent.contextMenu(screen.getByTestId("native-value-search"));
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+  };
+  const withNotes = (saved) => {
+    saved.panels.push({
+      ...structuredClone(saved.panels[0]),
+      id: "notes",
+      title: "Notes",
+      rect: { x: 0, y: 12, w: 6, h: 6 },
+    });
+  };
+  it.each([
+    ["Keyboard shortcuts", press("Keyboard shortcuts")],
+    ["Widgets", press("Widgets")],
+    ["Done", press("Done")],
+    ["page Icon", pageItem("Icon…")],
+    ["Page background", pageItem("Page background…")],
+    ["Duplicate page", pageItem("Duplicate page")],
+    ["Delete page", pageItem("Delete page…")],
+    ["Copy link to page, where copying isn't available", pageItem("Copy link to page")],
+    ["Look for the selected", onSearch("Look")],
+    ["Size", onSearch("Size")],
+    ["Size for several", onSearchAndNotes("Size"), withNotes],
+    ["Stack", onSearchAndNotes("Stack"), withNotes],
+    ["Duplicate", onSearch("Duplicate")],
+    ["Delete the selected", onSearch("Delete")],
+    ["a widget's own Delete", searchItem(/^Delete/)],
+    [
+      "Show or hide a discovered widget",
+      searchItem(/^Show or hide/),
+      (saved) => {
+        saved.panels[1].nativeLocator = { type: "search", index: 1, discovered: true };
+      },
+    ],
+    [
+      "Edit stack",
+      press("Edit stack"),
+      (saved) => {
+        withNotes(saved);
+        Object.assign(saved, stackBoard(saved, ["search", "notes"], "stack-1"));
+      },
+    ],
+  ])("asks before %s drops what was typed in the docked widget dialog", async (_, use, change = () => {}) => {
+    const initial = structuredClone(initialState);
+    change(initial.board);
+    const { writer, onLeave } = await dockClock({ initial });
+    await use();
+    expect(await screen.findByText("Discard unsaved changes?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("textbox", { name: "Locale" })).toHaveValue("en-GB");
+    expect(writer).not.toHaveBeenCalled();
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Keyboard shortcuts", press("Keyboard shortcuts")],
+    ["Look", onSearch("Look")],
+  ])("keeps the docked widget dialog, and refuses moves, when %s is pressed during its save", async (_, use) => {
+    const gate = deferred();
+    const write = vi.fn(async (path, body) => {
+      if (path === "/studio/api/info-widget") await gate.promise;
+      return { ...initialState, revision: "after", ...(body.board ? { board: body.board } : {}) };
+    });
+    await dockClock({ write });
+    press("Save changes")();
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith("/studio/api/info-widget", expect.anything()));
+    use();
+    expect(screen.getByRole("textbox", { name: "Locale" })).toBeInTheDocument();
+    const place = () => screen.getByLabelText("Native state search").closest("section").style.top;
+    const before = place();
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Move Search\./ }), { key: "ArrowDown" });
+    expect(place()).toBe(before);
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("leaves by Done once the docked widget dialog's save is in", async () => {
+    const gates = [];
+    const write = vi.fn(async (path, body) => {
+      if (path === "/studio/api/info-widget") {
+        gates.push(deferred());
+        await gates.at(-1).promise;
+      }
+      return { ...initialState, revision: "after", ...(body.board ? { board: body.board } : {}) };
+    });
+    const { onLeave } = await dockClock({ write });
+    press("Save changes")();
+    await waitFor(() => expect(gates).toHaveLength(1));
+    press("Done")();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    expect(onLeave).not.toHaveBeenCalled();
+    await act(async () => gates[0].resolve());
+    await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
   });
 
   it("keeps refusing moves until the last of two content requests is answered", async () => {

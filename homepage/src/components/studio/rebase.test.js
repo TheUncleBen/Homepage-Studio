@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { moveToPage, moveUnit, pageBoard, removePage, updatePage } from "./geometry.mjs";
+import { mergeSizeView, sizeView } from "./layouts.mjs";
 import { rebaseBoard } from "./rebase.mjs";
 
 const panel = (id, x, extra = {}) => ({ id, kind: "service", pageId: "home", rect: { x, y: 0, w: 4, h: 2 }, ...extra });
@@ -39,11 +41,76 @@ describe("rebaseBoard", () => {
     const mine = board([], { pages: [{ id: "home", name: "Mine" }] });
     expect(rebaseBoard(base, mine, theirs).pages[0].name).toBe("Mine");
   });
-  it("a stack made in the draft wins over one made elsewhere with the same panel", () => {
+  it("a stack made in the draft leaves out a panel stacked elsewhere meanwhile, as one made now would", () => {
     const base = board([panel("a", 0), panel("b", 4), panel("c", 8)]);
     const rect = { x: 0, y: 4, w: 4, h: 2 };
     const mine = { ...base, stacks: [{ id: "s1", pageId: "home", panelIds: ["a", "b"], rect }] };
     const theirs = { ...base, stacks: [{ id: "s2", pageId: "home", panelIds: ["b", "c"], rect }] };
-    expect(rebaseBoard(base, mine, theirs).stacks.map((s) => s.id)).toEqual(["s1"]);
+    expect(rebaseBoard(base, mine, theirs).stacks.map((s) => s.id)).toEqual(["s2"]);
+  });
+  const at = (id, pageId, x, y) => ({ ...panel(id, x, { pageId }), rect: { x, y, w: 8, h: 4 } });
+  const three = [
+    { id: "home", name: "Home" },
+    { id: "two", name: "Two" },
+    { id: "three", name: "Three" },
+  ];
+  const placeOf = (saved, id) => {
+    const { pageId, rect } = [...saved.panels, ...saved.stacks].find((unit) => unit.id === id);
+    return [pageId, rect.x, rect.y];
+  };
+  it("a widget that only gave way goes where theirs has it, and gives way again", () => {
+    const base = board([at("a", "home", 0, 0), at("b", "home", 0, 4), at("c", "home", 16, 0)]);
+    const mine = moveUnit(base, "a", { x: 0, y: 2, w: 8, h: 4 });
+    expect(placeOf(mine, "b")).toEqual(["home", 0, 6]);
+    const aside = rebaseBoard(base, mine, board([at("a", "home", 0, 0), at("b", "home", 8, 4), base.panels[2]]));
+    expect(placeOf(aside, "b")).toEqual(["home", 8, 4]);
+    const under = rebaseBoard(base, mine, board([at("a", "home", 0, 0), at("b", "home", 4, 4), base.panels[2]]));
+    expect(placeOf(under, "a")).toEqual(["home", 0, 2]);
+    expect(placeOf(under, "b")).toEqual(["home", 4, 6]);
+  });
+  it("a stack moved in the draft keeps the member and timing theirs gave it", () => {
+    const stack = { id: "s", pageId: "home", panelIds: ["a", "b"], rect: { x: 0, y: 0, w: 8, h: 4 }, playback: {} };
+    const base = board([at("a", "home", 0, 0), at("b", "home", 0, 4), at("c", "home", 16, 0)], { stacks: [stack] });
+    const mine = moveUnit(base, "s", { ...stack.rect, y: 9 });
+    const theirs = { ...base, stacks: [{ ...stack, panelIds: ["a", "b", "c"], playback: { mode: "automatic" } }] };
+    const [merged] = rebaseBoard(base, mine, theirs).stacks;
+    expect(merged).toMatchObject({ panelIds: ["a", "b", "c"], playback: { mode: "automatic" }, rect: { y: 9 } });
+  });
+  it("a tablet place given to a widget deleted meanwhile doesn't stop that layout following desktop", () => {
+    const base = board([at("a", "home", 0, 0), at("b", "home", 0, 4)]);
+    const view = sizeView(pageBoard(base, "home"), "tablet");
+    const mine = mergeSizeView(base, moveUnit(view, "a", { x: 0, y: 20, w: 8, h: 4 }));
+    expect(mine.layouts.tablet.a.y).toBe(20);
+    expect(rebaseBoard(base, mine, board([base.panels[1]])).layouts).toBeUndefined();
+  });
+  it("a page changed in the draft leaves theirs' other page changes, and a page they added", () => {
+    const base = board([at("a", "home", 0, 0)], { pages: three });
+    const mine = updatePage(base, "two", { name: "Mine" });
+    const theirs = board([at("a", "four", 0, 0)], {
+      pages: [
+        { ...three[0], name: "Main" },
+        { ...three[1], icon: "mdi-home" },
+        { id: "four", name: "Four" },
+      ],
+    });
+    expect(rebaseBoard(base, mine, theirs)).toMatchObject({
+      pages: [{ name: "Main" }, { id: "two", name: "Mine", icon: "mdi-home" }, { id: "four" }],
+      panels: [{ pageId: "four" }],
+    });
+    // A name they gave another page is refused, as it is while typing.
+    const taken = updatePage(theirs, "home", { name: "mine" });
+    expect(rebaseBoard(base, mine, taken).pages.map((page) => page.name)).toEqual(["mine", "Two", "Four"]);
+  });
+  it("a page deleted in the draft takes what theirs put on it to the same page as the rest", () => {
+    const base = board([at("a", "three", 0, 0), at("b", "home", 0, 0)], { pages: three });
+    const mine = removePage(base, "three", "two");
+    const merged = rebaseBoard(base, mine, board([at("a", "three", 0, 0), at("b", "three", 0, 4)], { pages: three }));
+    expect(merged.pages.map((page) => page.id)).toEqual(["home", "two"]);
+    expect(merged.panels.map((item) => item.pageId)).toEqual(["two", "two"]);
+  });
+  it("a widget sent to a page deleted meanwhile stays where theirs has it", () => {
+    const base = board([at("a", "home", 0, 0)], { pages: three });
+    const merged = rebaseBoard(base, moveToPage(base, "a", "three"), { ...base, pages: three.slice(0, 2) });
+    expect(placeOf(merged, "a")).toEqual(["home", 0, 0]);
   });
 });

@@ -9,6 +9,10 @@ const seen = new Set();
 let queue = [];
 let timer = null;
 const MAX_PER_PAGE = 30;
+// The controller's limits for one request.
+const MAX_REPORTS = 10;
+const MAX_BYTES = 16 * 1024;
+const fits = (errors) => new TextEncoder().encode(JSON.stringify({ errors })).length <= MAX_BYTES;
 
 export function enableClientErrors(on) {
   enabled = Boolean(on);
@@ -19,19 +23,25 @@ export function reportClientError({ panel, widget, message, errorClass }) {
   const key = `${panel ?? ""}\u0000${message}`;
   if (seen.has(key) || seen.size >= MAX_PER_PAGE) return;
   seen.add(key);
-  queue.push({
+  // Never shortened here: only the controller can mask a saved key, and only a
+  // whole one. A report too long for a request of its own is left out.
+  const report = {
     panel: panel ?? undefined,
     widget: widget ?? undefined,
-    message: String(message).slice(0, 500),
+    message: String(message),
     ...(typeof errorClass === "string" ? { errorClass } : {}),
-  });
+  };
+  if (!fits([report])) return;
+  queue.push(report);
   if (!timer) timer = setTimeout(flush, 2000);
 }
 
 function flush() {
   timer = null;
-  const errors = queue.slice(0, 10);
-  queue = queue.slice(10);
+  let count = 1;
+  while (count < Math.min(queue.length, MAX_REPORTS) && fits(queue.slice(0, count + 1))) count += 1;
+  const errors = queue.slice(0, count);
+  queue = queue.slice(count);
   if (queue.length) timer = setTimeout(flush, 2000);
   // Reporting must never disturb the dashboard.
   studioRequest("/studio/api/client-errors", { errors }).catch(() => {});
