@@ -25,7 +25,7 @@
     }
     for (const child of children.flat(Infinity)) {
       if (child === null || child === undefined || child === false) continue;
-      element.append(child instanceof Node ? child : document.createTextNode(String(child)));
+      element.append(child instanceof Node ? child : document.createTextNode(plain(child)));
     }
     return element;
   }
@@ -37,16 +37,29 @@
   // that, focus moves to the page's title instead of nowhere.
   let dialogOpener = null;
   // What a control is called, without the small print that changes (counts,
-  // times), and which row of choices it is in.
+  // times, states), and which row of choices it is in. A control whose words
+  // change when it is used has a data-name.
   const nameOf = node => {
     const copy = (node.labels?.[0] ?? node).cloneNode(true);
-    for (const small of copy.querySelectorAll('small')) small.remove();
-    return [node.tagName, node.getAttribute('role'), node.getAttribute('aria-label') ?? copy.textContent, node.closest('[role=group], [role=radiogroup]')?.getAttribute('aria-label')].join('\n');
+    for (const small of copy.querySelectorAll('small, .row-value, .badge')) small.remove();
+    return [node.tagName, node.getAttribute('role'), node.dataset.name ?? node.getAttribute('aria-label') ?? copy.textContent, node.closest('[role=group], [role=radiogroup]')?.getAttribute('aria-label')].join('\n');
   };
   const sameName = (element, tag, name) => [...element.querySelectorAll(tag)].filter(node => nameOf(node) === name);
-  // Gives focus back to a control that lost it, or to the page's title when
-  // that control is gone.
+  // Notes a control before a redraw; the result finds the one that took its
+  // place. As many as before: the one in the same place. Otherwise it went away.
+  function successor(element, node) {
+    const name = nameOf(node), before = sameName(element, node.tagName, name);
+    return () => { const after = sameName(element, node.tagName, name); return after.length === before.length ? after[before.indexOf(node)] : null; };
+  }
+  let lastFocused = null;
+  document.addEventListener('focusin', event => { lastFocused = event.target; });
+  // Gives focus back to a control that lost it, or to the title of the page or
+  // the open dialog when that control is gone. Focus the person has moved to
+  // another control stays there.
   function refocus(node) {
+    const active = document.activeElement;
+    // A disabled or hidden control loses focus, but not at once.
+    if (active.disabled || !active.getClientRects().length) active.blur();
     if (document.activeElement === document.body) node?.focus({ preventScroll: true });
     focusTitle();
   }
@@ -54,28 +67,31 @@
     const active = document.activeElement;
     const returned = dialogOpener && dialogOpener === active && element.contains(dialogOpener);
     // A redraw replaces the control in use: note it, to find its successor.
-    const used = !returned && active !== element && element.contains(active) ? { tag: active.tagName, name: nameOf(active) } : null;
-    const before = used ? sameName(element, used.tag, used.name) : [];
+    // (A disabled one is working: `busy` gives it focus back.)
+    const next = !returned && !active.disabled && active !== element && element.contains(active) ? successor(element, active) : null;
+    // A control that stays may already be out of the page, in its new row.
+    const moved = active === document.body && lastFocused && !lastFocused.isConnected ? lastFocused : null;
     // replaceChildren turns null into the text "null"; skip empty slots.
     element.replaceChildren(...nodes.flat(Infinity).filter(node => node !== null && node !== undefined && node !== false));
     if (returned) focusTitle();
-    if (used) {
-      // As many as before: the one in the same place. Otherwise it went away.
-      const after = sameName(element, used.tag, used.name);
-      refocus(after.length === before.length ? after[before.indexOf(active)] : null);
-    }
+    if (next) refocus(next());
+    if (moved?.isConnected) moved.focus({ preventScroll: true });
   }
   function focusTitle() {
-    const title = [...app.querySelectorAll('h1, h2')].find(node => node.getClientRects().length);
-    if (!title || document.activeElement !== document.body || document.querySelector('dialog[open]')) return;
-    title.tabIndex = -1; title.focus({ preventScroll: true }); dialogOpener = title;
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    const title = [...(dialog ?? app).querySelectorAll('h1, h2')].find(node => node.getClientRects().length);
+    if (!title || document.activeElement !== document.body) return;
+    title.tabIndex = -1; title.focus({ preventScroll: true });
+    if (!dialog) dialogOpener = title;
   }
   const render = (...nodes) => { put(app, ...nodes); const focus = app.querySelector('[data-autofocus]'); if (focus) focus.focus(); };
   const notice = (kind = '') => h('div', { class: 'notice ' + kind, role: kind === 'error' ? 'alert' : 'status' });
   // A message below the fold (a long dialog on a phone) is brought into view,
   // so Save never seems to do nothing.
   function say(box, message, kind = 'error') {
+    const held = box.contains(document.activeElement);
     box.className = 'notice ' + kind; box.setAttribute('role', kind === 'error' ? 'alert' : 'status'); setText(box, message ?? '');
+    if (held) focusTitle();
     if (message && box.isConnected) box.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   // The deployment's name (STUDIO_DEPLOYMENT_NAME), shown with the Studio logo.
@@ -134,10 +150,11 @@
     const original = [...button.childNodes];
     // A disabled button loses focus.
     const focused = document.activeElement === button;
+    const next = focused ? successor(app, button) : null;
     button.disabled = true;
     if (label) button.textContent = label;
     try { return await work(); }
-    finally { button.disabled = false; button.replaceChildren(...original); if (lastBusy === button) lastBusy = null; if (focused) refocus(button); }
+    finally { button.disabled = false; button.replaceChildren(...original); if (lastBusy === button) lastBusy = null; if (focused) refocus(button.isConnected ? button : next()); }
   }
 
   // ---- Server calls ---------------------------------------------------------
@@ -262,7 +279,7 @@
           // second step at the first sign-in.
           if (result.next === 'enroll') return enrollFactors(result, { title: 'Protect the administrator account', labels: ['Password', 'Second step', 'Backup codes'], after: '/studio/admin' });
           secondFactor(result, { next, remember: remember.checked, reauth: false });
-        } catch (error) { say(message, error.message); password.value = ''; password.focus(); }
+        } catch (error) { say(message, error.message); password.value = ''; refocus(password); }
       });
     } },
       field('Username', username), field('Password', password), check('Keep me signed in on this device', remember), submit);
@@ -312,7 +329,7 @@
         event.preventDefault(); say(message, '');
         await busy(submit, 'Checking…', async () => {
           try { await finish({ method: kind, code: input.value.replace(/\s+/g, '') }); }
-          catch (error) { say(message, error.code === 'FLOW_EXPIRED' ? 'This step expired. Start again.' : error.message); input.value = ''; input.focus(); if (error.code === 'FLOW_EXPIRED') setTimeout(() => location.reload(), 1500); }
+          catch (error) { say(message, error.code === 'FLOW_EXPIRED' ? 'This step expired. Start again.' : error.message); input.value = ''; refocus(input); if (error.code === 'FLOW_EXPIRED') setTimeout(() => location.reload(), 1500); }
         });
       } }, field(labels[kind], input, hints[kind]), submit);
     }
@@ -524,7 +541,7 @@
       const start = h('button', { type: 'button', text: 'Set up an authenticator app' });
       const holder = h('div', { class: 'stack' }, start);
       start.addEventListener('click', () => busy(start, 'Preparing…', async () => {
-        try { put(holder, totpConfirm(await api('enroll/totp/start', { token }), async code => { ({ enrollment } = await api('enroll/totp/confirm', { token, code })); say(message, 'Authenticator app set up.', 'ok'); draw(); })); }
+        try { put(holder, totpConfirm(await api('enroll/totp/start', { token }), async code => { ({ enrollment } = await api('enroll/totp/confirm', { token, code })); say(message, 'Authenticator app set up.', 'ok'); draw(); })); if (!matchMedia('(pointer: coarse)').matches) refocus(holder.querySelector('input')); }
         catch (error) { say(message, error.message); }
       }));
       return holder;
@@ -550,7 +567,7 @@
       event.preventDefault(); say(message, '');
       await busy(submit, 'Checking…', async () => {
         try { await confirm(code.value.replace(/\s+/g, '')); }
-        catch (error) { say(message, error.message); code.value = ''; code.focus(); }
+        catch (error) { say(message, error.message); code.value = ''; refocus(code); }
       });
     } },
       h('ol', { class: 'small stack' },
@@ -890,17 +907,18 @@
         locked ? null : h('button', { type: 'button', class: 'chip-remove', 'aria-label': `Remove ${name}`, onclick: () => { list.splice(index, 1); draw(); onChange?.(); input.focus(); } }, icon('close', 13)))), input,
       locked && !list.length ? h('span', { class: 'muted small', text: 'None' }) : null);
     }
-    function add() {
+    function add(stay) {
       const names = input.value.split(',').map(item => item.trim()).filter(Boolean).filter(item => !list.includes(item));
       input.value = '';
       if (!names.length) return;
-      list.push(...names); draw(); onChange?.(); input.focus();
+      list.push(...names); draw(); onChange?.(); if (stay) input.focus();
     }
     input?.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(); }
+      if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); add(true); }
       else if (event.key === 'Backspace' && !input.value && list.length) { list.pop(); draw(); onChange?.(); input.focus(); }
     });
-    input?.addEventListener('blur', add);
+    // Once focus is on the next control, so the redraw keeps it there.
+    input?.addEventListener('blur', () => setTimeout(add));
     draw();
     return { node: holder, values: () => { if (input?.value.trim()) add(); return [...list]; } };
   }
@@ -912,20 +930,25 @@
   // nothing typed here is lost; when that tab says it's done, the change runs
   // again by itself: `again`, or a press of the button that made it.
   const REAUTH_CHANNEL = 'studio-reauth';
+  let confirming = null; // the one change that waits for a confirmation
   function failure(box, error, again = null) {
     if (error?.code !== 'REAUTH_REQUIRED') return say(box, error?.message ?? 'Something went wrong.');
     const retry = lastBusy;
+    const from = retry ?? document.activeElement;
     box.className = 'notice warn with-action'; box.setAttribute('role', 'alert');
     const confirm = h('button', { type: 'button', class: 'pill', text: 'Confirm it’s you' });
     put(box, h('span', { text: 'You signed in a while ago. Confirm it’s you, then ' + (retry ? 'this change finishes by itself.' : 'make the change again.') }), confirm);
-    let channel = null;
     confirm.addEventListener('click', () => {
       window.open(reauthLink('/studio/account?confirmed=1'), '_blank', 'noopener');
-      if (channel || typeof BroadcastChannel === 'undefined') return;
-      channel = new BroadcastChannel(REAUTH_CHANNEL);
+      if (typeof BroadcastChannel === 'undefined') return;
+      confirming?.close();
+      const channel = confirming = new BroadcastChannel(REAUTH_CHANNEL);
       channel.onmessage = event => {
         if (event.data !== 'confirmed') return;
         channel.close();
+        // A notice that was replaced no longer promises its change.
+        if (!confirm.isConnected) return;
+        if (document.activeElement === confirm) from.focus({ preventScroll: true });
         if (retry?.isConnected && !retry.disabled) { say(box, '', 'ok'); if (again) again(); else retry.click(); }
         else say(box, 'Confirmed. Try the change again.', 'ok');
       };
@@ -935,10 +958,11 @@
     const dialog = h('dialog', { 'aria-label': title });
     // A working button is disabled, so focus has already left it.
     const opener = document.activeElement === document.body ? lastBusy : document.activeElement;
-    // Known before the close event, which a quick redraw can overtake.
-    const close = () => { dialogOpener = opener; dialog.close(); dialog.remove(); };
+    // Known before the close event, which a quick redraw can overtake. Cancel
+    // passes its click: nothing was saved, so a later redraw is like any other.
+    const close = event => { dialogOpener = event ? null : opener; dialog.close(); dialog.remove(); };
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
-    dialog.addEventListener('close', () => { dialog.remove(); if (opener) { dialogOpener = opener; refocus(opener); } });
+    dialog.addEventListener('close', () => { dialog.remove(); refocus(opener); });
     document.body.append(dialog);
     // On touch screens focusing a field opens the keyboard over the dialog,
     // so the dialog itself takes focus there (UI review, 11 Nov 2026).
@@ -971,6 +995,7 @@
 
   async function accountPage() {
     let view = await api('account');
+    let opened = false;
     const { dashboards: shared } = await api('dashboards');
     const preferenceData = await api('account/preferences');
     let preferences = preferenceData.preferences;
@@ -1000,7 +1025,7 @@
         message,
       ];
       if (view.pendingLink) parts.push(linkConfirmSection(view.pendingLink));
-      if (view.recovery) parts.push(h('div', { class: 'notice warn', text: 'You signed in with a command-line recovery link. This session ends when you close the browser. Add a passkey or authenticator app now if you lost yours.' }));
+      if (view.recovery) parts.push(h('div', { class: 'notice warn', text: `You signed in with a command-line recovery link. This session ends when you close the browser.${local ? ' Add a passkey or authenticator app now if you lost yours.' : ''}` }));
       // Saved sits after Search, before the longer Display list (review L7).
       const [searchPart, ...displayParts] = preferencesSection();
       parts.push(profileSection(user), defaultDashboardSection(user), searchPart, savedSection, ...displayParts);
@@ -1008,6 +1033,7 @@
       if (view.oidc) parts.push(linkSection(user));
       parts.push(sessionsSection(), policySection());
       render(...pageChrome('/studio/account', user, ...parts));
+      opened = true;
     }
     async function update(work, box, success) {
       try { const next = await work(); if (next?.user) view = next; draw(); if (success) say(message, success, 'ok'); message.scrollIntoView({ block: 'nearest' }); return true; }
@@ -1185,7 +1211,7 @@
     function linkConfirmSection(link) {
       const box = notice();
       const name = link.provider.name;
-      const confirm = h('button', { type: 'button', class: 'primary', text: 'Link accounts', 'data-autofocus': true });
+      const confirm = h('button', { type: 'button', class: 'primary', text: 'Link accounts', 'data-autofocus': !opened });
       confirm.addEventListener('click', () => busy(confirm, 'Linking…', async () => {
         try { await api('account/link/confirm', {}); go('/studio/account?linked=1'); }
         catch (error) { failure(box, error); }
@@ -1224,7 +1250,7 @@
         event.preventDefault(); say(message, '');
         await busy(submit, 'Checking…', async () => {
           try { secondFactor(await api('claim/password', { username: username.value, password: password.value }), { next: '/studio/account', claim: startLink }); }
-          catch (error) { say(message, error.message); password.value = ''; password.focus(); }
+          catch (error) { say(message, error.message); password.value = ''; refocus(password); }
         });
       } }, field('Local username', username), field('Password', password), submit);
       const parts = [brand(), h('h1', { text: 'Link your local account' }),
@@ -1379,7 +1405,7 @@
       const families = [...new Set((platform.backgroundChoices || []).map(item => item.family))];
       const background = h('select', { 'aria-label': 'Page background' }, h('option', { value: '', text: 'None', selected: !chosen }),
         families.map(family => h('optgroup', { label: family }, platform.backgroundChoices.filter(item => item.family === family).map(item => h('option', { value: item.id, text: item.name, selected: item.id === chosen })))));
-      const css = h('textarea', { rows: 10, class: 'mono code', spellcheck: 'false', 'aria-label': 'Platform CSS', placeholder: '/* Loaded on every dashboard */', text: platform.css });
+      const css = h('textarea', { rows: 10, class: 'mono code', spellcheck: 'false', 'aria-label': 'Platform CSS', placeholder: '/* Loaded on every dashboard */', value: platform.css });
       const save = h('button', { type: 'submit', class: 'primary', text: 'Save default look' });
       const form = h('form', { class: 'stack' },
         group({ title: 'Default look', info: 'Each dashboard follows each of these settings until it sets its own in its settings. A saved change reaches every dashboard that hasn’t, and these pages, at once.' },
@@ -1574,7 +1600,9 @@
       });
     }
     function draw() {
-      const items = view?.certificates ?? [];
+      // Names arrive as X.509 text writes them, with \ before some characters.
+      const unescaped = name => name?.replace(/\\([\dA-F]{2}|.)/g, (_, text) => text.length === 2 ? String.fromCharCode(parseInt(text, 16)) : text);
+      const items = (view?.certificates ?? []).map(item => ({ ...item, name: unescaped(item.name), issuer: unescaped(item.issuer) }));
       put(holder, message,
         view?.deploymentError ? h('p', { class: 'notice warn', role: 'alert', text: view.deploymentError }) : null,
         // Add above the list, as on People (owner choice, 11 Nov 2026).
@@ -1680,6 +1708,8 @@
       layout.classList.toggle('listing', listing);
       pageTitle.classList.toggle('in-section', !listing);
       sectionTitle.textContent = tabs.find(([key]) => key === tab)[1];
+      // On a phone the list and the section take turns.
+      if (layout.contains(document.activeElement)) refocus(listing ? tabList.children[tabs.findIndex(([key]) => key === tab)] : back);
     }
     narrow.addEventListener('change', drawTabs);
     // Dashboards whose access list has changes that are not saved yet.
@@ -1768,7 +1798,9 @@
             try {
               const result = await api('admin/invite', { username: username.value, displayName: displayName.value || undefined, email: email.value || undefined, role: role.value, sendEmail: sendEmail.checked && Boolean(email.value) });
               view = await api('admin/overview'); drawPanel();
-              form.replaceWith(linkResult(result, close, `${result.user.displayName || result.user.username} can now set a password and a second sign-in step with this link.`));
+              const shown = linkResult(result, close, `${result.user.displayName || result.user.username} can now set a password and a second sign-in step with this link.`);
+              form.replaceWith(shown);
+              refocus(shown.querySelector('input'));
             } catch (error) { failure(box, error); }
           });
         } },
@@ -1810,7 +1842,7 @@
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
             }, { danger: !invited });
           } }));
-          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, 'That provider account can no longer sign in as them, and its sign-ins are ended. They keep their local sign-in methods.', 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true }); } }));
+          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true }); } }));
         }
         // Your own current session is never ended here, so it isn't counted.
         const sessionCount = user.sessionCount - (self ? 1 : 0);
@@ -1901,6 +1933,7 @@
           button.addEventListener('click', async () => {
             await busy(button, null, () => act(() => api('admin/group', { action: 'move', id: item.id, direction }), box, 'Group order saved.'));
             // The list was redrawn: stay on this group, for the next move.
+            if (![document.body, dialogOpener].includes(document.activeElement)) return;
             const [up, down] = panel.querySelectorAll(`[data-group-id="${CSS.escape(item.id)}"] .reorder-buttons button`);
             const same = direction === 'up' ? up : down;
             (same?.disabled ? (same === up ? down : up) : same)?.focus();
@@ -1929,7 +1962,9 @@
         if (!item || event.button > 0) return;
         event.preventDefault();
         const before = [...list.children].map(child => child.dataset.groupId);
-        const putBack = () => { for (const id of before) list.append([...list.children].find(child => child.dataset.groupId === id)); };
+        // Moving a row takes focus from the control in it.
+        const keepFocus = work => { const active = document.activeElement; work(); if (list.contains(active)) refocus(active); };
+        const putBack = () => keepFocus(() => { for (const id of before) list.append([...list.children].find(child => child.dataset.groupId === id)); });
         item.classList.add('dragging');
         // Moving the row in the list drops any pointer capture, so the
         // window follows this pointer until it is released.
@@ -1941,7 +1976,7 @@
           if (!over) return;
           const rect = over.getBoundingClientRect();
           const target = moveEvent.clientY < rect.top + rect.height / 2 ? over : over.nextSibling;
-          if (target !== item && target !== item.nextSibling) list.insertBefore(item, target);
+          if (target !== item && target !== item.nextSibling) keepFocus(() => list.insertBefore(item, target));
         };
         const end = endEvent => {
           if (!mine(endEvent)) return;
@@ -2339,7 +2374,8 @@
         list.hidden = !opening; button.setAttribute('aria-expanded', String(opening));
         if (opening) list.querySelector('[role=menuitem]')?.focus();
       });
-      list.addEventListener('click', event => { if (event.target.closest('[role=menuitem]')) close(); });
+      // Before the item acts, so a dialog it opens returns focus to this button.
+      list.addEventListener('click', event => { if (event.target.closest('[role=menuitem]')) { close(); button.focus(); } }, true);
       return holder;
     }
     // Previews are drawings of each dashboard's saved layout, in its own look,
@@ -2503,7 +2539,7 @@
         const retention = isAdmin ? segmented({ value: view.archiveRetention ?? 30, label: 'Delete archived dashboards after', options: [[7, '7 days'], [30, '30 days'], [90, '90 days'], ['never', 'Never']],
           onChange: days => keepFor(days).catch(error => { putBack(); failure(message, error); }) }) : null;
         const keep = retention ? h('div', { class: 'archive-retention' }, h('span', { class: 'small', text: 'Delete archived dashboards after' }), retention) : null;
-        parts.push(h('details', { class: 'archived-list', ...(openArchived ? { open: true } : {}) }, h('summary', {}, icon('chevron', 15), h('span', { text: `Archived (${archived.length})` })), keep, h('div', { class: 'dashboard-list' }, archived.map(card))));
+        parts.push(h('details', { class: 'archived-list', ...(openArchived ? { open: true } : {}) }, h('summary', { 'data-name': 'Archived' }, icon('chevron', 15), h('span', { text: `Archived (${archived.length})` })), keep, h('div', { class: 'dashboard-list' }, archived.map(card))));
       }
       render(...pageChrome('/studio/dashboards', view.user, ...parts));
       if (view.mainNeedsAddress && !document.querySelector('dialog[open]')) askMainAddress();
@@ -2516,7 +2552,7 @@
   const pages = { 'sign-in': signInPage, setup: setupPage, enroll: enrollPage, recover: recoverPage, recovery: recoveryPage, account: accountPage, admin: adminPage, dashboards: dashboardsPage };
   // Operations (server/auth/ui/ops.js) uses the same building blocks, so both
   // areas look and behave alike. It loads after this file and adds its page.
-  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, when, ago, plural, field, check, infoToggle, card, brand, go, params, addPage: (name, fn) => { pages[name] = fn; } };
+  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, field, check, infoToggle, card, brand, go, params, addPage: (name, fn) => { pages[name] = fn; } };
   document.addEventListener('DOMContentLoaded', () => run(), { once: true });
   function run() {
   const start = pages[page];

@@ -7,7 +7,7 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, when, ago, plural, infoToggle } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, infoToggle } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
@@ -181,6 +181,8 @@
       layout.classList.toggle('listing', listing);
       pageTitle.classList.toggle('in-section', !listing);
       sectionTitle.textContent = detailTitle || tabs.find(([key]) => key === tab)[1];
+      // On a phone the list and the section take turns.
+      if (layout.contains(document.activeElement)) refocus(listing ? tabList.children[tabs.findIndex(([key]) => key === tab)] : back);
     }
     narrow.addEventListener('change', drawTabs);
     function select(key, fromList = false) {
@@ -202,8 +204,8 @@
       let id = '';
       try { id = decodeURIComponent(rest.join('/')); } catch { /* not an address Studio made: show the list */ }
       // A detail page has one Back, to its section (its own ‹ Monitors / ‹ Incidents).
-      if (section === 'monitor' && rest[0] && access.monitoring) { tab = 'monitors'; listing = false; drawTabs(); if (!id) return drawPanel(); back.hidden = true; return monitorDetail(id); }
-      if (section === 'incident' && rest[0] && access.monitoring) { tab = 'incidents'; listing = false; drawTabs(); back.hidden = true; return incidentDetail(rest[0]); }
+      if (section === 'monitor' && rest[0] && access.monitoring) { tab = 'monitors'; listing = false; back.hidden = true; drawTabs(); return id ? monitorDetail(id) : drawPanel(); }
+      if (section === 'incident' && rest[0] && access.monitoring) { tab = 'incidents'; listing = false; back.hidden = true; drawTabs(); return incidentDetail(rest[0]); }
       if (section.startsWith('logs') && access.logs) { tab = 'logs'; listing = false; drawTabs(); return drawPanel(); }
       if (tabs.some(([key]) => key === section)) { tab = section; listing = false; drawTabs(); return drawPanel(); }
       if (!section && narrow.matches) { listing = true; drawTabs(); }
@@ -260,7 +262,7 @@
       // Opened from an Overview count: only monitors in that state, until cleared.
       let only = monitorsState;
       monitorsState = null;
-      const onlyPill = only ? pill(`Only ${(STATES[only] ?? STATES.unknown)[0]}`, { iconName: 'close', 'aria-label': `Showing only ${(STATES[only] ?? STATES.unknown)[0]}. Show all`, onclick: () => { only = null; onlyPill.remove(); draw(); } }) : null;
+      const onlyPill = only ? pill(`Only ${(STATES[only] ?? STATES.unknown)[0]}`, { iconName: 'close', 'aria-label': `Showing only ${(STATES[only] ?? STATES.unknown)[0]}. Show all`, onclick: () => { only = null; onlyPill.remove(); draw(); refocus(); } }) : null;
       const search = h('input', { type: 'search', class: 'ops-search', placeholder: 'Find a monitor', 'aria-label': 'Find a monitor' });
       let list = [];
       function draw() {
@@ -291,9 +293,10 @@
     async function monitorDetail(id) {
       clearInterval(timer);
       const mine = ++shown;
+      const opening = showing !== 'monitor/' + id; // or drawn again in place
       showing = 'monitor/' + id;
       const again = () => { if (showing === 'monitor/' + id) monitorDetail(id); };
-      put(panel, loading());
+      if (opening) put(panel, loading());
       let detail;
       try { detail = await ops('monitors/' + encodeURIComponent(id)); }
       catch (error) { if (mine === shown) put(panel, backTo('monitors', 'Monitors'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This monitor no longer exists, or isn’t on your dashboards.' : error.message })); return; }
@@ -304,7 +307,7 @@
       const checkNow = pill('Check now', { iconName: 'refresh', onclick: () => busy(checkNow, 'Checking…', async () => { try { await ops(`monitors/${encodeURIComponent(id)}/check`, {}); setTimeout(again, 2500); } catch (error) { failure(box, error); } }) });
       const edit = admin && detail.definition ? pill('Edit', { iconName: 'settings', onclick: () => monitorEditor(detail.definition, { onSaved: again, onDeleted: () => open('monitors') }) }) : null;
       const cardSettings = admin && m.card ? pill('Notifications', { iconName: 'bell', onclick: () => cardMonitorDialog(m, detail.override, again) }) : null;
-      const pause = admin && detail.definition ? pill(m.paused ? 'Resume' : 'Pause', { iconName: m.paused ? 'play' : 'pause', onclick: () => busy(pause, 'Saving…', async () => { try { await ops('config', { kind: 'monitor', action: m.paused ? 'resume' : 'pause', id }); again(); } catch (error) { failure(box, error); } }) }) : null;
+      const pause = admin && detail.definition ? pill(m.paused ? 'Resume' : 'Pause', { iconName: m.paused ? 'play' : 'pause', 'data-name': 'Pause', onclick: () => busy(pause, 'Saving…', async () => { try { await ops('config', { kind: 'monitor', action: m.paused ? 'resume' : 'pause', id }); again(); } catch (error) { failure(box, error); } }) }) : null;
       const a = detail.history.availability;
       const head = h('div', { class: 'ops-head' }, h('h2', { class: 'ops-name', text: m.name }), stateMark(m.paused ? 'paused' : m.state), h('span', { class: 'muted small', text: m.since ? `since ${shortTime(m.since)}` : '' }));
       const facts = group({ title: 'Now' },
@@ -365,16 +368,19 @@
       const holder = h('div', { class: 'stack' }, loading());
       let openOnly = false;
       const only = segmented({ value: 'all', label: 'Incidents to show', options: [['all', 'Recent'], ['open', 'Open']], onChange: option => { openOnly = option === 'open'; load(); } });
+      let number = 0; // a slower earlier answer never replaces a newer one
       async function load() {
+        const mine = ++number;
         try {
           const { incidents } = await ops('incidents?' + withFilter({ open: openOnly ? 1 : undefined }));
+          if (mine !== number) return;
           put(holder, group({ aside: String(incidents.length) }, incidents.length ? incidents.map(item => navRow({
             leading: stateMark(item.closed ? 'up' : 'down', { text: false }), title: item.name,
             badges: [item.closed ? null : badge('Open', 'danger'), item.ack_by && !item.closed ? badge('Acknowledged') : null],
             detail: `${scopeName(item.scope)} · ${shortTime(item.opened)}${item.closed ? ` · lasted ${minutes(Math.max(1, Math.round((item.closed - item.opened) / 60000)))}` : ''}${item.cause ? ' · ' + item.cause : ''}`,
             onClick: () => open('incident/' + item.id),
           })) : [emptyRow(openOnly ? 'Nothing is down.' : 'No incidents yet.')]));
-        } catch (error) { put(holder, h('div', { class: 'notice error', role: 'alert', text: error.message })); }
+        } catch (error) { if (mine === number) put(holder, h('div', { class: 'notice error', role: 'alert', text: error.message })); }
       }
       load();
       refreshEvery(load, 30000);
@@ -383,9 +389,10 @@
     async function incidentDetail(id) {
       clearInterval(timer);
       const mine = ++shown;
+      const opening = showing !== 'incident/' + id;
       showing = 'incident/' + id;
       const again = () => { if (showing === 'incident/' + id) incidentDetail(id); };
-      put(panel, loading());
+      if (opening) put(panel, loading());
       let detail;
       try { detail = await ops('incidents/' + id); }
       catch (error) { if (mine === shown) put(panel, backTo('incidents', 'Incidents'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This incident isn’t on your dashboards.' : error.message })); return; }
@@ -546,8 +553,9 @@
         if (next) {
           const more = h('button', { type: 'button', class: 'pill ops-more', text: 'Show older' });
           more.addEventListener('click', () => busy(more, 'Loading…', async () => {
-            try { const page = await ops('logs/search?' + qs(lastParams) + '&limit=100&' + qs({ before: `${next.ts}:${next.id}` })); next = page.next; drawEvents(page.events, true); }
-            catch (error) { say(message, error.message); }
+            const mine = searchNumber;
+            try { const page = await ops('logs/search?' + qs(lastParams) + '&limit=100&' + qs({ before: `${next.ts}:${next.id}` })); if (mine !== searchNumber) return; next = page.next; drawEvents(page.events, true); }
+            catch (error) { if (mine === searchNumber) say(message, error.message); }
           }));
           results.append(more);
         }

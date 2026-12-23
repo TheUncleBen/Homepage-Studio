@@ -788,7 +788,21 @@ test('a change refused for a fresh confirmation finishes by itself once confirme
   await page.locator('input[type=file]').setInputFiles({ name: 'one.tar.gz', mimeType: 'application/gzip', buffer: Buffer.from('backup') });
   await confirm(page.locator('#admin-panel'));
   await expect(page.getByText('Backup uploaded. Open it to restore it.')).toBeVisible();
-  expect(done).toEqual(['upload']);
+  expect(done.splice(0)).toEqual(['upload']);
+  await expect(page.getByRole('button', { name: 'Upload' })).toBeFocused();
+  // A switch isn't pressed again by itself, but focus is back on it.
+  fresh = false;
+  await page.goto('/studio/admin#sign-in');
+  const codes = page.getByRole('switch', { name: 'Emailed codes as a second step' });
+  await codes.focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByText('then make the change again.')).toBeVisible();
+  const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Confirm it’s you' }).click()]);
+  await tab.close();
+  await confirmed.evaluate(() => { const channel = new BroadcastChannel('studio-reauth'); channel.postMessage('confirmed'); channel.close(); });
+  await expect(page.getByText('Confirmed. Try the change again.')).toBeVisible();
+  await expect(codes).toBeFocused();
+  expect(done).toEqual([]);
 });
 
 for (const n of [1, 2]) test(`counts of ${n} read as words`, async ({ page }) => {
@@ -817,4 +831,339 @@ for (const localSignIn of [true, false]) test(`unlinking says what still signs y
   await ask.getByRole('button', { name: 'Unlink' }).click();
   await expect(ask.getByRole('alert')).toHaveText(last);
   await expect(ask.getByRole('button', { name: 'Unlink' })).toBeFocused();
+});
+
+for (const localSignIn of [true, false]) test(`an administrator’s unlink question is true with local sign-in ${localSignIn ? 'on' : 'off'}`, async ({ page }) => {
+  const view = { ...admins(), oidc: { name: 'Example SSO', refreshMinutes: 1 } };
+  view.settings.localSignIn = localSignIn;
+  view.users[1].linked = true;
+  await open(page, '/studio/admin#people', 'admin', { 'GET /studio/auth/admin/overview': view });
+  await page.locator('.nav-row', { hasText: 'sam' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Unlink Example SSO' }).click();
+  await expect(page.getByRole('dialog').locator('p').first()).toHaveText('That provider account can no longer sign in as them, and its sign-ins are ended. ' + (localSignIn ? 'They keep their local sign-in methods.' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off.'));
+});
+
+test('confirming for one change never runs an earlier one whose notice was replaced', async ({ page, context }) => {
+  let fresh = false;
+  const sent = [];
+  const answer = work => () => { sent.push(work); return fresh ? { bytes: 2048 } : STEP_UP; };
+  await open(page, '/studio/admin#backups', 'admin', { 'GET /studio/api/backups': { backups: [] }, 'POST /studio/api/backups': answer('create'), 'POST /studio/api/backups/upload': answer('upload') });
+  const confirm = async () => { const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Confirm it’s you' }).click()]); await tab.close(); };
+  await page.getByRole('button', { name: 'Create backup' }).click();
+  await confirm();
+  await page.locator('input[type=file]').setInputFiles({ name: 'one.tar.gz', mimeType: 'application/gzip', buffer: Buffer.from('backup') });
+  await expect.poll(() => sent).toEqual(['create', 'upload']);
+  await expect(page.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  await confirm();
+  fresh = true;
+  const other = await context.newPage();
+  await open(other, '/studio/dashboards', 'dashboards', {});
+  await other.evaluate(() => { const channel = new BroadcastChannel('studio-reauth'); channel.postMessage('confirmed'); channel.close(); });
+  await expect(page.getByText('Backup uploaded. Open it to restore it.')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(sent).toEqual(['create', 'upload', 'upload']);
+});
+
+test('a slow list of open incidents never replaces the recent ones chosen since', async ({ page }) => {
+  let release = null, answered = 0;
+  const hold = async value => { await new Promise(resolve => { release = resolve; }); answered++; return value; };
+  const incident = (name, closed) => ({ id: name, name, scope: 'one', opened: 1, closed });
+  await open(page, '/studio/operations#incidents', 'operations', { ...operations(),
+    'GET /studio/api/ops/incidents': (body, request) => new URL(request.url()).searchParams.get('open') ? hold({ incidents: [incident('Open one')] }) : { incidents: [incident('Open one'), incident('Ended one', 2)] } });
+  await expect(page.getByText('Ended one')).toBeVisible();
+  await page.getByRole('radio', { name: 'Open', exact: true }).click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.getByRole('radio', { name: 'Recent' }).click();
+  release();
+  await expect.poll(() => answered).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(page.getByText('Ended one')).toBeVisible();
+});
+
+test('a slow page of older log lines never joins a search made since', async ({ page }) => {
+  let release = null, answered = 0;
+  const hold = async value => { await new Promise(resolve => { release = resolve; }); answered++; return value; };
+  const line = (message, id) => ({ id, seq: id, stream: 's', ts: Date.now(), severity: 6, scope: 'one', source_type: 'studio', event_type: 'test', message, repeat: 1, fields: {} });
+  await open(page, '/studio/operations#logs', 'operations', { ...operations(),
+    'GET /studio/api/ops/logs/search': (body, request) => { const asked = new URL(request.url()).searchParams; return asked.get('before') ? hold({ next: null, events: [line('older line', 9)] }) : { next: { ts: 1, id: 1 }, events: [line(`first of ${asked.get('q') ?? 'all'}`, 1)] }; } });
+  await page.getByRole('button', { name: 'Show older' }).click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.getByRole('searchbox', { name: 'Search the logs' }).fill('pear');
+  await expect(page.getByText('first of pear')).toBeVisible();
+  release();
+  await expect.poll(() => answered).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(page.locator('.ops-event')).toHaveCount(1);
+});
+
+test('a name can’t turn the line that says who can open a dashboard around', async ({ page }) => {
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': overview({ dashboards: [dashboard('One', { audience: { groups: ['Fam\u202Eily'], people: ['Sam\u202E'] } })] }) });
+  await expect(page.locator('.facts-line')).toHaveText('Administrators, Family group and Sam · Changed never');
+  expect(await page.locator('.facts-line').evaluate(line => /[\u202A-\u202E\u2066-\u2069]/.test(line.textContent))).toBe(false);
+});
+
+test('saving the default look keeps the platform CSS as it was written, and focus on Save', async ({ page }) => {
+  const css = '.note::before { content: "\u202Bملاحظة\u202C: "; }';
+  let sent;
+  await open(page, '/studio/admin#appearance', 'admin', { 'GET /studio/api/platform': { mode: 'system', accent: '#b299be', base: 'graphite', baseChoices: [], css, revision: 'r1' }, 'POST /studio/api/platform': body => { sent = body.css; return { mode: 'system', accent: '#b299be', base: 'graphite', baseChoices: [], css: body.css, revision: 'r2' }; } });
+  const save = page.getByRole('button', { name: 'Save default look' });
+  await save.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect(sent).toBe(css);
+  await expect(save).toBeFocused();
+});
+
+test('a trusted certificate shows its plain name', async ({ page }) => {
+  const item = { id: 'c', source: 'added', authority: true, name: 'Smith\\, Jones \\"Home\\" CA', issuer: 'A\\\\B \\+ C', notBefore: '2026-01-01T00:00:00Z', notAfter: '2099-01-01T00:00:00Z', fingerprint: 'AA' };
+  await open(page, '/studio/admin#certificates', 'admin', { 'GET /studio/api/trusted-certificates': { certificates: [item] }, 'POST /studio/api/trusted-certificates': { certificates: [] } });
+  const name = 'Smith, Jones "Home" CA';
+  await expect(page.locator('#admin-panel .nav-title')).toHaveText(name);
+  await page.locator('#admin-panel .nav-row').click();
+  await expect(page.getByRole('dialog').getByRole('heading').first()).toHaveText(name);
+  await expect(page.getByRole('dialog').getByText('A\\B + C', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Stop trusting it' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText(`Stop trusting ${name}?`);
+  await page.getByRole('button', { name: 'Stop trusting', exact: true }).click();
+  await expect(page.getByText(`${name} is no longer trusted.`)).toBeVisible();
+});
+
+// ---- Focus stays where the person is, or goes to the title when their control is gone ----
+
+test('focus is on the link once an invitation is created', async ({ page }) => {
+  await open(page, '/studio/admin#people', 'admin', { 'POST /studio/auth/admin/invite': { link: 'https://studio.example.com/x', expiresInHours: 72, user: { username: 'kim' } } });
+  await page.getByRole('button', { name: 'Invite a person' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Username' }).fill('kim');
+  await page.getByRole('button', { name: 'Create invitation' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'One-time link' })).toBeFocused();
+});
+
+test('a monitor drawn again leaves focus where the person is', async ({ page }) => {
+  const definition = { id: 'web', name: 'Web', scope: 'one', type: 'http', http: {} };
+  let asked = 0, paused = false;
+  await open(page, '/studio/operations#monitor/web', 'operations', { ...operations(), 'GET /studio/api/ops/monitors/web': () => { asked++; return monitor({ paused }, { definition }); }, 'POST /studio/api/ops/monitors/web/check': {}, 'GET /studio/api/ops/config': { dashboards: [{ id: 'one', name: 'One' }], monitors: [definition], channels: [], maintenance: [] }, 'POST /studio/api/ops/config': () => { paused = !paused; return {}; } });
+  const check = page.getByRole('button', { name: 'Check now' });
+  await expect(check).toBeVisible();
+  for (const to of [check, page.getByRole('button', { name: 'About Availability' })]) {
+    const before = asked;
+    await check.focus();
+    await page.keyboard.press('Enter');
+    await expect(check).toBeEnabled();
+    await to.focus();
+    await expect.poll(() => asked).toBe(before + 1);
+    await page.waitForTimeout(200);
+    await expect(to).toBeFocused();
+  }
+  // Leaving a dialog is no reason to go to the title at the next redraw.
+  const before = asked;
+  await check.click();
+  await page.getByRole('button', { name: 'Edit' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => asked).toBe(before + 1);
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused();
+  // Its words change, but it is the same button.
+  await page.getByRole('button', { name: 'Pause' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeFocused();
+});
+
+test('adding a note to an incident keeps focus on Add note', async ({ page }) => {
+  await open(page, '/studio/operations#incident/i', 'operations', { ...operations(), 'GET /studio/api/ops/incidents/i': { incident: { id: 'i', name: 'Web', scope: 'one', opened: 1, monitor_id: 'web' }, monitor: null, timeline: [] }, 'POST /studio/api/ops/incidents/i/note': {} });
+  await page.getByRole('textbox', { name: 'Note' }).fill('On it');
+  const add = page.getByRole('button', { name: 'Add note' });
+  await use(page, add, 'Enter', true);
+  await expect(add).toBeFocused();
+});
+
+test('the 30-second refresh leaves focus on a row whose count or state changed', async ({ page }) => {
+  await page.clock.install();
+  let up = 5, warning = false;
+  await open(page, '/studio/operations#overview', 'operations', { ...operations(), 'GET /studio/api/ops/overview': () => ({ total: 5, counts: { up: up--, down: 1 }, incidents: [], attention: [], health: null }),
+    'GET /studio/api/ops/monitors': () => ({ monitors: [{ id: 'web', name: 'Web', scope: 'one', type: 'http', state: 'up', day: 1, ms: 1, warning }] }) });
+  const row = page.locator('#ops-panel .nav-row', { hasText: 'Up' });
+  await row.focus();
+  await page.clock.runFor(31000);
+  await expect(row).toContainText('4');
+  await expect(row).toBeFocused();
+  await page.goto('/studio/operations#monitors');
+  const web = page.locator('#ops-panel .nav-row', { hasText: 'Web' });
+  await expect(web).not.toContainText('Warning');
+  await web.focus();
+  warning = true;
+  await page.clock.runFor(31000);
+  await expect(web).toContainText('Warning');
+  await expect(web).toBeFocused();
+});
+
+test('controls that rebuild or remove their own row keep focus on the page', async ({ page }) => {
+  const cfg = { dashboards: [{ id: 'one', name: 'One' }], monitors: [], channels: [], alerts: [], sources: [], maintenance: [], settings: { syslog: { enabled: true, port: 5514, udp: true, tcp: true } } };
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': cfg });
+  const udp = page.getByRole('switch', { name: 'UDP' });
+  await udp.focus();
+  await page.keyboard.press('Space');
+  await expect(udp).toHaveAttribute('aria-checked', 'false');
+  await expect(udp).toBeFocused();
+  await page.unrouteAll();
+
+  const event = id => ({ id, seq: id, stream: 's', ts: Date.now(), severity: 6, scope: 'one', source_type: 'studio', event_type: 'test', message: `line ${id}`, repeat: 1, fields: {} });
+  let pages = 0;
+  await open(page, '/studio/operations#overview', 'operations', { ...operations(), 'GET /studio/api/ops/overview': { total: 1, counts: { up: 1 }, incidents: [], attention: [], health: null }, 'GET /studio/api/ops/logs/search': () => ({ next: { ts: 1, id: 1 }, events: [event(++pages)] }) });
+  await page.locator('#ops-panel .nav-row', { hasText: 'Up' }).click();
+  await page.getByRole('button', { name: 'Showing only Up. Show all' }).focus();
+  await page.keyboard.press('Enter');
+  expect(await focused(page)).toBe('Operations');
+  await page.goto('/studio/operations#logs');
+  const older = page.getByRole('button', { name: 'Show older' });
+  await older.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.ops-event')).toHaveCount(2);
+  await expect(older).toBeFocused();
+});
+
+test('on a phone, Back puts focus on the section it leaves, and opening one puts it on Back', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  for (const [path, name, title, section] of [['/studio/admin', 'admin', 'Administration', 'Groups'], ['/studio/operations', 'operations', 'Operations', 'Incidents']]) {
+    await open(page, path, name, { ...operations(), 'GET /studio/api/ops/incidents': { incidents: [] } });
+    const row = page.locator('.admin-section', { hasText: section });
+    const back = page.getByRole('button', { name: title, exact: true });
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(back).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(row).toBeFocused();
+    await page.goForward();
+    await expect(back).toBeFocused();
+    await page.unrouteAll();
+    await page.goto('about:blank');
+  }
+});
+
+test('leaving a dialog opened from a row’s menu returns to the menu’s button', async ({ page }) => {
+  let mine = null;
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': () => overview({ dashboards: [dashboard('Live')], user: { username: 'robin', role: 'admin', defaultDashboardId: mine } }), 'POST /studio/auth/account/default-dashboard': change => { mine = change.dashboardId; return {}; } });
+  const more = page.getByRole('button', { name: 'More for Live' });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('This site’s address now opens it.')).toBeVisible();
+  await expect(more).toBeFocused();
+});
+
+test('saving the main dashboard’s address leaves focus on the page', async ({ page }) => {
+  let slug = null;
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': () => overview({ mainNeedsAddress: !slug, dashboards: [dashboard('default', { name: 'Main', slug, path: slug && '/' + slug })] }), 'POST /studio/api/dashboards': change => { slug = change.slug; return {}; } });
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Address' }).press('Enter');
+  await expect(page.getByText('Main is at /dashboard.')).toBeVisible();
+  await expect.poll(() => focused(page)).toBe('Dashboards');
+});
+
+test('a group typed and left with Tab is added without taking focus back', async ({ page }) => {
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': { ...admins(), oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 1 } } });
+  const input = page.getByRole('textbox', { name: 'Add an administrator group' });
+  await input.fill('ops');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Remove ops' })).toBeVisible();
+  await page.waitForTimeout(100);
+  expect(await focused(page)).toBe('About Allowed groups');
+  // Back onto a chip's own button, which that redraws.
+  await input.fill('staff');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Remove staff' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove ops' })).toBeFocused();
+});
+
+test('an answer that comes late never takes focus from where the person went', async ({ page }) => {
+  let release;
+  const hold = value => () => new Promise(resolve => { release = () => resolve(typeof value === 'function' ? value() : value); });
+  const view = admins();
+  view.groups = ['Alpha', 'Beta', 'Gamma'].map(name => ({ id: name, name, kind: 'local', memberCount: 0 }));
+  await open(page, '/studio/admin#groups', 'admin', { 'GET /studio/auth/admin/overview': view, 'POST /studio/auth/admin/group': hold(view), 'GET /studio/api/backups': { backups: [] }, 'POST /studio/api/backups': hold({ bytes: 2048 }) });
+  await page.getByRole('button', { name: 'Move down: Alpha' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.getByRole('button', { name: 'New group' }).focus();
+  release();
+  await expect(page.getByText('Group order saved.')).toBeVisible();
+  await page.waitForTimeout(100);
+  await expect(page.getByRole('button', { name: 'New group' })).toBeFocused();
+  // Upload stays the same button while the list around it is drawn again.
+  release = null;
+  await page.goto('/studio/admin#backups');
+  await page.getByRole('button', { name: 'Create backup' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.getByRole('button', { name: 'Upload' }).focus();
+  release();
+  await expect(page.getByText('Backup created')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upload' })).toBeFocused();
+  await page.unrouteAll();
+
+  release = null;
+  await open(page, '/studio/auth/sign-in', 'sign-in', { 'GET /studio/auth/state': { localSignIn: true, recoveryEmail: true }, 'POST /studio/auth/password': hold(new Refused(401, 'INVALID', 'That didn’t work.')) });
+  await page.getByRole('textbox', { name: 'Username' }).fill('robin');
+  await page.getByLabel('Password', { exact: true }).fill('wrong');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  const forgot = page.getByRole('link', { name: 'Forgot your password?' });
+  await forgot.focus();
+  release();
+  await expect(page.getByRole('alert')).toHaveText('That didn’t work.');
+  await expect(forgot).toBeFocused();
+  await page.unrouteAll();
+
+  // A change elsewhere on the page doesn't move focus to Link accounts again.
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': account({ oidc: { name: 'Example SSO' }, pendingLink: { provider: { name: 'Example SSO' }, local: { username: 'robin' } } }), 'POST /studio/auth/account/default-dashboard': {} });
+  await expect(page.getByRole('button', { name: 'Link accounts' })).toBeFocused();
+  const opens = page.getByLabel(/^Opens at/);
+  await use(page, opens, 'ArrowDown', true);
+  await expect(opens).toBeFocused();
+});
+
+test('dragging a group keeps focus on the control in its row', async ({ page }) => {
+  const view = admins();
+  view.groups = ['Alpha', 'Beta', 'Gamma'].map(name => ({ id: name, name, kind: 'local', memberCount: 0 }));
+  let refuse = true;
+  await open(page, '/studio/admin#groups', 'admin', { 'GET /studio/auth/admin/overview': view, 'POST /studio/auth/admin/group': change => { if (refuse) return BROKEN; view.groups.sort((a, b) => change.ids.indexOf(a.id) - change.ids.indexOf(b.id)); return view; } });
+  const rows = page.locator('li[data-group-id]');
+  const used = page.locator('.nav-row', { hasText: 'Beta' });
+  for (const said of ['Studio is busy.', 'Group order saved.']) {
+    await used.focus();
+    const from = await rows.nth(1).locator('.drag-handle').boundingBox();
+    const to = await rows.nth(0).boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText(said)).toBeVisible();
+    await expect(used).toBeFocused();
+    refuse = false;
+  }
+});
+
+test('setting up an authenticator app during enrolment goes on to its code', async ({ page }) => {
+  await open(page, '/studio/auth/setup', 'setup', { 'GET /studio/auth/state': { setupRequired: true, setupInProgress: true }, 'POST /studio/auth/setup/resume': { token: 't', enrollment: { passkeys: [], hasTotp: false, complete: false } }, 'POST /studio/auth/enroll/totp/start': { secret: 'ABCD', qr: '' }, 'POST /studio/auth/enroll/totp/confirm': new Refused(400, 'BAD_CODE', 'That code is wrong.') });
+  await page.getByRole('button', { name: 'Set up an authenticator app' }).focus();
+  await page.keyboard.press('Enter');
+  const code = page.getByRole('textbox', { name: 'Code from the app' });
+  await expect(code).toBeFocused();
+  await code.fill('123456');
+  await page.getByRole('button', { name: 'Confirm code' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('That code is wrong.')).toBeVisible();
+  await expect(code).toBeFocused();
+});
+
+for (const source of ['local', 'oidc']) test(`after a recovery link, ${source === 'local' ? 'a local account is asked to add a passkey or authenticator app' : 'an account from single sign-on isn’t asked to add what it can’t have'}`, async ({ page }) => {
+  await open(page, '/studio/account?recovered=1', 'account', { 'GET /studio/auth/account': account({ recovery: true, oidc: { name: 'Example SSO' }, user: person('robin', { defaultDashboardId: null, source }) }) });
+  await expect(page.locator('.notice.warn')).toHaveText('You signed in with a command-line recovery link. This session ends when you close the browser.' + (source === 'local' ? ' Add a passkey or authenticator app now if you lost yours.' : ''));
 });
