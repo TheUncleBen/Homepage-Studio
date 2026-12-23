@@ -43,9 +43,12 @@ Know what the check can't see:
 - A term is also found when it wraps onto the next line, but not when it is
   spread over three lines or two table rows, or split by a hyphen.
 - UTF-16 text with a byte-order mark is scanned in the tree. Without a mark,
-  and in lines that were added and later removed, only UTF-16 text in Latin
-  letters is found. In other encodings, such as Latin-1, a term with an
-  accented letter is missed.
+  and in lines that were added and later removed, only UTF-16 text in
+  unaccented Latin letters (ASCII) is found. In other encodings, such as
+  Latin-1, a term with an accented letter is missed.
+- A term that starts with `^` or ends with `$` is matched against one line at a
+  time. In a file whose lines end with a carriage return only, the whole file
+  counts as one line, so such a term is missed.
 - Encoded forms of a term (base64, percent-encoding) are not recognised.
 - The messages of annotated tags and git notes are not read.
 

@@ -158,7 +158,9 @@ other devices out. Studio insists on keeping a passkey, or a password with an
 authenticator app, so no one locks themselves out by accident. When the
 authenticator app is the only second step, **Replace** moves it to a new
 phone or app (an email says it was replaced), and the last passkey says what
-to add before it can be removed.
+to add before it can be removed. An account that exists only through single
+sign-on has none of these sign-in methods and can't add them: it signs in at
+the provider.
 
 Changing sign-in methods, the email address, people, sharing or settings, and
 administrator actions such as raw file saves, imports, exports and restores
@@ -416,8 +418,8 @@ The link is valid for 15 minutes and works once. It signs in as that person
 for one browser session, even with local sign-in off. `--promote` also makes
 them an administrator. It refuses a single sign-on account while
 administrator groups are set, because the provider's groups decide that
-account's role; recover a local account instead. From there, add a new passkey or authenticator, or fix
-the single sign-on settings. Every use is recorded in the activity log.
+account's role; recover a local account instead. From there, add a new passkey or authenticator (local
+accounts only), or fix the single sign-on settings. Every use is recorded in the activity log.
 
 ## Activity log
 

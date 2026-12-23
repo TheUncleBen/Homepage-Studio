@@ -31,6 +31,12 @@ build is identified by its source commit and image digest
   could send you to another one.
 - Search no longer runs a link that is a script (`javascript:`); it shows the
   widget's page instead.
+- An account that exists only through single sign-on can no longer add a
+  password, passkey, authenticator app or backup codes, or sign in with ones it
+  already has. Their local sessions end, except one from a command-line
+  recovery link. Before, someone removed from every group at the provider could
+  stay signed in that way. Local accounts, linked to the provider or not, keep
+  all their sign-in methods.
 - Every editor request at a dashboard's address is refused when it comes from
   another website. Links to the editor still open.
 - More secrets are masked in logs: names such as `DB_PASSWORD`, values after a
@@ -40,9 +46,10 @@ build is identified by its source commit and image digest
   passwords in `curl -u` commands and in addresses without a user name, and
   quoted values inside other quoted text.
 - When a monitored service repeats a saved key in its answer, the key is masked
-  in the notice, the incident and the monitor's history.
-- Keys stay masked when a list of dashboards, a saved connection or a widget
-  file can't be read for a moment.
+  in the notice, the incident and the monitor's history. The same goes for a
+  notification channel that repeats a key in its error.
+- Keys stay masked when a list of dashboards, a saved connection, a widget
+  file or a secret file can't be read for a moment.
 - With sign-in on, `/studio/live` and `/studio/health` no longer show the
   version.
 
@@ -62,13 +69,21 @@ build is identified by its source commit and image digest
   over; it no longer starts the wait again.
 - When the identity provider can't be reached, **Sign in with …** returns to
   the sign-in page and says so, instead of showing raw text. Signing in after
-  that still opens the page you asked for.
+  that, or after a sign-in that failed or was cancelled at the provider, still
+  opens the page you asked for.
+- With local sign-in off, the question before unlinking your own or someone
+  else's provider account no longer suggests that local sign-in methods can
+  still be used.
 - After you confirm it's you, the change that asked for it finishes by itself,
   deleting a person, group or policy, unlinking and uploading a backup
-  included.
+  included. A change whose notice has been replaced by a later one isn't made.
 - A person's or dashboard's name can no longer reorder the words around it, on
-  Studio's pages or in email, and long names wrap.
-- *Used on* for a saved item names only dashboards you can open.
+  Studio's pages or in email, and long names wrap. A dashboard whose name
+  holds a hidden text-direction character can be deleted for good by typing
+  the name as shown.
+- A trusted certificate's name is shown without backslashes, for example
+  *Smith, Jones Home CA*.
+- **Used** on a saved item names only dashboards you can open.
 - New backup codes stay on screen until you say you have saved them.
 - If the list changed in another tab, shortening the time archived dashboards
   are kept names any others it would delete, and asks before it does.
@@ -84,15 +99,18 @@ build is identified by its source commit and image digest
 - Keyboard focus stays in place after a dialog closes or a group is moved.
   Choices fit a 320 px screen, and placeholder text is easier to read.
 - Menus on Studio's pages open on their first item and follow the arrow keys.
-  Focus also stays on a control that saves and redraws the page, and screen
-  readers hear each switch by the words beside it.
+  Focus also stays on a control that saves and redraws the page, stays inside
+  an open dialog, and isn't taken from a control you have moved to since.
+  Screen readers hear each switch by the words beside it.
 - With sign-in on and an `http://` address, the container stays healthy, so the
   page that explains the HTTPS fix can be reached.
 
 **Editor and dashboards**
 
 - A change applied from **Size**, **Edit stack** or **Stack** is kept when
-  another tab saved first, and no longer undoes what that save arranged.
+  another tab saved first, and no longer undoes what that save changed, on
+  desktop, tablet or phone. It also applies when another widget took the chosen
+  place, or a widget of the stack was deleted, meanwhile.
 - Taking a stack apart on a tablet or phone no longer leaves widgets
   overlapping on desktop.
 - **Size** uses the columns of the layout you are editing: tablet, phone or the
@@ -109,31 +127,47 @@ build is identified by its source commit and image digest
   sign, such as Swedish, Norwegian and Hebrew.
 - Focus returns to where you were after adding a widget, making a stack, moving
   a widget to another page, naming or deleting a page, using Undo or closing
-  search. Escape no longer hides a dialog that still holds unsaved changes.
-- The board waits while Undo, Redo or a delete is being saved. A move made in
-  that moment used to show and then disappear.
+  search, and stays in a dialog when the control you used goes away. Escape no
+  longer hides a dialog that still holds unsaved changes.
+- The board waits while Undo, Redo, a delete or the widget dialog's changes are
+  being saved. A move made in that moment used to show and then disappear. A
+  page name confirmed in that moment stays in its field, to confirm again.
+- The message about a page name that can't be used wraps and stays inside the
+  window, under its field where there is room.
+- Enter in a field of the Look dialog for several widgets applies it, as in the
+  other dialogs. Enter in the search for saved looks or logos no longer
+  applies or saves the dialog around it.
 - Dashboard settings show the page background the administrator set. **Remove**
   appears only for a background of the dashboard's own, and a background of
   *None* no longer offers picture settings.
 - A colour that can't be read is reported, and the form doesn't save until it
   is fixed: status colours, chart colours and card colours alike.
+- A closed section opens when a field in it stops the form from saving; before,
+  the button seemed to do nothing.
+- A saved widget's name that is already taken gets a message that says so,
+  instead of *Another change was saved*.
 - A list option, such as mount paths, keeps its numbers and on/off values when
   you edit another row.
 - A saved connection no longer reads *A connection that no longer exists* while
-  the list loads, and an image list that failed to load clears its error once
-  it does.
+  the list loads, and says why when the list can't be loaded. An image list
+  that failed to load clears its error once it does.
 - Changing one appearance setting is no longer refused because of another one
-  written by hand in the YAML; that one stays as it is.
-- Highlight colours for good, warning and danger values, and **Delete** in the
-  editor's menus, are readable in light mode.
+  written by hand in the YAML, `platformCss` included; that one stays as it is.
+- Highlight colours for good, warning and danger values on Plain, Tint and
+  Pattern cards, and **Delete** in the editor's menus, are readable in light
+  mode.
+- Eleven built-in logos, such as Rapid7 and Wikimedia, use their normal version
+  on dark dashboards. Their light version isn't in the image, so the logo
+  chooser showed a broken picture.
 - A very long label on a value, bar or chart legend is cut with an ellipsis
   instead of shrinking the whole card, and shows in full when you point at it.
-  Long names wrap in greetings and dialogs.
+  Long names wrap in greetings and dialogs; a dialog's title takes at most
+  three lines.
 - A name for a value can be typed with spaces between words.
 - An `https://` address that answers on a plain HTTP port is reported as a bad
   answer, not as an untrusted certificate. A port such as `:404` is no longer
   read as an error code.
-- **Visible fields** offers exactly the values each widget shows. Arcane,
+- **Values it includes** offers exactly the values each widget shows. Arcane,
   FileFlows, GitLab, Healthchecks, Homebridge, LubeLogger and Syncthing Relay
   Server had wrong or missing choices.
 - SparkyFitness shows the values you choose; before, choosing any left the card
@@ -151,7 +185,8 @@ build is identified by its source commit and image digest
 - History of the monitors you added is kept when Studio starts slowly.
 - A full disk no longer stops monitoring; the log says that results couldn't be
   saved. Incidents that started or ended meanwhile are recorded, with their own
-  times, once there is space again.
+  times and the time their notice was sent, once there is space again.
+  Reminders keep their interval meanwhile.
 - A push monitor whose job stopped during maintenance goes down when the window
   ends.
 - An outage that goes from down to unreachable and back stays one incident.
@@ -161,14 +196,16 @@ build is identified by its source commit and image digest
 - Editing a web monitor keeps the status codes it was saved with.
 - A syslog sender is recognised however its IPv6 address was typed.
 - A late retry of a *down* notice is no longer sent after the *up again*
-  notice, and notices and counts say "1 minute", not "1 minutes".
+  notice, and notices and counts say "1 minute", "1 monitor" and "1 task", not
+  "1 minutes".
 - Uptime shows 100% only when every check passed, and a monitor's days are
-  named in the server's time zone.
+  named in the server's time zone. That zone is shown as UTC when it isn't
+  known.
 - A link to a monitor or an incident opens Logs for someone who has only Logs,
   instead of an error. A link to one dashboard's log lines shows that
   dashboard, and each section offers only the dashboards it can show.
-- A slow answer no longer replaces a tab, monitor or response time range you
-  chose after it.
+- A slow answer no longer replaces a tab, monitor, response time range, list of
+  incidents or log search you chose after it.
 - Long names and values fit a 320 px screen.
 - Exporting logs over a slow connection no longer holds the whole file in the
   server's memory.
@@ -194,7 +231,10 @@ build is identified by its source commit and image digest
 - The guides match the app's labels and limits, and describe certificate checks,
   the four secrets, health answers and layouts for each size.
 - The widget pages no longer state Homepage's limit of four values; Studio's
-  cards show every value you choose.
+  cards show every value you choose. They call the setting **Values it
+  includes**, as the widget dialog does, and name Suwayomi's four defaults.
+- NextDNS is described by what it shows, queries by status, on its page and when
+  you add the widget.
 - A release's notes on GitHub describe installing and updating, with links to
   the guides.
 - Development needs Node 22.16 or later.
