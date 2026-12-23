@@ -163,15 +163,21 @@ function markupRanges(text, file) {
   const inScript = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^\\`])*`/g;
   const ranges = [];
   if (/\.html$/i.test(file)) {
+    let lines = 0;
+    let counted = 0;
     const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
     for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>|<(?:[!?]|\/(?![a-z>]))[^>]*(?:>|$)|<(?:\/|(?!(?:script|style)[\t\n\f\r \/>]))[a-z][^\t\n\f\r \/>]*(?:[\t\n\f\r \/]|[^\t\n\f\r \/>][^\t\n\f\r \/>=]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\t\n\f\r >"'][^\t\n\f\r >]*)?)?)*(?:>|$)/gi)) {
       if (isComment(value)) ranges.push([index, index + value.length]);
-      if (value.startsWith('<![')) ranges.push(...matchRanges(value, /<!--[\s\S]*?(?:-->|$)/g, () => true).map(([start, end]) => [start + index, end + index]));
+      if (/^<(?:\?|!(?!--|doctype)|\/(?![a-z]))/i.test(value)) ranges.push(...matchRanges(value, /<!--[\s\S]*?(?:-->|$)/g, () => true).map(([start, end]) => [start + index, end + index]));
       if (!open) continue;
-      const code = blank(text.slice(0, index + open.length)) + content;
-      if (/^style$/i.test(tag)) { ranges.push(...cssRanges(code), ...matchRanges(code, inStyle, isComment)); continue; }
+      const from = index + open.length;
+      lines += text.slice(counted, from).split('\n').length - 1;
+      counted = from;
+      const code = `${'\n'.repeat(lines)} ${content}`;
+      const placed = found => found.map(([start, end]) => [start + from - lines - 1, end + from - lines - 1]);
+      if (/^style$/i.test(tag)) { ranges.push(...placed([...cssRanges(code), ...matchRanges(code, inStyle, isComment)])); continue; }
       const type = /(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i.exec(attributes)?.[1] ?? '';
-      ranges.push(...htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file));
+      ranges.push(...placed(htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file)));
     }
     return ranges;
   }

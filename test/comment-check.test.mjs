@@ -61,6 +61,7 @@ const failing = {
   'an HTML comment after a space character that HTML does not count as a space': ['a.html', '<a\u00a0b="><!-- c -->">\n', [[1, '<!-- c -->']]],
   'an HTML comment after a bogus end tag that holds a tag opening': ['a.html', '</<a b="><!-- c -->">\n', [[1, '<!-- c -->']]],
   'an HTML comment in a data section outside SVG': ['a.html', '<![CDATA[ > <!-- c --> ]]>\n', [[1, '<!-- c -->']]],
+  'an HTML comment mark inside a comment that opens with another mark': ['a.html', '<? <!-- c -->\n<!x <!-- d -->\n</ <!-- e -->\n<![x <!-- f -->\n', [[1, '<!-- c -->'], [2, '<!-- d -->'], [3, '<!-- e -->'], [4, '<!-- f -->']]],
   'comments in JSON data in HTML': ['a.html', '<script type="application/json">{ "a": "// text" } // one\n</script>\n', [[1, '// one']]],
   'comments in files with capital endings': ['A.YML', 'a: b # one\n', [[1, '# one']]],
   'comments in a script with a capital ending': ['A.TS', 'export const a = <T,>(b: T) => b; // one\n', [[1, '// one']], true],
@@ -91,7 +92,7 @@ for (const [name, [file, text, expected, script]] of Object.entries(failing)) {
 
 test('finishes within two seconds on 200 KB of unclosed tags, attributes and marks', async t => {
   const attributes = [' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]);
-  const repeated = ['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA['].map(part => ['', part]);
+  const repeated = ['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA[', '<script></script>'].map(part => ['', part]);
   for (const [start, part] of [...attributes, ...repeated]) {
     const text = start + part.repeat(Math.ceil(200 * 1024 / part.length));
     const directory = await fixture(t, { 'a.html': text });
@@ -118,6 +119,9 @@ const passing = {
   'comment marks in script strings in HTML': ['a.html', '<script type="module">const a = "<!--", b = \'<!-- c -->\', d = `\n<!-- e -->\n`;</script>\n<p>text</p>\n', true],
   'comment marks in script strings and patterns in HTML': ['a.html', '<script>const a = /"/, b = "<!-- c -->", d = `// ${a} /* e */`;</script>\n<style>a::before { content: "/* f */ <!-- g -->"; background: url(https://example.com/*/a.png); }</style>\n', true],
   'script and style tags in attribute values in HTML': ['a.html', '<p title="<script>">// text</p><script>run()</script>\n<p title="<style>">/* text */</p><style>a { color: red; }</style>\n', true],
+  'a comment mark after a quote that never closes in HTML': ['a.html', '<p>x</p>\n<a b=\'><!-- c -->\n'],
+  'a comment mark in a tag that never closes in HTML': ['a.html', '<p title="x">y</p>\n<i <!-- d --\n'],
+  'comment marks in the attribute values of an end tag and of a document type': ['a.html', '<!doctype html "<!-- a -->"><p>x</p b="><!-- c -->">\n'],
   'comment marks in a text template in HTML': ['a.html', '<script type="text/x-template"><a href="https://example.com">it // text</a></script>\n'],
   'comment marks in script strings in SVG': ['a.svg', '<svg><script>var a = "<!-- b -->";</script><script><![CDATA[var c = "<!--";]]></script></svg>\n'],
   'comment marks in dollar-quoted SQL strings': ['a.sql', 'SELECT $$ -- a \' /* b $$, $tag$ -- c $$ /* d */ $tag$, 1;\n'],
