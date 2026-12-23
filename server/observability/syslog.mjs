@@ -18,7 +18,7 @@ export function canonicalAddress(value) {
 }
 
 export function parseSyslog(raw, now = Date.now()) {
-  const text = String(raw).replace(/\r?\n$/, '').slice(0, MAX_MESSAGE);
+  const text = String(raw).replace(/\r?\n$/, ''); // cut once it is masked (model.mjs)
   const pri = /^<(\d{1,3})>/.exec(text);
   if (!pri || Number(pri[1]) > 191) return { severity: 6, facility: null, ts: now, host: null, app: null, message: text };
   const value = Number(pri[1]);

@@ -280,6 +280,24 @@ test('widget errors reported by a browser carry their problem class', async t =>
   assert.equal((await search('class:dns type:widget.error')).length, 1, 'an unknown class falls back to the words');
 });
 
+test('a saved key that lies across the cut of a widget error or its name leaves no part behind', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const key = 'savedkey-0123456789-abcdefghij';
+  const saved = await post('/studio/api/connections', { action: 'add', name: 'Plex', url: 'http://plex.test', key }, { cookie: admin.cookie });
+  assert.equal(saved.status, 200, saved.text);
+  // The key begins 25 characters before the cut.
+  const line = (start, cut) => `${start} ${'x'.repeat(cut - start.length - 27)} ${key} tail`;
+  const sent = await post('/studio/api/client-errors', { errors: [{ message: line('LEAK', 500), widget: line('w', 80) }] }, { cookie: admin.cookie });
+  assert.equal(sent.status, 202, sent.text);
+  const [event] = await eventually(async () => { const { events } = (await request('/studio/api/ops/logs/search?range=1h&q=leak', { cookie: admin.cookie })).json; return events?.length ? events : null; });
+  assert.doesNotMatch(JSON.stringify(event), /savedkey/);
+  assert.match(event.message, /^LEAK x+ \[secret/);
+  assert.match(event.resource, /^w x+ \[secret/);
+  assert.equal(event.fields.widget, event.resource);
+});
+
 test('a widget\'s Logs block reads only its dashboard with a logs grant, and a browser report is marked and kept to widgets on the board', async t => {
   const id = 'discovered-service-0123456789abcdef01234567';
   const source = { id, kind: 'service', title: 'Svc', group: 'Lab', nativeLocator: { discovered: true, discoveryId: id, serviceId: id, groupPath: ['Lab'], name: 'Svc', origin: 'docker' } };

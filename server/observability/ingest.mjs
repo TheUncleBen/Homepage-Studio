@@ -21,6 +21,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
   const buckets = new Map(); // source key → { tokens, at }
   const recent = new Map(); // dedupe key → { event, count, last, stream, seq }
   let queue = [];
+  let personal = []; // stored events whose personal details aren't saved yet
   let dropped = 0, droppedSince = now(), written = 0, writeFailures = 0;
   let timer = null;
   const redact = (text, limit) => redactor.text(text, limit);
@@ -87,9 +88,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
           try {
             const where = storage.streams[stream].write(events);
             for (const event of events) event.where = where;
-            storage.main.transaction(() => {
-              for (const event of events) if (event.personal) storage.main.run('INSERT OR REPLACE INTO personal (id, ts, user_id, ip, username) VALUES (?, ?, ?, ?, ?)', event.id, event.ts, event.personal.user_id ?? null, event.personal.ip ?? null, event.personal.username ?? null);
-            });
+            personal.push(...events.filter(event => event.personal));
             written += events.length;
             break;
           } catch (error) {
@@ -98,19 +97,19 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
         }
       }
     }
-    // Repeat counts for grouped events, and forget old groups.
+    // Personal details and repeat counts of stored events, tried again at the
+    // next flush when they can't be saved.
     const t = now();
     try {
       storage.main.transaction(() => {
-        for (const [key, entry] of recent) {
-          if (entry.dirty && entry.event.where) {
-            storage.main.run('INSERT OR REPLACE INTO event_repeat (id, stream, seq, repeat, last_ts) VALUES (?, ?, ?, ?, ?)', entry.event.id, entry.event.where.stream, entry.event.where.seq, entry.count, entry.last);
-            entry.dirty = false;
-          }
-          if ((t - entry.seen >= REPEAT_GAP_MS || t - entry.first >= GROUP_MAX_MS) && !entry.dirty) recent.delete(key);
-        }
+        for (const event of personal) storage.main.run('INSERT OR REPLACE INTO personal (id, ts, user_id, ip, username) VALUES (?, ?, ?, ?, ?)', event.id, event.ts, event.personal.user_id ?? null, event.personal.ip ?? null, event.personal.username ?? null);
+        for (const entry of recent.values()) if (entry.dirty && entry.event.where) storage.main.run('INSERT OR REPLACE INTO event_repeat (id, stream, seq, repeat, last_ts) VALUES (?, ?, ?, ?, ?)', entry.event.id, entry.event.where.stream, entry.event.where.seq, entry.count, entry.last);
       });
+      personal = [];
+      for (const entry of recent.values()) entry.dirty = false;
     } catch {}
+    // Forget old groups, and those whose event was dropped (the queue is empty).
+    for (const [key, entry] of recent) if (!entry.event.where || (!entry.dirty && (t - entry.seen >= REPEAT_GAP_MS || t - entry.first >= GROUP_MAX_MS))) recent.delete(key);
     if (dropped && t - droppedSince >= 60000) {
       const count = dropped;
       dropped = 0; droppedSince = t;

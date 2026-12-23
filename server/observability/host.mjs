@@ -17,7 +17,7 @@ export function createQueryHost({ dir, ...rest }) {
 }
 
 export function createWorkerHost({ entry, name, workerData, extraCaFile = null, onLog = () => {}, resourceLimits = { maxOldGenerationSizeMb: 256 } }) {
-  let worker = null, port = null, failures = 0, stopped = false, restartTimer = null, ready = null;
+  let worker = null, port = null, caughtUp = false, failures = 0, stopped = false, restartTimer = null, ready = null;
   // The last value of each replayed call, so a restarted engine catches up.
   const replay = new Map();
   const queued = [];
@@ -30,6 +30,7 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
     worker = new Worker(entry, { workerData, resourceLimits, env, stdout: false, stderr: false });
     const current = worker;
     port = createPort(worker, {});
+    caughtUp = false;
     const own = port;
     const startedAt = Date.now();
     // Uses its own port: a worker that exits during the catch-up (a module
@@ -40,6 +41,7 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
         await own.call(method, params, 30000).catch(() => {});
       }
       while (queued.length && port === own) { const [method, params] = queued.shift(); own.cast(method, params); }
+      if (port === own) caughtUp = true;
     })().catch(() => {});
     current.on('error', error => onLog({ severity: 3, message: `The ${name} stopped: ${error.message}` }));
     current.on('exit', code => {
@@ -68,15 +70,16 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
       if (!port) throw unavailable();
       return port.call(method, params, timeoutMs);
     },
-    // Fire and forget; kept briefly while the engine restarts.
+    // Fire and forget; kept briefly while the engine restarts, until it has
+    // the saved keys it masks.
     cast(method, params) {
-      if (port) return port.cast(method, params);
+      if (port && caughtUp) return port.cast(method, params);
       if (queued.length < 1000) queued.push([method, params]);
     },
     // Calls whose latest value every new engine needs (definitions, secrets, CA).
     // key separates values of one method (bound card monitors per dashboard).
+    // Replayed in the order they were first set.
     async set(method, params, key = method) {
-      replay.delete(key);
       replay.set(key, [method, params]);
       if (!port) return null;
       await ready;

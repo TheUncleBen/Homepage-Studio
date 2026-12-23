@@ -99,7 +99,7 @@ function createStream(dir, main, stream, journal) {
     // current segment keeps taking events (plan 7.5).
     if (current && current.day >= day && fileSize(current.path) < SEGMENT_MAX_BYTES) return current;
     if (current) { current.db.close(); main.run('UPDATE segment SET closed = 1, bytes = ? WHERE stream = ? AND seq = ?', fileSize(current.path), stream, current.seq); }
-    current = open(current && current.day > day ? current.day : day);
+    current = { ...open(current && current.day > day ? current.day : day), first: Infinity, last: -Infinity, unsaved: 0 };
     return current;
   }
   return {
@@ -114,9 +114,11 @@ function createStream(dir, main, stream, journal) {
           db.run('INSERT INTO event_fts (rowid, text) VALUES (?, ?)', result.lastInsertRowid, searchText(event));
         }
       });
-      let first = Infinity, lastTs = -Infinity;
-      for (const event of events) { first = Math.min(first, event.ts); lastTs = Math.max(lastTs, event.ts); }
-      main.run('UPDATE segment SET first_ts = MIN(COALESCE(first_ts, ?), ?), last_ts = MAX(COALESCE(last_ts, ?), ?), events = events + ? WHERE stream = ? AND seq = ?', first, first, lastTs, lastTs, events.length, stream, segment.seq);
+      for (const event of events) { segment.first = Math.min(segment.first, event.ts); segment.last = Math.max(segment.last, event.ts); }
+      segment.unsaved += events.length;
+      // The events are stored by now, so a failure here (a full disk) must not
+      // make them count as lost: the next batch saves these numbers with its own.
+      try { main.run('UPDATE segment SET first_ts = MIN(COALESCE(first_ts, ?), ?), last_ts = MAX(COALESCE(last_ts, ?), ?), events = events + ? WHERE stream = ? AND seq = ?', segment.first, segment.first, segment.last, segment.last, segment.unsaved, stream, segment.seq); segment.unsaved = 0; } catch {}
       return { stream, seq: segment.seq };
     },
     refreshSize() {

@@ -1722,7 +1722,8 @@ export function createStudioServer(options = {}) {
           : new Set();
         for (const report of reports) {
           if (!report || typeof report.message !== 'string') continue;
-          observability.log({ source_type: 'browser', source_id: route.dashboard.id, scope: route.dashboard.id, category: 'integration', severity: 4, event_type: 'widget.error', error_class: ERROR_CLASSES.includes(report.errorClass) ? report.errorClass : classifyError({ message: report.message }), panel: typeof report.panel === 'string' && onBoard.has(report.panel) ? report.panel : undefined, resource: typeof report.widget === 'string' ? report.widget.slice(0, 80) : undefined, actor: current.user.username, message: report.message.slice(0, 500), fields: { widget: typeof report.widget === 'string' ? report.widget.slice(0, 80) : undefined } });
+          // The engine cuts the words, once they are masked.
+          observability.log({ source_type: 'browser', source_id: route.dashboard.id, scope: route.dashboard.id, category: 'integration', severity: 4, event_type: 'widget.error', error_class: ERROR_CLASSES.includes(report.errorClass) ? report.errorClass : classifyError({ message: report.message }), panel: typeof report.panel === 'string' && onBoard.has(report.panel) ? report.panel : undefined, resource: typeof report.widget === 'string' ? report.widget : undefined, actor: current.user.username, message: report.message, fields: { widget: typeof report.widget === 'string' ? report.widget : undefined } });
         }
         return json(res, 202, { accepted: reports.length });
       }

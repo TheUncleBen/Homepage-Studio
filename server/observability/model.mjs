@@ -65,13 +65,14 @@ function hideSecretFields(value, depth = 0) {
   if (Array.isArray(value)) return value.map(item => hideSecretFields(item, depth + 1));
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, SECRET_FIELD.test(key) && inner !== null && inner !== '' ? '[redacted]' : hideSecretFields(inner, depth + 1)]));
 }
-function cleanFields(fields, redact) {
+// outside: the sender chose the names, so one that holds a secret is left out.
+function cleanFields(fields, redact, outside) {
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return {};
   fields = hideSecretFields(fields);
   const out = {};
   let count = 0, size = 0;
   for (const [key, raw] of Object.entries(fields)) {
-    if (count >= 64 || !FIELD_NAME.test(key)) continue;
+    if (count >= 64 || !FIELD_NAME.test(key) || (outside && redact(key, 64) !== key)) continue;
     let value = raw;
     if (typeof value === 'string') value = redact(value, 1024);
     else if (typeof value === 'number') { if (!Number.isFinite(value)) continue; }
@@ -90,7 +91,8 @@ function cleanFields(fields, redact) {
 export function normalizeEvent(input, { redact, now = Date.now() }) {
   if (!input || typeof input !== 'object') return null;
   const message = redact(typeof input.message === 'string' ? input.message : String(input.message ?? ''), 8192).trim();
-  const eventType = typeof input.event_type === 'string' && TYPE.test(input.event_type) ? input.event_type : 'log';
+  const outside = input.source_type === 'ingest';
+  const eventType = typeof input.event_type === 'string' && TYPE.test(input.event_type) && !(outside && redact(input.event_type, 96) !== input.event_type) ? input.event_type : 'log';
   if (!message && eventType === 'log') return null;
   let severity = Number.isInteger(input.severity) ? input.severity : SEVERITY_NAMES[String(input.severity ?? '').toLowerCase()] ?? 6;
   severity = Math.min(7, Math.max(0, severity));
@@ -99,7 +101,7 @@ export function normalizeEvent(input, { redact, now = Date.now() }) {
   const scope = typeof input.scope === 'string' && SCOPE.test(input.scope) ? input.scope : STUDIO_SCOPE;
   const ts = Number.isFinite(input.ts) && Math.abs(input.ts - now) <= 86400e3 ? Math.round(input.ts) : now;
   const short = value => (typeof value === 'string' && SHORT.test(value) ? redact(value, 200) : null);
-  const fields = cleanFields(input.fields, redact);
+  const fields = cleanFields(input.fields, redact, outside);
   const event = {
     id: eventId(now), ts, received: now, severity, category,
     source_type: sourceType, source_id: short(input.source_id) ?? sourceType, scope,

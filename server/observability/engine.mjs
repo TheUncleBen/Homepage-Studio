@@ -114,9 +114,10 @@ const monitoring = createMonitoring({
   },
   // Every check: response time series for charts, Docker details, certificate warnings.
   onResult: (monitor, result) => {
-    if (Number.isFinite(result?.ms) && result.ok) metrics.record(monitor.scope, `monitor:${monitor.id}`, 'response_ms', result.ms, { label: 'Response time', unit: 'ms', format: 'duration' });
     if (result?.docker) docker.track(monitor, result.docker);
     certificateWarning(effective(monitor), result);
+    // Last: a full disk refuses it.
+    if (Number.isFinite(result?.ms) && result.ok) metrics.record(monitor.scope, `monitor:${monitor.id}`, 'response_ms', result.ms, { label: 'Response time', unit: 'ms', format: 'duration' });
   },
 });
 
@@ -157,7 +158,7 @@ function certificateWarning(monitor, result) {
   const last = certNotified.get(monitor.id) ?? Number(db.get('SELECT last_fired FROM alert_state WHERE rule_id = ?', 'cert:' + monitor.id)?.last_fired ?? 0);
   if (Date.now() - last < 86400e3) return;
   certNotified.set(monitor.id, Date.now());
-  db.run('INSERT OR REPLACE INTO alert_state (rule_id, last_fired) VALUES (?, ?)', 'cert:' + monitor.id, Date.now());
+  try { db.run('INSERT OR REPLACE INTO alert_state (rule_id, last_fired) VALUES (?, ?)', 'cert:' + monitor.id, Date.now()); } catch {}
   log({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, category: 'monitoring', severity: 4, event_type: 'monitor.certificate', error_class: 'tls-expired', message: `${monitor.name}: ${result.warning.message}` });
   for (const channel of channelsFor(monitor)) notifier.deliver(channel, message(monitor, 'certificate', result));
 }
@@ -289,16 +290,20 @@ async function syncSyslog() {
 let unknownSenders = 0;
 
 // ---- Log alerts (B6) ----
+// The time is also kept here, so a full disk neither stops an alert nor
+// repeats it every minute.
+const alerted = new Map();
 function evaluateAlerts() {
   if (!queries) return;
   for (const rule of defs.alerts) {
-    const last = Number(db.get('SELECT last_fired FROM alert_state WHERE rule_id = ?', rule.id)?.last_fired ?? 0);
+    const last = Math.max(alerted.get(rule.id) ?? 0, Number(db.get('SELECT last_fired FROM alert_state WHERE rule_id = ?', rule.id)?.last_fired ?? 0));
     if (Date.now() - last < rule.quietMinutes * 60e3) continue;
     const to = Date.now(), from = to - rule.minutes * 60e3;
     let count = 0;
     try { count = queries.count({ query: rule.query, from, to, scopes: null, restricted: true }); } catch { continue; }
     if (count < rule.threshold) continue;
-    db.run('INSERT OR REPLACE INTO alert_state (rule_id, last_fired) VALUES (?, ?)', rule.id, to);
+    alerted.set(rule.id, to);
+    try { db.run('INSERT OR REPLACE INTO alert_state (rule_id, last_fired) VALUES (?, ?)', rule.id, to); } catch {}
     log({ source_type: 'studio', source_id: 'alerts', category: 'monitoring', severity: 4, event_type: 'alert.fired', resource: rule.name, message: `Log alert “${rule.name}”: ${plural(count, 'matching event')} in ${plural(rule.minutes, 'minute')}` });
     for (const channel of rule.channels.map(id => defs.channels.find(item => item.id === id)).filter(Boolean)) notifier.deliver(channel, { title: `Log alert: ${rule.name}`, text: `${plural(count, 'event')} matched “${rule.query}” in the last ${plural(rule.minutes, 'minute')}.`, urgent: true, path: `/studio/operations#logs?q=${encodeURIComponent(rule.query)}`, data: { alert: rule.name, count } });
   }
@@ -466,13 +471,13 @@ const handlers = {
     monitoring.incidentEvent(id, 'note', redactor.text(text, 1000), actor);
     return { ok: true };
   },
-  async test({ monitor }) { return runCheck({ ...monitor, timeout: Math.min(monitor.timeout ?? 10, 30) }); },
+  async test({ monitor }) { return monitoring.runOnce({ ...monitor, timeout: Math.min(monitor.timeout ?? 10, 30) }); },
   checkNow({ id, scopes }) { const monitor = monitoring.byId(id); if (!monitor || !visible(scopes, monitor.scope)) return null; monitoring.checkNow(id); return { ok: true }; },
   push({ tokenHash, signal, body }) {
     const monitor = defs.monitors.find(item => item.type === 'push' && item.push.tokenHash === tokenHash);
     if (!monitor) return null;
     if (effective(monitor).paused) return { ok: true, paused: true };
-    return monitoring.push(effective(monitor), signal, body ? redactor.text(body, 10240) : null);
+    return monitoring.push(effective(monitor), signal, body ? redactor.text(body, 10240).slice(0, 1000) : null);
   },
   intake({ tokenHash, records, address }) {
     const source = defs.sources.find(item => item.kind === 'https' && item.tokenHash === tokenHash);
@@ -480,7 +485,7 @@ const handlers = {
     let accepted = 0;
     for (const record of records) {
       if (!record || typeof record !== 'object') continue;
-      const stored = log({ ...record, source_type: 'ingest', source_id: source.id, scope: source.scope, resource: typeof record.resource === 'string' ? record.resource : source.resource || source.name, category: ['application', 'integration', 'infrastructure', 'monitoring'].includes(record.category) ? record.category : 'application', restricted: false, fields: { ...(record.fields ?? {}), sender: address } });
+      const stored = log({ ...record, source_type: 'ingest', source_id: source.id, scope: source.scope, resource: typeof record.resource === 'string' ? clean(record.resource).slice(0, 120) : source.resource || source.name, category: ['application', 'integration', 'infrastructure', 'monitoring'].includes(record.category) ? record.category : 'application', restricted: false, fields: { ...(record.fields ?? {}), sender: address } });
       if (stored) accepted++;
     }
     return { accepted, rejected: records.length - accepted };
@@ -501,6 +506,7 @@ const handlers = {
     return { monitor: monitorSummary(monitor), available: !result.cls || result.cls !== 'permission', result, series: metrics.list([monitor.scope]).filter(series => series.resource === `container:${id}`) };
   },
   forgetUser({ userId, names = [] }) {
+    ingest?.flush(); // events still queued are written first, then rewritten
     db.run('UPDATE personal SET ip = NULL, username = NULL WHERE user_id = ?', userId);
     const wanted = [...new Set(names.filter(name => typeof name === 'string' && name.trim()).map(name => name.trim()))];
     if (!wanted.length) return { ok: true, changed: 0 };
@@ -508,7 +514,6 @@ const handlers = {
     db.run(`UPDATE incident SET ack_by = ? WHERE ack_by IN (${marks})`, REMOVED_PERSON, ...wanted);
     db.run(`UPDATE incident_event SET text = ? WHERE kind = 'ack' AND actor IN (${marks})`, `${REMOVED_PERSON} is looking into it`, ...wanted);
     db.run(`UPDATE incident_event SET actor = ? WHERE actor IN (${marks})`, REMOVED_PERSON, ...wanted);
-    ingest?.flush(); // events still queued are written first, then rewritten
     let changed = 0;
     if (storage) for (const stream of Object.values(storage.streams)) changed += stream.forgetNames(wanted, REMOVED_PERSON);
     return { ok: true, changed };

@@ -533,8 +533,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       if (!['GET', 'POST', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Use GET or POST.' });
       const url = new URL(req.url, 'http://studio.invalid');
       const signal = ['up', 'down'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'up';
-      let body = url.searchParams.get('msg')?.slice(0, 1000) ?? null;
-      if (req.method === 'POST') { try { const value = await readBody(req, 16 * 1024); if (typeof value?.msg === 'string') body = value.msg.slice(0, 1000); } catch {} }
+      let body = url.searchParams.get('msg');
+      if (req.method === 'POST') { try { const value = await readBody(req, 16 * 1024); if (typeof value?.msg === 'string') body = value.msg; } catch {} }
       let result = null;
       try { result = await engine.call('push', { tokenHash: hashToken(push[1]), signal, body }, 5000); } catch { return json(res, 503, { ok: false, error: 'Studio is starting. Try again.' }); }
       // An unknown token looks the same as a wrong address.
@@ -568,13 +568,15 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   function cleanIntakeRecord(record) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
     const out = {};
-    if (typeof record.message === 'string') out.message = record.message.slice(0, 8192); else if (typeof record.msg === 'string') out.message = record.msg.slice(0, 8192);
+    // The message and the resource are cut by the engine, once they are masked.
+    if (typeof record.message === 'string') out.message = record.message; else if (typeof record.msg === 'string') out.message = record.msg;
     if (!out.message) return null;
     const severity = typeof record.severity === 'number' ? record.severity : typeof record.level === 'string' ? { critical: 2, error: 3, warn: 4, warning: 4, notice: 5, info: 6, debug: 7 }[record.level.toLowerCase()] : undefined;
     if (Number.isInteger(severity) && severity >= 0 && severity <= 7) out.severity = severity;
     const ts = typeof record.ts === 'number' ? record.ts : typeof record.time === 'string' || typeof record.timestamp === 'string' ? Date.parse(record.time ?? record.timestamp) : undefined;
     if (Number.isFinite(ts)) out.ts = ts;
-    for (const key of ['resource', 'event_type', 'category']) if (typeof record[key] === 'string') out[key] = record[key].slice(0, 120);
+    if (typeof record.resource === 'string') out.resource = record.resource;
+    for (const key of ['event_type', 'category']) if (typeof record[key] === 'string') out[key] = record[key].slice(0, 120);
     if (record.fields && typeof record.fields === 'object' && !Array.isArray(record.fields)) out.fields = record.fields;
     return out;
   }
@@ -631,6 +633,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   return {
     async start() {
       started = true;
+      // The saved keys first: every line logged from here on is masked.
+      await pushSecrets().catch(() => {});
       engine.start();
       queries.start();
       await refresh();

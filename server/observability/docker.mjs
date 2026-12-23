@@ -75,7 +75,7 @@ export function createDockerClient(server, { timeoutMs = 10000 } = {}) {
         while ((index = text[stream].indexOf('\n')) >= 0) {
           const line = text[stream].slice(0, index); text[stream] = text[stream].slice(index + 1);
           const match = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) ?(.*)$/.exec(line);
-          onLine({ stream: stream === 2 ? 'stderr' : 'stdout', ts: match ? Date.parse(match[1]) : Date.now(), line: (match ? match[2] : line).slice(0, 16384) });
+          onLine({ stream: stream === 2 ? 'stderr' : 'stdout', ts: match ? Date.parse(match[1]) : Date.now(), line: match ? match[2] : line }); // cut once it is masked (model.mjs)
         }
         if (text[stream].length > 64 * 1024) text[stream] = '';
       };

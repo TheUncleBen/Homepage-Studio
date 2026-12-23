@@ -154,12 +154,14 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       if (record.failures >= monitor.failures) next = parentDown ? 'unreachable' : 'down';
       else if (record.state !== 'down' && record.state !== 'unreachable') next = 'pending';
     }
-    save(monitor.id, writes => {
+    const write = writes => {
       db.run('INSERT OR REPLACE INTO check_result (monitor_id, ts, state, ms, code, error_class, message) VALUES (?, ?, ?, ?, ?, ?, ?)', monitor.id, ts, window ? 'maintenance' : result.ok ? 'up' : 'down', record.last_ms, record.last_code, result.ok ? null : result.cls ?? null, result.ok ? null : (result.message ?? '').slice(0, 300));
       rollup(monitor.id, window ? 'maintenance' : result.ok ? 'up' : 'down', record.last_ms, Math.round(elapsed / 1000), ts);
       if (next !== record.state) transition(monitor, record, next, result, ts, writes);
       persist(monitor.id, record);
-    });
+    };
+    // A certificate warning is sent on a full disk too.
+    try { save(monitor.id, write); } catch (error) { try { onResult(monitor, result, ts); } catch {} throw error; }
     // Next run: sooner while confirming a failure.
     due.set(monitor.id, ts + (record.state === 'pending' ? monitor.retryInterval : monitor.interval) * 1000);
     if (monitor.type !== 'group') refreshGroups(monitor, ts);

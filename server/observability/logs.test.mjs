@@ -313,3 +313,62 @@ test('widget and connection failures keep their own source', () => {
   const event = normalizeEvent({ source_type: 'integration', message: 'Sonarr did not answer' }, { redact: text => text });
   assert.equal(event.source_type, 'integration');
 });
+
+test('a log alert counts each repeat of an event; the Logs page still shows one entry', async t => {
+  const env = await setup(t);
+  for (let i = 0; i < 30; i++) { env.ingest.add({ message: 'Plex: connection refused', severity: 'error' }); env.tick(5000); }
+  for (let i = 0; i < 4; i++) env.ingest.add({ message: 'Sonarr: too slow', severity: 'warning' });
+  env.ingest.add({ message: 'Radarr: connection refused', severity: 'error' });
+  env.ingest.flush();
+  const count = (query, from = env.now - 5 * 60000) => env.query.count({ query, from, to: env.now, scopes: null, restricted: true });
+  assert.equal(count('severity:error'), 31);
+  assert.equal(count('refused -Radarr'), 30);
+  assert.equal(count('severity:warning -severity:error'), 4);
+  assert.equal(count(''), 35);
+  assert.equal(count('nothing'), 0);
+  assert.equal(count('severity:error', env.now), 1, 'only entries from the time asked for');
+  assert.equal(env.query.facets({ query: 'severity:error', ...range(env.now), scopes: null }).total, 2);
+});
+
+test('a repeated event that could not be written is forgotten, so the next one is stored', async t => {
+  const env = await setup(t);
+  const { logs } = env.storage.streams, { write } = logs;
+  logs.write = () => { throw new Error('database or disk is full'); };
+  for (let i = 0; i < 2; i++) env.ingest.add({ message: 'refused while full' });
+  env.ingest.flush();
+  logs.write = write;
+  assert.equal(env.ingest.stats().groups, 0);
+  for (let i = 0; i < 3; i++) env.ingest.add({ message: 'refused while full' });
+  env.ingest.flush();
+  assert.deepEqual(env.query.search({ query: 'refused', ...range(env.now), scopes: null }).events.map(event => event.repeat), [3]);
+});
+
+test('events stored while main.db is full are not counted as dropped, and their details follow once there is space', async t => {
+  const refuse = "SELECT RAISE(ABORT, 'database or disk is full')";
+  // As a full disk does: reported at the commit.
+  const atCommit = 'INSERT INTO wanted VALUES (1)';
+  for (const [name, trigger] of [['the segment list', `BEFORE UPDATE ON segment BEGIN ${refuse}`], ['personal details', `BEFORE INSERT ON personal BEGIN ${refuse}`], ['repeat counts', `AFTER INSERT ON event_repeat BEGIN ${atCommit}`]]) {
+    await t.test(name, async t => {
+      const env = await setup(t);
+      env.ingest.add({ message: 'first' });
+      env.ingest.add({ message: 'signed in', event_type: 'auth.first', category: 'security', source_type: 'audit' });
+      env.ingest.flush();
+      env.storage.main.exec(`CREATE TABLE space (id INTEGER PRIMARY KEY); CREATE TABLE wanted (id INTEGER REFERENCES space (id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER full ${trigger}; END`);
+      env.tick(60000);
+      for (let i = 0; i < 3; i++) env.ingest.add({ message: 'stored while full' });
+      env.ingest.add({ message: 'sign-in-failed', event_type: 'auth.sign-in-failed', category: 'security', source_type: 'audit', fields: { ip: '192.0.2.4', username: 'admni' } });
+      env.ingest.flush();
+      assert.deepEqual([env.ingest.stats().dropped, env.ingest.stats().written], [0, 4]);
+      env.storage.main.exec('DROP TRIGGER full');
+      env.tick(60000);
+      env.ingest.add({ message: 'last' });
+      env.ingest.add({ message: 'signed in', event_type: 'auth.last', category: 'security', source_type: 'audit' });
+      env.ingest.flush();
+      const events = env.query.search({ query: '', ...range(env.now), scopes: null, restricted: true }).events;
+      assert.equal(events.length, 6, 'each stored once');
+      assert.equal(events.find(event => event.message === 'stored while full').repeat, 3);
+      assert.equal(events.find(event => event.event_type === 'auth.sign-in-failed').personal?.ip, '192.0.2.4');
+      assert.equal(env.storage.main.get('SELECT SUM(events) AS n FROM segment').n, 6);
+    });
+  }
+});

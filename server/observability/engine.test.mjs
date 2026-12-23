@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 import dgram from 'node:dgram';
+import https from 'node:https';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createEngineHost, createWorkerHost } from './host.mjs';
 import { createObservability } from './controller.mjs';
 import { hashToken } from './definitions.mjs';
 import { openMain } from './storage.mjs';
-import { checkContainer } from './docker.mjs';
+import { checkContainer, createDockerClient } from './docker.mjs';
+import { openDatabase } from './sqlite.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -480,4 +483,216 @@ test('the settings name UTC when the server\'s time zone has no name', async t =
   assert.equal(await zone(), 'UTC');
   process.env.TZ = 'Pacific/Kiritimati';
   assert.equal(await zone(), 'Pacific/Kiritimati');
+});
+
+const filesText = dir => readdirSync(dir, { recursive: true, withFileTypes: true }).filter(item => item.isFile()).map(item => readFileSync(join(item.parentPath, item.name), 'latin1')).join('');
+
+test('lines logged while the engine starts or restarts are stored with the saved keys masked', async t => {
+  const key = 'startkey-0123456789';
+  await t.test('a first start', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'engine-'));
+    mkdirSync(join(root, 'config'));
+    const studio = createObservability({ stateRoot: root, configRoot: join(root, 'config'), signIn: true, listDashboards: async () => { await wait(150); return [{ id: 'default', name: 'Home', slug: 'home' }]; }, connectionsOf: async () => [{ name: 'Plex', secrets: { key } }] });
+    try {
+      let starting = true;
+      const started = studio.start().then(() => { starting = false; });
+      let lines = 0;
+      while (starting) { studio.log({ source_type: 'studio', message: `line ${lines++} refused ${key}` }); await wait(5); }
+      await started;
+      await studio.stop();
+      const stored = filesText(join(root, 'observability'));
+      assert.ok(stored.includes('line 0 refused [secret: Plex key]'));
+      assert.ok(stored.includes(`line ${lines - 1} refused [secret: Plex key]`));
+      assert.equal(stored.includes(key), false);
+    } finally {
+      await studio.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  await t.test('a restart', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'engine-'));
+    const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
+    try {
+      host.start();
+      await host.set('definitions', { definitions: {}, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+      await host.set('secrets', { list: [[key, 'Plex key']] });
+      await host.call('stop');
+      let lines = 0;
+      for (const end = Date.now() + 3000; Date.now() < end; await wait(5)) host.cast('log', { source_type: 'renderer', message: `line ${lines++} refused ${key}` });
+      await host.stop();
+      const stored = filesText(join(root, 'observability'));
+      assert.ok(stored.includes(`line ${lines - 1} refused [secret: Plex key]`));
+      assert.equal(stored.includes(key), false);
+    } finally {
+      await host.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  await t.test('a new engine has the keys before the monitors and syslog that use them', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'engine-'));
+    const entry = join(root, 'order.mjs');
+    writeFileSync(entry, "import { parentPort } from 'node:worker_threads'; const calls = []; parentPort.on('message', ({ id, call, params }) => { calls.push(call); parentPort.postMessage({ reply: id, result: calls }); });");
+    const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'test engine' });
+    try {
+      await host.set('secrets', { list: [] });
+      await host.set('definitions', {});
+      await host.set('secrets', { list: [[key, 'Plex key']] }); // changed since
+      host.start();
+      assert.deepEqual(await host.call('health'), ['secrets', 'definitions', 'health']);
+    } finally {
+      host.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test('log alerts and certificate warnings are sent once when nothing about them can be saved', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const file = name => join(root, name);
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '5', '-keyout', file('key.pem'), '-out', file('cert.pem'), '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
+  const cert = readFileSync(file('cert.pem'), 'utf8');
+  const secure = https.createServer({ key: readFileSync(file('key.pem')), cert }, (req, res) => res.end('ok'));
+  await new Promise(resolve => secure.listen(0, '127.0.0.1', resolve));
+  // The engine with its one-minute loops every 100 ms.
+  const entry = file('fast.mjs');
+  writeFileSync(entry, `const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 60000 ? 100 : ms); await import(${JSON.stringify(new URL('./engine.mjs', import.meta.url).href)});`);
+  const full = (table, name = table) => `CREATE TRIGGER full_${name} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;`;
+  try {
+    for (const [name, tables] of [['the time', ['alert_state']], ['the response time', ['metric_point']], ['the check', ['alert_state', 'metric_point', 'check_result']]]) {
+      await t.test(name, async () => {
+        const dir = mkdtempSync(join(root, 'history-'));
+        const db = openMain(dir);
+        db.exec(tables.map(table => full(table)).join('\n'));
+        const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root } });
+        const { received, close, channel } = await hook();
+        try {
+          host.start();
+          await host.set('ca', { pem: [cert] });
+          const alert = id => ({ id, name: id, query: 'refused', threshold: 1, minutes: 5, quietMinutes: 30, channels: ['c1'] });
+          await host.set('definitions', { definitions: { alerts: [alert('First'), alert('Second')], channels: [channel], monitors: [{ ...pushMonitor, id: 'vault', name: 'Vault', type: 'tls', push: undefined, timeout: 5, notify: { channels: ['c1'] }, tls: { host: '127.0.0.1', port: secure.address().port, warnDays: 14 } }] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+          host.cast('log', { source_type: 'renderer', severity: 3, message: 'Plex: connection refused' });
+          await host.call('checkNow', { id: 'vault', scopes: null });
+          await until(() => received.length >= 3);
+          await host.call('checkNow', { id: 'vault', scopes: null });
+          await wait(1500); // another check and about ten more rounds
+          assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: First', 'Log alert: Second', 'Vault: certificate expires soon']);
+        } finally {
+          db.close();
+          await host.stop();
+          close();
+        }
+      });
+    }
+  } finally {
+    secure.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a saved key that lies across the cut of a push message, an intake event or a syslog line leaves no part behind', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  mkdirSync(join(root, 'config'));
+  const key = 'savedkey-0123456789-abcdefghij';
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, resolve));
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, settings: { syslog: { enabled: true, port, udp: true, tcp: false } },
+    monitors: [{ ...pushMonitor, push: { tokenHash: hashToken('push-token-0123456789'), period: 3600, grace: 300 }, notify: { channels: [] } }],
+    sources: [{ id: 's1', name: 'Router', kind: 'syslog', scope: 'default', resource: '', address: '127.0.0.1' }, { id: 's2', name: 'App', kind: 'https', scope: 'default', resource: '', tokenHash: hashToken('intake-token-0123456789') }] }));
+  const studio = createObservability({ stateRoot: root, configRoot: join(root, 'config'), signIn: true, listDashboards: async () => [{ id: 'default', name: 'Home', slug: 'home' }], connectionsOf: async () => [{ name: 'Plex', secrets: { key } }] });
+  const udp = dgram.createSocket('udp4');
+  try {
+    await studio.start();
+    await wait(300);
+    const post = async (path, body, headers = {}) => { let answer; await studio.handlePublic({ method: 'POST', url: path, headers }, {}, path, { json: (_, status) => { answer = status; }, readBody: async () => body, clientIp: () => '192.0.2.9' }); return answer; };
+    // The key begins 25 characters before the cut.
+    const line = (start, cut) => `${start} ${'x'.repeat(cut - start.length - 27)} ${key} tail`;
+    // Masking shortens the first word, which brings what follows into view.
+    const long = (start, cut) => line(`${start} password=${'p'.repeat(9000)}`, cut);
+    const events = [{ message: line('INTAKE', 8192) }, { message: long('SHORTENED', 16384) }, { message: 'RESOURCE', resource: line('r', 120) }, { message: 'NAMES', event_type: key, fields: { [key]: 1, [`x-${key}`]: 2, code: 3 } }];
+    assert.equal(await post('/studio/ingest/logs', { events }, { authorization: 'Bearer intake-token-0123456789' }), 202);
+    assert.equal(await post('/studio/push/push-token-0123456789', { msg: line('PUSHED', 1000) }), 200);
+    await studio.handlePublic({ method: 'GET', url: `/studio/push/push-token-0123456789?msg=${encodeURIComponent(line('ASKED', 1000))}`, headers: {} }, {}, '/studio/push/push-token-0123456789', { json: (_, status) => assert.equal(status, 200) });
+    await new Promise(resolve => udp.send(`<34>1 - h a - - - ${line('SYSLOG', 8192 - 18)}`, port, '127.0.0.1', resolve));
+    await wait(300);
+    await studio.stop();
+    const logs = join(root, 'observability', 'logs');
+    const db = openDatabase(join(logs, readdirSync(logs).find(name => name.endsWith('.db'))), { readOnly: true });
+    try {
+      const rows = db.all('SELECT message, resource, event_type, fields FROM event');
+      const of = start => rows.find(row => row.message.startsWith(start));
+      for (const [start, most] of [['INTAKE', 8192], ['SHORTENED', 8192], ['PUSHED', 1000], ['ASKED', 1000], ['SYSLOG', 8192]]) assert.ok(of(start).message.length <= most, start);
+      assert.match(of('RESOURCE').resource, /^r x+ \[secret: Plex key\]/);
+      assert.ok(of('RESOURCE').resource.length <= 120);
+      assert.deepEqual([of('NAMES').event_type, JSON.parse(of('NAMES').fields)], ['log', { code: 3, sender: '192.0.2.9' }]);
+      for (const row of rows) assert.doesNotMatch(JSON.stringify(row), /savedkey/, row.message.slice(0, 10));
+    } finally { db.close(); }
+  } finally {
+    udp.close();
+    await studio.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a long container line is handed over whole, to be masked before it is cut', async () => {
+  const line = `${'x'.repeat(16380)} savedkey-0123456789`;
+  const server = http.createServer((req, res) => {
+    const text = Buffer.from(`2026-11-06T10:00:00.000Z ${line}\n`);
+    const head = Buffer.alloc(8);
+    head[0] = 1; head.writeUInt32BE(text.length, 4);
+    res.end(Buffer.concat([head, text]));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const got = await new Promise((resolve, reject) => { createDockerClient({ host: '127.0.0.1', port: server.address().port }).logs('c', resolve).catch(reject); });
+    assert.equal(got.line, line);
+  } finally { server.close(); }
+});
+
+test('the answer to a test of a DNS monitor is masked', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
+  const text = 'txtkey-0123456789';
+  // Answers every question with one TXT record.
+  const dns = dgram.createSocket('udp4');
+  dns.on('message', (query, from) => {
+    const end = query.indexOf(0, 12) + 5; // the question's name, type and class
+    const head = Buffer.from(query.subarray(0, 12));
+    head.writeUInt16BE(0x8180, 2); head.writeUInt16BE(1, 6); head.writeUInt16BE(0, 8); head.writeUInt16BE(0, 10);
+    const record = Buffer.from([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60, 0, text.length + 1, text.length]);
+    dns.send(Buffer.concat([head, query.subarray(12, end), record, Buffer.from(text)]), from.port, from.address);
+  });
+  await new Promise(resolve => dns.bind(0, '127.0.0.1', resolve));
+  try {
+    host.start();
+    await host.set('secrets', { list: [[text, 'DNS key']] });
+    const result = await host.call('test', { monitor: { id: 'd', name: 'd', scope: 'default', type: 'dns', timeout: 5, dns: { name: 'example.com', recordType: 'TXT', resolver: `127.0.0.1:${dns.address().port}`, expect: 'other' } } });
+    assert.equal(result.message, 'Answer was [secret: DNS key]');
+    assert.deepEqual(result.answer, ['[secret: DNS key]']);
+  } finally {
+    dns.close();
+    await host.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('removing a person also clears the details of a sign-in that was not written yet', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root, signIn: true });
+  try {
+    host.start();
+    await host.call('health');
+    const signedIn = (user_id, username) => ({ source_type: 'audit', source_id: 'sign-in', category: 'security', severity: 5, event_type: 'auth.signed-in', actor: username, message: `${username}: signed in`, fields: { ip: '192.0.2.4', user_id, username } });
+    host.cast('log', [signedIn('u1', 'carol'), signedIn('u2', 'robin')]);
+    await host.call('forgetUser', { userId: 'u1', names: ['carol'] });
+    // The same without a name to look for.
+    host.cast('log', [signedIn('u3', 'sam')]);
+    await host.call('forgetUser', { userId: 'u3' });
+    await host.stop();
+    const db = openDatabase(join(root, 'observability', 'main.db'), { readOnly: true });
+    try {
+      assert.deepEqual(db.all('SELECT user_id, ip, username FROM personal ORDER BY user_id').map(row => ({ ...row })), [{ user_id: 'u1', ip: null, username: null }, { user_id: 'u2', ip: '192.0.2.4', username: 'robin' }, { user_id: 'u3', ip: null, username: null }]);
+    } finally { db.close(); }
+  } finally { await host.stop(); rmSync(root, { recursive: true, force: true }); }
 });

@@ -247,7 +247,7 @@ export function createQueryRunner({ dir }) {
       for (const event of repeats) { const group = list.find(item => item.event === event); if (group && event.repeat > 1) group.count += event.repeat - 1; }
       return { groups: list, partial };
     },
-    // How many events match, for log alert rules.
+    // How many events match, for log alert rules; an entry counts each repeat.
     count({ query = '', from, to, scopes, restricted = false, budgetMs = 5000 }) {
       const filter = buildFilter(parseQuery(query), { from, to, scopes, restricted });
       const late = deadlineFor(budgetMs);
@@ -257,6 +257,8 @@ export function createQueryRunner({ dir }) {
         let db;
         try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
         total += db.get(`SELECT COUNT(*) AS n FROM event e WHERE ${filter.sql}`, ...filter.args).n;
+        const repeats = mainDb().get('SELECT json_group_object(id, repeat) AS list FROM event_repeat WHERE stream = ? AND seq = ? AND last_ts >= ?', segment.stream, segment.seq, from).list;
+        total += db.get(`SELECT SUM(r.value - 1) AS n FROM json_each(?) r JOIN event e ON e.id = r.key WHERE ${filter.sql}`, repeats, ...filter.args).n ?? 0;
       }
       return total;
     },
