@@ -900,8 +900,11 @@
     const holder = h('div', { class: 'stack' }, loading());
     const message = notice();
     async function load() {
+      // Drawn again meanwhile: the section on the page loads, with the fields.
+      if (keep.shown !== load) return keep.shown();
       let cfg;
       try { cfg = await ops('config'); } catch (error) { put(holder, h('div', { class: 'notice error', role: 'alert', text: error.message })); return; }
+      if (keep.shown !== load) return;
       const scopeName = id => cfg.dashboards.find(entry => entry.id === id)?.name ?? (id === 'studio' ? 'Studio only' : 'Removed dashboard');
       const s = cfg.settings;
       const usage = cfg.storage?.usage;
@@ -918,7 +921,7 @@
         return { logDays, auditDays, metricDays, budget, save, read: () => ({ logDays: logDays.value, auditDays: auditDays.value, metricDays: metricDays.value, budgetMB: budget.value }) };
       });
       const { logDays, auditDays, metricDays, budget, save: saveStorage } = stored;
-      const saveSettings = (fields, change) => busy(fields.save, 'Saving…', async () => { try { await saveFields(fields, async values => { await ops('config', { kind: 'settings', settings: { ...s, ...change(values) } }); Object.assign(s, change(values)); }); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } });
+      const saveSettings = (fields, change) => busy(fields.save, 'Saving…', async () => { try { await saveFields(fields, values => ops('config', { kind: 'settings', settings: change(values) })); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } });
       saveStorage.onclick = () => saveSettings(stored, values => values);
       const storage = group({ title: 'Storage', aside: saveStorage, info: 'Monitoring history and logs live in the state volume under observability/. They aren’t part of backups. When the budget is reached the oldest log files go first.' },
         row('Status', value(health ? (health.storage === 'ok' ? (health.reason ? 'Working (slower mode)' : 'Working') : 'Paused: ' + (health.reason ?? 'unavailable')) : 'Starting'), { info: health?.reason ?? undefined }),
@@ -1053,6 +1056,7 @@
         });
       }
     }
+    keep.shown = load;
     load();
     return holder;
   }

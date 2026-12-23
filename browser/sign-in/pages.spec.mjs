@@ -1178,6 +1178,8 @@ function held(value) {
 }
 const incidentAnswers = (more = {}) => ({ ...operations(), 'GET /studio/api/ops/incidents/i': { incident: { id: 'i', name: 'Web', scope: 'one', opened: 1, monitor_id: 'web' }, monitor: null, timeline: [] }, 'POST /studio/api/ops/incidents/i/ack': {}, ...more });
 const opsConfig = (more = {}) => ({ dashboards: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], monitors: [], channels: [], alerts: [], sources: [], maintenance: [], settings: { logDays: 30, auditDays: 365, metricDays: 90, budgetMB: 1024, syslog: { enabled: true, port: 5514, udp: true, tcp: true } }, ...more });
+// Settings left out stay as they are, as on the server.
+const store = (cfg, { settings: { syslog, ...rest } }) => Object.assign(cfg.settings, rest, { syslog: { ...cfg.settings.syslog, ...syslog } });
 const sharing = () => ({ ...admins(), groups: [{ id: 'family', name: 'Family', kind: 'local', memberCount: 0 }, { id: 'guests', name: 'Guests', kind: 'local', memberCount: 0 }], dashboards: [dashboard('one'), dashboard('two')], grants: { one: [{ subject: 'user:sam', level: 'view' }], two: [{ subject: 'user:sam', level: 'view' }] } });
 
 test('a note is added once, however often Add note is pressed', async ({ page }) => {
@@ -1305,7 +1307,7 @@ test('a save in one Monitoring and logs group keeps what is unsaved in another',
   const cfg = opsConfig();
   const sent = [];
   let slow = null;
-  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': async change => { sent.push(change.settings); if (slow) await slow.answer(); cfg.settings = change.settings; return {}; } });
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': async change => { sent.push(change.settings); if (slow) await slow.answer(); store(cfg, change); return {}; } });
   const days = page.getByRole('spinbutton', { name: 'Keep logs for (days)' }), tcp = page.getByRole('switch', { name: 'TCP' });
   const save = title => page.locator('#admin-panel .group', { has: page.getByRole('heading', { name: title, exact: true }) }).getByRole('button', { name: 'Save', exact: true });
   await days.fill('7');
@@ -1314,7 +1316,7 @@ test('a save in one Monitoring and logs group keeps what is unsaved in another',
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   await expect(save('Syslog')).toBeHidden();
   await expect(days).toHaveValue('7');
-  expect([sent[0].logDays, sent[0].syslog.tcp]).toEqual([30, false]);
+  expect(sent[0]).toEqual({ syslog: { tcp: false } });
   // The open section pressed again, and another section and back.
   for (const names of [['Monitoring and logs'], ['People', 'Monitoring and logs']]) {
     for (const name of names) await page.getByRole('button', { name, exact: true }).click();
@@ -1333,7 +1335,75 @@ test('a save in one Monitoring and logs group keeps what is unsaved in another',
   slow = null;
   await save('Storage').click();
   await expect(save('Storage')).toBeHidden();
-  expect(sent.map(item => [String(item.logDays), item.syslog.tcp])).toEqual([['30', false], ['7', false], ['8', false]]);
+  expect(sent.slice(1)).toEqual([{ logDays: '7' }, { logDays: '8' }]);
+});
+
+test('Monitoring and logs keeps what another administrator saved since', async ({ page }) => {
+  const cfg = opsConfig();
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': change => { store(cfg, change); return {}; } });
+  const days = page.getByRole('spinbutton', { name: 'Keep logs for (days)' });
+  const save = page.locator('#admin-panel').getByRole('button', { name: 'Save', exact: true });
+  // Another field of the same group, once the section is read again.
+  await days.fill('41');
+  store(cfg, { settings: { auditDays: 400 } });
+  await page.getByRole('button', { name: 'Monitoring and logs', exact: true }).click();
+  await settled(page);
+  await expect(days).toHaveValue('41');
+  // The other group, not read again.
+  store(cfg, { settings: { syslog: { port: 4336 } } });
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect(cfg.settings).toEqual({ ...opsConfig().settings, logDays: '41', auditDays: 400, syslog: { enabled: true, port: 4336, udp: true, tcp: true } });
+  await expect(page.getByRole('spinbutton', { name: 'Keep sign-in and audit events for (days)' })).toHaveValue('400');
+  // The reverse: Syslog leaves Storage and its own other fields alone.
+  store(cfg, { settings: { budgetMB: 4096, syslog: { port: 4337 } } });
+  await page.getByRole('switch', { name: 'UDP' }).click();
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect([cfg.settings.budgetMB, cfg.settings.syslog]).toEqual([4096, { enabled: true, port: 4337, udp: false, tcp: true }]);
+});
+
+test('a value typed back while its change was being saved is saved too', async ({ page }) => {
+  const cfg = opsConfig(), slow = held(change => { store(cfg, change); return {}; });
+  let hold = true;
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': change => hold ? slow.answer(change) : (store(cfg, change), {}) });
+  const days = page.getByRole('spinbutton', { name: 'Keep logs for (days)' });
+  const save = page.locator('#admin-panel').getByRole('button', { name: 'Save', exact: true });
+  await days.fill('7');
+  await page.locator('#admin-panel .group', { hasText: 'Disk budget' }).getByRole('button', { name: 'Save', exact: true }).click();
+  await slow.waiting();
+  await days.fill('30');
+  hold = false;
+  slow.release();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  expect(cfg.settings.logDays).toBe('7');
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect(cfg.settings.logDays).toBe('30');
+});
+
+test('unsaved Storage fields stay when an earlier save answers after the section was drawn again', async ({ page }) => {
+  const cfg = opsConfig(), slow = held(change => { store(cfg, change); return {}; });
+  await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': slow.answer });
+  const days = page.getByRole('spinbutton', { name: 'Keep logs for (days)' });
+  const save = title => page.locator('#admin-panel .group', { has: page.getByRole('heading', { name: title, exact: true }) }).getByRole('button', { name: 'Save', exact: true });
+  await days.fill('7');
+  await page.getByRole('switch', { name: 'TCP' }).click();
+  await save('Syslog').click();
+  await slow.waiting();
+  await page.getByRole('button', { name: 'Monitoring and logs', exact: true }).click();
+  await settled(page);
+  slow.release();
+  await expect(save('Syslog')).toBeHidden();
+  await settled(page);
+  await expect(days).toHaveValue('7');
+  await expect(save('Storage')).toBeVisible();
+  // A change made afterwards stays as well.
+  await page.getByRole('switch', { name: 'UDP' }).click();
+  await page.getByRole('button', { name: 'Monitoring and logs', exact: true }).click();
+  await settled(page);
+  await expect(page.getByRole('switch', { name: 'UDP' })).toHaveAttribute('aria-checked', 'false');
+  await expect(save('Syslog')).toBeVisible();
 });
 
 test('unsaved access changes stay when their section is pressed again or another save finishes', async ({ page }) => {
@@ -1377,7 +1447,7 @@ test('unsaved access changes stay when their section is pressed again or another
 test('sign-in settings keep unsaved values when another setting is saved', async ({ page }) => {
   const view = { ...admins(), oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 5 } };
   const slow = held(change => { view.settings.emailCode = change.emailCode; return view; });
-  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': () => view, 'POST /studio/auth/admin/settings': change => 'emailCode' in change ? slow.answer(change) : (Object.assign(view.settings, change), view) });
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': () => view, 'POST /studio/auth/admin/settings': change => 'emailCode' in change ? slow.answer(change) : (change.oidc ? Object.assign(view.settings.oidc, change.oidc) : Object.assign(view.settings, change), view) });
   const name = page.getByRole('textbox', { name: 'Name', exact: true }), allowed = page.getByRole('textbox', { name: 'Add an allowed group' });
   await name.fill('Home');
   await allowed.fill('family');
@@ -1403,6 +1473,28 @@ test('sign-in settings keep unsaved values when another setting is saved', async
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Name saved.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+});
+
+test('single sign-on groups keep what another administrator saved since, and a list emptied here is saved empty', async ({ page }) => {
+  const view = { ...admins(), oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 5 } };
+  view.settings.oidc = { adminGroups: [], allowedGroups: ['family'], autoCreate: false };
+  const sent = [];
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': () => view, 'POST /studio/auth/admin/settings': change => { if (change.oidc) { sent.push(change.oidc); Object.assign(view.settings.oidc, change.oidc); } else Object.assign(view.settings, change); return view; } });
+  const allowed = page.getByRole('textbox', { name: 'Add an allowed group' }), save = page.locator('#admin-panel').getByRole('button', { name: 'Save', exact: true });
+  await allowed.fill('guests');
+  await allowed.press('Enter');
+  view.settings.oidc.adminGroups = ['studio-admins'];
+  await page.getByRole('switch', { name: 'Emailed codes as a second step' }).click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await save.click();
+  await expect(page.getByText('Single sign-on settings saved.')).toBeVisible();
+  expect(view.settings.oidc).toEqual({ adminGroups: ['studio-admins'], allowedGroups: ['family', 'guests'], autoCreate: false });
+  await expect(page.locator('.chip')).toHaveText(['studio-admins', 'family', 'guests']);
+  await page.getByRole('button', { name: 'Remove studio-admins' }).click();
+  await save.click();
+  await expect(page.locator('.chip')).toHaveText(['family', 'guests']);
+  await expect(save).toHaveCount(0);
+  expect(sent[1]).toEqual({ adminGroups: [] });
 });
 
 test('an unsaved default look and the kind of saved item stay when their section is pressed again', async ({ page }) => {
@@ -1445,6 +1537,32 @@ test('My account keeps an unsaved profile and search address when something else
   expect(sent.displayName).toBe(' Robin B ');
   await expect(name).toHaveValue('Robin B');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+});
+
+test('a profile save leaves out what the person did not change', async ({ page }) => {
+  const sent = [];
+  await open(page, '/studio/account', 'account', { 'POST /studio/auth/account/profile': change => { sent.push(change); return account(); } });
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Robin B');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill('robin@example.com');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent).toEqual([{ displayName: 'Robin B' }, { email: 'robin@example.com' }]);
+});
+
+test('a refused search address is gone once another engine was chosen', async ({ page }) => {
+  let preferences = { searchEngine: 'custom', searchUrl: 'https://search.example.com/?q=%s' };
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account/preferences': { preferences, languages: [] },
+    'POST /studio/auth/account/preferences': change => change.preferences.searchUrl.includes('%s') ? { preferences: preferences = change.preferences } : new Refused(400, 'INVALID_PREFERENCES', 'Put %s in the address.') });
+  const address = page.getByRole('textbox', { name: 'Search address' }), engine = page.getByLabel('Search with', { exact: true });
+  await address.fill('https://search.example.net/');
+  await address.press('Tab');
+  await expect(page.getByText('Put %s in the address.')).toBeVisible();
+  await expect(address).toHaveValue('https://search.example.net/');
+  await engine.selectOption('bing');
+  await expect(address).toHaveCount(0);
+  await engine.selectOption('custom');
+  await expect(address).toHaveValue('https://search.example.com/?q=%s');
 });
 
 test('another type and back keeps what was typed for a monitor or a channel', async ({ page }) => {
@@ -1532,4 +1650,13 @@ test('a deployment name just saved leaves its direction controls out of the menu
   await expect(page.getByText('Name saved.', { exact: true })).toBeVisible();
   await expect(page.locator('.switcher-button')).toHaveAttribute('aria-label', 'Lab. Open the menu');
   await expect(page.locator('.switcher-name').first()).toHaveText('Lab');
+  await expect(page).toHaveTitle('Lab');
+});
+
+test('the tab’s title has no direction control when a page opens', async ({ page }) => {
+  await open(page, '/studio/admin#sign-in', 'admin', {});
+  await page.route(url => url.pathname === '/studio/admin', route => route.fulfill({ contentType: 'text/html', body: shell('admin').replace('<title>Studio', '<title>La\u202Eb') }));
+  await page.reload();
+  await expect(page.locator('#admin-panel')).toBeVisible();
+  await expect(page).toHaveTitle('Lab');
 });

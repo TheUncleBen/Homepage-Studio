@@ -99,6 +99,7 @@
   }
   // The deployment's name (STUDIO_DEPLOYMENT_NAME), shown with the Studio logo.
   let deploymentName = document.body.dataset.deploymentName || 'Homepage Studio';
+  document.title = plain(document.title);
   const STUDIO_LOGO = '/studio/brand/logo.svg';
   const logo = (size = 28) => h('img', { class: 'brand-logo', src: STUDIO_LOGO, alt: '', width: size, height: size });
   const brand = () => h('a', { class: 'brand', href: '/' }, logo(), deploymentName);
@@ -165,12 +166,20 @@
   // are built from what is saved. `fields` has the Save button and read().
   function unsavedFields() {
     const kept = {};
-    return (key, build) => kept[key] && (!kept[key].save.hidden || kept[key].typing?.()) ? kept[key] : (kept[key] = build());
+    return (key, build) => {
+      if (kept[key] && (!kept[key].save.hidden || kept[key].typing?.())) return kept[key];
+      kept[key] = build();
+      kept[key].built = kept[key].read();
+      return kept[key];
+    };
   }
-  // Anything changed while its save was under way is not saved yet.
+  // Sends only what the person changed: another administrator may have changed
+  // the rest since. Anything changed while its save was under way is not saved
+  // yet.
   async function saveFields(fields, send) {
     const values = fields.read();
-    const result = await send(values);
+    const result = await send(Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(fields.built[key]))));
+    fields.built = values;
     if (JSON.stringify(fields.read()) === JSON.stringify(values)) fields.save.hidden = true;
     return result;
   }
@@ -1132,6 +1141,7 @@
       function drawSearch() { put(searchSlot, searchGroup()); }
       function searchGroup() {
         const engine = read('searchEngine');
+        if (engine !== 'custom') url.value = preferences.searchUrl ?? '';
         const select = h('select', {}, ENGINES.map(([key, label]) => h('option', { value: key, text: key === 'google' ? 'Google (default)' : label, selected: key === engine })));
         select.addEventListener('change', async () => {
           // Custom needs its address first; it saves once one is typed.
@@ -2161,9 +2171,9 @@
       parts.push(h('form', { onsubmit: async event => {
         event.preventDefault();
         await busy(site.save, 'Saving…', async () => {
-          if (!(await act(() => saveFields(site, values => api('admin/settings', values)), box, 'Name saved.'))) return;
+          if (!(await act(() => saveFields(site, () => api('admin/settings', site.read())), box, 'Name saved.'))) return;
           deploymentName = view.settings.deploymentName || view.deploymentNameDefault;
-          document.title = deploymentName;
+          document.title = plain(deploymentName);
           for (const node of document.querySelectorAll('.switcher-name')) setText(node, deploymentName);
           document.querySelector('.switcher-button')?.setAttribute('aria-label', plain(deploymentName + '. Open the menu'));
         });

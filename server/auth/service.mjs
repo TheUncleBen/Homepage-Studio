@@ -1401,11 +1401,11 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           // Lists set by the deployment can't be changed here (owner decision L5).
           const pick = (key, label) => {
             const locked = deploymentGroups(key);
-            if (!locked) return names(body.oidc[key] ?? [], label);
+            if (!locked) return body.oidc[key] === undefined ? next.oidc[key] : names(body.oidc[key] ?? [], label);
             if (body.oidc[key] !== undefined && !sameNames(names(body.oidc[key], label), locked)) fail(`The ${label} are set by the deployment (${key === 'adminGroups' ? 'STUDIO_OIDC_ADMIN_GROUPS' : 'STUDIO_OIDC_ALLOWED_GROUPS'}). Change them there.`, 'SETTING_FROM_DEPLOYMENT', 409);
             return locked;
           };
-          next.oidc = { adminGroups: pick('adminGroups', 'administrator groups'), allowedGroups: pick('allowedGroups', 'allowed groups'), autoCreate: body.oidc.autoCreate !== false };
+          next.oidc = { adminGroups: pick('adminGroups', 'administrator groups'), allowedGroups: pick('allowedGroups', 'allowed groups'), autoCreate: body.oidc.autoCreate === undefined ? next.oidc.autoCreate : body.oidc.autoCreate !== false };
           for (const name of [...next.oidc.adminGroups, ...next.oidc.allowedGroups]) ensureIdpGroup(data, name);
         }
         if (body?.localSignIn !== undefined) {

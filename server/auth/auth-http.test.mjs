@@ -659,6 +659,16 @@ test('the deployment name comes from the environment, an administrator can chang
   assert.deepEqual(latest.fields ?? latest.details?.fields, ['deploymentName']);
 });
 
+test('a single sign-on setting left out of a change stays, and a list sent empty is emptied', async t => {
+  const context = await setup(t);
+  const admin = await createAdmin(context);
+  const save = async oidc => (await context.post('/studio/auth/admin/settings', { oidc }, { cookie: admin.cookie })).json.settings.oidc;
+  await save({ adminGroups: ['studio-admins'], allowedGroups: ['family'], autoCreate: false });
+  assert.deepEqual(await save({ allowedGroups: ['family', 'guests'] }), { adminGroups: ['studio-admins'], allowedGroups: ['family', 'guests'], autoCreate: false });
+  assert.deepEqual(await save({ autoCreate: true }), { adminGroups: ['studio-admins'], allowedGroups: ['family', 'guests'], autoCreate: true });
+  assert.deepEqual(await save({ adminGroups: [] }), { adminGroups: [], allowedGroups: ['family', 'guests'], autoCreate: true });
+});
+
 test('until the main dashboard has an address, administrators are sent to choose it and members never see it', async t => {
   const context = await setup(t);
   const { request, post } = context;
