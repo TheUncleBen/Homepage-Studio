@@ -793,12 +793,12 @@ function createDashboardHandlers(options = {}) {
         // there as they are.
         if (Object.hasOwn(config, 'studioTheme')) {
           const current = (await store.load()).settingsConfig?.studioTheme;
-          const kept = Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current : {}).filter(([key, value]) => unknownThemeKey(key) || (key !== 'platformCss' && Object.hasOwn(config.studioTheme ?? {}, key) && JSON.stringify(config.studioTheme[key]) === JSON.stringify(value)));
+          const kept = Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current : {}).filter(([key, value]) => unknownThemeKey(key) || (Object.hasOwn(config.studioTheme ?? {}, key) && JSON.stringify(config.studioTheme[key]) === JSON.stringify(value)));
           if (config.studioTheme && typeof config.studioTheme === 'object') for (const [key] of kept) delete config.studioTheme[key];
           try { config.studioTheme = validateStudioTheme(config.studioTheme); }
           catch (error) { if (error instanceof LookError) throw Object.assign(new Error(error.message), { status: 400, code: 'APPEARANCE_ONLY' }); throw error; }
           // Switching off the platform CSS is a CSS change, for administrators only.
-          if (config.studioTheme?.platformCss !== (current && typeof current === 'object' ? current.platformCss : undefined)) throw Object.assign(new Error('Only an administrator can switch the platform CSS off or on.'), { status: 403, code: 'APPEARANCE_ONLY' });
+          if (!kept.some(([key]) => key === 'platformCss') && config.studioTheme?.platformCss !== (current && typeof current === 'object' ? current.platformCss : undefined)) throw Object.assign(new Error('Only an administrator can switch the platform CSS off or on.'), { status: 403, code: 'APPEARANCE_ONLY' });
           if (kept.length) config.studioTheme = { ...config.studioTheme, ...Object.fromEntries(kept) };
         }
         return json(res, 200, boardView(await store.mutateSettings({ revision: change.revision, config })));

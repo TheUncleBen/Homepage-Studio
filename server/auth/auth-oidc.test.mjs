@@ -7,7 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
@@ -883,4 +883,168 @@ test('when the provider cannot be reached, "Sign in with" returns to the sign-in
   const api = await ctx.request('/studio/auth/oidc/start', { headers: { accept: 'application/json' } });
   assert.equal(api.status, 503);
   assert.equal(api.json.code, 'OIDC_UNAVAILABLE');
+});
+
+test('a failed return from the provider keeps the page the person asked for', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, { cookie: admin.cookie });
+  const comeBack = async (next, change = () => {}) => {
+    const start = await ctx.request('/studio/auth/oidc/start?next=' + encodeURIComponent(next));
+    const back = new URL((await fetch(start.headers.location, { redirect: 'manual' })).headers.get('location'));
+    change(back);
+    return (await ctx.request(back.pathname + back.search, { cookie: cookieOf(start, 'studio_flow') })).headers.location;
+  };
+  const refused = () => ctx.provider.state.codes.clear();
+  assert.equal(await comeBack('/home'), '/home');
+  assert.equal(await comeBack('/home', refused), '/studio/auth/sign-in?error=OIDC_FAILED&next=%2Fhome');
+  assert.equal(await comeBack('/home', back => { back.searchParams.delete('code'); back.searchParams.set('error', 'access_denied'); }), '/studio/auth/sign-in?error=OIDC_FAILED&next=%2Fhome');
+  assert.equal(await comeBack('https://example.com/', refused), '/studio/auth/sign-in?error=OIDC_FAILED', 'only addresses in Studio');
+  ctx.provider.state.user = { sub: 'sub-2', preferred_username: 'bob', groups: [] };
+  assert.equal(await comeBack('/home'), '/studio/auth/sign-in?error=NO_ACCOUNT&next=%2Fhome');
+  assert.equal((await ctx.request('/studio/auth/oidc/callback?code=x&state=y')).headers.location, '/studio/auth/sign-in?error=FLOW_EXPIRED');
+});
+
+// A passkey held in memory: answers registration and sign-in like a browser.
+function softPasskey() {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { x, y } = publicKey.export({ format: 'jwk' });
+  const id = randomBytes(16);
+  const hex = value => Buffer.from(value, 'hex');
+  const cose = Buffer.concat([hex('a5010203262001215820'), Buffer.from(x, 'base64url'), hex('225820'), Buffer.from(y, 'base64url')]);
+  const authData = (flags, ...rest) => Buffer.concat([createHash('sha256').update('localhost').digest(), Buffer.from([flags]), Buffer.alloc(4), ...rest]);
+  const clientData = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin: ORIGIN, crossOrigin: false }));
+  const answer = response => ({ id: id.toString('base64url'), rawId: id.toString('base64url'), type: 'public-key', clientExtensionResults: {}, response: Object.fromEntries(Object.entries(response).map(([key, value]) => [key, value.toString('base64url')])) });
+  return {
+    register(options) {
+      const data = authData(0x45, Buffer.alloc(16), Buffer.from([0, id.length]), id, cose);
+      // CBOR: { fmt: "none", attStmt: {}, authData: bytes }
+      const attestationObject = Buffer.concat([hex('a3'), hex('63'), Buffer.from('fmt'), hex('64'), Buffer.from('none'), hex('67'), Buffer.from('attStmt'), hex('a0'), hex('68'), Buffer.from('authData'), Buffer.from([0x58, data.length]), data]);
+      return answer({ clientDataJSON: clientData('webauthn.create', options.challenge), attestationObject });
+    },
+    signIn(options) {
+      const clientDataJSON = clientData('webauthn.get', options.challenge), authenticatorData = authData(0x05);
+      return answer({ clientDataJSON, authenticatorData, signature: sign('sha256', Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]), privateKey) });
+    },
+  };
+}
+async function addPasskey(ctx, cookie, passkey) {
+  const { token, options } = (await ctx.post('/studio/auth/account/passkey/options', {}, { cookie })).json;
+  return ctx.post('/studio/auth/account/passkey/verify', { token, response: passkey.register(options) }, { cookie });
+}
+async function passkeyStep(ctx, passkey, base = '/studio/auth', cookie) {
+  const { token, options } = (await ctx.post(base + '/passkey/options', {}, { cookie })).json;
+  return ctx.post(base + '/passkey/verify', { token, response: passkey.signIn(options) }, { cookie });
+}
+
+test('a provider-only account cannot add local sign-in methods', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: ['studio-admins'], allowedGroups: [] } }, { cookie: admin.cookie });
+  ctx.provider.state.user.groups = ['studio-admins'];
+  const { cookie } = await oidcSignIn(ctx);
+  assert.equal(await role(ctx, cookie), 'admin');
+  for (const [target, body] of [
+    ['password', { password: PASSWORD }], ['totp/start'], ['totp/confirm', { token: 'x', code: '000000' }],
+    ['passkey/options'], ['passkey/verify', { token: 'x' }], ['backup-codes'],
+  ]) {
+    const refused = await ctx.post('/studio/auth/account/' + target, body, { cookie });
+    assert.equal(refused.status, 409, target + ': ' + refused.text);
+    assert.equal(refused.json.code, 'NOT_LOCAL', target);
+  }
+  const { user } = (await ctx.request('/studio/auth/account', { cookie })).json;
+  assert.deepEqual(user.factors, { password: false, totp: false, passkeys: [], backupCodesLeft: 0 });
+  assert.equal((await ctx.post('/studio/auth/password', { username: 'alice', password: PASSWORD })).status, 401);
+});
+
+test('local sign-in methods already stored on a provider-only account do not sign in, and its other settings still save', async t => {
+  const before = await setup(t);
+  const admin = await createAdmin(before);
+  const member = await invite(before, admin.cookie);
+  const passkey = softPasskey();
+  assert.equal((await addPasskey(before, member.cookie, passkey)).status, 200);
+  assert.equal((await passkeyStep(before, passkey)).status, 200, 'a local account signs in with it');
+  // The same state with the account belonging to the provider.
+  const stateDir = path.join(before.stateDir, '..', 'state-provider');
+  await fs.cp(before.stateDir, stateDir, { recursive: true });
+  const file = path.join(stateDir, 'auth', 'auth.json');
+  const data = JSON.parse(await fs.readFile(file, 'utf8'));
+  Object.assign(data.users.find(user => user.username === 'member'), { source: 'oidc', oidc: { issuer: before.provider.issuer, subject: 'sub-1' } });
+  data.settings.oidc.allowedGroups = ['studio-users'];
+  await fs.writeFile(file, JSON.stringify(data));
+  const ctx = { ...await setup(t, { stateDir, oidcIssuer: before.provider.issuer }), provider: before.provider };
+
+  assert.equal((await ctx.post('/studio/auth/password', { username: 'member', password: PASSWORD })).status, 401);
+  const refused = await passkeyStep(ctx, passkey);
+  assert.equal(refused.status, 401);
+  assert.equal(cookieOf(refused), undefined);
+
+  const { cookie } = await oidcSignIn(ctx);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie })).json.user.username, 'member');
+  assert.equal((await ctx.post('/studio/auth/account/default-dashboard', { dashboardId: null }, { cookie })).status, 200);
+  assert.equal((await ctx.post('/studio/auth/account/profile', { username: 'renamed' }, { cookie })).status, 200);
+  const confirmed = await oidcSignIn(ctx, { intent: 'reauth', cookie });
+  assert.equal(confirmed.response.headers.location, '/studio/account');
+  assert.ok(confirmed.cookie);
+});
+
+test('a linked local account keeps every local sign-in method', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, { cookie: admin.cookie });
+  const member = await invite(ctx, admin.cookie);
+  assert.ok((await link(ctx, member.cookie)).confirmed);
+  const { cookie } = await oidcSignIn(ctx);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie })).json.user.linked, true);
+  assert.equal((await ctx.post('/studio/auth/account/password', { password: PASSWORD }, { cookie })).status, 200);
+  const totp = (await ctx.post('/studio/auth/account/totp/start', {}, { cookie })).json;
+  assert.equal((await ctx.post('/studio/auth/account/totp/confirm', { token: totp.token, code: code(totp.secret) }, { cookie })).status, 200);
+  const passkey = softPasskey();
+  const added = await addPasskey(ctx, cookie, passkey);
+  assert.equal(added.status, 200, added.text);
+  const { backupCodes } = (await ctx.post('/studio/auth/account/backup-codes', {}, { cookie })).json;
+  assert.ok(await localSignIn(ctx, 'member', backupCodes[0]));
+  const signedIn = await passkeyStep(ctx, passkey);
+  assert.equal(signedIn.status, 200, signedIn.text);
+  // Confirm it's you, with the passkey and with the password.
+  const confirmed = await passkeyStep(ctx, passkey, '/studio/auth/reauth', cookieOf(signedIn));
+  assert.equal(confirmed.status, 200, confirmed.text);
+  const again = cookieOf(confirmed);
+  const step = await ctx.post('/studio/auth/reauth/password', { password: PASSWORD }, { cookie: again });
+  assert.equal(step.status, 200, step.text);
+  assert.equal((await ctx.post('/studio/auth/reauth/second-factor', { token: step.json.token, method: 'backup', code: backupCodes[1] }, { cookie: again })).status, 200);
+});
+
+test('a local session already open on a provider-only account ends, and other sessions carry on', async t => {
+  const before = await setup(t);
+  const admin = await createAdmin(before);
+  await before.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, { cookie: admin.cookie });
+  const member = await invite(before, admin.cookie);
+  const linked = await invite(before, admin.cookie, 'linked');
+  assert.ok((await link(before, linked.cookie)).confirmed);
+  const { run } = await import('./cli.mjs');
+  const lines = [];
+  await run(['recover', 'member'], { STUDIO_STATE_DIR: before.stateDir, STUDIO_PUBLIC_ORIGIN: ORIGIN }, { log: line => lines.push(line) });
+  const recovered = await before.post('/studio/auth/recovery/redeem', { token: lines.join('\n').match(/recovery#(\S+)/)[1] });
+  assert.equal(recovered.status, 200, recovered.text);
+  const recovery = cookieOf(recovered);
+  // The same state and sessions with the account belonging to the provider.
+  const stateDir = path.join(before.stateDir, '..', 'state-provider');
+  await fs.cp(before.stateDir, stateDir, { recursive: true });
+  const file = path.join(stateDir, 'auth', 'auth.json');
+  const data = JSON.parse(await fs.readFile(file, 'utf8'));
+  Object.assign(data.users.find(user => user.username === 'member'), { source: 'oidc', oidc: { issuer: before.provider.issuer, subject: 'sub-2' } });
+  await fs.writeFile(file, JSON.stringify(data));
+  const stored = async () => JSON.parse(await fs.readFile(path.join(stateDir, 'auth', 'sessions.json'), 'utf8')).sessions.filter(session => session.userId === member.id);
+  assert.deepEqual((await stored()).map(session => [session.method, session.recovery]).sort(), [['local', false], ['local', true]]);
+  const ctx = { ...await setup(t, { stateDir, oidcIssuer: before.provider.issuer }), provider: before.provider };
+  const account = async cookie => { const { status, json } = await ctx.request('/studio/auth/account', { cookie }); return [status, json?.user?.username, json?.method, json?.recovery]; };
+
+  assert.equal((await account(member.cookie))[0], 401);
+  assert.deepEqual((await stored()).map(session => session.recovery), [true], 'the session is removed');
+  assert.deepEqual(await account(recovery), [200, 'member', 'local', true]);
+  assert.deepEqual(await account(linked.cookie), [200, 'linked', 'local', false]);
+  assert.deepEqual(await account((await oidcSignIn(ctx)).cookie), [200, 'linked', 'oidc', false]);
+  Object.assign(ctx.provider.state.user, { sub: 'sub-2', preferred_username: 'member', email: 'member@example.test' });
+  assert.deepEqual(await account((await oidcSignIn(ctx)).cookie), [200, 'member', 'oidc', false]);
 });

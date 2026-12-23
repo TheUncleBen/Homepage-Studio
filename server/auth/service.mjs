@@ -402,8 +402,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (!user || user.disabled || user.status !== 'active') { await store.sessions.remove(item => item.id === session.id); return null; }
     let policy = effectivePolicy(data, user);
     if (sessionExpired(session, policy, time)) { await store.sessions.remove(item => item.id === session.id); return null; }
-    // Local sign-in turned off ends local sessions, except a recovery session.
-    if (!data.settings.localSignIn && session.method === 'local' && !session.recovery) { await store.sessions.remove(item => item.id === session.id); return null; }
+    // Local sign-in turned off, or an account that is not local, ends local
+    // sessions, except a recovery session.
+    if ((!data.settings.localSignIn || user.source !== 'local') && session.method === 'local' && !session.recovery) { await store.sessions.remove(item => item.id === session.id); return null; }
     session = await recheckProvider(session, user);
     if (!session) {
       const id = tokenHash(token);
@@ -552,7 +553,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     // A seeded administrator signs in with the deployment's password once,
     // and must add a second step before anything else.
     const seeded = intent === 'signin' && user?.status === 'seeded';
-    if (!ok || !user || user.disabled || (user.status !== 'active' && !seeded) || (intent === 'claim' && user.source !== 'local')) {
+    if (!ok || !user || user.disabled || (user.status !== 'active' && !seeded) || (intent !== 'reauth' && user.source !== 'local')) {
       await audit('sign-in-failed', { username: username.slice(0, 64), step: 'password' }, req);
       genericSignInFailure();
     }
@@ -646,7 +647,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if ((entry.intent === 'reauth' || entry.intent === 'claim') && current?.session.id !== entry.sessionId) fail('Start again from this browser.', 'FLOW_EXPIRED', 410);
     const credentialId = body?.response?.id;
     const user = typeof credentialId === 'string' ? data.users.find(item => (item.passkeys ?? []).some(passkey => passkey.id === credentialId)) : null;
-    if (!user || user.disabled || user.status !== 'active' || (entry.intent === 'reauth' && user.id !== current.user.id) || (entry.intent === 'claim' && user.source !== 'local')) {
+    if (!user || user.disabled || user.status !== 'active' || (entry.intent === 'reauth' && user.id !== current.user.id) || (entry.intent !== 'reauth' && user.source !== 'local')) {
       throttle.failure(keys);
       await audit('sign-in-failed', { step: 'passkey' }, req);
       fail("That passkey isn't registered here.", 'SIGN_IN_FAILED', 401);
@@ -931,6 +932,11 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   function requireFresh(current) {
     if (!current.fresh()) throw new AuthError('Confirm it’s you to continue.', 'REAUTH_REQUIRED', 401);
   }
+  // Local sign-in methods are for local accounts, linked or not: a local
+  // session is never checked against the provider.
+  function requireLocalAccount(current) {
+    if (current.user.source !== 'local') fail('This account signs in through single sign-on and has no local factors.', 'NOT_LOCAL', 409);
+  }
   function accountView(current) {
     const data = store.read();
     const user = findUser(data, current.user.id);
@@ -997,6 +1003,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return accountView(await refreshed(current));
     },
     async password(current, body) {
+      requireLocalAccount(current);
       requireFresh(current);
       const problem = passwordProblem(body?.password);
       if (problem) fail(problem, 'WEAK_PASSWORD');
@@ -1007,12 +1014,14 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return { ok: true };
     },
     async totpStart(current) {
+      requireLocalAccount(current);
       requireFresh(current);
       const secret = randomBytes(20);
       const token = putPending({ kind: 'account-totp', userId: current.user.id, secret });
       return { token, secret: base32Encode(secret), uri: totpUri({ secret, account: current.user.username, issuer: siteName() }) };
     },
     async totpConfirm(current, body) {
+      requireLocalAccount(current);
       requireFresh(current);
       const entry = takePending(body?.token, 'account-totp', { keep: true });
       if (entry.userId !== current.user.id) fail('Start again.', 'FLOW_EXPIRED', 410);
@@ -1031,6 +1040,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return accountView(await refreshed(current));
     },
     async passkeyOptions(current) {
+      requireLocalAccount(current);
       requireFresh(current);
       const user = findUser(store.read(), current.user.id);
       if (!user.webauthnUserId) await store.mutate(data => { findUser(data, user.id).webauthnUserId = randomBytes(32).toString('base64url'); });
@@ -1040,6 +1050,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return { token, options };
     },
     async passkeyVerify(current, body) {
+      requireLocalAccount(current);
       requireFresh(current);
       const entry = takePending(body?.token, 'account-passkey');
       if (entry.userId !== current.user.id) fail('Start again.', 'FLOW_EXPIRED', 410);
@@ -1069,6 +1080,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return accountView(await refreshed(current));
     },
     async backupCodes(current) {
+      requireLocalAccount(current);
       requireFresh(current);
       const backup = newBackupCodes();
       await changeUser(current, user => { user.backupCodes = backup.stored; }, 'backup-codes-regenerated');
@@ -1498,6 +1510,13 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return flow.url;
   }
 
+  // The page a provider sign-in in progress was started for, so a failed
+  // return can still lead there.
+  function oidcNext(req) {
+    const flow = pending.get('oidc:' + tokenHash(String(readCookie(req, config.flowCookieName) ?? '')));
+    return flow?.intent === 'signin' && flow.next !== '/' ? flow.next : undefined;
+  }
+
   async function oidcCallback(req, res, current) {
     const id = readCookie(req, config.flowCookieName);
     appendCookie(res, cookie(config.flowCookieName, '', { maxAge: 0 }));
@@ -1733,7 +1752,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     settled: () => Promise.all([...background]),
     startSetup, resumeSetup, inviteDetails, startInvite, enrollTotpStart, enrollTotpConfirm, enrollPasskeyOptions, enrollPasskeyVerify, finishEnrollment,
     requestRecovery, recoveryDetails, finishRecovery, redeemRecovery,
-    account, admin, copyGrants, forgetDashboard, audience, siteName, oidcStart, oidcCallback, backchannelLogout,
+    account, admin, copyGrants, forgetDashboard, audience, siteName, oidcStart, oidcNext, oidcCallback, backchannelLogout,
     dashboardLevel: (current, id) => current ? current.level(id) : 'none',
     hasOidc: Boolean(oidc), hasMail: Boolean(mailer),
   };

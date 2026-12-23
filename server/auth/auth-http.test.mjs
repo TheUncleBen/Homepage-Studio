@@ -913,6 +913,7 @@ test('an appearance change is not refused for stored studioTheme values it leave
     ['pageBackground', '  pageBackground:\n    source: none\n    myNote: keep\n', { source: 'none', myNote: 'changed' }],
     ['spacing', '  spacing: huge\n', 'enormous'],
     ['accent', '  accent: purple\n', '{{HOMEPAGE_VAR_REVIEW_SECRET}}'],
+    ['platformCss', '  platformCss: true\n', 'yes'],
   ]) {
     const { revision } = (await request('/studio/api/state', { cookie: admin.cookie })).json;
     const raw = await post('/studio/api/save', { revision, settingsYaml: 'title: Auth test\nstudioTheme:\n' + lines }, { cookie: admin.cookie });
@@ -924,6 +925,13 @@ test('an appearance change is not refused for stored studioTheme values it leave
     assert.match(file, /mode: light/);
     assert.ok(file.includes(lines), file);
     assert.equal((await change({ ...stored, [key]: other })).status, 400, key + ': another invalid value is still refused');
+    if (key === 'platformCss') {
+      assert.equal((await change({ ...stored, platformCss: false })).status, 403, 'only an administrator changes the platform CSS switch');
+      assert.equal((await change({ mode: 'light' })).status, 403, 'or removes it');
+      assert.equal((await change(null)).status, 403);
+      assert.ok((await fs.readFile(path.join(context.configDir, 'settings.yaml'), 'utf8')).includes(lines));
+      continue;
+    }
     assert.equal((await change({ mode: 'light' })).status, 200);
     assert.equal(Object.hasOwn((await appearance()).settings.studioTheme, key), false, key + ' can still be removed');
   }

@@ -162,8 +162,9 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         }
       }
       if (method === 'GET' && path === '/studio/auth/oidc/callback') {
+        const next = auth.oidcNext(req);
         try { return redirect(res, await auth.oidcCallback(req, res, current)); }
-        catch (error) { return providerFailed(error); }
+        catch (error) { return providerFailed(error, next); }
       }
       if (method === 'GET' && path === '/studio/auth/account') {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
