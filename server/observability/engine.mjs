@@ -24,6 +24,7 @@ const config = workerData ?? {};
 const dir = config.dir;
 const health = { status: 'starting', storage: 'unknown', reason: null, journal: null, fts: null, sqlite: null };
 let defs = { settings: structuredClone(DEFAULT_SETTINGS), monitors: [], maintenance: [], channels: [], views: [], sources: [], alerts: [], overrides: {} };
+let definitionsLoaded = false;
 let dashboards = new Map(); // id → { name, slug, path }
 let dockerServers = {}; // monitor id → resolved server config
 const boundRaw = new Map(); // dashboard id → card monitors as the controller sent them
@@ -98,6 +99,7 @@ async function runCheck(monitor) {
 const monitoring = createMonitoring({
   db,
   definitions: () => ({ ...defs, monitors: defs.monitors.map(effective) }),
+  loaded: () => definitionsLoaded,
   runCheck,
   onEvent: log,
   onTransition: change => {
@@ -367,6 +369,7 @@ const visible = (scopes, scope) => !Array.isArray(scopes) || scopes.includes(sco
 const handlers = {
   definitions({ definitions, dashboards: list, docker: servers }) {
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
+    definitionsLoaded = true;
     dashboards = new Map((list ?? []).map(item => [item.id, item]));
     dockerServers = servers ?? {};
     // Bound monitors of dashboards that no longer exist go.

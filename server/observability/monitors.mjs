@@ -40,14 +40,14 @@ export function availability(rows) {
   return up + down ? up / (up + down) : null;
 }
 
-export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}, onTransition = () => {}, onResult = () => {}, now = () => Date.now(), concurrency = 16, perHost = 2 }) {
+export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}, onTransition = () => {}, onResult = () => {}, now = () => Date.now(), loaded = () => true, concurrency = 16, perHost = 2 }) {
   const states = new Map(); // monitor id → state record
   const bound = new Map(); // dashboard id → monitors derived from its cards
   const running = new Map(); // monitor id → host
   const hostRunning = new Map();
   const due = new Map(); // monitor id → next run time
   const pushes = new Map(); // monitor id → { started }
-  let timer = null, lastPrune = 0, overloadedAt = 0;
+  let timer = null, lastPrune = 0, overloadedAt = 0, writeFailedAt = 0;
 
   for (const row of db.all('SELECT * FROM monitor_state')) states.set(row.monitor_id, { ...row, details: row.details ? JSON.parse(row.details) : null });
 
@@ -83,13 +83,12 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
 
   function transition(monitor, record, next, result, ts) {
     const previous = record.state;
-    record.state = next;
-    record.since = ts;
     const words = { up: 'Up', down: 'Down', pending: 'Not answering, checking again', maintenance: 'In maintenance', paused: 'Paused', unreachable: 'Unreachable because its parent is down', unknown: 'No data' };
     let incident = null;
     if (next === 'down') {
-      const id = randomUUID();
-      db.run('INSERT INTO incident (id, monitor_id, scope, name, opened, cause, error_class) VALUES (?, ?, ?, ?, ?, ?, ?)', id, monitor.id, monitor.scope, monitor.name, ts, result?.message ?? null, result?.cls ?? null);
+      // Down again after "unreachable": the same incident goes on.
+      const id = record.incident_id ?? randomUUID();
+      if (!record.incident_id) db.run('INSERT INTO incident (id, monitor_id, scope, name, opened, cause, error_class) VALUES (?, ?, ?, ?, ?, ?, ?)', id, monitor.id, monitor.scope, monitor.name, ts, result?.message ?? null, result?.cls ?? null);
       incidentEvent(id, 'down', `Down · ${result?.message ?? 'no answer'}`, null, ts);
       record.incident_id = id;
       incident = { id, opened: ts };
@@ -99,6 +98,9 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       incident = { id: record.incident_id, closed: ts };
       record.incident_id = null;
     }
+    // Only once the incident is written, so a failed write is tried again.
+    record.state = next;
+    record.since = ts;
     const severity = next === 'down' ? 3 : next === 'up' && previous === 'down' ? 5 : 6;
     onEvent({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, panel: monitor.panel ?? null, category: 'monitoring', severity, event_type: `monitor.${next}`, error_class: next === 'down' ? result?.cls ?? null : null, message: `${monitor.name}: ${words[next]}${next === 'down' && result?.message ? ` · ${result.message}` : ''}`, fields: { monitor: monitor.id, previous, ...(Number.isFinite(result?.ms) ? { ms: result.ms } : {}), ...(result?.code ? { code: result.code } : {}) }, correlation: record.incident_id ?? incident?.id ?? null });
     onTransition({ monitor, previous, state: next, result, incident });
@@ -149,6 +151,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     for (const group of definitions().monitors.filter(item => item.type === 'group' && item.group.members.includes(member.id))) evaluateGroup(group, ts);
   }
   function evaluateGroup(group, ts = now()) {
+    if (group.paused) return;
     const members = group.group.members.map(id => states.get(id)?.state ?? 'unknown');
     const downs = members.filter(state => state === 'down' || state === 'unreachable').length;
     const known = members.filter(state => !['unknown', 'paused'].includes(state)).length;
@@ -160,15 +163,25 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     apply({ ...group, failures: 1, successes: 1 }, result, ts);
   }
 
+  // A failed write (a full disk) is logged, at most every ten minutes, and
+  // monitoring goes on.
+  function writeFailed(error) {
+    const t = now();
+    if (t - writeFailedAt <= 600000) return;
+    writeFailedAt = t;
+    onEvent({ source_type: 'studio', source_id: 'monitoring', category: 'application', severity: 3, event_type: 'monitoring.write-failed', message: `Monitoring couldn't save a result: ${error.code ?? error.message}` });
+  }
+  const attempt = write => { try { write(); } catch (error) { writeFailed(error); } };
+
   async function run(monitor) {
     const host = targetHost(monitor);
     running.set(monitor.id, host);
     hostRunning.set(host, (hostRunning.get(host) ?? 0) + 1);
     try {
-      const result = await runCheck(monitor);
+      const result = await runCheck(monitor).catch(() => ({ ok: false, cls: 'internal', message: 'Studio couldn\'t run the check' }));
       if (byId(monitor.id)) apply(byId(monitor.id), result);
     } catch (error) {
-      if (byId(monitor.id)) apply(byId(monitor.id), { ok: false, cls: 'internal', message: 'Studio couldn\'t run the check' });
+      writeFailed(error);
     } finally {
       running.delete(monitor.id);
       const left = (hostRunning.get(host) ?? 1) - 1;
@@ -183,13 +196,13 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     for (const id of [...due.keys()]) if (!ids.has(id)) due.delete(id);
     let behind = 0;
     for (const monitor of monitors) {
-      if (monitor.type === 'group') { if (!due.has(monitor.id) || due.get(monitor.id) <= t) { evaluateGroup(monitor, t); due.set(monitor.id, t + 30000); } continue; }
       const record = states.get(monitor.id);
       if (monitor.paused) {
-        if (record?.state !== 'paused') { const r = record ?? { monitor_id: monitor.id, scope: monitor.scope, state: 'unknown', since: t, failures: 0, successes: 0 }; states.set(monitor.id, r); db.transaction(() => { transition(monitor, r, 'paused', null, t); persist(monitor.id, r); }); }
+        if (record?.state !== 'paused') { const r = record ?? { monitor_id: monitor.id, scope: monitor.scope, state: 'unknown', since: t, failures: 0, successes: 0 }; states.set(monitor.id, r); attempt(() => db.transaction(() => { transition(monitor, r, 'paused', null, t); persist(monitor.id, r); })); }
         continue;
       }
-      if (monitor.type === 'push') { checkPush(monitor, t); continue; }
+      if (monitor.type === 'group') { if (!due.has(monitor.id) || due.get(monitor.id) <= t) { attempt(() => evaluateGroup(monitor, t)); due.set(monitor.id, t + 30000); } continue; }
+      if (monitor.type === 'push') { attempt(() => checkPush(monitor, t)); continue; }
       // First run after start: spread over one interval (plan 5.3).
       if (!due.has(monitor.id)) { due.set(monitor.id, t + Math.floor(Math.random() * Math.min(monitor.interval * 1000, 30000))); continue; }
       if (due.get(monitor.id) > t || running.has(monitor.id)) continue;
@@ -209,19 +222,21 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       const record = states.get(monitor.id);
       if (!record || monitor.paused) continue;
       const active = inMaintenance(monitor, t);
-      if (active && record.state !== 'maintenance') db.transaction(() => { transition(monitor, record, 'maintenance', null, t); persist(monitor.id, record); });
+      if (active && record.state !== 'maintenance') attempt(() => db.transaction(() => { transition(monitor, record, 'maintenance', null, t); persist(monitor.id, record); }));
       if (!active && record.state === 'maintenance' && monitor.type !== 'push') due.set(monitor.id, Math.min(due.get(monitor.id) ?? t, t));
     }
-    if (t - lastPrune > HOUR) { lastPrune = t; prune(t); }
+    if (t - lastPrune > HOUR) { lastPrune = t; attempt(() => prune(t)); }
   }
 
   function checkPush(monitor, t) {
     const record = states.get(monitor.id);
     const last = record?.last_check ?? monitor.created ?? t;
     const late = t - last > (monitor.push.period + monitor.push.grace) * 1000;
-    if (late && record?.state !== 'down' && record?.state !== 'maintenance' && (due.get(monitor.id) ?? 0) <= t) {
+    if (late && record?.state !== 'down' && !inMaintenance(monitor, t) && (due.get(monitor.id) ?? 0) <= t) {
       due.set(monitor.id, t + 60000);
-      apply({ ...monitor, failures: 1 }, { ok: false, cls: 'timeout', message: `No ping for ${Math.round((t - last) / 60000)} minutes` }, t);
+      const checked = record?.last_check;
+      try { apply({ ...monitor, failures: 1 }, { ok: false, cls: 'timeout', message: `No ping for ${Math.round((t - last) / 60000)} minutes` }, t); }
+      catch (error) { states.get(monitor.id).last_check = checked; throw error; } // still late, so tried again
     }
   }
 
@@ -247,6 +262,8 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     db.run('DELETE FROM check_day WHERE start < ?', t - DAY_DAYS * 86400e3);
     db.run('DELETE FROM incident_event WHERE incident_id IN (SELECT id FROM incident WHERE closed IS NOT NULL AND closed < ?)', t - 400 * 86400e3);
     db.run('DELETE FROM incident WHERE closed IS NOT NULL AND closed < ?', t - 400 * 86400e3);
+    // Before the definitions arrive, every monitor would look deleted.
+    if (!loaded()) return;
     // Monitors that no longer exist. A card's monitor comes from its
     // dashboard a few seconds after a start, so one whose dashboard hasn't
     // been read yet is kept (a restart or an update used to clear every

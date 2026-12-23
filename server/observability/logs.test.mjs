@@ -186,3 +186,68 @@ test('a log alert whose search can never match is refused with the reason (audit
   assert.throws(() => cleanAlert({ name: 'Errors', query: 'severity:eror', channels: ['c1'] }, { channels }), /Levels are/);
   assert.equal(cleanAlert({ name: 'Errors', query: 'severity:error', channels: ['c1'] }, { channels }).query, 'severity:error');
 });
+
+const mask = text => createRedactor().text(text);
+
+test('secrets are masked under prefixed names, after a colon, in quotes and in JSON', () => {
+  for (const [line, masked] of [
+    ['DB_PASSWORD=hunter2hunter2', 'DB_PASSWORD=[redacted]'],
+    ['MYSQL_ROOT_PASSWORD=s3cretvalue POSTGRES_PASSWORD=pgpass123', 'MYSQL_ROOT_PASSWORD=[redacted] POSTGRES_PASSWORD=[redacted]'],
+    ['GITHUB_TOKEN=ghp_abcdefghijklmnop1234', 'GITHUB_TOKEN=[redacted]'],
+    ['AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCY', 'AWS_SECRET_ACCESS_KEY=[redacted]'],
+    ['AWS_SECRET_ACCESS_KEY: wJalrXUtnFEMIK7MDENGbPxRfiCY', 'AWS_SECRET_ACCESS_KEY: [redacted]'],
+    ['login failed password: hunter2hunter2', 'login failed password: [redacted]'],
+    ["config { password: 'hunter2hunter2', token: 'tok_abcdef123456' }", "config { password: '[redacted]', token: '[redacted]' }"],
+    ['DB_PASSWORD="two words" next', 'DB_PASSWORD="[redacted]" next'],
+    ['{"cookie":"studio_session=abcdef0123456789"}', '{"cookie":"[redacted]"}'],
+    ['{"x-api-key":"abcdef0123456789"}', '{"x-api-key":"[redacted]"}'],
+    ['{"db_password":"hunter2hunter2"}', '{"db_password":"[redacted]"}'],
+    ['{"password":"abc\\"defSECRETTAIL"}', '{"password":"[redacted]"}'],
+    ['{"password":"cut off here', '{"password":"[redacted]'],
+    // Masked before, and still.
+    ['password=hunter2hunter2', 'password=[redacted]'],
+    ['/api?apikey=abcdef123456&x=1', '/api?apikey=[redacted]&x=1'],
+    ['Authorization: Bearer abcdefgh12345678', 'Authorization: [redacted]'],
+    ['https://u:p4ssw0rd@host.example.com/', 'https://[redacted]@host.example.com/'],
+    ['{"password":"hunter2hunter2","x":1}', '{"password":"[redacted]","x":1}'],
+    ['got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefgh-123 back', 'got [token] back'],
+  ]) {
+    assert.equal(mask(line), masked);
+    assert.equal(mask(masked), masked, 'masking twice changes nothing');
+  }
+});
+
+test('ordinary text is not masked', () => {
+  for (const line of [
+    'monkey=banana', 'keyboard: us', 'tokenizer=bert', 'max_tokens=100', 'author: Jane', 'bypass=true', 'compass: north',
+    'duplicate primary key: 42', 'tests pass: 12, fail: 0', 'Enter password:\nConnecting', 'Failed password for root from 192.0.2.4',
+    'GET https://host.example.com:8443/path?page=2 200', 'mail sent to jane@example.com', 'the secret is out', '{"name":"Jane","keyboard":"us"}',
+  ]) assert.equal(mask(line), line);
+  // The label left for a saved key stays readable, also when masked again.
+  const redactor = createRedactor();
+  redactor.setSecrets(new Map([['s3cr3t-api-key-value', 'Sonarr key']]));
+  const once = redactor.text('token: s3cr3t-api-key-value refused');
+  assert.equal(once, 'token: [secret: Sonarr key] refused');
+  assert.equal(redactor.text(once), once);
+});
+
+test('a very long field is masked in milliseconds, up to where it is cut', () => {
+  const redactor = createRedactor();
+  const redact = (text, limit) => redactor.text(text, limit);
+  const timed = fn => { const start = performance.now(); const result = fn(); return [performance.now() - start, result]; };
+  for (const part of ['a.', 'eyJaaaaaa-', 'eyJaaaaaa.', '\u001b]', 'password_', 'password="\\"', "'key':'", 'a://b:', '-----BEGIN A']) {
+    const [ms] = timed(() => redact(part.repeat(256 * 1024 / part.length), 1024));
+    assert.ok(ms < 500, `${JSON.stringify(part)} took ${Math.round(ms)} ms`);
+  }
+  const [ms, event] = timed(() => normalizeEvent({ message: 'x', fields: { note: 'a.'.repeat(128 * 1024) } }, { redact }));
+  assert.ok(ms < 500, `an event took ${Math.round(ms)} ms`);
+  assert.equal(event.fields.note.length, 1024);
+  // A secret that lies across the cut, or after long masked ones, never shows.
+  for (const pad of [1000, 1015, 4090]) assert.doesNotMatch(redact(`${'p '.repeat(pad / 2)}https://user:hunter2hunter2@host.example.com`, 1024), /hunter|user/);
+  assert.doesNotMatch(redact(`password=${'x'.repeat(4070)} https://user:hunter2hunter2@host.example.com`, 1024), /hunter|user/);
+});
+
+test('widget and connection failures keep their own source', () => {
+  const event = normalizeEvent({ source_type: 'integration', message: 'Sonarr did not answer' }, { redact: text => text });
+  assert.equal(event.source_type, 'integration');
+});

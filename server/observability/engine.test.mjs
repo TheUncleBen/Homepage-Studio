@@ -63,6 +63,29 @@ test('the engine runs monitors, keeps logs per dashboard and answers through the
   }
 });
 
+test('history is kept while the engine waits for its definitions', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const dir = join(root, 'observability');
+  const host = createEngineHost({ dir, stateRoot: root });
+  try {
+    host.start();
+    await host.call('health');
+    await host.stop();
+    const db = openMain(dir);
+    const again = createEngineHost({ dir, stateRoot: root });
+    try {
+      db.run("INSERT INTO monitor_state (monitor_id, scope, state, since) VALUES ('a', 'default', 'up', 1)");
+      again.start();
+      await again.call('health');
+      await wait(1500); // the first tick, before any definitions
+      assert.equal(db.get('SELECT COUNT(*) AS n FROM monitor_state').n, 1);
+    } finally { await again.stop(); db.close(); }
+  } finally {
+    await host.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the host restarts an engine that exits and replays its definitions', async () => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });

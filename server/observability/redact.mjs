@@ -2,6 +2,13 @@
 // catch credentials by their shape; exact-value masks replace the values of
 // saved connection keys and Studio's own secrets wherever they appear.
 
+// Every pattern reads its text in linear time: whole messages are masked
+// before they are cut, however long a sender made them.
+const NAMES = 'api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|client[_-]?secret|secret|password|passwd|pwd';
+// Ordinary words too ("primary key: id"), so an unquoted value after a colon
+// counts only when they end a longer name (SECRET_KEY: …).
+const SHORT_NAMES = 'pass|key|sig|signature';
+
 const PATTERNS = [
   // PEM private keys.
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[private key]'],
@@ -10,18 +17,20 @@ const PATTERNS = [
   // Bearer and Basic tokens anywhere.
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]'],
   // JWT-shaped strings.
-  [/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g, '[token]'],
+  [/\beyJ(?:(?!-eyJ)[A-Za-z0-9_-]){6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g, '[token]'],
   // URL user info (https://user:pass@host).
-  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/gi, '$1[redacted]@'],
-  // key=value pairs in query strings, forms and logs.
-  [/\b((?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|password|passwd|pwd|pass|key|sig|signature)=)[^&\s"'<>]+/gi, '$1[redacted]'],
-  // "password": "…" style JSON fields.
-  [/("(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|token|secret|client[_-]?secret|password|passwd|pwd|key|authorization)"\s*:\s*")[^"]*(")/gi, '$1[redacted]$2'],
+  [/(:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/g, '$1[redacted]@'],
+  // password: '…', DB_PASSWORD="…" and "password": "…", up to the closing
+  // quote (or the end, when it is missing).
+  ...['"', "'"].map(q => [new RegExp(`(?<![A-Za-z0-9])((?:${NAMES}|${SHORT_NAMES}|authorization|cookie)["']?\\s*[:=]\\s*${q})[^${q}\\\\]*(?:\\\\[\\s\\S][^${q}\\\\]*)*`, 'gi'), '$1[redacted]']),
+  // key=value and password: value in query strings, forms and logs; not the
+  // [secret: …] label an exact match left.
+  [new RegExp(`(?<![A-Za-z0-9])(?!(?<=\\[)secret: )((?:${NAMES})[ \\t]*[:=][ \\t]*|(?:${SHORT_NAMES})=|(?<=[_-])(?:${SHORT_NAMES})[ \\t]*[:=][ \\t]*)(?!\\[secret: )[^&\\s"'<>]+`, 'gi'), '$1[redacted]'],
 ];
 
 // ANSI colour and cursor codes, then other control characters except tab
 // and newline.
-const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g;
+const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
 export function stripControl(text) {

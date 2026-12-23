@@ -214,6 +214,9 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.equal((await search(member.cookie, 'type:dashboard.*')).events.length, 0);
   assert.equal((await request('/studio/api/ops/logs/search?range=1h&dashboard=' + lab, { cookie: member.cookie })).status, 404);
 
+  // A limit below one or with a fraction is brought into range.
+  for (const limit of ['-1', '0.5', '1.5']) for (const target of ['logs/search?range=1h&', 'incidents?']) assert.equal((await request(`/studio/api/ops/${target}limit=${limit}`, { cookie: admin.cookie })).status, 200, `${target}limit=${limit}`);
+
   // Settings and export are for administrators.
   assert.equal((await request('/studio/api/ops/config', { cookie: member.cookie })).status, 403);
   const view = await post('/studio/api/ops/config', { kind: 'view', action: 'save', item: { name: 'Lab errors', query: 'dashboard:' + lab + ' severity:error', range: '1h' } }, { cookie: admin.cookie });

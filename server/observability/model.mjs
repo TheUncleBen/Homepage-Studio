@@ -7,7 +7,7 @@ export const SEVERITIES = ['critical', 'critical', 'critical', 'error', 'warning
 export const SEVERITY_NAMES = { critical: 2, error: 3, warning: 4, warn: 4, notice: 5, info: 6, debug: 7 };
 export const severityLabel = n => ({ 0: 'Critical', 1: 'Critical', 2: 'Critical', 3: 'Error', 4: 'Warning', 5: 'Notice', 6: 'Info', 7: 'Debug' })[n] ?? 'Info';
 export const CATEGORIES = ['application', 'security', 'audit', 'integration', 'monitoring', 'infrastructure'];
-export const SOURCE_TYPES = ['studio', 'renderer', 'browser', 'audit', 'config', 'monitor', 'metrics', 'docker', 'ingest', 'syslog'];
+export const SOURCE_TYPES = ['studio', 'renderer', 'browser', 'audit', 'config', 'monitor', 'metrics', 'docker', 'ingest', 'syslog', 'integration'];
 // Security and audit events are restricted: administrators only, whatever a
 // person's dashboard grants (build addendum 2).
 export const RESTRICTED_CATEGORIES = new Set(['security', 'audit']);

@@ -248,3 +248,106 @@ test('a maintenance window can cover a card\'s monitor on its own dashboard (aud
   const kept = cleanMaintenance({ name: 'Router', kind: 'now', monitors: [card.id] }, { existing: window, monitors: [], cards: [] });
   assert.deepEqual(kept.monitors, [card.id]);
 });
+
+test('history waits for the definitions after a start; a monitor deleted from them is still removed', async t => {
+  const m = monitor({ failures: 1 });
+  const env = await setup(t, { monitors: [m] });
+  env.engine.apply(m, { ok: false, cls: 'timeout' });
+  let loaded = false, monitors = [];
+  const again = createMonitoring({ db: env.db, definitions: () => ({ monitors, maintenance: [] }), loaded: () => loaded, runCheck: async () => ({ ok: false }), now: () => env.now });
+  const rows = () => ['monitor_state', 'check_result', 'check_hour', 'check_day'].map(table => env.db.get(`SELECT COUNT(*) AS n FROM ${table}`).n);
+  const open = () => env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n;
+  again.tick();
+  assert.deepEqual(rows(), [1, 1, 1, 1], 'kept while the definitions are on their way');
+  assert.equal(open(), 1);
+  loaded = true; monitors = [m];
+  env.tick(3601e3);
+  again.tick();
+  assert.deepEqual(rows(), [1, 1, 1, 1], 'kept while it is defined');
+  monitors = [];
+  env.tick(3601e3);
+  again.tick();
+  assert.deepEqual(rows(), [0, 0, 0, 0], 'a deleted monitor\'s history goes');
+  assert.equal(open(), 0);
+});
+
+test('a push monitor whose job stopped during maintenance goes down once the window is over', async t => {
+  const m = monitor({ type: 'push', push: { period: 600, grace: 60 } });
+  const env = await setup(t, { monitors: [m] });
+  env.engine.push(m, 'up');
+  env.definitions.maintenance.push({ id: 'w', name: 'Patch', scope: DASH, kind: 'now', start: env.now, end: env.now + 3600e3, monitors: ['m1'], tags: [] });
+  env.tick(1800e3);
+  env.engine.tick();
+  env.tick(60e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'maintenance', 'late inside the window is not an outage');
+  env.tick(3600e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'down');
+  assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n, 1);
+});
+
+test('down, unreachable and down again is one incident, closed by the recovery', async t => {
+  const parent = monitor({ id: 'p', name: 'Router', failures: 1 });
+  const child = monitor({ id: 'c', name: 'NAS', parent: 'p', failures: 1 });
+  const env = await setup(t, { monitors: [parent, child] });
+  const states = [];
+  const step = (m, ok) => { env.tick(60e3); env.engine.apply(m, ok ? { ok: true } : { ok: false, cls: 'timeout' }); states.push(env.engine.state('c')?.state); };
+  step(child, false); step(parent, false); step(child, false); step(parent, true); step(child, false);
+  assert.deepEqual(states, ['down', 'down', 'unreachable', 'unreachable', 'down']);
+  const incidents = () => env.db.all("SELECT id, closed FROM incident WHERE monitor_id = 'c'");
+  assert.equal(incidents().length, 1);
+  assert.equal(env.db.get("SELECT COUNT(*) AS n FROM incident_event WHERE incident_id = ? AND kind = 'down'", incidents()[0].id).n, 2);
+  step(child, true);
+  assert.ok(incidents()[0].closed);
+});
+
+test('a full disk is logged once and never ends monitoring', async t => {
+  const web = monitor({ failures: 1 });
+  const backup = monitor({ id: 'b', name: 'Backup', type: 'push', push: { period: 600, grace: 60 } });
+  const held = monitor({ id: 'h', name: 'Held', failures: 1 });
+  const env = await setup(t, { monitors: [held, web, backup] });
+  let full = false, checks = 0, clock = env.now;
+  const events = [], changes = [], escaped = [];
+  const db = { ...env.db, run: (...args) => { if (full) throw Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR' }); return env.db.run(...args); } };
+  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => { checks++; return { ok: false, cls: 'refused' }; }, onEvent: event => events.push(event), onTransition: change => changes.push(`${change.monitor.id} ${change.state}`), now: () => clock });
+  const onRejection = error => escaped.push(error);
+  process.on('unhandledRejection', onRejection);
+  t.after(() => process.off('unhandledRejection', onRejection));
+  const settle = async () => { engine.tick(); await new Promise(resolve => setTimeout(resolve, 20)); };
+  engine.push(backup, 'up');
+  engine.apply(held, { ok: false, cls: 'refused' });
+  await settle();
+  full = true;
+  held.paused = true;
+  clock += 700e3; // the push is late, the check due and the pause new
+  await settle();
+  clock += 61e3;
+  await settle();
+  assert.deepEqual(escaped, []);
+  assert.equal(checks, 2, 'the other checks keep running');
+  assert.equal(events.filter(event => event.event_type === 'monitoring.write-failed').length, 1);
+  // Space again: each change is recorded and noticed, none was lost.
+  full = false;
+  changes.length = 0;
+  clock += 61e3;
+  await settle();
+  assert.deepEqual(changes.sort(), ['b down', 'h paused', 'm1 down']);
+  assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n, 2);
+});
+
+test('a paused group stays paused while a member fails', async t => {
+  const m = monitor({ failures: 1 });
+  const group = monitor({ id: 'g', name: 'All apps', type: 'group', paused: true, group: { mode: 'any', members: ['m1'] } });
+  const env = await setup(t, { monitors: [m, group] });
+  env.engine.tick();
+  env.engine.apply(m, { ok: false, cls: 'timeout' });
+  env.tick(60e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('g').state, 'paused');
+  assert.equal(env.db.get("SELECT COUNT(*) AS n FROM incident WHERE monitor_id = 'g'").n, 0);
+  // Resumed: it follows its members again.
+  group.paused = false;
+  env.engine.tick();
+  assert.equal(env.engine.state('g').state, 'down');
+});

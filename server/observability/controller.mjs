@@ -281,7 +281,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       }
       if (route === 'incidents' && method === 'GET') {
         needMonitoring();
-        return json(res, 200, await engine.call('incidents', { scopes: narrowed(access.monitoring, query.get('dashboard')), open: query.get('open') === '1', limit: Math.min(500, Number(query.get('limit')) || 100) }));
+        return json(res, 200, await engine.call('incidents', { scopes: narrowed(access.monitoring, query.get('dashboard')), open: query.get('open') === '1', limit: Math.max(1, Math.min(500, Math.floor(Number(query.get('limit'))) || 100)) }));
       }
       match = /^incidents\/([0-9a-f-]{36})(?:\/(ack|note))?$/.exec(route);
       if (match) {
@@ -321,7 +321,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         const params = logParams(query, access.logs, admin);
         if (kind === 'search') {
           const before = /^(\d{1,15}):([0-9a-z]{8,40})$/.exec(String(query.get('before') ?? ''));
-          const result = await queries.call('search', { ...params, limit: Math.min(500, Number(query.get('limit')) || 200), before: before ? { ts: Number(before[1]), id: before[2] } : null, budgetMs: 8000 }, 15000);
+          const result = await queries.call('search', { ...params, limit: Math.max(1, Math.min(500, Math.floor(Number(query.get('limit'))) || 200)), before: before ? { ts: Number(before[1]), id: before[2] } : null, budgetMs: 8000 }, 15000);
           return json(res, 200, result ?? { events: [], next: null, partial: false });
         }
         if (kind === 'facets') return json(res, 200, (await queries.call('facets', params, 15000)) ?? { total: 0, facets: {} });
