@@ -167,6 +167,43 @@ describe("Pages on a dashboard", () => {
     await within(nav).findByRole("button", { name: "New page" });
   });
 
+  it("keeps focus on the page's tab after naming, renaming and deleting a page", async () => {
+    await mount({ mode: "edit" });
+    const nav = screen.getByRole("navigation", { name: "Pages" });
+    const tab = (name) => within(nav).getByRole("button", { name, exact: true });
+    const field = () => screen.findByRole("textbox", { name: "Page name" });
+    // Each key ends naming; an unchanged name and Esc rename nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+    fireEvent.keyDown(await field(), { key: "Escape" });
+    expect(tab("Overview")).toHaveFocus();
+    for (const key of ["Escape", "Enter"]) {
+      fireEvent.keyDown(tab("Overview"), { key: "F2" });
+      fireEvent.keyDown(await field(), { key });
+      expect(tab("Overview")).toHaveFocus();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+    const name = await field();
+    fireEvent.change(name, { target: { value: "Network" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(tab("Network")).toHaveFocus();
+    const options = screen.getByRole("button", { name: "Network page options" });
+    options.focus();
+    fireEvent.click(options);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete page…" }));
+    expect(within(nav).queryByRole("button", { name: "Network", exact: true })).toBeNull();
+    expect(tab("Overview")).toHaveFocus();
+  });
+
+  it("leaves focus where a click ended naming", async () => {
+    await mount({ mode: "edit" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Overview", exact: true }), { key: "F2" });
+    await screen.findByRole("textbox", { name: "Page name" });
+    const media = screen.getByRole("button", { name: "Media", exact: true });
+    act(() => media.focus());
+    expect(screen.queryByRole("textbox", { name: "Page name" })).toBeNull();
+    expect(media).toHaveFocus();
+  });
+
   it("refuses a duplicate page name while typing", async () => {
     await mount({ mode: "edit" });
     fireEvent.click(screen.getByRole("button", { name: "Add page" }));

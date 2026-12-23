@@ -81,6 +81,23 @@ describe("card values", () => {
   });
 });
 
+describe("bars", () => {
+  it("gives each label, which may be cut, its full text as title", () => {
+    const { container } = render(
+      <CardValues
+        card={{
+          id: "bars",
+          look: { blocks: [{ id: "b", type: "bars", values: ["a"] }] },
+          blocks: [{ id: "b", type: "bars", values: ["a"] }],
+          history: { fields: [{ field: "a", label: "A long label" }], points: [], latest: { at: 1, values: { a: 5 } } },
+        }}
+        items={[<Block key="a" field="a" label="A long label" value="5" />]}
+      />,
+    );
+    expect(container.querySelector(".studio-bar-label").title).toBe("A long label");
+  });
+});
+
 describe("which values each block shows", () => {
   const keys = ["a", "b", "c", "d"];
   it("gives Numbers and Quiet with none picked the values no other block shows", () => {

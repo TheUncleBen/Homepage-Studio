@@ -35,7 +35,8 @@ export function errorClassOf(error) {
 export function errorSummary(error) {
   const detail = errorDetail(error);
   const message = typeof detail?.message === "string" ? detail.message : "";
-  const status = /\b(4\d\d|5\d\d)\b/.exec(message)?.[1];
+  // A number right after a host ("192.0.2.7:500") is its port, not a status.
+  const status = /(?:^|[^\w:]|[^\w.\]-]:|\b(?:status|code|error|http):)([45]\d\d)\b/i.exec(message)?.[1];
   const hints = {
     401: "the API key or password was refused",
     403: "the account is missing a permission",

@@ -30,4 +30,13 @@ describe("card value formats", () => {
     expect(formatValue("12.57", "short", "de")).toBe("12,6");
     expect(formatValue("84,210", "short", "not a language")).toBe("84.2k");
   });
+
+  it("shortens negative numbers written with the language's own minus sign", () => {
+    expect(formatValue("\u221245\u00a0678,9", "short", "sv")).toBe("\u221245,7k");
+    expect(formatValue("\u221245.678,9", "compact", "hr")).toBe("\u221246k");
+    expect(formatValue("\u221221,47\u00a0%", "short", "fi")).toBe("\u221221,5%");
+    expect(formatValue("\u200e-45,678.9", "short", "he")).toBe("\u200e-45.7k");
+    expect(formatValue("-45,678.9", "short", "en")).toBe("-45.7k");
+    expect(formatValue("-0.04", "compact", "en")).toBe("0");
+  });
 });

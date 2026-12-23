@@ -140,6 +140,22 @@ describe("ShowEditor", () => {
     expect(onNativeFields).toHaveBeenCalledWith(["queries", "filtered"]);
   });
 
+  it("uses a choice with a dot as the value's whole name", () => {
+    const onNativeFields = vi.fn();
+    const { onLook } = renderEditor({
+      look: { blocks: [{ id: "a", type: "numbers", values: ["proxmox.vms", "resources.cpu"] }] },
+      fields: [{ field: "proxmox.vms" }, { field: "resources.cpu" }],
+      choices: ["vms", "lxc", "resources.cpu", "resources.mem"],
+      prefix: "proxmox",
+      onNativeFields,
+    });
+    fireEvent.click(screen.getByRole("combobox", { name: /^Add a value/ }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["proxmox.lxc", "resources.mem"]);
+    fireEvent.click(screen.getByRole("option", { name: "resources.mem" }));
+    expect(onLook.mock.lastCall[0].blocks[0].values).toEqual(["proxmox.vms", "resources.cpu", "resources.mem"]);
+    expect(onNativeFields).toHaveBeenCalledWith(["vms", "resources.cpu", "resources.mem"]);
+  });
+
   it("names each size bar by its own label when two are shown", () => {
     render(
       <>

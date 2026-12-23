@@ -32,20 +32,37 @@ describe("standsUp", () => {
 });
 
 describe("fits", () => {
-  const labelled = (clientWidth) => {
+  const labelled = (clientWidth, className = "studio-value-label", scrollWidth = 1300) => {
     const root = card([{}]);
-    const label = sized(document.createElement("span"), { sw: 1300, cw: clientWidth });
-    label.className = "studio-value-label";
+    const label = sized(document.createElement("span"), { sw: scrollWidth, cw: clientWidth });
+    label.className = className;
     label.style.maxWidth = "280px";
-    root.querySelector(".studio-block").append(label);
+    const item = document.createElement("li");
+    const legend = document.createElement("ul");
+    legend.className = "studio-chart-legend";
+    item.append(label);
+    legend.append(item);
+    root.querySelector(".studio-block").append(legend);
     return fits(root);
   };
-  it("accepts a very long label cut at its own widest", () => {
-    expect(labelled(280)).toBe(true);
-  });
+  it.each(["studio-value-label", "studio-bar-label", "studio-chart-name"])(
+    "accepts a very long label cut at its own widest (%s)",
+    (className) => {
+      expect(labelled(280, className)).toBe(true);
+    },
+  );
   it("fails a label squeezed below that", () => {
     expect(labelled(120)).toBe(false);
   });
+  it.each(["studio-bar-label", "studio-chart-name"])(
+    "lets a very long name give way to its bar or number, to a third of that (%s)",
+    (className) => {
+      expect(labelled(120, className)).toBe(true);
+      expect(labelled(80, className)).toBe(false);
+      // One that would show in full at its widest is never cut.
+      expect(labelled(120, className, 200)).toBe(false);
+    },
+  );
 });
 
 describe("relaxed", () => {

@@ -116,6 +116,20 @@ describe("dashboard appearance controls", () => {
     expect(onChange).toHaveBeenLastCalledWith({});
   });
 
+  it("offers nothing to adjust on a dashboard's own page background of none", () => {
+    const onChange = vi.fn();
+    const settings = { studioTheme: { pageBackground: { source: "none" } } };
+    const platform = { background: { source: "builtin", id: "dawn" } };
+    const { container } = render(<AppearanceEditor settings={settings} platform={platform} onChange={onChange} />);
+    expect(screen.queryByRole("radiogroup", { name: "Shade" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Focus point" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Glass cards" })).toBeNull();
+    expect(container.innerHTML).not.toContain("undefined");
+    // Removing it follows the administrator's background again.
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
+
   it("starts on Graphite and eggplant without a platform file", () => {
     render(<AppearanceEditor settings={{}} onChange={vi.fn()} />);
     expect(screen.getByRole("radio", { name: "Graphite" })).toHaveAttribute("aria-checked", "true");

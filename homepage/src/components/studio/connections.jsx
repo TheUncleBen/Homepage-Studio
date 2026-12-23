@@ -121,7 +121,7 @@ export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
             disabled={busy}
             onChange={(next) => next && choose(next)}
             options={[
-              ...(id && !current ? [[id, "A connection that no longer exists"]] : []),
+              ...(id && dashboard && !current ? [[id, "A connection that no longer exists"]] : []),
               ...(dashboard || []).map((entry) => [entry.id, entry.name, personal ? "This dashboard" : undefined]),
               ...(personal ? others.map((entry) => [entry.id, entry.name, "Just me"]) : []),
             ]}

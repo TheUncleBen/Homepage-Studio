@@ -507,7 +507,7 @@ export default function ShowEditor({
   const names = {};
   for (const field of fields) names[field.field] = t(field.label || field.field);
   for (const choice of choices) {
-    const key = `${prefix}.${choice}`;
+    const key = choice.includes(".") ? choice : `${prefix}.${choice}`;
     if (!names[key]) names[key] = t(key);
   }
   const drawn = fields.map((field) => field.field);
@@ -526,9 +526,11 @@ export default function ShowEditor({
   const syncNative = (next) => {
     if (!onNativeFields || !choices.length) return;
     const wanted = new Set(next.flatMap((block) => (Array.isArray(block.values) ? block.values : [])));
-    const missing = [...wanted].filter((key) => !drawn.includes(key) && key.startsWith(`${prefix}.`));
+    const missing = [...wanted].filter(
+      (key) => !drawn.includes(key) && (key.startsWith(`${prefix}.`) || choices.includes(key)),
+    );
     if (!missing.length) return;
-    const native = (key) => key.slice(prefix.length + 1);
+    const native = (key) => (choices.includes(key) ? key : key.slice(prefix.length + 1));
     const current = nativeFields?.length ? nativeFields : drawn.map(native).filter((key) => choices.includes(key));
     onNativeFields([...new Set([...current, ...missing.map(native)])]);
   };

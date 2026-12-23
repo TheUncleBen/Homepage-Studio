@@ -1,6 +1,8 @@
 // Number styles for values inside a Studio card.
 
-const NUMBER = /^([-+]?\d[\d,.\s  ]*)(.*)$/;
+// Swedish and others write a minus as U+2212; Hebrew and Arabic put a direction
+// mark before theirs.
+const NUMBER = /^([\u200e\u200f\u061c]*[-+\u2212]?\d[\d,.\s  ]*)(.*)$/;
 
 // Splits "21.4%" into "21.4" and "%" so the number can be large and the unit small.
 export function splitValue(text) {
@@ -23,7 +25,7 @@ function separators(language) {
 // The digits with a dot for decimals. Text that doesn't follow a language with
 // a decimal comma, such as a service's own "12.5", is read the English way.
 function plainNumber(number, group, decimal) {
-  const digits = number.replace(/\s/g, "");
+  const digits = number.replace(/[\s\u200e\u200f\u061c]/g, "").replace("\u2212", "-");
   const whole = group === "." ? "(\\d+|[1-9]\\d{0,2}(\\.\\d{3})+)" : "\\d+";
   if (decimal === "," && new RegExp(`^[-+]?${whole}(,\\d+)?$`).test(digits))
     return digits.replaceAll(".", "").replace(",", ".");
@@ -41,7 +43,8 @@ export function formatValue(text, style = "full", language = "en") {
   const value = Number(plain);
   const floor = style === "compact" ? 1000 : 10000;
   const digits = style === "compact" ? 0 : 1;
-  const written = (amount) => `${Number(amount.toFixed(digits))}`.replace(".", decimal);
+  const minus = number.slice(0, number.search(/\d/));
+  const written = (amount) => `${Number(amount.toFixed(digits))}`.replace("-", minus).replace(".", decimal);
   const scaled = (amount, suffix) => `${written(value / amount)}${suffix}`;
   let out;
   if (Math.abs(value) >= 1e9 && Math.abs(value) >= floor) out = scaled(1e9, "B");

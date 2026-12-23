@@ -322,7 +322,7 @@ export function BackgroundField({ label, fill, value, tokens, onChange, allowNon
           />
         </Row>
       )}
-      {value && <BackgroundAdjust background={value} tokens={tokens} onChange={onChange} />}
+      {value && value.source !== "none" && <BackgroundAdjust background={value} tokens={tokens} onChange={onChange} />}
     </>
   );
 }

@@ -943,6 +943,95 @@ describe("Native board save and draft safety", () => {
     },
   );
 
+  it.each(["Size", "Edit stack", "Create stack"])(
+    "applies %s without undoing an arrangement another tab saved while the dialog was open",
+    async (dialog) => {
+      const initial = structuredClone(initialState);
+      const { panels } = initial.board;
+      panels.push({ ...structuredClone(panels[0]), id: "weather", title: "Weather", rect: { x: 0, y: 6, w: 6, h: 6 } });
+      if (dialog === "Edit stack") initial.board = stackBoard(initial.board, ["clock", "weather"], "stack-1");
+      const write = vi.fn(async (_, body) => ({ ...initial, board: body.board, revision: "after" }));
+      const { setBackend, pollBoard } = await mountBoard({ write, initial });
+      if (dialog === "Edit stack") fireEvent.click(screen.getByRole("button", { name: "Edit stack" }));
+      else fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+      if (dialog === "Create stack") fireEvent.click(screen.getByRole("checkbox", { name: "Select Weather" }));
+      if (dialog === "Size") fireEvent.click(screen.getByRole("button", { name: "Size" }));
+      if (dialog === "Create stack") fireEvent.click(screen.getByRole("button", { name: "Stack" }));
+      fireEvent.change(screen.getByRole("spinbutton", { name: "Row" }), { target: { value: "20" } });
+      const theirs = structuredClone(initial);
+      theirs.revision = "their-save";
+      theirs.board.panels[1].rect = { x: 16, y: 0, w: 8, h: 6 };
+      setBackend(theirs);
+      await act(async () => pollBoard());
+      fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      const { board: sent, revision } = write.mock.calls[0][1];
+      expect(revision).toBe("their-save");
+      expect(sent.panels.find((panel) => panel.id === "search").rect.x).toBe(16);
+      const changed = dialog === "Size" ? sent.panels.find((panel) => panel.id === "clock") : sent.stacks[0];
+      expect(changed.rect.y).toBe(20);
+    },
+  );
+
+  it.each([
+    ["undo", "Undo"],
+    ["redo", "Redo"],
+    ["widgets-delete", "Delete"],
+    ["widgets-duplicate", "bulk Duplicate"],
+    ["page-duplicate", "Duplicate page"],
+  ])("refuses a move while %s is being answered instead of losing it afterwards", async (path, action) => {
+    const initial = structuredClone(initialState);
+    if (action === "Duplicate page")
+      initial.board.pages = [
+        { id: "home", name: "Home" },
+        { id: "two", name: "Two" },
+      ];
+    const gate = deferred();
+    const write = vi.fn(async (to, body) => {
+      if (to === `/studio/api/${path}`) await gate.promise;
+      return {
+        ...initial,
+        revision: `after-${write.mock.calls.length}`,
+        ...(body.board ? { board: body.board } : {}),
+        canUndo: true,
+        canRedo: true,
+        ids: [],
+        pageId: "home",
+      };
+    });
+    await mountBoard({ write, initial });
+    const clock = screen.getByRole("button", { name: /^Move Clock\./ });
+    const search = screen.getByRole("button", { name: /^Move Search\./ });
+    if (action === "Undo" || action === "Redo") {
+      fireEvent.keyDown(clock, { key: "ArrowDown" });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+      if (action === "Redo") {
+        fireEvent.keyDown(clock, { key: "z", ctrlKey: true });
+        await screen.findByText("Undone");
+        await waitFor(() => expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled());
+      }
+      fireEvent.click(screen.getByRole("button", { name: action }));
+    } else if (action === "Delete") {
+      clock.focus();
+      fireEvent.keyDown(clock, { key: "Delete" });
+    } else if (action === "bulk Duplicate") {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+      fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Home page options" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate page" }));
+    }
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith(`/studio/api/${path}`, expect.anything()));
+    const place = () => screen.getByLabelText("Native state search").closest("section").style.top;
+    const before = place();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(place()).toBe(before);
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(search).toBeEnabled());
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(place(), "moves work again once it is answered").not.toBe(before);
+  });
+
   it.each([null, undefined])(
     "treats missing native fingerprints (%s) as unpaired instead of matching absent values",
     async (configurationRevision) => {
@@ -1010,6 +1099,41 @@ describe("Focus after an action", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Apply to arrangement" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Move stack\./ })).toHaveFocus();
+  });
+
+  it("moves to the new stack when Stack needs no dialog", async () => {
+    await mountBoard();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Search" }));
+    const stack = screen.getByRole("button", { name: "Stack" });
+    stack.focus();
+    fireEvent.click(stack);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Move stack\./ })).toHaveFocus();
+  });
+
+  it("moves to the first tool after Move to page, since the widget is gone from view", async () => {
+    const initial = structuredClone(initialState);
+    initial.board.pages = [
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    await mountBoard({ initial });
+    const widgets = screen.getByRole("button", { name: "Widgets" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    const page = screen.getByRole("button", { name: "Page" });
+    page.focus();
+    fireEvent.click(page);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Two" }));
+    expect(widgets).toHaveFocus();
+
+    const handle = screen.getByRole("button", { name: /^Move Search\./ });
+    handle.focus();
+    fireEvent.keyDown(handle, { key: "ContextMenu" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Move to page/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Two" }));
+    expect(handle).not.toBeInTheDocument();
+    expect(widgets).toHaveFocus();
   });
 
   it("stays on the control in use through Undo, or moves to the first tool when Undo is used up", async () => {

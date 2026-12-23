@@ -143,11 +143,15 @@ export default function StudioSearch({ board, data, query, onQuery, onClose, onS
   const current = Math.min(active, Math.max(0, results.length - 1));
   useEffect(() => {
     const element = dialog.current;
+    const opener = document.activeElement;
     if (element?.showModal && !element.open) element.showModal();
     else element?.setAttribute("open", "");
     input.current?.focus();
     const length = input.current?.value.length ?? 0;
     input.current?.setSelectionRange(length, length);
+    return () => {
+      if (document.activeElement === document.body) opener?.focus?.({ preventScroll: true });
+    };
   }, []);
   const open = (href) => {
     if (preferences.searchOpens !== "new") navigation.assign(href);

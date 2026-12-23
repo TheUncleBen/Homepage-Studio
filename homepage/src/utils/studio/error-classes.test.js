@@ -15,6 +15,10 @@ describe("classifyError", () => {
   it("reads a port as a port, not as an HTTP status", () => {
     expect(classifyError({ message: "connect EHOSTUNREACH 192.0.2.7:404" })).toBe("unreachable");
     expect(classifyError({ message: "read ECONNRESET 192.0.2.7:403" })).toBe("bad-response");
+    expect(classifyError({ message: "connect ECONNREFUSED 10.0.0.5:500" })).toBe("refused");
+    expect(classifyError({ message: "socket closed by nas.status:500" })).toBeNull();
+    expect(classifyError({ message: "socket closed by my-status:500" })).toBeNull();
+    expect(classifyError({ message: "http://status:500/ closed the socket" })).toBeNull();
     expect(classifyError({ message: "socket closed by nas.example.com:443" })).toBeNull();
     expect(classifyError({ message: "socket closed by [2001:db8::7]:443" })).toBeNull();
   });
@@ -22,6 +26,9 @@ describe("classifyError", () => {
   it("still reads a status in a message", () => {
     expect(classifyError({ message: "HTTP 404" })).toBe("not-found");
     expect(classifyError({ message: '{"status":401}' })).toBe("auth");
+    expect(classifyError({ message: "Request failed, status:404" })).toBe("not-found");
+    expect(classifyError({ message: "statusCode:503" })).toBe("http-status");
+    expect(classifyError({ message: "HTTP Error:404" })).toBe("not-found");
     expect(classifyError({ message: "192.0.2.7:443 answered 502" })).toBe("http-status");
   });
 });

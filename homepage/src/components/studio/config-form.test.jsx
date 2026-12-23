@@ -59,6 +59,27 @@ describe("Coherent native option drafts", () => {
       extra: { enabled: false, fields: ["one"] },
     });
   });
+  it("keeps number and on/off entries of a list while others are edited", () => {
+    render(
+      <Fixture
+        initial={{ ports: [80, 443], mixed: [8080, true, "auto"] }}
+        fields={[
+          { key: "ports", label: "Ports", type: "array" },
+          { key: "mixed", label: "Mixed", type: "array" },
+        ]}
+      />,
+    );
+    const saved = () => JSON.parse(screen.getByTestId("config-value").textContent);
+    const type = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    type("Mixed 3", "manual");
+    expect(saved().mixed).toEqual([8080, true, "manual"]);
+    // Neither a typing mistake nor a new row turns the numbers into text.
+    type("Ports 2", "44x");
+    type("Ports 2", "444");
+    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+    type("Ports 3", "8443");
+    expect(saved().ports).toEqual([80, 444, 8443]);
+  });
   it("keeps on/off, number and empty entries of a name/value option while others are edited", () => {
     render(
       <Fixture

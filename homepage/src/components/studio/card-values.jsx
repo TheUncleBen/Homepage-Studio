@@ -68,7 +68,11 @@ function NowBars({ card, fields, labels }) {
         const value = latest[entry.field.field];
         return (
           <Fragment key={entry.field.field}>
-            {labels && <span className="studio-bar-label">{entry.name}</span>}
+            {labels && (
+              <span className="studio-bar-label" title={entry.name}>
+                {entry.name}
+              </span>
+            )}
             <span className="studio-bar-track" aria-hidden="true">
               <i
                 style={{

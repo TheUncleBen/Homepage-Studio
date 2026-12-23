@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import Block from "./block";
 import { BlockHighlightContext } from "./highlight-context";
 
+import { ValueSlotContext } from "components/studio/card-look";
 import { renderWithProviders } from "test-utils/render-with-providers";
 
 describe("components/services/widget/block", () => {
@@ -37,6 +38,16 @@ describe("components/services/widget/block", () => {
     expect(el).not.toBeNull();
     expect(el.getAttribute("data-highlight-level")).toBe("danger");
     expect(el.className).toContain("danger-class");
+  });
+
+  it("gives a card's label, which may be cut, its full text as title", () => {
+    const { container } = renderWithProviders(
+      <ValueSlotContext.Provider value={{ slot: "row" }}>
+        <Block label="A label too long for its card" value="1" />
+      </ValueSlotContext.Provider>,
+      { settings: {} },
+    );
+    expect(container.querySelector(".studio-value-label").title).toBe("A label too long for its card");
   });
 
   it("uses the standard block styles by default", () => {

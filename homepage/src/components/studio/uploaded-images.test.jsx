@@ -39,6 +39,13 @@ function mount({ authEnabled = true } = {}) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
+// A browser takes focus from a control as it is disabled; this DOM doesn't.
+const dropFocus = () => {
+  const other = document.body.appendChild(document.createElement("input"));
+  other.focus();
+  other.remove();
+  expect(document.activeElement).toBe(document.body);
+};
 const svgFile = () => new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], "new.svg", { type: "image/svg+xml" });
 
 describe("uploads in two places", () => {
@@ -73,6 +80,64 @@ describe("uploads in two places", () => {
     await waitFor(() => expect(onPick).toHaveBeenCalledWith("d".repeat(24)));
     expect(screen.queryByRole("group", { name: "Who can reuse it?" })).toBeNull();
     expect(calls.some((call) => call.path.includes("my-images"))).toBe(false);
+  });
+
+  it("gives focus back once a slow upload or save is done", async () => {
+    const { onPick } = mount();
+    await screen.findByRole("radiogroup", { name: "Your logos" });
+    const upload = screen.getByRole("button", { name: "Upload" });
+    upload.focus();
+    fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [svgFile()] } });
+    dropFocus();
+    // Upload waits for this answer, so focus is on it.
+    const place = await screen.findByRole("group", { name: "Who can reuse it?" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(place).getByRole("radio", { name: "This dashboard" })),
+    );
+    const save = screen.getByRole("button", { name: "Save and use" });
+    save.focus();
+    fireEvent.click(save);
+    dropFocus();
+    await waitFor(() => expect(onPick).toHaveBeenCalled());
+    await waitFor(() => expect(document.activeElement).toBe(upload));
+  });
+
+  it("without sign-in, a slow upload gives focus back to Upload", async () => {
+    const { onPick } = mount({ authEnabled: false });
+    await screen.findByRole("radiogroup", { name: "Uploaded logos" });
+    const upload = screen.getByRole("button", { name: "Upload" });
+    upload.focus();
+    fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [svgFile()] } });
+    dropFocus();
+    await waitFor(() => expect(onPick).toHaveBeenCalled());
+    await waitFor(() => expect(document.activeElement).toBe(upload));
+  });
+
+  it("clears a failed list's error once the list loads", async () => {
+    let fail = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path, options) => {
+        const where = String(path);
+        if (where.endsWith("/studio/api/access")) return { ok: true, status: 200, json: async () => ({}) };
+        if (options?.body) {
+          fail = false;
+          return { ok: true, status: 200, json: async () => ({ image: ours }) };
+        }
+        return fail
+          ? { ok: false, status: 503, json: async () => ({ error: "The dashboard is busy." }) }
+          : { ok: true, status: 200, json: async () => ({ images: [ours] }) };
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <UploadedImages kind="logo" value={null} onPick={vi.fn()} />
+      </SWRConfig>,
+    );
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [svgFile()] } });
+    await screen.findByRole("radiogroup", { name: "Uploaded logos" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("manages both libraries from dashboard settings without choosing anything", async () => {

@@ -66,7 +66,13 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
   const behaviour = { ...shownBehaviour, ...changes.behaviour };
   const count = Object.keys(changes.look).length + Object.keys(changes.behaviour).length;
   return (
-    <>
+    // A form, so a colour that can't be read stops it, as in the widget dialog.
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply(changes, { look: inheritedLook, behaviour: inheritedBehaviour });
+      }}
+    >
       <div className="studio-dialog-body">
         <p className="studio-note">
           Changes apply to all {panels.length} selected widgets. A row marked Mixed keeps each widget&apos;s own setting
@@ -99,16 +105,11 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
         <button type="button" className="studio-button studio-quiet" onClick={onCancel}>
           Cancel
         </button>
-        <button
-          type="button"
-          className="studio-button studio-primary"
-          disabled={!count}
-          onClick={() => onApply(changes, { look: inheritedLook, behaviour: inheritedBehaviour })}
-        >
+        <button type="submit" className="studio-button studio-primary" disabled={!count}>
           Apply to {widgetCount(panels.length)}
         </button>
       </footer>
-    </>
+    </form>
   );
 }
 

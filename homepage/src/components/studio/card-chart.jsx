@@ -465,7 +465,9 @@ function Legend({ series, latest, format, share }) {
         return (
           <li key={entry.field.field}>
             <span className="studio-chart-key" style={{ background: entry.colour }} aria-hidden="true" />
-            <span className="studio-chart-name">{entry.name}</span>
+            <span className="studio-chart-name" title={entry.name}>
+              {entry.name}
+            </span>
             {latest && (
               <strong>
                 {share && total

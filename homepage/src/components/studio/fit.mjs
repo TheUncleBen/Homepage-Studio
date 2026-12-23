@@ -63,9 +63,14 @@ export function fits(card) {
   }
   // A value's label is cut only at its own widest (max-width in studio.css), so
   // one very long label never shrinks every value; squeezed below that, it
-  // doesn't fit.
-  const atWidest = (node) =>
-    node.matches(".studio-value-label") && node.clientWidth + 1 >= Number.parseFloat(getComputedStyle(node).maxWidth);
+  // doesn't fit. A bar's or legend's name shares its line with the bar or the
+  // number, so one too long for its widest may also be squeezed, to a third.
+  const atWidest = (node) => {
+    const shares = node.matches(".studio-bar-label, .studio-chart-name");
+    if (!shares && !node.matches(".studio-value-label")) return false;
+    const widest = Number.parseFloat(getComputedStyle(node).maxWidth);
+    return node.clientWidth + 1 >= (shares && node.scrollWidth > widest ? widest / 3 : widest);
+  };
   // A number or a name cut short, a value squeezed to nothing.
   for (const node of card.querySelectorAll(
     ".studio-card-head, .studio-value, .studio-value-number, .studio-value-label, .studio-block-legend, .studio-chart-legend, .studio-chart-legend li, .studio-chart-legend li > *, .studio-bar-label, .studio-bar-value, .studio-block-caption",

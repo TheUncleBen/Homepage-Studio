@@ -43,9 +43,16 @@ const STATUS_CLASS = { 401: "auth", 407: "auth", 403: "permission", 404: "not-fo
 // ERROR_CLASSES, or null when nothing is known.
 export function classifyError({ code, status, message } = {}) {
   const text = `${code ?? ""} ${message ?? ""}`;
-  // A number right after a host ("192.0.2.7:404") is its port, not a status.
+  // A number right after a host ("192.0.2.7:404") is its port, not a status;
+  // right after a word such as "status:" it is one.
   const httpStatus =
-    Number(status) || Number(/(?:^|[^\w:]|[^\w.\]-]:)([45]\d\d)\b/.exec(String(message ?? ""))?.[1]) || 0;
+    Number(status) ||
+    Number(
+      /(?:^|[^\w:]|[^\w.\]-]:|(?<![\w./-])(?:status|(?:status)?code|error|http):)([45]\d\d)\b/i.exec(
+        String(message ?? ""),
+      )?.[1],
+    ) ||
+    0;
   if (STATUS_CLASS[httpStatus]) return STATUS_CLASS[httpStatus];
   if (/CERT_HAS_EXPIRED|certificate has expired/i.test(text)) return "tls-expired";
   if (/ERR_TLS_CERT_ALTNAME_INVALID|Hostname\/IP does not match|altnames/i.test(text)) return "tls-name";

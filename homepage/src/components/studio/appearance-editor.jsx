@@ -309,7 +309,7 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
                 })
               }
             />
-            {pageBackground && (
+            {pageBackground && pageBackground.source !== "none" && (
               <Row label="Glass cards" info="Cards let the page background show through, softly blurred.">
                 <Switch
                   label="Glass cards"

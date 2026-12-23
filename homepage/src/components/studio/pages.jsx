@@ -232,6 +232,20 @@ function EditTabs({
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
   };
+  // Naming or deleting a page takes the focused control away: focus goes to
+  // that page's tab, or to the page in view when it is gone.
+  const refocus = useRef(null);
+  const keepFocus = (id) => {
+    // Leaving the name by a click elsewhere keeps the focus of that click.
+    if (document.activeElement !== document.body) refocus.current = id;
+  };
+  useLayoutEffect(() => {
+    const id = refocus.current;
+    refocus.current = null;
+    if (!id || document.activeElement !== document.body) return;
+    const tab = tabs.current.get(id) || tabs.current.get(currentId);
+    tab?.querySelector(".studio-page-select")?.focus({ preventScroll: true });
+  });
   const index = pages.findIndex((page) => page.id === currentId);
   const current = pages[index];
   const scroller = useRef(null);
@@ -254,11 +268,18 @@ function EditTabs({
               board={board}
               page={page}
               onDone={(name) => {
+                keepFocus(page.id);
                 setRenaming(null);
                 actions.rename(page.id, name);
               }}
-              onCancel={() => setRenaming(null)}
-              onEscape={() => onCancelRename(page.id)}
+              onCancel={() => {
+                keepFocus(page.id);
+                setRenaming(null);
+              }}
+              onEscape={() => {
+                keepFocus(page.id);
+                onCancelRename(page.id);
+              }}
             />
           ) : (
             <span
@@ -398,7 +419,10 @@ function EditTabs({
               label: "Delete page…",
               icon: "trash",
               danger: true,
-              onSelect: () => actions.remove(current),
+              onSelect: () => {
+                keepFocus(current.id);
+                actions.remove(current);
+              },
             },
           ]}
         />

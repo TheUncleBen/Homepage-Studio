@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import CardError from "./card-error";
+import CardError, { errorSummary } from "./card-error";
 
 vi.mock("next-i18next/pages", () => ({ useTranslation: () => ({ t: (key) => key }) }));
 
@@ -26,6 +26,23 @@ describe("card states", () => {
     expect(screen.getByText("Can’t reach NAS")).toBeTruthy();
     expect(screen.getByText("401 · the API key or password was refused")).toBeTruthy();
   });
+
+  it("never reads a port as a status", () => {
+    for (const [message, sentence] of [
+      ["connect ECONNREFUSED 192.0.2.7:500", "Connection refused · check the address and port"],
+      ["connect ECONNREFUSED ::1:503", "Connection refused · check the address and port"],
+      ["connect EHOSTUNREACH nas.example.com:404", "The network or host can’t be reached"],
+      ["read ECONNRESET [2001:db8::1]:503", "The service didn’t answer as expected"],
+    ])
+      expect(errorSummary({ error: { message } }), message).toBe(sentence);
+  });
+
+  it.each(["HTTP 404", "HTTP Error: 404", "HTTP Error:404", "Request failed, status:404", "(404) Not Found"])(
+    "still reads the status in “%s”",
+    (message) => {
+      expect(errorSummary({ message })).toBe("404 · the address or API path wasn't found");
+    },
+  );
 
   it("names a certificate problem and opens the Connection to fix it", () => {
     const onFix = vi.fn();

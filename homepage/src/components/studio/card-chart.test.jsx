@@ -161,6 +161,8 @@ describe("status history", () => {
     // 84000 of 102022 is 82 %.
     expect(document.querySelector(".studio-chart-centre").textContent).toBe("82%");
     expect(document.querySelector(".studio-chart-parts .studio-chart-legend")).toBeTruthy();
+    // A long name is cut there, so each has its full text as title.
+    for (const name of document.querySelectorAll(".studio-chart-name")) expect(name.title).toBe(name.textContent);
   });
 });
 

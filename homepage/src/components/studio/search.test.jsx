@@ -203,6 +203,16 @@ describe("search dialog", () => {
     assign.mockRestore();
   });
 
+  it("gives focus back to the control that opened it", () => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    mount("vault");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    cleanup();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
   it("takes you to a widget's page when it has no link", () => {
     const { onShowPanel } = mount("clock");
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });

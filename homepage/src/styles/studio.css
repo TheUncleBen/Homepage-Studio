@@ -1039,6 +1039,7 @@ body {
   line-height: 1.35;
   letter-spacing: -0.7px;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 .studio-dialog-header .studio-eyebrow {
   margin-bottom: 5px;
@@ -1271,6 +1272,7 @@ body {
   display: block;
   margin-top: 7px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .studio-field-choices {
   display: flex;
@@ -1359,6 +1361,7 @@ body {
   color: var(--studio-danger-text);
   font-size: 12px;
   line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 .studio-inline-actions {
   display: flex;
@@ -2726,7 +2729,14 @@ body {
   border: 1px solid var(--studio-line);
   color: var(--studio-text);
   font-size: 12.5px;
-  white-space: nowrap;
+  max-width: min(360px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+/* Beside a tab far along the row there may be no room for it. */
+@media (max-width: 1279px) {
+  .studio-page-problem {
+    left: 16px;
+  }
 }
 .studio-page-icon-preview {
   display: flex;
@@ -2830,7 +2840,7 @@ body {
 }
 .studio-menu > .studio-menu-danger,
 .studio-menu > .studio-menu-danger svg {
-  color: var(--studio-danger, #e0796f);
+  color: var(--studio-danger-text);
 }
 .studio-menu > hr {
   margin: 4px 2px;
@@ -3408,7 +3418,10 @@ body {
 }
 .studio-bar-label {
   min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
   color: var(--card-muted-text);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .studio-bar-track {
@@ -3869,11 +3882,16 @@ svg.studio-chart-gauge {
     animation: none;
   }
 }
+/* Outside a grid a highlighted value sits on its level's own tint
+   (utils/highlights.js), so its text is darker than on the bare card. */
+.studio-value[data-highlight-level] :is(.studio-value-label, .studio-value-unit) {
+  color: var(--card-text);
+}
 .studio-value[data-highlight-level="danger"] .studio-value-number {
-  color: var(--studio-danger-text);
+  color: color-mix(in srgb, var(--studio-danger-text) 40%, var(--studio-text));
 }
 .studio-value[data-highlight-level="warn"] .studio-value-number {
-  color: color-mix(in srgb, #e6b35c 45%, var(--studio-text));
+  color: color-mix(in srgb, #e6b35c 40%, var(--studio-text));
 }
 .studio-value[data-highlight-level="good"] .studio-value-number {
   color: var(--studio-ok-text);
@@ -4104,7 +4122,8 @@ svg.studio-chart-gauge {
 .studio-widget-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  /* The tab bar's negative margin reaches this far up. */
+  gap: 24px;
 }
 .studio-widget-settings {
   min-width: 0;
@@ -5035,7 +5054,9 @@ svg.studio-chart-gauge {
 .studio-connection-result {
   margin: 0;
   flex: 1 1 12rem;
+  min-width: 0;
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 .studio-connection-result:empty {
   display: none;
@@ -6213,6 +6234,7 @@ svg.studio-chart-gauge {
 }
 .studio-chip-value {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 2px;
   min-height: 30px;
@@ -6224,6 +6246,10 @@ svg.studio-chart-gauge {
   font-size: 12.5px;
   touch-action: none;
   user-select: none;
+}
+.studio-chip-value > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .studio-chip-value[tabindex] {
   cursor: grab;
@@ -6248,6 +6274,7 @@ svg.studio-chart-gauge {
   justify-content: center;
   width: 24px;
   height: 24px;
+  flex: none;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -6406,6 +6433,16 @@ svg.studio-chart-gauge {
   font-size: calc(12px * var(--s, 1));
   gap: calc(2px * var(--s, 1)) calc(12px * var(--s, 1));
 }
+.studio-card .studio-chart-legend li,
+.studio-card .studio-chart-name {
+  min-width: 0;
+}
+.studio-card .studio-chart-name {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .studio-card .studio-chart-parts {
   gap: calc(14px * var(--s, 1));
 }
@@ -6417,6 +6454,7 @@ svg.studio-chart-gauge {
   gap: calc(8px * var(--s, 1));
 }
 .studio-card .studio-chart-key {
+  flex: none;
   width: calc(8px * var(--s, 1));
   height: calc(8px * var(--s, 1));
 }

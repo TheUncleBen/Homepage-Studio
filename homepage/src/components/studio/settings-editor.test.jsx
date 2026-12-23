@@ -457,3 +457,19 @@ describe("Snapshot action and age", () => {
     click.mockRestore();
   });
 });
+
+describe("Unreadable status colours", () => {
+  it("counts as a change to ask about before closing, until it can be read", () => {
+    const report = vi.fn();
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <SettingsEditor state={{ revision: "r1", settingsConfig: {} }} onSaved={vi.fn()} onClose={vi.fn()} />
+      </EditorDraftContext.Provider>,
+    );
+    const good = screen.getByRole("textbox", { name: "Good colour" });
+    fireEvent.change(good, { target: { value: "zzz" } });
+    expect(report.mock.lastCall[0].dirty).toBe(true);
+    fireEvent.change(good, { target: { value: "#3fb27f" } });
+    expect(report.mock.lastCall[0].dirty).toBe(false);
+  });
+});

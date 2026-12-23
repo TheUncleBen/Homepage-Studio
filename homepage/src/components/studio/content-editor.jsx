@@ -3,6 +3,7 @@ import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
 import { cardFits, resolvedBehaviour, resolvedLook, useCardFit, widgetFields } from "./card-look";
+import { UnreadableColours } from "./colour-field";
 import ConfigForm, { LINK_FIELDS, SERVICE_FIELDS } from "./config-form";
 import { ErrorMessage } from "./dialog";
 import { editorDraftChanged, editorFieldsetStyle, useEditorDraft } from "./draft-guard";
@@ -708,6 +709,7 @@ export default function ContentEditor({
     ([path, id]) => studioRequest(path, { panel: id }),
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
+  const [unreadable, setUnreadable] = useState(0);
   const lookChanged =
     Boolean(boardPanel) &&
     (JSON.stringify(look ?? null) !== JSON.stringify(boardPanel.look ?? null) ||
@@ -879,7 +881,12 @@ export default function ContentEditor({
     return () => document.removeEventListener("click", tap, true);
   }, [boardPanel, showTab, reducedMotion]);
   useEditorDraft(
-    !valid || name !== initialName || serviceChanged || editorDraftChanged(initial, draft) || lookChanged,
+    !valid ||
+      unreadable > 0 ||
+      name !== initialName ||
+      serviceChanged ||
+      editorDraftChanged(initial, draft) ||
+      lookChanged,
     pending,
   );
   if (panel && !source)
@@ -899,8 +906,17 @@ export default function ContentEditor({
   // which values show and in what order; it keeps the widget's fields list.
   const fieldsOption = kind === "serviceWidget" ? selectedEntry?.fields?.find((field) => field.key === "fields") : null;
   const reportedValues = boardPanel ? widgetFields.get(boardPanel.id) || [] : [];
+  // A choice with a dot is a value's whole name (Homebridge's widget.status),
+  // so it doesn't tell the widget's own prefix.
   const valuePrefix =
-    reportedValues.map((value) => String(value.field).split(".")[0]).find(Boolean) || source?.type || entry?.type || "";
+    reportedValues
+      .map((value) => String(value.field))
+      .filter((field) => !fieldsOption?.choices?.includes(field))
+      .map((field) => field.split(".")[0])
+      .find(Boolean) ||
+    source?.type ||
+    entry?.type ||
+    "";
   const valueChoices = (() => {
     if (fieldsOption?.choices) return fieldsOption.choices;
     const groups = fieldsOption?.optionGroups || [];
@@ -1284,6 +1300,14 @@ export default function ContentEditor({
         event.preventDefault();
         submit();
       }}
+      // A field that stops the save may be on another tab: open that tab, so
+      // the browser can show its message.
+      onInvalidCapture={(event) => {
+        const first = [...event.currentTarget.elements].find((field) => !field.validity.valid);
+        const panelId = event.target === first && first.closest('[role="tabpanel"]')?.id;
+        const next = panelId && tabList.find(([key]) => panelId === `${tabsId}-${key}-panel`);
+        if (next) setTab(next[0]);
+      }}
     >
       {liveKey && <LiveDraft value={liveKey} onChange={onLiveDraft} />}
       <div className={`studio-dialog-body${boardPanel && renderPreview && !docked ? " studio-widget-layout" : ""}`}>
@@ -1480,7 +1504,9 @@ export default function ContentEditor({
                     />
                     {valuesShown && (
                       <Disclosure title="More: each value's name, number style, colour and rules">
-                        <LookEditor part="values" {...lookProps} />
+                        <UnreadableColours.Provider value={setUnreadable}>
+                          <LookEditor part="values" {...lookProps} />
+                        </UnreadableColours.Provider>
                       </Disclosure>
                     )}
                   </div>
@@ -1492,7 +1518,9 @@ export default function ContentEditor({
                   className="studio-tab-panel"
                   hidden={tab !== "look"}
                 >
-                  <LookEditor part="look" {...lookProps} scope={scope} onScope={setScope} fit={fit} />
+                  <UnreadableColours.Provider value={setUnreadable}>
+                    <LookEditor part="look" {...lookProps} scope={scope} onScope={setScope} fit={fit} />
+                  </UnreadableColours.Provider>
                 </div>
                 <div
                   role="tabpanel"

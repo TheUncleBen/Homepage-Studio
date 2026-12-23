@@ -5,7 +5,13 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConfigForm from "./config-form";
-import { ConnectionsEditor, connectionPlaceholder, withConnection, withoutConnection } from "./connections";
+import {
+  ConnectionChooser,
+  ConnectionsEditor,
+  connectionPlaceholder,
+  withConnection,
+  withoutConnection,
+} from "./connections";
 
 const ID = "ABCDEF0123456789";
 const MINE = "0123456789ABCDEF";
@@ -70,6 +76,37 @@ const mount = (initial, onChange = vi.fn(), testable = false) => {
   );
   return onChange;
 };
+
+describe("a saved connection's name", () => {
+  const value = { url: connectionPlaceholder(ID, "url"), key: connectionPlaceholder(ID, "key") };
+  const choose = (connections) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path) =>
+        String(path).endsWith("/studio/api/access")
+          ? Promise.resolve({ ok: true, status: 200, json: async () => ({ authEnabled: false }) })
+          : connections(),
+      ),
+    );
+    return render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+        <ConnectionChooser value={value} keys={["url", "key"]} saved onSaved={vi.fn()} onChange={vi.fn()} />
+      </SWRConfig>,
+    ).container;
+  };
+  const answer = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
+
+  it("says a connection is gone only once the list has loaded without it", async () => {
+    const loading = choose(() => new Promise(() => {}));
+    expect(loading.textContent).not.toMatch(/no longer exists/);
+    const failed = choose(answer(503, { error: "The dashboard is busy." }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(failed.textContent).not.toMatch(/no longer exists/);
+    const gone = choose(answer(200, { connections: [] }));
+    await waitFor(() => expect(gone.textContent).toMatch(/A connection that no longer exists/));
+  });
+});
 
 describe("placeholders", () => {
   it("points a widget at a connection and back", () => {

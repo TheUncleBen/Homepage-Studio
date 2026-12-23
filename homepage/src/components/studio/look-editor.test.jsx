@@ -441,6 +441,16 @@ describe("chart colours and colour rules", () => {
     expect(onLook).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a chart colour that can't be read from being saved as the last one", () => {
+    renderEditor({
+      look: { values: [{ field: "users", colour: "#3fb27f" }] },
+      chartFields: [{ field: "users", label: "Users" }],
+    });
+    const text = screen.getByRole("textbox", { name: "Chart colour for Users" });
+    fireEvent.change(text, { target: { value: "zzz" } });
+    expect(text.checkValidity()).toBe(false);
+  });
+
   it("edits a value's colour rules", () => {
     const { onLook } = renderEditor();
     fireEvent.click(screen.getAllByRole("button", { name: "Rules" })[0]);

@@ -24,4 +24,22 @@ describe("colour input", () => {
     fireEvent.change(text, { target: { value: "rgb(178, 153, 190)" } });
     expect(onChange).toHaveBeenCalledWith("#b299be");
   });
+
+  it("keeps its form from saving while the text can't be read", () => {
+    const onSubmit = vi.fn((event) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <ColourField label="Card colour" value="#3fb27f" onChange={vi.fn()} />
+        <button>Save</button>
+      </form>,
+    );
+    const text = screen.getByRole("textbox", { name: "Card colour" });
+    fireEvent.change(text, { target: { value: "#22aa5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(text.validationMessage).toMatch(/^Use hex/);
+    fireEvent.change(text, { target: { value: "#3fb27f" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
 });

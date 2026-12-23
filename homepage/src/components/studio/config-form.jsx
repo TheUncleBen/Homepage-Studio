@@ -481,33 +481,36 @@ function PairsEditor({ label, value, onChange, sensitive = false }) {
   );
 }
 
-// A simple list of values, such as mount paths.
+// A simple list of values, such as mount paths. Like the pairs above, each row
+// keeps the value it was opened with.
+const listRows = (value) => (value || []).map((entry) => [encode(entry), entry]);
 function ListEditor({ label, value, onChange }) {
-  const [rows, setRows] = useState(() => (value || []).map(encode));
+  const [rows, setRows] = useState(() => listRows(value));
   const [previous, setPrevious] = useState(value);
   if (previous !== value && JSON.stringify(previous) !== JSON.stringify(value)) {
     setPrevious(value);
-    setRows((value || []).map(encode));
+    setRows(listRows(value));
   }
-  // A list of numbers stays a list of numbers; anything else is text.
-  const numeric = Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === "number");
+  // A row added to a list of numbers is a number too; to any other list, text.
+  const opened = rows.map(([, original]) => original).filter((original) => original !== undefined);
+  const added = opened.length > 0 && opened.every((original) => typeof original === "number") ? 0 : undefined;
   const commit = (next) => {
     setRows(next);
     const list = next
-      .filter((entry) => entry.trim())
-      .map((entry) => (numeric && Number.isFinite(Number(entry)) ? Number(entry) : entry));
+      .filter(([entry]) => entry.trim())
+      .map(([entry, original]) => pairValue(entry, original === undefined ? added : original));
     setPrevious(list.length ? list : undefined);
     onChange(list.length ? list : undefined);
   };
   return (
     <div className="studio-pairs" role="group" aria-label={label}>
-      {rows.map((entry, index) => (
+      {rows.map(([entry], index) => (
         <div className="studio-pair studio-pair-single" key={index}>
           <input
             aria-label={`${label} ${index + 1}`}
             value={entry}
             spellCheck={false}
-            onChange={(event) => commit(rows.map((row, at) => (at === index ? event.target.value : row)))}
+            onChange={(event) => commit(rows.map((row, at) => (at === index ? [event.target.value, row[1]] : row)))}
           />
           <button
             type="button"
@@ -519,7 +522,7 @@ function ListEditor({ label, value, onChange }) {
           </button>
         </div>
       ))}
-      <button type="button" className="studio-row-add" onClick={() => setRows([...rows, ""])}>
+      <button type="button" className="studio-row-add" onClick={() => setRows([...rows, [""]])}>
         <StudioIcon name="plus" size={15} />
         Add
       </button>

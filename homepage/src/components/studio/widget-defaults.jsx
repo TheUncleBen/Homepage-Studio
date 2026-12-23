@@ -1,4 +1,3 @@
-import { parseColour } from "./appearance.mjs";
 import { dashboardBehaviour } from "./card-look";
 import ColourField from "./colour-field";
 import { BUILT_IN_BEHAVIOUR, STATUS_COLOURS, keepsUpdatingHidden, setOverride, statusColours } from "./look.mjs";
@@ -116,15 +115,7 @@ export default function WidgetDefaults({ settings, onChange, pageCount = 1, hasC
           label="Status colours"
           info="For the whole dashboard: the status dot, colour rules, and the alert look a card takes when its check or a colour rule fails."
         >
-          <div
-            className="studio-status-colours"
-            // An unfinished colour stops the form from saving, rather than being dropped.
-            onChange={(event) => {
-              const text = event.target.closest(".studio-colour-field").querySelector(".studio-colour-text");
-              const valid = event.target !== text || parseColour(text.value);
-              text.setCustomValidity(valid ? "" : "Use hex, such as #b299be, or rgb, such as rgb(178, 153, 190).");
-            }}
-          >
+          <div className="studio-status-colours">
             {[
               ["good", "Good"],
               ["warn", "Warning"],

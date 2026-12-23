@@ -1,0 +1,28 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { appearanceTokens, BASES, contrastRatio } from "./appearance.mjs";
+
+const css = readFileSync(new URL("../../styles/studio.css", import.meta.url), "utf8");
+const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
+
+describe("menus", () => {
+  it("Delete reads at 4.5:1 on every base, light and dark, also under the pointer", () => {
+    const token = /color: var\(--studio-([\w-]+)\);/.exec(rule(".studio-menu > .studio-menu-danger svg"))?.[1];
+    for (const base of Object.keys(BASES))
+      for (const mode of ["light", "dark"]) {
+        const { tokens } = appearanceTokens({ studioTheme: { base, mode } });
+        for (const background of [tokens.surface, tokens.raised])
+          expect(contrastRatio(tokens[token] ?? "#e0796f", background), `${base} ${mode}`).toBeGreaterThanOrEqual(4.5);
+      }
+  });
+});
+
+describe("widget dialog", () => {
+  it("leaves the preview caption clear of the tab bar, which reaches up over the gap", () => {
+    const gap = Number(/gap: (\d+)px;/.exec(rule(".studio-widget-layout"))[1]);
+    const reach = Number(/margin: -(\d+)px/.exec(rule(".studio-editor-tabbar"))[1]);
+    expect(gap).toBeGreaterThanOrEqual(reach);
+  });
+});

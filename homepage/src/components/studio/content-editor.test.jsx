@@ -3,7 +3,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { widgetFields } from "./card-look";
 import ContentEditor, { ContentPicker, customApiMappingsMissing, ResizeCorner } from "./content-editor";
+import { EditorDraftContext } from "./draft-guard";
 
 const media = (matches) => () => ({ matches, addEventListener() {}, removeEventListener() {} });
 beforeEach(() => vi.stubGlobal("matchMedia", media(false)));
@@ -273,6 +275,38 @@ describe("widget look in the widget dialog", () => {
       name: "Docs site",
       href: "https://docs.example.com",
     });
+    vi.unstubAllGlobals();
+  });
+
+  it("won't save or drop a card colour it can't read, and shows it from any tab", () => {
+    const fetchMock = ok();
+    const report = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const panel = { ...board.panels[0], look: { fill: "tint", colour: "#3fb27f" } };
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <ContentEditor
+          state={{ revision: "r1", services: [], groups: [], bookmarks: [bookmark] }}
+          catalog={{ service: [], info: [] }}
+          panel={panel}
+          wholeBoard={{ ...board, panels: [panel] }}
+          onSaved={vi.fn()}
+          onCancel={vi.fn()}
+          onReload={vi.fn()}
+          onDuplicate={vi.fn()}
+        />
+      </EditorDraftContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Look" }));
+    const colour = screen.getByRole("textbox", { name: "Card colour" });
+    fireEvent.change(colour, { target: { value: "#22aa5" } });
+    expect(report.mock.lastCall[0].dirty).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "Behaviour" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("tab", { name: "Look" })).toHaveAttribute("aria-selected", "true");
+    expect(fetchMock.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+    fireEvent.change(colour, { target: { value: "#3fb27f" } });
+    expect(report.mock.lastCall[0].dirty).toBe(false);
     vi.unstubAllGlobals();
   });
 
@@ -745,5 +779,63 @@ describe("the preview's resize corner", () => {
     expect(drag(0, 0)).toMatchObject({ w: 6, h: 4 });
     expect(drag(30, 0)).toMatchObject({ w: 7, h: 4 });
     expect(drag(0, 40)).toMatchObject({ w: 6, h: 5 });
+  });
+});
+
+describe("values a widget names in full", () => {
+  it("takes the widget's own prefix, not that of a choice with a dot", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } })),
+    );
+    const panel = {
+      id: "w-1",
+      kind: "serviceWidget",
+      title: "Homebridge",
+      pageId: "home",
+      rect: { x: 0, y: 0, w: 6, h: 4 },
+      look: { blocks: [{ id: "a", type: "numbers", values: ["widget.status"] }] },
+    };
+    const config = { type: "homebridge", url: "http://homebridge.example.com" };
+    widgetFields.set(panel.id, [
+      { field: "widget.status", label: "widget.status" },
+      { field: "homebridge.updates", label: "homebridge.updates" },
+    ]);
+    render(
+      <ContentEditor
+        state={{
+          revision: "r1",
+          groups: [],
+          bookmarks: [],
+          services: [{ id: "s-1", name: "Homebridge", config: {} }],
+          serviceWidgets: [{ id: "w-1", type: "homebridge", serviceId: "s-1", serviceName: "Homebridge", config }],
+        }}
+        catalog={{
+          service: [
+            {
+              kind: "serviceWidget",
+              type: "homebridge",
+              name: "Homebridge",
+              fields: [{ key: "fields", type: "array", choices: ["updates", "child_bridges", "widget.status"] }],
+            },
+          ],
+          info: [],
+        }}
+        panel={panel}
+        wholeBoard={{ version: 3, columns: 24, pages: [{ id: "home", name: "Home" }], panels: [panel], stacks: [] }}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+        onReload={vi.fn()}
+        onDuplicate={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Show" }));
+    fireEvent.click(screen.getByRole("combobox", { name: /^Add a value/ }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "homebridge.updates",
+      "homebridge.child_bridges",
+    ]);
+    widgetFields.delete(panel.id);
+    vi.unstubAllGlobals();
   });
 });

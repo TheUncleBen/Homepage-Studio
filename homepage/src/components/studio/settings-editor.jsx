@@ -3,6 +3,7 @@ import useSWR from "swr";
 
 import { FILES, studioRequest } from "./api.mjs";
 import AppearanceEditor from "./appearance-editor";
+import { UnreadableColours } from "./colour-field";
 import ConfigForm, { SETTINGS_FIELDS } from "./config-form";
 import { ErrorMessage } from "./dialog";
 import { editorDraftChanged, editorFieldsetStyle, useEditorDraft } from "./draft-guard";
@@ -221,9 +222,10 @@ export default function SettingsEditor({
   const [draft, setDraft] = useState(() => structuredClone(original));
   const [valid, setValid] = useState(true);
   const [appearanceValid, setAppearanceValid] = useState(true);
+  const [unreadable, setUnreadable] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
-  useEditorDraft(!valid || !appearanceValid || editorDraftChanged(original, draft), pending);
+  useEditorDraft(!valid || !appearanceValid || unreadable > 0 || editorDraftChanged(original, draft), pending);
   const save = async (event) => {
     event.preventDefault();
     if (pending || !valid || !appearanceValid) return;
@@ -280,7 +282,9 @@ export default function SettingsEditor({
             </Group>
           </fieldset>
           <BrowserSettings settings={draft} onChange={setDraft} />
-          <WidgetDefaults settings={draft} onChange={setDraft} pageCount={pageCount} hasCharts={hasCharts} />
+          <UnreadableColours.Provider value={setUnreadable}>
+            <WidgetDefaults settings={draft} onChange={setDraft} pageCount={pageCount} hasCharts={hasCharts} />
+          </UnreadableColours.Provider>
           <ConfigForm
             value={draft}
             onChange={setDraft}

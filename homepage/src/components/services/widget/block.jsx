@@ -76,7 +76,11 @@ export default function Block({ value, highlightValue, label, field }) {
           {number}
           {unit && <span className="studio-value-unit">{unit}</span>}
         </span>
-        {!slot.noLabel && <span className="studio-value-label service-block-label">{text}</span>}
+        {!slot.noLabel && (
+          <span className="studio-value-label service-block-label" title={text}>
+            {text}
+          </span>
+        )}
       </div>
     );
   }

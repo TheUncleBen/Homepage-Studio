@@ -776,7 +776,8 @@ export default function StudioBoard({
   const commitWhole = useCallback(
     (next, source, { pageId } = {}) => {
       // An autosave in flight never blocks the next change: it saves next.
-      if (nativeRefreshLock.current) return false;
+      // A content request's answer replaces the board, so nothing changes until then.
+      if (nativeRefreshLock.current || saveInFlight.current) return false;
       const previous = wholeRef.current;
       if (next === previous) return true;
       // Pointer cancellation may arrive before React commits the queued draft.
@@ -817,6 +818,11 @@ export default function StudioBoard({
     },
     [commitWhole],
   );
+  // A dialog's change is made on the board as it was when the dialog opened
+  // (modal.whole). It goes onto the board as it is now, so an arrangement
+  // someone else saved in between stays.
+  const applyFromDialog = (nextView) =>
+    commitWhole(rebaseBoard(modal.whole, mergeSizeView(modal.whole, nextView), wholeRef.current));
 
   const select = (id) => {
     if (saveInFlight.current || nativeRefreshLock.current) return;
@@ -1080,6 +1086,12 @@ export default function StudioBoard({
       setRefreshing(false);
     }
   };
+  const contentRequest = (path, body) => {
+    saveInFlight.current = true;
+    return studioRequest(path, body).finally(() => {
+      saveInFlight.current = false;
+    });
+  };
   // A committed change from anywhere (a dialog, a bulk action, undo).
   const savedContent = async (state, details = {}) => {
     if (!details.stepped) changeSaved();
@@ -1158,12 +1170,7 @@ export default function StudioBoard({
       type: "stack",
       stack,
       board,
-      source: draftSource || {
-        revision: envelope?.revision,
-        configurationRevision: envelope?.configurationRevision,
-        data: renderedNativeData,
-        board: envelope?.board,
-      },
+      whole: wholeRef.current,
     });
     setEditorData(null);
   };
@@ -1174,12 +1181,7 @@ export default function StudioBoard({
       setModal({
         type: "position",
         board,
-        source: draftSource || {
-          revision: envelope?.revision,
-          configurationRevision: envelope?.configurationRevision,
-          data: renderedNativeData,
-          board: envelope?.board,
-        },
+        whole: wholeRef.current,
         unit: { ...unit, minimum: unitMinimum(board, id) },
       });
   };
@@ -1196,16 +1198,11 @@ export default function StudioBoard({
           type: "stack",
           stack,
           previewBoard: next,
-          source: draftSource || {
-            revision: envelope?.revision,
-            configurationRevision: envelope?.configurationRevision,
-            data: renderedNativeData,
-            board: envelope?.board,
-          },
+          whole: wholeRef.current,
         });
         return;
       }
-      changeBoard(next);
+      if (changeBoard(next)) focusBack.current = { from: document.activeElement, stack };
       setSelection([]);
       setNotice("Stack created.");
     }
@@ -1626,7 +1623,7 @@ export default function StudioBoard({
     const from = document.activeElement;
     try {
       if (!(await flushArrangement())) return;
-      const state = await studioRequest(`/studio/api/${direction}`, { revision: latestEnvelope.current?.revision });
+      const state = await contentRequest(`/studio/api/${direction}`, { revision: latestEnvelope.current?.revision });
       setHistory({ past: state.canUndo ? [true] : [], future: state.canRedo ? [true] : [] });
       setSelection([]);
       await savedContent(state, { stepped: true, from });
@@ -1668,7 +1665,7 @@ export default function StudioBoard({
       ? async (page) => {
           if (!(await flushArrangement())) return;
           try {
-            const state = await studioRequest("/studio/api/page-duplicate", {
+            const state = await contentRequest("/studio/api/page-duplicate", {
               revision: latestEnvelope.current.revision,
               pageId: page.id,
             });
@@ -1745,6 +1742,7 @@ export default function StudioBoard({
     let next = wholeRef.current;
     for (const id of ids) next = moveToPage(next, id, target);
     if (commitWhole(next)) {
+      returnFocus(document.activeElement);
       setSelection([]);
       showToast(`Moved to ${pages.find((page) => page.id === target)?.name}`, true);
     }
@@ -1843,7 +1841,7 @@ export default function StudioBoard({
   const bulkContent = {
     save: async (path) => {
       if (!(await flushArrangement())) return null;
-      const state = await studioRequest(path, {
+      const state = await contentRequest(path, {
         revision: latestEnvelope.current.revision,
         ids: selectedPanels().map((panel) => panel.id),
       });
@@ -1947,7 +1945,7 @@ export default function StudioBoard({
     if (!isAdmin || nativeRefreshLock.current) return;
     if (savePending() && !(await flushArrangement())) return;
     try {
-      const state = await studioRequest("/studio/api/widgets-delete", {
+      const state = await contentRequest("/studio/api/widgets-delete", {
         revision: latestEnvelope.current.revision,
         ids: [panel.id],
       });
@@ -2990,7 +2988,7 @@ export default function StudioBoard({
                   fitting={Boolean(modal.previewBoard)}
                   blocked={nativeContentStale}
                   onApply={(next) => {
-                    if (changeBoard(next, modal.source)) {
+                    if (applyFromDialog(next)) {
                       focusBack.current.stack = modal.stack;
                       setSelection([]);
                       dismissEditor();
@@ -3010,7 +3008,7 @@ export default function StudioBoard({
                   columns={gridColumns(modal.board)}
                   blocked={nativeContentStale}
                   onApply={(rect) => {
-                    if (changeBoard(moveUnit(modal.board, modal.unit.id, rect), modal.source)) dismissEditor();
+                    if (applyFromDialog(moveUnit(modal.board, modal.unit.id, rect))) dismissEditor();
                   }}
                   onClose={closeModal}
                 />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
@@ -34,7 +34,10 @@ function useImages(place, kind, enabled) {
   const load = useCallback(() => {
     if (!enabled) return Promise.resolve();
     return studioRequest(PLACES[place].list)
-      .then((result) => setImages(result.images.filter((image) => image.kind === kind)))
+      .then((result) => {
+        setImages(result.images.filter((image) => image.kind === kind));
+        setError("");
+      })
       .catch((failure) => setError(failure.message));
   }, [place, kind, enabled]);
   useEffect(() => {
@@ -104,7 +107,21 @@ export function UploadedImages({ kind, value, onPick }) {
   const [confirm, setConfirm] = useState(null);
   const [pending, setPending] = useState(null);
   const input = useRef(null);
+  // A task disables the control that started it, which drops focus. Once done,
+  // focus returns there, else to the first control still in use.
+  const root = useRef(null);
+  const focusBack = useRef(null);
+  useLayoutEffect(() => {
+    const from = focusBack.current;
+    if (busy || !from) return;
+    focusBack.current = null;
+    for (const target of [from, root.current.querySelector('button:not(:disabled, [tabindex="-1"])')]) {
+      if (!document.activeElement.matches("body, :disabled")) return;
+      target?.focus({ preventScroll: true });
+    }
+  }, [busy]);
   const run = async (task) => {
+    if (document.activeElement !== document.body) focusBack.current = document.activeElement;
     setBusy(true);
     setStatus(null);
     try {
@@ -175,7 +192,7 @@ export function UploadedImages({ kind, value, onPick }) {
     });
   const error = dashboard.error || mine.error;
   return (
-    <div className="studio-uploaded">
+    <div ref={root} className="studio-uploaded">
       <div className="studio-inline-actions">
         <button
           type="button"
