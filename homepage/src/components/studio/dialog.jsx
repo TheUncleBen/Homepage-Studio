@@ -10,6 +10,7 @@ export default function StudioDialog({
   children,
   onClose,
   onBack,
+  onReturnFocus,
   wide = false,
   docked = false,
   busy = false,
@@ -57,13 +58,29 @@ export default function StudioDialog({
       event.preventDefault();
       close.current?.();
     };
+    // The browser may close a modal dialog without asking (a repeated close
+    // request). It stays open for as long as its form is mounted.
+    const closed = () => {
+      if (!dialog.open && mode.current === "modal") dialog.showModal();
+    };
     dialog.addEventListener("cancel", cancel);
+    dialog.addEventListener("close", closed);
     return () => {
       dialog.removeEventListener("cancel", cancel);
+      dialog.removeEventListener("close", closed);
       dialog.close?.();
       previous?.focus?.();
+      onReturnFocus?.(previous);
     };
-  }, []);
+  }, [onReturnFocus]);
+  // Moving on to another view (Dashboard settings to Images) removes the
+  // focused control: keep focus on the dialog, which its new title names.
+  const shownTitle = useRef(title);
+  useLayoutEffect(() => {
+    if (shownTitle.current === title) return;
+    shownTitle.current = title;
+    if (mode.current === "modal" && document.activeElement === document.body) ref.current.focus();
+  }, [title]);
   return (
     <dialog
       ref={ref}
@@ -72,8 +89,9 @@ export default function StudioDialog({
       aria-labelledby="studio-dialog-title"
       aria-busy={busy || undefined}
       onKeyDown={(event) => {
-        // A modal dialog hears Esc as its cancel event; a docked one here.
-        if (docked && event.key === "Escape" && !event.defaultPrevented) {
+        // Esc is answered here: a modal dialog's own cancel event cannot be
+        // refused twice in a row, so a second Esc would close it regardless.
+        if (event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           close.current?.();
           return;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import StudioBoard from "./board";
 import { cardLive } from "./card-look";
+import Menu from "./menu";
 
 vi.mock("./native-panel", () => ({
   default: ({ panel }) => <output data-testid={`native-${panel.id}`}>{panel.title}</output>,
@@ -98,6 +99,61 @@ const menuFor = async (name) => {
   fireEvent.contextMenu(screen.getByTestId(`native-${name}`));
   return screen.findByRole("menu", { name: "Widget actions" });
 };
+
+describe("Menu keyboard", () => {
+  function open(onClose = vi.fn()) {
+    // A browser refuses focus to a hidden element; jsdom does not.
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function visibleOnly(...args) {
+      if (getComputedStyle(this).visibility !== "hidden") focus.apply(this, args);
+    });
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    const items = [
+      { id: "one", label: "One", onSelect: vi.fn() },
+      { id: "off", label: "Off", disabled: true, onSelect: vi.fn() },
+      "-",
+      { id: "grid", label: "Grid", checked: true, onSelect: vi.fn() },
+    ];
+    render(<Menu anchor={{ x: 10, y: 10 }} label="Test menu" items={items} onClose={onClose} returnFocus={opener} />);
+    return { opener, onClose, one: screen.getByText("One").closest("button"), grid: screen.getByRole("menuitemradio") };
+  }
+  const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  it("takes focus once it is placed and moves with Up, Down, Home and End, choices included", () => {
+    const { one, grid } = open();
+    expect(one).toHaveFocus();
+    press("ArrowDown");
+    expect(grid).toHaveFocus();
+    press("ArrowDown");
+    expect(one).toHaveFocus();
+    press("ArrowUp");
+    expect(grid).toHaveFocus();
+    press("Home");
+    expect(one).toHaveFocus();
+    press("End");
+    expect(grid).toHaveFocus();
+  });
+
+  it.each(["Escape", "Tab"])("%s closes it and returns focus to its opener", (key) => {
+    const { opener, onClose, one } = open();
+    expect(one).toHaveFocus();
+    // Tab itself is left to the browser, which carries on from the opener.
+    expect(press(key)).toBe(key === "Tab");
+    expect(onClose).toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+  });
+
+  it("closes when focus moves elsewhere", () => {
+    const { opener, onClose } = open();
+    opener.focus();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("Widget menu while editing", () => {
   it("is not offered while viewing", async () => {

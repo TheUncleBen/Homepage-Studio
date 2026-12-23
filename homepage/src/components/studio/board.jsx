@@ -864,6 +864,35 @@ export default function StudioBoard({
     else requestEditorAction(dismissEditor);
   };
 
+  // Saving disables the editor's controls for a moment, and applying can
+  // remove the one that opened the dialog; either drops focus to the page
+  // body. Once the controls are back, focus returns to where it came from
+  // (`from`), else the affected stack (`stack`), else the first toolbar control.
+  const focusBack = useRef({});
+  const returnFocus = useCallback((from) => {
+    focusBack.current.from = from;
+  }, []);
+  useEffect(() => {
+    const { from, stack } = focusBack.current;
+    if (!from || modal || controlsDisabled) return;
+    focusBack.current = {};
+    if (from === document.body && !stack) return;
+    const handle = (attribute, id) => `[${attribute}="${CSS.escape(id)}"] .studio-move-handle`;
+    const targets = [
+      from,
+      // Unstacked, its first widget stands in for it.
+      stack &&
+        document.querySelector(
+          `${handle("data-stack-shell-id", stack.id)}, ${handle("data-panel-id", stack.panelIds[0])}`,
+        ),
+      document.querySelector(".studio-edit-bar button:not(:disabled)"),
+    ];
+    for (const target of targets) {
+      if (document.activeElement !== document.body) return;
+      target?.focus?.({ preventScroll: true });
+    }
+  });
+
   // Saves the arrangement as it stands (every page). Changes made while it
   // saves are kept and saved next. Someone else's save in between is merged:
   // what this draft moved stays moved, the rest follows theirs.
@@ -1055,6 +1084,7 @@ export default function StudioBoard({
   const savedContent = async (state, details = {}) => {
     if (!details.stepped) changeSaved();
     nativeRefreshLock.current = true;
+    returnFocus(details.from || document.activeElement);
     setNativeSnapshot({
       board: wholeRef.current,
       data: renderedNativeData,
@@ -1592,12 +1622,14 @@ export default function StudioBoard({
     const steps = direction === "undo" ? history.current.past : history.current.future;
     if (!steps.length && !(direction === "undo" && draftPending.current)) return;
     stepping.current = true;
+    // Before the toast's own Undo button goes away.
+    const from = document.activeElement;
     try {
       if (!(await flushArrangement())) return;
       const state = await studioRequest(`/studio/api/${direction}`, { revision: latestEnvelope.current?.revision });
       setHistory({ past: state.canUndo ? [true] : [], future: state.canRedo ? [true] : [] });
       setSelection([]);
-      await savedContent(state, { stepped: true });
+      await savedContent(state, { stepped: true, from });
       showToast(direction === "undo" ? "Undone" : "Redone");
     } catch (err) {
       // No step to take is not a conflict: say so quietly, never with the
@@ -2814,6 +2846,7 @@ export default function StudioBoard({
           docked={docked}
           title={modalTitles[modal.type]}
           onClose={closeModal}
+          onReturnFocus={returnFocus}
           onBack={
             modal.type === "content" && modal.back
               ? () => requestEditorAction(() => setModal({ type: "picker", initial: modal.back }))
@@ -2958,6 +2991,7 @@ export default function StudioBoard({
                   blocked={nativeContentStale}
                   onApply={(next) => {
                     if (changeBoard(next, modal.source)) {
+                      focusBack.current.stack = modal.stack;
                       setSelection([]);
                       dismissEditor();
                     }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import StudioIcon from "./icons";
+import { MENU_ITEMS, menuKeyDown } from "./menu";
 
 // The Studio pages served by the controller (Dashboards, account and
 // administration) draw the same bar from server/auth/ui/app.js. Keep the two
@@ -32,9 +33,11 @@ async function signOut() {
 }
 
 // Closes a popover on an outside press or Escape, returning focus to its button.
+// Returns the popover's own handlers: it takes focus and keys like any menu.
 function useDismiss(open, setOpen, holder) {
   useEffect(() => {
     if (!open) return undefined;
+    holder.current?.querySelector(MENU_ITEMS)?.focus();
     const outside = (event) => {
       if (!holder.current?.contains(event.target)) setOpen(false);
     };
@@ -51,6 +54,16 @@ function useDismiss(open, setOpen, holder) {
       document.removeEventListener("keydown", key);
     };
   }, [open, setOpen, holder]);
+  return {
+    onKeyDown: (event) =>
+      menuKeyDown(event, () => {
+        setOpen(false);
+        holder.current?.querySelector("button")?.focus();
+      }),
+    onBlur: (event) => {
+      if (event.relatedTarget && !holder.current?.contains(event.relatedTarget)) setOpen(false);
+    },
+  };
 }
 
 // The name at the top left opens Studio's one navigation menu: All
@@ -62,7 +75,7 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
   const [failed, setFailed] = useState(false);
   const [operations, setOperations] = useState(false);
   const holder = useRef(null);
-  useDismiss(open, setOpen, holder);
+  const menuProps = useDismiss(open, setOpen, holder);
   useEffect(() => {
     if (!open || list) return;
     fetch(OVERVIEW, { credentials: "same-origin", headers: { accept: "application/json" } })
@@ -87,7 +100,7 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
         <StudioIcon name="down" size={16} />
       </button>
       {open && (
-        <div className="studio-switcher-popover" role="menu">
+        <div className="studio-switcher-popover" role="menu" {...menuProps}>
           <a role="menuitem" href={DASHBOARDS_PAGE}>
             <StudioIcon name="grid" size={16} />
             <span>All dashboards</span>
@@ -128,7 +141,7 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
 export default function StudioTopBar({ title, dashboardId, logo, access, onSearch, searchDisabled = false, children }) {
   const [open, setOpen] = useState(false);
   const menu = useRef(null);
-  useDismiss(open, setOpen, menu);
+  const menuProps = useDismiss(open, setOpen, menu);
   const user = access?.authEnabled ? access.user : null;
   const isAdmin = !access?.authEnabled || user?.role === "admin";
   const name = user ? user.displayName || user.username : "";
@@ -185,7 +198,7 @@ export default function StudioTopBar({ title, dashboardId, logo, access, onSearc
               <StudioIcon name="user" size={17} />
             </button>
             {open && (
-              <div className="studio-account-popover" role="menu">
+              <div className="studio-account-popover" role="menu" {...menuProps}>
                 <p className="studio-account-name">{name}</p>
                 <a role="menuitem" href={ACCOUNT_PAGE}>
                   My account

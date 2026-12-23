@@ -965,3 +965,86 @@ describe("Native board save and draft safety", () => {
     for (const search of [bar, icon]) expect(search).toHaveAttribute("aria-keyshortcuts", "Control+K Meta+K");
   });
 });
+
+describe("Focus after an action", () => {
+  // Browsers drop focus from a control as it is disabled; jsdom keeps it.
+  async function dropFocusWhileDisabled(control) {
+    await waitFor(() => expect(control).toBeDisabled());
+    // Nor can it be blurred there, so focus leaves by way of a passing field.
+    const passing = document.body.appendChild(document.createElement("input"));
+    passing.focus();
+    passing.remove();
+    expect(document.body).toHaveFocus();
+  }
+  const moveClock = () => screen.getByRole("button", { name: /^Move Clock\./ });
+  const committed = (body) => ({
+    ...initialState,
+    revision: "after",
+    ...(body.board ? { board: body.board } : {}),
+    canUndo: false,
+    canRedo: true,
+  });
+
+  it("returns to the Widgets button after adding a widget", async () => {
+    await mountBoard();
+    const opener = screen.getByRole("button", { name: "Widgets" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^Clock/ }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Add to dashboard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toBeEnabled());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it("moves to the new stack after Apply, since the Stack button is gone", async () => {
+    const initial = structuredClone(initialState);
+    initial.board.panels[1].rect.h = 8;
+    await mountBoard({ initial });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Search" }));
+    const stack = screen.getByRole("button", { name: "Stack" });
+    stack.focus();
+    fireEvent.click(stack);
+    fireEvent.click(await screen.findByRole("button", { name: "Apply to arrangement" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Move stack\./ })).toHaveFocus();
+  });
+
+  it("stays on the control in use through Undo, or moves to the first tool when Undo is used up", async () => {
+    let gate;
+    const refresh = vi.fn(() => {
+      gate = deferred();
+      return gate.promise;
+    });
+    await mountBoard({ write: async (_path, body) => committed(body), refresh });
+    const undone = async (control) => {
+      await dropFocusWhileDisabled(control);
+      await act(async () => gate.resolve({ configurationRevision: CONFIG_A }));
+      await waitFor(() => expect(moveClock()).toBeEnabled());
+    };
+    moveClock().focus();
+    fireEvent.keyDown(moveClock(), { key: "ArrowDown" });
+    fireEvent.keyDown(moveClock(), { key: "z", ctrlKey: true });
+    await undone(moveClock());
+    expect(moveClock()).toHaveFocus();
+
+    fireEvent.keyDown(moveClock(), { key: "ArrowDown" });
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await waitFor(() => expect(undo).toBeEnabled());
+    undo.focus();
+    fireEvent.click(undo);
+    await undone(undo);
+    expect(screen.getByRole("button", { name: "Widgets" })).toHaveFocus();
+  });
+
+  it("keeps focus in the dialog when Dashboard settings opens Images", async () => {
+    await mountBoard({ mode: "settings" });
+    const dialog = await openSettings();
+    const images = within(dialog).getByRole("button", { name: /^Images/ });
+    images.focus();
+    fireEvent.click(images);
+    expect(await screen.findByRole("dialog", { name: "Images" })).toHaveFocus();
+  });
+});

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StudioTopBar from "./top-bar";
@@ -81,5 +81,47 @@ describe("top bar", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Kitchen. Open the menu" }));
     expect(await screen.findByRole("menuitem", { name: "Operations" })).toHaveAttribute("href", "/studio/operations");
+  });
+
+  it("gives both menus focus and menu keys, and returns focus to their buttons", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => ({ dashboards: [] }) })),
+    );
+    render(
+      <StudioTopBar
+        title="Kitchen"
+        dashboardId="b"
+        access={{ authEnabled: true, level: "admin", user: { displayName: "Sam", role: "admin" } }}
+      />,
+    );
+    const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+    for (const [button, first, last] of [
+      ["Kitchen. Open the menu", "All dashboards", "Administration"],
+      ["Account: Sam", "My account", "Sign out"],
+    ]) {
+      const opener = screen.getByRole("button", { name: button });
+      const item = (name) => screen.getByRole("menuitem", { name });
+      fireEvent.click(opener);
+      expect(item(first)).toHaveFocus();
+      press("ArrowDown");
+      expect(item(last)).toHaveFocus();
+      press("ArrowDown");
+      expect(item(first)).toHaveFocus();
+      press("End");
+      expect(item(last)).toHaveFocus();
+      press("Home");
+      expect(item(first)).toHaveFocus();
+      press("Escape");
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(opener).toHaveFocus();
+      fireEvent.click(opener);
+      press("Tab");
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(opener).toHaveFocus();
+      fireEvent.click(opener);
+      act(() => screen.getByRole("link", { name: "All dashboards" }).focus());
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    }
   });
 });
