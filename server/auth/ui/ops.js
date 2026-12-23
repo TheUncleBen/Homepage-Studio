@@ -7,7 +7,7 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, when, ago, infoToggle } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, when, ago, plural, infoToggle } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
@@ -47,13 +47,16 @@
   const bytes = n => (!Number.isFinite(n) ? '—' : n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const time = ts => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
   const shortTime = ts => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  // A day bucket starts at the server's midnight. The nearest date is the
-  // server's own for zones from UTC-10 to UTC+13, whatever zone this browser is in.
-  const dayName = ts => new Date(ts + 13 * 3600e3).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  // A day bucket starts at the server's midnight, so it is named in the
+  // server's zone, by its noon: counting back over a clock change can land an
+  // hour before midnight. A zone this browser doesn't know is read as UTC.
+  function dayName(ts, timeZone) {
+    const name = zone => new Date(ts + 12 * 3600e3).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: zone });
+    try { return name(timeZone ?? 'UTC'); } catch { return name('UTC'); }
+  }
   const minutes = m => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
   // A sentence-long value goes under its label instead of squeezing it.
   const longRow = (label, text) => row(label, value(text), { className: String(text).length > 32 ? 'ops-long' : '' });
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const loading = () => h('p', { class: 'empty-row', text: 'Loading…' });
   const emptyRow = text => h('p', { class: 'empty-row', text });
   const svgNS = 'http://www.w3.org/2000/svg';
@@ -166,6 +169,7 @@
     let timer = null;
     // Counts what the panel shows, so a slow answer never replaces something newer.
     let shown = 0;
+    let showing = ''; // the open detail page, such as monitor/<id>
     let detailTitle = ''; // the open monitor's or incident's name
     let monitorsState = null; // a state chosen on Overview
     const refreshEvery = (fn, msInterval) => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) fn(); }, msInterval); };
@@ -198,8 +202,8 @@
       let id = '';
       try { id = decodeURIComponent(rest.join('/')); } catch { /* not an address Studio made: show the list */ }
       // A detail page has one Back, to its section (its own ‹ Monitors / ‹ Incidents).
-      if (section === 'monitor' && rest[0]) { tab = 'monitors'; listing = false; drawTabs(); if (!id) return drawPanel(); back.hidden = true; return monitorDetail(id); }
-      if (section === 'incident' && rest[0]) { tab = 'incidents'; listing = false; drawTabs(); back.hidden = true; return incidentDetail(rest[0]); }
+      if (section === 'monitor' && rest[0] && access.monitoring) { tab = 'monitors'; listing = false; drawTabs(); if (!id) return drawPanel(); back.hidden = true; return monitorDetail(id); }
+      if (section === 'incident' && rest[0] && access.monitoring) { tab = 'incidents'; listing = false; drawTabs(); back.hidden = true; return incidentDetail(rest[0]); }
       if (section.startsWith('logs') && access.logs) { tab = 'logs'; listing = false; drawTabs(); return drawPanel(); }
       if (tabs.some(([key]) => key === section)) { tab = section; listing = false; drawTabs(); return drawPanel(); }
       if (!section && narrow.matches) { listing = true; drawTabs(); }
@@ -211,6 +215,7 @@
     function drawPanel(picked = false) {
       clearInterval(timer);
       shown++;
+      showing = '';
       filter = offered(remembered) ? remembered : '';
       back.hidden = false;
       say(message, '');
@@ -286,7 +291,8 @@
     async function monitorDetail(id) {
       clearInterval(timer);
       const mine = ++shown;
-      const again = () => { if (mine === shown) monitorDetail(id); };
+      showing = 'monitor/' + id;
+      const again = () => { if (showing === 'monitor/' + id) monitorDetail(id); };
       put(panel, loading());
       let detail;
       try { detail = await ops('monitors/' + encodeURIComponent(id)); }
@@ -317,14 +323,17 @@
       // The server's today, counted on from its newest day.
       const newest = detail.history.daily.at(-1)?.start;
       const today = newest + Math.floor((Date.now() - newest) / 86400e3) * 86400e3;
-      const daily = detail.history.daily.length > 1 ? group({ title: 'Last 90 days' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.daily, 90, 86400e3, today), { label: 'Status each day for the last 90 days', name: dayName }))) : null;
+      const daily = detail.history.daily.length > 1 ? group({ title: 'Last 90 days' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.daily, 90, 86400e3, today), { label: 'Status each day for the last 90 days', name: ts => dayName(ts, detail.history.timeZone) }))) : null;
       const chartHolder = h('div', { class: 'ops-pad' }, loading());
       const response = group({ title: 'Response time', aside: rangePicker('24h', range => loadChart(range)) }, chartHolder);
+      let chartNumber = 0; // a slower earlier answer never replaces a newer one
       async function loadChart(range) {
+        const mine = ++chartNumber;
         try {
           const data = await ops('metrics?' + qs({ scope: m.scope, resource: `monitor:${m.id}`, name: 'response_ms', range }));
+          if (mine !== chartNumber) return;
           put(chartHolder, data.points.length ? lineChart(data.points.map(point => [point[0], point[1]]), { label: 'Response time', format: ms }) : emptyRow('No response times yet.'));
-        } catch (error) { put(chartHolder, emptyRow(error.message)); }
+        } catch (error) { if (mine === chartNumber) put(chartHolder, emptyRow(error.message)); }
       }
       loadChart('24h');
       const recent = detail.history.recent.slice(-15).reverse();
@@ -374,7 +383,8 @@
     async function incidentDetail(id) {
       clearInterval(timer);
       const mine = ++shown;
-      const again = () => { if (mine === shown) incidentDetail(id); };
+      showing = 'incident/' + id;
+      const again = () => { if (showing === 'incident/' + id) incidentDetail(id); };
       put(panel, loading());
       let detail;
       try { detail = await ops('incidents/' + id); }
@@ -474,11 +484,11 @@
       function drawHistogram(data) {
         const max = Math.max(1, ...data.bars.map(bar => bar.n));
         const width = 100 / Math.max(1, data.bars.length);
-        const chart = svg('svg', { class: 'ops-histogram', viewBox: '0 0 100 30', preserveAspectRatio: 'none', role: 'img', 'aria-label': `Events over time: ${data.bars.reduce((a, b) => a + b.n, 0)} in total, ${data.bars.reduce((a, b) => a + b.errors, 0)} errors` });
+        const chart = svg('svg', { class: 'ops-histogram', viewBox: '0 0 100 30', preserveAspectRatio: 'none', role: 'img', 'aria-label': `Events over time: ${data.bars.reduce((a, b) => a + b.n, 0)} in total, ${plural(data.bars.reduce((a, b) => a + b.errors, 0), 'error', 'errors')}` });
         data.bars.forEach((bar, index) => {
           if (!bar.n) return;
           const height = (bar.n / max) * 30;
-          const rect = svg('rect', { x: index * width + 0.15, y: 30 - height, width: Math.max(0.3, width - 0.3), height, class: bar.errors ? 'ops-hist-error' : bar.warnings ? 'ops-hist-warn' : 'ops-hist' }, svg('title', {}, document.createTextNode(`${shortTime(bar.start)}: ${bar.n} events${bar.errors ? `, ${bar.errors} errors` : ''}`)));
+          const rect = svg('rect', { x: index * width + 0.15, y: 30 - height, width: Math.max(0.3, width - 0.3), height, class: bar.errors ? 'ops-hist-error' : bar.warnings ? 'ops-hist-warn' : 'ops-hist' }, svg('title', {}, document.createTextNode(`${shortTime(bar.start)}: ${plural(bar.n, 'event', 'events')}${bar.errors ? `, ${plural(bar.errors, 'error', 'errors')}` : ''}`)));
           // A bar narrows the search to its time.
           rect.addEventListener('click', () => { window_ = { from: bar.start, to: bar.start + data.step }; search(); });
           chart.append(rect);
@@ -665,7 +675,7 @@
             const accept = field('Up when it answers', 'accept', { value: s.accept ?? '200-399', placeholder: '200-399' }, { info: 'Status codes that count as up, such as 200-399 or 200,204.' });
             basic = rows.length;
             const keyword = field('Must contain', 'keyword', { placeholder: 'optional' });
-            const absent = toggle({ checked: Boolean(s.keywordAbsent), label: 'Down when the words appear instead' }); rows.push(row('Down when it appears instead', absent));
+            const absent = toggle({ checked: Boolean(s.keywordAbsent), label: 'Down when it appears instead' }); rows.push(row('Down when it appears instead', absent));
             const jsonPath = field('JSON value at', 'jsonPath', { placeholder: 'optional, such as status' });
             const jsonExpect = field('Equals', 'jsonExpect', { placeholder: 'optional, such as ok' });
             const maxMs = field('Down when slower than (ms)', 'maxMs', { type: 'number', min: 0, max: 120000, value: s.maxMs || '' , placeholder: 'off' });
@@ -774,7 +784,7 @@
       openDialog(`${m.name}: notifications`, close => {
         const box = notice();
         const chosen = new Set(override?.notify?.channels ?? []);
-        const paused = toggle({ checked: Boolean(override?.paused), label: 'Pause this card’s check' });
+        const paused = toggle({ checked: Boolean(override?.paused), label: 'Pause the check' });
         const rows = cfg.channels.length ? cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } }), { detail: CHANNEL_LABELS[channel.type] })) : [emptyRow('Add notification channels in Administration › Monitoring and logs.')];
         const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
         save.addEventListener('click', () => busy(save, 'Saving…', async () => { try { await ops('config', { kind: 'override', id: m.id, paused: paused.checked, notify: { channels: [...chosen] } }); close(); onSaved(); } catch (error) { failure(box, error); } }));
@@ -889,7 +899,7 @@
       const syslogSources = cfg.sources.filter(item => item.kind === 'syslog');
       const intake = group({ title: 'Send logs to Studio', aside: pill('Add', { iconName: 'plus', onclick: () => sourceDialog('https', null) }), info: 'Other apps and scripts can send events over HTTPS with a token. Each source belongs to one dashboard, and only people with Logs on it see them.' },
         httpsSources.length ? httpsSources.map(item => navRow({ title: item.name, detail: scopeName(item.scope), onClick: () => sourceDialog('https', item) })) : [h('p', { class: 'empty-row', text: 'None yet.' })]);
-      const syslogOn = toggle({ checked: s.syslog.enabled, label: 'Syslog' });
+      const syslogOn = toggle({ checked: s.syslog.enabled, label: 'Receive syslog' });
       const syslogPort = h('input', { type: 'number', min: 1024, max: 65535, value: s.syslog.port, 'aria-label': 'Port' });
       const udp = toggle({ checked: s.syslog.udp, label: 'UDP' });
       const tcp = toggle({ checked: s.syslog.tcp, label: 'TCP' });
@@ -902,7 +912,7 @@
         put(syslogRows, syslogOn.checked ? [row('Port', syslogPort, { info: `Publish this port from the container (UDP and/or TCP). In Docker Swarm use mode: host so senders’ addresses reach Studio.` }), row('UDP', udp), row('TCP', tcp),
           ...syslogSources.map(item => navRow({ title: item.name, detail: `${item.address} · ${scopeName(item.scope)}`, onClick: () => sourceDialog('syslog', item) })),
           actionRow('Add a sender', { iconName: 'plus', onClick: () => sourceDialog('syslog', null) }),
-          cfg.storage?.unknownSyslogSenders ? h('p', { class: 'empty-row', text: `${cfg.storage.unknownSyslogSenders} messages came from senders that aren’t listed, and were left out.` }) : null] : []);
+          cfg.storage?.unknownSyslogSenders ? h('p', { class: 'empty-row', text: plural(cfg.storage.unknownSyslogSenders, 'message came from a sender that isn’t listed, and was left out.', 'messages came from senders that aren’t listed, and were left out.') }) : null] : []);
       }
       drawSyslog();
       saveSyslog.addEventListener('click', () => busy(saveSyslog, 'Saving…', async () => { try { await ops('config', { kind: 'settings', settings: { ...s, syslog: { enabled: syslogOn.checked, port: syslogPort.value, udp: udp.checked, tcp: tcp.checked } } }); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } }));

@@ -29,26 +29,41 @@
     }
     return element;
   }
-  // Names come from people. A word with a text-direction control in it is
-  // isolated, so it can't reorder the rest of the sentence.
-  const DIRECTION = /[\u202A-\u202E\u2066-\u2069]/;
-  function setText(element, text) {
-    element.textContent = text;
-    if (!DIRECTION.test(element.textContent)) return;
-    element.replaceChildren(...element.textContent.split(/(\s+)/).flatMap(word => {
-      if (!DIRECTION.test(word)) return word;
-      const end = /[?.,:”]*$/.exec(word).index;
-      return [h('bdi', {}, word.slice(0, end)), word.slice(end)];
-    }));
-  }
+  // Names come from people. Text-direction controls are left out, as in email
+  // (server/auth/mail.mjs), so a name can't reorder the rest of the sentence.
+  const plain = text => String(text ?? '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '');
+  function setText(element, text) { element.textContent = plain(text); }
   // Closing a dialog returns focus to what opened it; when a save redraws
   // that, focus moves to the page's title instead of nowhere.
   let dialogOpener = null;
+  // What a control is called, without the small print that changes (counts,
+  // times), and which row of choices it is in.
+  const nameOf = node => {
+    const copy = (node.labels?.[0] ?? node).cloneNode(true);
+    for (const small of copy.querySelectorAll('small')) small.remove();
+    return [node.tagName, node.getAttribute('role'), node.getAttribute('aria-label') ?? copy.textContent, node.closest('[role=group], [role=radiogroup]')?.getAttribute('aria-label')].join('\n');
+  };
+  const sameName = (element, tag, name) => [...element.querySelectorAll(tag)].filter(node => nameOf(node) === name);
+  // Gives focus back to a control that lost it, or to the page's title when
+  // that control is gone.
+  function refocus(node) {
+    if (document.activeElement === document.body) node?.focus({ preventScroll: true });
+    focusTitle();
+  }
   function put(element, ...nodes) {
-    const returned = dialogOpener && dialogOpener === document.activeElement && element.contains(dialogOpener);
+    const active = document.activeElement;
+    const returned = dialogOpener && dialogOpener === active && element.contains(dialogOpener);
+    // A redraw replaces the control in use: note it, to find its successor.
+    const used = !returned && active !== element && element.contains(active) ? { tag: active.tagName, name: nameOf(active) } : null;
+    const before = used ? sameName(element, used.tag, used.name) : [];
     // replaceChildren turns null into the text "null"; skip empty slots.
     element.replaceChildren(...nodes.flat(Infinity).filter(node => node !== null && node !== undefined && node !== false));
     if (returned) focusTitle();
+    if (used) {
+      // As many as before: the one in the same place. Otherwise it went away.
+      const after = sameName(element, used.tag, used.name);
+      refocus(after.length === before.length ? after[before.indexOf(active)] : null);
+    }
   }
   function focusTitle() {
     const title = [...app.querySelectorAll('h1, h2')].find(node => node.getClientRects().length);
@@ -90,6 +105,7 @@
     input.setAttribute('aria-describedby', id);
     return h('div', { class: 'check-field' }, h('label', { class: 'check' }, input, h('span', { text: label })), h('span', { class: 'hint check-hint', id, text: hint }));
   }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const when = time => time ? new Date(time).toLocaleString() : '—';
   function ago(time) {
     if (!time) return 'never';
@@ -116,10 +132,12 @@
   async function busy(button, label, work) {
     lastBusy = button;
     const original = [...button.childNodes];
+    // A disabled button loses focus.
+    const focused = document.activeElement === button;
     button.disabled = true;
     if (label) button.textContent = label;
     try { return await work(); }
-    finally { button.disabled = false; button.replaceChildren(...original); if (lastBusy === button) lastBusy = null; }
+    finally { button.disabled = false; button.replaceChildren(...original); if (lastBusy === button) lastBusy = null; if (focused) refocus(button); }
   }
 
   // ---- Server calls ---------------------------------------------------------
@@ -892,9 +910,9 @@
   // A change that needs a fresh confirmation asks at that moment (owner
   // report, 4 Nov 2026: no standing banner). Confirming opens in a new tab so
   // nothing typed here is lost; when that tab says it's done, the change runs
-  // again by itself.
+  // again by itself: `again`, or a press of the button that made it.
   const REAUTH_CHANNEL = 'studio-reauth';
-  function failure(box, error) {
+  function failure(box, error, again = null) {
     if (error?.code !== 'REAUTH_REQUIRED') return say(box, error?.message ?? 'Something went wrong.');
     const retry = lastBusy;
     box.className = 'notice warn with-action'; box.setAttribute('role', 'alert');
@@ -908,17 +926,19 @@
       channel.onmessage = event => {
         if (event.data !== 'confirmed') return;
         channel.close();
-        if (retry?.isConnected && !retry.disabled) { say(box, '', 'ok'); retry.click(); }
+        if (retry?.isConnected && !retry.disabled) { say(box, '', 'ok'); if (again) again(); else retry.click(); }
         else say(box, 'Confirmed. Try the change again.', 'ok');
       };
     });
   }
   function openDialog(title, build) {
     const dialog = h('dialog', { 'aria-label': title });
-    const opener = document.activeElement;
-    const close = () => { dialog.close(); dialog.remove(); };
+    // A working button is disabled, so focus has already left it.
+    const opener = document.activeElement === document.body ? lastBusy : document.activeElement;
+    // Known before the close event, which a quick redraw can overtake.
+    const close = () => { dialogOpener = opener; dialog.close(); dialog.remove(); };
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
-    dialog.addEventListener('close', () => { dialog.remove(); if (opener !== document.body) { dialogOpener = opener; focusTitle(); } });
+    dialog.addEventListener('close', () => { dialog.remove(); if (opener) { dialogOpener = opener; refocus(opener); } });
     document.body.append(dialog);
     // On touch screens focusing a field opens the keyboard over the dialog,
     // so the dialog itself takes focus there (UI review, 11 Nov 2026).
@@ -929,12 +949,14 @@
     else dialog.querySelector('input:not([type=hidden]):not([hidden]), select, textarea, button.primary')?.focus();
     return dialog;
   }
+  // `action` gets the dialog's notice; when it answers false the reason is
+  // shown there and the dialog stays.
   function confirmDialog(title, text, actionLabel, action, { danger = true, cancelLabel = 'Cancel', onCancel } = {}) {
     let confirmed = false;
     const dialog = openDialog(title, close => {
       const box = notice();
       const confirmButton = h('button', { type: 'button', class: danger ? 'danger' : 'primary', text: actionLabel });
-      confirmButton.addEventListener('click', () => busy(confirmButton, 'Working…', async () => { try { await action(); confirmed = true; close(); } catch (error) { failure(box, error); } }));
+      confirmButton.addEventListener('click', () => busy(confirmButton, 'Working…', async () => { try { if (await action(box) === false) return; confirmed = true; close(); } catch (error) { failure(box, error); } }));
       return h('div', { class: 'stack' }, h('p', { text }), box, h('div', { class: 'actions' }, h('button', { type: 'button', onclick: close, text: cancelLabel }), confirmButton));
     });
     // Escape closes it too.
@@ -1236,7 +1258,7 @@
       }
       const box = notice();
       const action = user.linked
-        ? actionRow(`Unlink ${name} account`, { danger: true, onClick: () => confirmDialog(`Unlink your ${name} account?`, `You will no longer be able to sign in to Studio with ${name}. Your passkeys, password and authenticator app keep working.`, 'Unlink', async () => { view = await api('account/unlink', {}); draw(); say(message, `Your ${name} account is unlinked.`, 'ok'); }) })
+        ? actionRow(`Unlink ${name} account`, { danger: true, onClick: () => confirmDialog(`Unlink your ${name} account?`, `You will no longer be able to sign in to Studio with ${name}. Your passkeys, password and authenticator app ${view.localSignIn ? 'keep working' : 'don’t work while local sign-in is off'}.`, 'Unlink', async () => { view = await api('account/unlink', {}); draw(); say(message, `Your ${name} account is unlinked.`, 'ok'); }) })
         : actionRow(`Link ${name} account`, { iconName: 'plus' });
       if (!user.linked) action.addEventListener('click', () => busy(action, 'Opening…', async () => {
         try { go((await api('oidc/begin', { intent: 'link', next: '/studio/account' })).url); } catch (error) { failure(box, error); }
@@ -1274,6 +1296,8 @@
         row('Devices at once', value(policy.maxSessions ? String(policy.maxSessions) : 'No limit')));
     }
     draw();
+    // Back from linking: the button that did it was on the page before.
+    if (params.has('linked')) focusTitle();
   }
 
   // ---- Administration ------------------------------------------------------------
@@ -1449,7 +1473,7 @@
     function manage(item) {
       openDialog(when(Date.parse(item.createdAt)), close => {
         const box = notice();
-        const restore = actionRow('Restore this backup', { iconName: 'restore', danger: true, onClick: () => { close(); confirmDialog('Restore this backup?', `Everything in Studio is replaced with this backup from ${when(Date.parse(item.createdAt))}: every dashboard, the dashboard list, the default look, people and sign-in settings. What is there now is saved as a backup first. Studio restarts, and everyone signs in again.`, 'Restore', async () => restarting(await call('/studio/api/backups', { action: 'restore', name: item.name, confirmed: true }))); } });
+        const restore = actionRow('Restore this backup', { iconName: 'restore', danger: true, onClick: () => { close(); confirmDialog('Restore this backup?', `Everything in Studio is replaced with this backup from ${when(Date.parse(item.createdAt))}: ${signIn ? 'every dashboard, the dashboard list, the default look, people and sign-in settings' : 'every dashboard, the dashboard list and the default look'}. What is there now is saved as a backup first. ${signIn ? 'Studio restarts, and everyone signs in again.' : 'Studio restarts.'}`, 'Restore', async () => restarting(await call('/studio/api/backups', { action: 'restore', name: item.name, confirmed: true }))); } });
         const remove = actionRow('Delete backup', { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog('Delete this backup?', 'It is removed from the state volume. Downloaded copies are not affected.', 'Delete', async () => { await call('/studio/api/backups', { action: 'delete', name: item.name }); await load('Backup deleted.'); }); } });
         const get = actionRow('Download', { iconName: 'download' });
         get.addEventListener('click', () => busy(get, 'Preparing…', () => { say(box, ''); return download(item, box); }));
@@ -1470,14 +1494,15 @@
       const file = input.files?.[0];
       input.value = '';
       if (!file) return;
-      busy(upload, 'Uploading…', async () => {
+      const send = () => busy(upload, 'Uploading…', async () => {
         try {
           const response = await fetch('/studio/api/backups/upload', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'content-type': 'application/gzip', accept: 'application/json', 'x-studio-request': '1' }, body: file });
           let data = {}; try { data = await response.json(); } catch {}
           if (!response.ok) throw new RequestError(data.error || `The upload failed (${response.status}).`, data.code, response.status);
           await load('Backup uploaded. Open it to restore it.');
-        } catch (error) { failure(message, error instanceof RequestError ? error : new RequestError("Studio can't be reached. Check your connection and try again.")); }
+        } catch (error) { failure(message, error instanceof RequestError ? error : new RequestError("Studio can't be reached. Check your connection and try again."), send); }
       });
+      send();
     });
     function draw() {
       // Add actions above the list, as on People (owner choice, 11 Nov 2026).
@@ -1572,9 +1597,9 @@
     const message = notice();
     let items = null;
     let filter = 'all';
-    async function refresh(work, success) {
-      try { items = (await work()).items; draw(); if (success) say(message, success, 'ok'); }
-      catch (error) { failure(message, error); }
+    async function refresh(work, success, box) {
+      try { items = (await work()).items; draw(); if (success) say(message, success, 'ok'); return true; }
+      catch (error) { failure(box ?? message, error); return false; }
     }
     const where = item => admin ? [item.place.type === 'person' ? `${item.owner}’s, Just me` : item.place.type === 'everyone' ? 'Everyone' : item.place.name, item.place.type !== 'person' && item.owner ? `saved by ${item.owner}` : null].filter(Boolean).join(' · ') : null;
     const used = item => Array.isArray(item.usedOn) ? (item.usedOn.length ? `Copied to ${item.usedOn.join(', ')}` : 'Not used on a dashboard') : null;
@@ -1589,7 +1614,7 @@
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save name', hidden: true });
         name.addEventListener('input', () => { save.hidden = !name.value.trim() || name.value.trim() === item.name; });
         const copied = ['connection', 'logo', 'background'].includes(item.kind);
-        const remove = actionRow(`Delete this ${one}`, { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, copied ? 'Dashboards that use a copy of it keep theirs.' : item.kind === 'widget' ? 'Widgets already placed from it stay on their dashboards.' : 'Widgets that use this look keep it.', 'Delete', () => refresh(() => change({ action: 'delete', ...target(item) }), `${item.name} is deleted.`)); } });
+        const remove = actionRow(`Delete this ${one}`, { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, copied ? 'Dashboards that use a copy of it keep theirs.' : item.kind === 'widget' ? 'Widgets already placed from it stay on their dashboards.' : 'Widgets that use this look keep it.', 'Delete', box => refresh(() => change({ action: 'delete', ...target(item) }), `${item.name} is deleted.`, box)); } });
         const form = h('form', { class: 'stack' },
           group({}, row('Name', canChange ? name : value(item.name)), item.detail ? row(item.kind === 'connection' ? 'Address' : item.kind === 'widget' ? 'Type' : 'Size', value(item.detail)) : null, admin ? row('Kept', value(where(item))) : null, used(item) ? row('Used', value(used(item))) : null, item.updatedAt ? row('Saved', value(shortDate(item.updatedAt))) : null),
           canChange ? group({}, remove) : h('p', { class: 'muted', text: 'Manage this dashboard’s connections and images in its Dashboard settings, where Studio checks which widgets use them first.' }),
@@ -1785,7 +1810,7 @@
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
             }, { danger: !invited });
           } }));
-          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, 'That provider account can no longer sign in as them, and its sign-ins are ended. They keep their local sign-in methods.', 'Unlink', () => act(() => api('admin/unlink', { id: user.id }), null, 'Unlinked.'), { danger: true }); } }));
+          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, 'That provider account can no longer sign in as them, and its sign-ins are ended. They keep their local sign-in methods.', 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true }); } }));
         }
         // Your own current session is never ended here, so it isn't counted.
         const sessionCount = user.sessionCount - (self ? 1 : 0);
@@ -1794,7 +1819,7 @@
         accountActions.push(sessions);
         const toggleAccount = actionRow(user.disabled ? 'Enable account' : 'Disable account', { danger: !user.disabled, disabled: self });
         toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close(); }));
-        const remove = actionRow('Delete', { danger: true, iconName: 'trash', disabled: self, onClick: () => { close(); confirmDialog(`Delete ${name}?`, 'Their account, sessions and dashboard access are removed. This cannot be undone.', 'Delete', () => act(() => api('admin/delete', { id: user.id }), null, 'Person deleted.')); } });
+        const remove = actionRow('Delete', { danger: true, iconName: 'trash', disabled: self, onClick: () => { close(); confirmDialog(`Delete ${name}?`, 'Their account, sessions and dashboard access are removed. This cannot be undone.', 'Delete', box => act(() => api('admin/delete', { id: user.id }), box, 'Person deleted.')); } });
         const methods = user.source === 'local' ? [user.factors.password && 'Password', user.factors.totp && 'Authenticator app', user.factors.passkeys.length && `${user.factors.passkeys.length} passkey${user.factors.passkeys.length === 1 ? '' : 's'}`].filter(Boolean).join(', ') || 'None yet' : null;
         const roleInfo = roleFromProvider ? `Set by ${provider()} groups.` : [self ? 'Studio always keeps at least one active administrator.' : '', user.source === 'local' && user.providerAdmin && view.settings.oidc.adminGroups.length ? `Their ${provider()} groups also make them an administrator while they sign in with it.` : ''].filter(Boolean).join(' ') || null;
         return h('form', { class: 'stack', onsubmit: async event => {
@@ -1850,7 +1875,7 @@
         const policy = h('select', {}, h('option', { value: '', text: 'None' }), view.policies.map(entry => h('option', { value: entry.id, text: entry.name, selected: item.policyId === entry.id })));
         const defaultDashboard = dashboardSelect(item.defaultDashboardId, 'None');
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
-        const remove = actionRow('Delete group', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, item.kind === 'idp' ? 'It is added again if someone signs in with this provider group or it is listed in Sign-in settings. Dashboard access given to it is removed.' : 'Members leave the group and dashboard access given to it is removed.', 'Delete', () => act(() => api('admin/group', { action: 'delete', id: item.id }), null, 'Group deleted.')); } });
+        const remove = actionRow('Delete group', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, item.kind === 'idp' ? 'It is added again if someone signs in with this provider group or it is listed in Sign-in settings. Dashboard access given to it is removed.' : 'Members leave the group and dashboard access given to it is removed.', 'Delete', box => act(() => api('admin/group', { action: 'delete', id: item.id }), box, 'Group deleted.')); } });
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
           const change = { action: 'update', id: item.id, policyId: policy.value || null, defaultDashboardId: defaultDashboard.value || null, ...(item.kind === 'local' ? { name: name.value } : {}) };
@@ -1904,6 +1929,7 @@
         if (!item || event.button > 0) return;
         event.preventDefault();
         const before = [...list.children].map(child => child.dataset.groupId);
+        const putBack = () => { for (const id of before) list.append([...list.children].find(child => child.dataset.groupId === id)); };
         item.classList.add('dragging');
         // Moving the row in the list drops any pointer capture, so the
         // window follows this pointer until it is released.
@@ -1924,9 +1950,8 @@
           window.removeEventListener('pointercancel', end);
           item.classList.remove('dragging');
           const after = [...list.children].map(child => child.dataset.groupId);
-          if (endEvent.type === 'pointercancel') {
-            for (const id of before) list.append([...list.children].find(child => child.dataset.groupId === id));
-          } else if (after.join() !== before.join()) onOrder(after);
+          if (endEvent.type === 'pointercancel') putBack();
+          else if (after.join() !== before.join()) onOrder(after).then(saved => { if (!saved) putBack(); });
         };
         window.addEventListener('pointermove', move, { passive: false });
         window.addEventListener('pointerup', end);
@@ -1994,7 +2019,7 @@
 
     // Session policies
     function policySummary(policy) {
-      return [`idle ${duration(policy.idleMinutes)}`, policy.absoluteMinutes ? `at most ${duration(policy.absoluteMinutes)}` : null, policy.persistent ? null : 'ends with the browser', policy.maxSessions ? `${policy.maxSessions} devices` : null].filter(Boolean).join(' · ');
+      return [`idle ${duration(policy.idleMinutes)}`, policy.absoluteMinutes ? `at most ${duration(policy.absoluteMinutes)}` : null, policy.persistent ? null : 'ends with the browser', policy.maxSessions ? plural(policy.maxSessions, 'device', 'devices') : null].filter(Boolean).join(' · ');
     }
     function policiesTab() {
       return [toolbar(pill('New policy', { primary: true, iconName: 'plus', onclick: () => policyDialog(null) })),
@@ -2015,11 +2040,11 @@
         const name = h('input', { type: 'text', maxlength: 60, value: base.name, required: true, placeholder: 'Required' });
         const idle = durationInput('Idle sign-out', base.idleMinutes, { allowNever: true });
         const absolute = durationInput('Maximum session', base.absoluteMinutes, { allowNever: true });
-        const persistent = toggle({ checked: base.persistent, label: 'Stay signed in after closing the browser' });
+        const persistent = toggle({ checked: base.persistent, label: 'After the browser closes' });
         const stepUp = h('input', { type: 'number', step: '1', value: String(base.stepUpMinutes), 'aria-label': 'Confirm it’s you after, in minutes' });
         const maxSessions = h('input', { type: 'number', min: '1', max: '50', step: '1', value: base.maxSessions ? String(base.maxSessions) : '', placeholder: 'No limit' });
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save policy' });
-        const remove = policy && policy.id !== 'default' ? actionRow('Delete policy', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', () => act(() => api('admin/policy', { action: 'delete', id: policy.id }), null, 'Policy deleted.')); } }) : null;
+        const remove = policy && policy.id !== 'default' ? actionRow('Delete policy', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', box => act(() => api('admin/policy', { action: 'delete', id: policy.id }), box, 'Policy deleted.')); } }) : null;
         // Every limit is checked by Studio and shown in one place; a message
         // goes as soon as a field changes.
         return h('form', { class: 'stack', novalidate: true, oninput: () => say(box, ''), onchange: () => say(box, ''), onsubmit: async event => {
@@ -2061,10 +2086,10 @@
       if (!view.keyConfigured) parts.push(h('div', { class: 'notice warn', text: 'STUDIO_AUTH_KEY is not set, so authenticator secrets and single sign-on tokens are stored unencrypted in the state volume. Set it from a Docker secret; see docs/AUTHENTICATION.md.' }));
       const localToggle = toggle({ checked: view.settings.localSignIn, label: 'Local sign-in', disabled: view.settings.localSignIn && !view.canDisableLocal, onChange: on => {
         localToggle.checked = !on;
-        if (!on) confirmDialog('Turn off local sign-in?', `Passwords, passkeys and authenticator codes stop working and local sessions end. Everyone signs in with ${provider()}. The command-line recovery link still works.`, 'Turn off', () => act(() => api('admin/settings', { localSignIn: false }), box, 'Local sign-in turned off.'));
+        if (!on) confirmDialog('Turn off local sign-in?', `Passwords, passkeys and authenticator codes stop working and local sessions end. Everyone signs in with ${provider()}. The command-line recovery link still works.`, 'Turn off', box => act(() => api('admin/settings', { localSignIn: false }), box, 'Local sign-in turned off.'));
         else act(() => api('admin/settings', { localSignIn: true }), box, 'Local sign-in turned on.');
       } });
-      const emailToggle = toggle({ checked: view.settings.emailCode, label: 'Emailed sign-in codes', disabled: !view.email, onChange: async on => { if (!(await act(() => api('admin/settings', { emailCode: on }), box, 'Saved.'))) emailToggle.checked = !on; } });
+      const emailToggle = toggle({ checked: view.settings.emailCode, label: 'Emailed codes as a second step', disabled: !view.email, onChange: async on => { if (!(await act(() => api('admin/settings', { emailCode: on }), box, 'Saved.'))) emailToggle.checked = !on; } });
       parts.push(group({ title: 'Sign-in methods' },
         row('Local sign-in', localToggle, { info: ['Passwords, passkeys, authenticator apps and backup codes.', view.settings.localSignIn && !view.canDisableLocal ? (view.oidc ? ` To turn this off, sign in through ${view.oidc.name} as someone in a mapped administrator group. That proves single sign-on works before local access goes away.` : ' Set up single sign-on before turning local sign-in off.') : ''].join('') }),
         row('Email', value(view.email ? 'Set up' : 'Not set up'), { info: view.email ? 'Invitations, password resets and security alerts can be sent.' : 'Set STUDIO_SMTP_HOST and the related settings to send invitations, resets and alerts.' }),
@@ -2081,7 +2106,7 @@
         const copyBox = notice();
         const copyRow = (label, text) => row(label, h('div', { class: 'copy-value' }, h('code', { text }), h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Copy ' + label, title: 'Copy', onclick: () => copyText(text, copyBox) }, icon('copy', 16))), { stacked: true });
         save.addEventListener('click', () => busy(save, 'Saving…', () => act(() => api('admin/settings', { oidc: { adminGroups: adminGroups.values(), allowedGroups: allowedGroups.values(), autoCreate: autoCreate.checked } }), box, 'Single sign-on settings saved.')));
-        if (view.oidc.lastSignIn && !view.oidc.lastSignIn.refreshToken) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in didn't return a refresh token, so those sessions end after ${view.oidc.refreshMinutes} minutes. Request the offline_access scope and allow it in the provider (in Authentik, for example, add the offline_access scope mapping to the provider's selected scopes).` }));
+        if (view.oidc.lastSignIn && !view.oidc.lastSignIn.refreshToken) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in didn't return a refresh token, so those sessions end after ${plural(view.oidc.refreshMinutes, 'minute', 'minutes')}. Request the offline_access scope and allow it in the provider (in Authentik, for example, add the offline_access scope mapping to the provider's selected scopes).` }));
         if (view.oidc.lastSignIn?.emailUnverified) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in sent an email address that isn't marked as verified, so Studio didn't use it. Have the provider mark verified addresses with email_verified (in Authentik, an email scope mapping that sets it to true); see docs/AUTHENTICATION.md.` }));
         parts.push(group({ title: name, info: 'Single sign-on through OpenID Connect. Set these addresses in the provider.' },
           copyRow('Redirect URI', view.oidc.redirectUri),
@@ -2168,8 +2193,9 @@
       try { return await send(); }
       catch (error) {
         // The list changed elsewhere. A name or address is a draft its dialog
-        // asks about; anything else applies to the latest list as it is.
-        if (error?.code !== 'DASHBOARD_REVISION_CONFLICT' || ['create', 'update'].includes(change.action)) throw error;
+        // asks about, and the archive time asks which archives it deletes;
+        // anything else applies to the latest list as it is.
+        if (error?.code !== 'DASHBOARD_REVISION_CONFLICT' || ['create', 'update', 'retention'].includes(change.action)) throw error;
         view = await call('/studio/api/overview');
         return send();
       }
@@ -2264,10 +2290,10 @@
           const box = notice();
           const typed = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': `Type ${entry.name} to confirm` });
           const remove = h('button', { type: 'button', class: 'danger', text: 'Delete for good', disabled: true });
-          typed.addEventListener('input', () => { remove.disabled = typed.value !== entry.name; });
+          typed.addEventListener('input', () => { remove.disabled = plain(typed.value) !== plain(entry.name); });
           remove.addEventListener('click', () => busy(remove, 'Deleting…', async () => {
             try {
-              const result = await registry({ action: 'delete', id: entry.id, confirmName: typed.value });
+              const result = await registry({ action: 'delete', id: entry.id, confirmName: entry.name });
               close();
               await reload(result?.cleanupPending ? `${entry.name} is deleted. Some of its files couldn’t be removed yet; Studio tries again within the hour.` : `${entry.name} is deleted.`);
             }
@@ -2454,19 +2480,28 @@
       if (archived.length) {
         // How long archived dashboards are kept before they are deleted for good.
         const putBack = () => { retention.value = view.archiveRetention ?? 30; };
-        const retention = isAdmin ? segmented({ value: view.archiveRetention ?? 30, label: 'Delete archived dashboards after', options: [[7, '7 days'], [30, '30 days'], [90, '90 days'], ['never', 'Never']], onChange: async days => {
-            const change = async () => { await registry({ action: 'retention', days }); await reload(days === 'never' ? 'Archived dashboards are kept until you delete them.' : `Archived dashboards are deleted ${days} days after archiving.`, { open: true }); };
-            // A shorter time can make archives due at once: say which, and ask.
-            const due = days === 'never' ? [] : archived.filter(entry => entry.archivedAt && Date.parse(entry.archivedAt) + days * 24 * 60 * 60 * 1000 <= Date.now());
-            if (due.length) {
-              const names = due.map(entry => entry.name).join(', ');
-              return confirmDialog(due.length === 1 ? `Delete ${names} now?` : `Delete ${due.length} archived dashboards now?`,
-                `With ${days} days, ${names} ${due.length === 1 ? 'is' : 'are'} past ${due.length === 1 ? 'its' : 'their'} time and will be deleted for good within the hour. This can’t be undone.`,
-                'Change and delete', change, { cancelLabel: 'Keep them', onCancel: putBack });
+        // `agreed`: the archives the person already said may be deleted now.
+        const keepFor = async (days, agreed = []) => {
+          // A shorter time can make archives due at once: say which, and ask.
+          const due = days === 'never' ? [] : view.dashboards.filter(entry => entry.archived && entry.archivedAt && Date.parse(entry.archivedAt) + days * 24 * 60 * 60 * 1000 <= Date.now());
+          const change = async () => {
+            try { await registry({ action: 'retention', days }); }
+            catch (error) {
+              if (error?.code !== 'DASHBOARD_REVISION_CONFLICT') throw error;
+              // The latest list can hold due archives this page never showed.
+              await reload(undefined, { open: true });
+              return keepFor(days, due);
             }
-            try { await change(); }
-            catch (error) { putBack(); failure(message, error); }
-          } }) : null;
+            await reload(days === 'never' ? 'Archived dashboards are kept until you delete them.' : `Archived dashboards are deleted ${days} days after archiving.`, { open: true });
+          };
+          if (due.every(entry => agreed.some(item => item.id === entry.id))) return change();
+          const names = due.map(entry => entry.name).join(', ');
+          confirmDialog(due.length === 1 ? `Delete ${names} now?` : `Delete ${due.length} archived dashboards now?`,
+            `With ${days} days, ${names} ${due.length === 1 ? 'is' : 'are'} past ${due.length === 1 ? 'its' : 'their'} time and will be deleted for good within the hour. This can’t be undone.`,
+            'Change and delete', change, { cancelLabel: 'Keep them', onCancel: putBack });
+        };
+        const retention = isAdmin ? segmented({ value: view.archiveRetention ?? 30, label: 'Delete archived dashboards after', options: [[7, '7 days'], [30, '30 days'], [90, '90 days'], ['never', 'Never']],
+          onChange: days => keepFor(days).catch(error => { putBack(); failure(message, error); }) }) : null;
         const keep = retention ? h('div', { class: 'archive-retention' }, h('span', { class: 'small', text: 'Delete archived dashboards after' }), retention) : null;
         parts.push(h('details', { class: 'archived-list', ...(openArchived ? { open: true } : {}) }, h('summary', {}, icon('chevron', 15), h('span', { text: `Archived (${archived.length})` })), keep, h('div', { class: 'dashboard-list' }, archived.map(card))));
       }
@@ -2481,7 +2516,7 @@
   const pages = { 'sign-in': signInPage, setup: setupPage, enroll: enrollPage, recover: recoverPage, recovery: recoveryPage, account: accountPage, admin: adminPage, dashboards: dashboardsPage };
   // Operations (server/auth/ui/ops.js) uses the same building blocks, so both
   // areas look and behave alike. It loads after this file and adds its page.
-  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, when, ago, field, check, infoToggle, card, brand, go, params, addPage: (name, fn) => { pages[name] = fn; } };
+  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, when, ago, plural, field, check, infoToggle, card, brand, go, params, addPage: (name, fn) => { pages[name] = fn; } };
   document.addEventListener('DOMContentLoaded', () => run(), { once: true });
   function run() {
   const start = pages[page];

@@ -44,9 +44,12 @@ test('first administrator sets up with a passkey, signs out and signs back in wi
   await page.getByLabel('I have saved these codes').check();
   await open.click();
   // On a fresh deployment Studio first asks for the main dashboard's address.
-  await expect(page).toHaveURL(/\/studio\/(?:admin|dashboards)$/);
-  if (page.url().endsWith('/studio/dashboards')) {
-    const ask = page.getByRole('dialog', { name: 'Choose the main dashboard’s address' });
+  // Administration's address shows for a moment before it sends the browser
+  // there, so wait for what the page says, not for its address.
+  const ask = page.getByRole('dialog', { name: 'Choose the main dashboard’s address' });
+  await expect(ask.or(page.getByRole('heading', { name: 'Administration' }))).toBeVisible();
+  if (await ask.isVisible()) {
+    await expect(page).toHaveURL(/\/studio\/dashboards$/);
     await expect(ask.getByRole('textbox', { name: 'Address' })).toHaveValue('dashboard');
     await ask.getByRole('button', { name: 'Save address' }).click();
     await expect(ask).toHaveCount(0);
