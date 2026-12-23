@@ -86,7 +86,8 @@ build is identified by its source commit and image digest
 - A person's or dashboard's name can no longer reorder the words around it, on
   Studio's pages, in their tooltips and labels for screen readers, or in email,
   and long names wrap. A dashboard whose name holds a hidden text-direction
-  character can be deleted for good by typing the name as shown.
+  character can be deleted for good by typing the name as shown. The
+  deployment's name can't do this in the browser tab's title either.
 - A trusted certificate's name is shown without backslashes, for example
   *Smith, Jones Home CA*.
 - **Used** on a saved item names only dashboards you can open.
@@ -105,7 +106,16 @@ build is identified by its source commit and image digest
 - A monitor's response time range, the monitor search, the incidents shown and
   the log search stay as you chose them when their section is drawn again.
   Leaving Logs just after typing no longer puts the search back in the address.
+- Saving Storage, Syslog, the single sign-on groups or your profile changes
+  only the settings you changed, so it no longer undoes what another
+  administrator saved meanwhile. If you both changed the same setting, the one
+  saved last is used.
+- A custom search address that was refused no longer comes back when you choose
+  another search engine and then **Custom** again; the saved address shows.
 - **Add note** pressed twice on a slow connection adds the note once.
+- Adding a passkey while you set up your sign-in no longer resets an
+  authenticator app set-up you had started.
+- An explanation you opened stays open when its page is drawn again.
 - Archiving, restoring or deleting a dashboard works when the list changed in
   another tab. A rename still asks first.
 - Errors show where you are: a failed backup download in its dialog, **Copy** on
@@ -132,6 +142,20 @@ build is identified by its source commit and image digest
   Widgets in the way move down. What only they changed stays, such as a widget
   deleted, moved to another page or taken out of a stack; where both changed
   the same widget's size or look, the one saved last is used.
+- The same goes for pages and stacks. When two people each add a page, both
+  pages are kept, each with its own widgets. The order someone else gave the
+  pages stays when you added or deleted one, and a stack's timing you changed
+  is kept when they moved the stack to another page.
+- A widget you move to another page while someone else arranges the tablet or
+  phone layout keeps its place there when that is free, and otherwise goes to
+  the end of the page; before, the save was refused.
+- On a centred page, a stack that holds a widget from the right edge no longer
+  stops the page from changing its grid or being deleted, or the stack from
+  moving to another page.
+- The editor no longer fails when a widget you ticked is deleted, or a stack
+  taken apart, in another tab while **Look** for the selection is open.
+  **Look**, **Size** and **Delete** keep to what is left, and close when nothing
+  is.
 - With the widget dialog docked beside the board, everything that would replace
   or close it asks before discarding what you typed: the page menus, the
   selection's buttons, **Widgets**, **Keyboard shortcuts** and **Done** too.
@@ -178,6 +202,8 @@ build is identified by its source commit and image digest
 - A saved widget's or connection's name that is already taken gets a message
   that says so, instead of *Another change was saved*.
 - After **Update** on a saved look, keyboard focus stays in that look's row.
+- Pressing Enter again on a button in a dialog that is still working, such as
+  **Check now**, does nothing. Focus is back on the button once it's done.
 - A list option, such as mount paths, keeps its numbers and on/off values when
   you edit another row.
 - A saved connection no longer reads *A connection that no longer exists* while
@@ -216,13 +242,16 @@ build is identified by its source commit and image digest
 
 - History of the monitors you added is kept when Studio starts slowly.
 - A full disk no longer stops monitoring; the log says that results couldn't be
-  saved. Incidents that started or ended meanwhile are recorded, with their own
-  times and the time their notice was sent, once there is space again.
-  Reminders keep their interval meanwhile, and log alerts and certificate
-  warnings are still sent, once.
+  saved. An outage is still shown and its notice sent at once, also where the
+  history folder doesn't support write-ahead logging. Incidents that started or
+  ended meanwhile are recorded, with their own times and the time their notice
+  was sent, once there is space again. Reminders keep their interval meanwhile,
+  and log alerts and certificate warnings are still sent, once.
 - A log alert counts each repeat of a line, so a service that logs the same
   error over and over sets it off. An entry that began before the alert's
   minutes isn't counted.
+- **Similar together** in Logs counts every repeat of the events in a group, not
+  only those of the newest one.
 - A push monitor whose job stopped during maintenance goes down when the window
   ends.
 - An outage that goes from down to unreachable and back stays one incident.
@@ -245,6 +274,12 @@ build is identified by its source commit and image digest
 - Long names and values fit a 320 px screen.
 - Removing a person also removes their name and network address from events
   logged moments before.
+- Log events that were stored while the disk was full are no longer counted
+  as not kept, and a line that couldn't be stored no longer hides its later
+  repeats.
+- A widget error reported by a browser is stored at its full length, up to
+  8,192 characters, instead of its first 500. One too long to send, about
+  16 KB, is left out.
 - Exporting logs over a slow connection no longer holds the whole file in the
   server's memory.
 - If the list of dashboards can't be read, monitoring keeps its history instead
