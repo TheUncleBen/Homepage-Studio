@@ -11,8 +11,6 @@ function formatValue(t, metric, rawValue) {
 
   let value = rawValue;
 
-  // Scale the value. Accepts either a number to multiply by or a string
-  // like "12/345".
   const scale = metric?.format?.scale;
   if (typeof scale === "number") {
     value *= scale;
@@ -25,7 +23,6 @@ function formatValue(t, metric, rawValue) {
     value = parseFloat(value);
   }
 
-  // Format the value using a known type and optional options.
   switch (metric?.format?.type) {
     case "text":
       break;
@@ -33,13 +30,11 @@ function formatValue(t, metric, rawValue) {
       value = t(`common.${metric.format.type}`, { value, ...metric.format?.options });
   }
 
-  // Apply fixed prefix.
   const prefix = metric?.format?.prefix;
   if (prefix) {
     value = `${prefix}${value}`;
   }
 
-  // Apply fixed suffix.
   const suffix = metric?.format?.suffix;
   if (suffix) {
     value = `${value}${suffix}`;
@@ -82,8 +77,6 @@ function MetricValues({ service, metrics, metricResults }) {
   }
 
   function getResultValue(data) {
-    // Fetches the first metric result from the Prometheus query result data.
-    // The first element in the result value is the timestamp which is ignored here.
     const resultType = data?.data?.resultType;
     const result = data?.data?.result;
 
@@ -111,7 +104,6 @@ function MetricValues({ service, metrics, metricResults }) {
 }
 
 export default function Component({ service }) {
-  // Studio: no four-value limit inside a Studio card.
   const limit = useUncappedFields() ? Infinity : 4;
   const { metrics: allMetrics = [] } = service.widget;
   const metrics = allMetrics.slice(0, limit);

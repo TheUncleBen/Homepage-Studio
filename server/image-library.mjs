@@ -4,16 +4,9 @@ import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { LogoError, logoType } from './dashboard-logo.mjs';
 
-// Images people upload for one dashboard: logos (widget and page icons) and
-// backgrounds (cards and pages), kept apart so each picker shows only its
-// own kind. Anyone who can arrange the dashboard can add and remove them;
-// anyone who can view it can load them, since its cards show them.
-// Uploads stay with their dashboard: they never appear on another one.
 export const IMAGE_KINDS = ['logo', 'background'];
 export const MAX_IMAGE_BYTES = { logo: 256 * 1024, background: 3 * 1024 * 1024 };
 export const MAX_IMAGES = 200;
-// All of one library together, so a dashboard export with its images stays
-// under the import limit (server/config.mjs MAX_IMPORT_BYTES).
 export const MAX_LIBRARY_BYTES = 60 * 1024 * 1024;
 const INDEX_FILE = 'images.json';
 const ID = /^[a-f0-9]{24}$/;
@@ -30,7 +23,6 @@ export const validImageId = (id) => typeof id === 'string' && ID.test(id);
 
 function cleanName(value) {
   if (typeof value !== 'string') return 'Image';
-  // Keep a readable file name; control characters and paths never reach the list.
   const name = value.split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
   return name || 'Image';
 }
@@ -82,7 +74,6 @@ export function createImageLibrary({ stateDir }) {
       const entry = (await list()).find(item => item.id === id);
       if (!entry) return null;
       const bytes = await open(id + '.' + EXTENSION[entry.type], MAX_IMAGE_BYTES[entry.kind]);
-      // The stored bytes must still be the type the list names.
       return bytes && logoType(bytes) === entry.type ? { ...entry, bytes } : null;
     }),
     add: ({ kind, name, image, by }) => serial(async () => {
@@ -98,7 +89,6 @@ export function createImageLibrary({ stateDir }) {
       try { type = logoType(bytes); } catch (error) { if (error instanceof LogoError) fail(error.message); throw error; }
       if (!type) fail('Use a PNG, JPEG, WebP or SVG image.');
       const entries = await list();
-      // The same picture twice is one entry.
       const id = createHash('sha256').update(kind).update(bytes).digest('hex').slice(0, 24);
       const existing = entries.find(entry => entry.id === id);
       if (existing) return existing;
@@ -106,7 +96,6 @@ export function createImageLibrary({ stateDir }) {
       const used = entries.reduce((total, item) => total + (Number.isSafeInteger(item.size) ? item.size : 0), 0);
       if (used + bytes.length > MAX_LIBRARY_BYTES) fail(`A library keeps up to ${MAX_LIBRARY_BYTES / 1024 / 1024} MiB of images. Remove some you no longer use.`, 'IMAGE_LIMIT', 409);
       const entry = { id, kind, name: cleanName(name), type, size: bytes.length, createdAt: new Date().toISOString(), ...(typeof by === 'string' && by.trim() ? { savedBy: by.trim().slice(0, 120) } : {}) };
-      // The bytes first: the list never names an image that wasn't written.
       await write(id + '.' + EXTENSION[type], bytes);
       await saveList([...entries, entry]);
       return entry;
@@ -131,9 +120,6 @@ export function createImageLibrary({ stateDir }) {
   };
 }
 
-// Where a dashboard uses an uploaded image: card and page backgrounds on its
-// board, the dashboard's card and page defaults, and any configuration file
-// that names its address (widget and bookmark icons).
 export function imageUsage(id, { board, settings, files = {} }) {
   const places = [];
   const uses = background => background?.source === 'library' && background.id === id;

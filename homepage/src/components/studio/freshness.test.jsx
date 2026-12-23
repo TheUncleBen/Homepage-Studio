@@ -13,7 +13,6 @@ describe("How fresh a card's numbers are", () => {
       stale: false,
       text: "Updated 12 s ago · next in 18 s",
     });
-    // Without a refresh interval there is no "next".
     expect(freshness({ updatedAt: 1000, interval: 0 }, 601000).text).toBe("Updated 10 min ago");
     expect(freshness({ updatedAt: 0, interval: 30000 }, 5000)).toBeNull();
   });

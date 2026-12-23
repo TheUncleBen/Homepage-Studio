@@ -15,7 +15,7 @@ const getInitialTheme = () => {
     }
   }
 
-  return "dark"; // dark as the default mode
+  return "dark";
 };
 
 export const ThemeContext = createContext();

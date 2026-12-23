@@ -17,7 +17,6 @@ const ALIASED_WIDGETS = {
   overseerr: "seerr",
 };
 
-// The values the widget's fields option keeps.
 function filterFields(children, service) {
   const childrenArray = Array.isArray(children) ? children : [children];
 
@@ -26,11 +25,6 @@ function filterFields(children, service) {
   if (typeof fields === "string") fields = JSON.parse(service.widget.fields);
   const type = service?.widget?.type;
   if (fields && type) {
-    // if the field contains a "." then it most likely contains a common loc value
-    // logic now allows a fields array that can look like:
-    // fields: [ "resources.cpu", "resources.mem", "field"]
-    // or even
-    // fields: [ "resources.cpu", "widget_type.field" ]
     visibleChildren = childrenArray?.filter((child) =>
       fields.some((field) => {
         let fullField = field;
@@ -38,7 +32,6 @@ function filterFields(children, service) {
           fullField = `${type}.${field}`;
         }
         let matches = fullField === (child?.props?.field || child?.props?.label);
-        // check if the field is an 'alias'
         if (matches) {
           return true;
         } else if (ALIASED_WIDGETS[type]) {
@@ -46,7 +39,6 @@ function filterFields(children, service) {
 
           return matches;
         }
-        // no match
         return false;
       }),
     );
@@ -56,9 +48,7 @@ function filterFields(children, service) {
 
 export default function Container({ error = false, children, service }) {
   const { settings } = useContext(SettingsContext);
-  // Inside a Studio card the card decides the arrangement and error display.
   const card = useContext(CardLookContext);
-  // Chart history (utils/studio/collect.js): hand the values over, draw nothing.
   const collect = useContext(CollectContext);
 
   const highlightConfig = useMemo(

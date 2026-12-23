@@ -12,9 +12,6 @@ async function choose(page, term) {
   return page.getByRole('dialog');
 }
 
-// A stack has no header bar: its bottom strip (between the page dots and the
-// play button) is plain stack surface, so a swipe there always reaches the
-// stack whichever widget is showing.
 async function swipeStrip(page) {
   const header = stack(page).locator('.studio-stack-footer');
   await header.scrollIntoViewIfNeeded();
@@ -42,7 +39,6 @@ test('native dashboard supports direct editing, independent size, mixed stacks a
   };
   capture(page);
   await page.clock.install({ time: new Date('2026-10-20T12:00:00Z') });
-  // The live dashboard has no editing controls; the editor has them all.
   await page.goto('/dashboard');
   await expect(page.getByRole('button', { name: 'Add your first widget' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Widgets', exact: true })).toHaveCount(0);
@@ -60,11 +56,8 @@ test('native dashboard supports direct editing, independent size, mixed stacks a
   await expect(tile.getByRole('link').first()).toHaveAttribute('href', 'https://example.test/');
   await page.getByRole('button', { name: 'Edit Browser fixture tile', exact: true }).click();
   dialog = page.getByRole('dialog');
-  // An existing widget's settings open in tabs: Data, Show, Look, Behaviour.
   await dialog.getByRole('tab', { name: 'Data', exact: true }).click();
   await dialog.getByRole('textbox', { name: 'Description', exact: true }).fill('Edited through the real dashboard');
-  // example.test never answers, and a down tile shows why in place of its
-  // description, so the check is turned off to show the edited text.
   await dialog.getByRole('tab', { name: 'Behaviour', exact: true }).click();
   await dialog.getByRole('radiogroup', { name: 'Check by', exact: true }).getByRole('radio', { name: 'Off', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
@@ -83,8 +76,6 @@ test('native dashboard supports direct editing, independent size, mixed stacks a
   await expect.poll(async () => (await tile.boundingBox()).width).toBeGreaterThan(oldWidth + 20);
   await expect.poll(async () => (await greeting.boundingBox()).width).toBeLessThan(oldWidth + 5);
   await page.getByRole('button', { name: /^Move Browser fixture tile\. Use arrow keys/ }).press('ArrowDown');
-  // Make both dimensions explicit before creating a shared-size stack. The
-  // independent-resize assertion above remains separate from shared sizing.
   for (const title of ['Browser fixture tile', 'Greeting']) {
     const selected = page.getByRole('checkbox', { name: `Select ${title}`, exact: true });
     await selected.check();
@@ -99,7 +90,6 @@ test('native dashboard supports direct editing, independent size, mixed stacks a
   await expect.poll(async () => Math.abs((await tile.boundingBox()).height - (await greeting.boundingBox()).height)).toBeLessThan(1);
   await page.getByRole('checkbox', { name: 'Select Browser fixture tile', exact: true }).check();
   await page.getByRole('checkbox', { name: 'Select Greeting', exact: true }).check();
-  // The stack adds room for its controls, so its settings open straight away.
   await page.getByRole('button', { name: 'Stack', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Edit widget stack', exact: true });
   await expect(dialog).toContainText('A stack needs room for its controls');
@@ -107,15 +97,12 @@ test('native dashboard supports direct editing, independent size, mixed stacks a
   await dialog.getByRole('radiogroup', { name: 'Transition' }).getByRole('radio', { name: 'Fade', exact: true }).click();
   await dialog.getByRole('button', { name: 'Apply to arrangement', exact: true }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  // Done saves, then returns to the Dashboards page. Reopening the live
-  // dashboard exercises saved state rather than a race.
   await page.waitForURL(`**${DASHBOARDS}`);
   await page.goto('/dashboard');
   await expect(stack(page)).toHaveCount(1);
   await expect(page.locator('[data-panel-id]')).toHaveCount(2);
   await stack(page).scrollIntoViewIfNeeded();
   await expect(stack(page).getByRole('button', { name: 'Play slideshow', exact: true })).toBeVisible();
-  // Play/Pause and one page dot per widget; the showing widget's dot is current.
   await expect(stack(page).getByRole('button')).toHaveCount(3);
   await expect(stack(page).getByRole('button', { name: /^Show .+, \d of 2$/ })).toHaveCount(2);
   await expect(stack(page).locator('.studio-stack-dots [aria-current="true"]')).toHaveCount(1);
@@ -177,8 +164,6 @@ test('native dashboard supports direct editing, independent size, mixed stacks a
     await expect(stack(mobile).getByRole('button', { name: 'Play slideshow', exact: true })).toBeVisible();
     await expect(stack(mobile).getByRole('button', { name: 'Play slideshow', exact: true })).toHaveCount(1);
     await expect(stack(mobile).getByRole('button')).toHaveCount(3);
-    // The click that ends a swipe is swallowed for 400 ms, so a dot tap
-    // comes after that.
     await mobile.waitForTimeout(450);
     await stack(mobile).getByRole('button', { name: /, 1 of 2$/ }).click();
     await expect(stack(mobile).getByRole('button', { name: /, 1 of 2$/ })).toHaveAttribute('aria-current', 'true');

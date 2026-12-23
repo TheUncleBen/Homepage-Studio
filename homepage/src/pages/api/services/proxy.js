@@ -45,13 +45,9 @@ function getSafeSegments(rawSegments, allowedSegments) {
   return safeSegments;
 }
 
-// Each request a widget makes checks the service's certificate unless the
-// service opts out (owner decision D1). Test connection sets its own answer
-// from the dialog (pages/api/studio/connection-test.js).
 export async function serviceProxy(req, res) {
   const { service, group } = req.query;
   if (group === TEST_GROUP) return proxyFor(req, res);
-  // The UniFi console information widget keeps its exception in widgets.yaml.
   if (group === "unifi_console" && service === "unifi_console") {
     let index;
     try {
@@ -72,7 +68,6 @@ async function proxyFor(req, res) {
     const serviceWidget = await getServiceWidget(group, service, index);
     let type = serviceWidget?.type;
 
-    // exceptions
     if (type === "calendar") type = "ical";
     else if (service === "unifi_console" && group === "unifi_console") type = "unifi_console";
 
@@ -83,9 +78,6 @@ async function proxyFor(req, res) {
       return res.status(403).json({ error: "Unknown proxy service type" });
     }
 
-    // Studio: a widget that needs a service address and has none (or names a
-    // saved connection that no longer exists) is not set up yet, which the
-    // card says plainly instead of showing a failed request.
     const address = serviceWidget?.url;
     if (
       typeof widget.api === "string" &&
@@ -100,14 +92,12 @@ async function proxyFor(req, res) {
     const serviceProxyHandler = widget.proxyHandler || genericProxyHandler;
 
     if (serviceProxyHandler instanceof Function) {
-      // quick return for no endpoint services, calendar is an exception
       if (!req.query.endpoint || serviceProxyHandler === calendarProxyHandler) {
         req.method = "GET";
         req.body = undefined;
         return await serviceProxyHandler(req, res);
       }
 
-      // map opaque endpoints to their actual endpoint
       if (widget?.mappings) {
         const mapping = widget?.mappings?.[req.query.endpoint];
         const mappingParams = mapping?.params;

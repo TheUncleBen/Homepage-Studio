@@ -22,12 +22,9 @@ export function acceptedEncodings(header) {
     qualities.set(name, quality);
   }
   const quality = encoding => qualities.get(encoding) ?? (encoding === 'identity' ? (qualities.get('*') === 0 ? 0 : 1) : qualities.get('*') ?? 0);
-  // Prefer Brotli, then gzip when the client assigns equal quality. An explicit
-  // identity preference and q=0 exclusions still take precedence.
   return ['br', 'gzip', 'identity'].filter(encoding => quality(encoding) > 0).sort((a, b) => quality(b) - quality(a));
 }
 
-// If-None-Match uses the weak comparison (RFC 9110 13.1.2).
 export function etagMatches(header, etag) {
   const value = String(header || '').trim();
   return value === '*' || value.split(',').map(entry => entry.trim().replace(/^W\//, '')).includes(etag);

@@ -40,7 +40,6 @@ function mount({ authEnabled = true } = {}) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-// A browser takes focus from a control as it is disabled; this DOM doesn't.
 const dropFocus = () => {
   const other = document.body.appendChild(document.createElement("input"));
   other.focus();
@@ -90,7 +89,6 @@ describe("uploads in two places", () => {
     upload.focus();
     fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [svgFile()] } });
     dropFocus();
-    // Upload waits for this answer, so focus is on it.
     const place = await screen.findByRole("group", { name: "Who can reuse it?" });
     await waitFor(() =>
       expect(document.activeElement).toBe(within(place).getByRole("radio", { name: "This dashboard" })),

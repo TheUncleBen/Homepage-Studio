@@ -1,6 +1,3 @@
-// Shared by the controlled renderer and the deployment's robots policy reader.
-// Keep replacement order and file reads identical to Homepage's native config
-// loader; callers supply their own environment snapshot and file reader.
 export function resolveEnvironmentVariables(text, variables, readFile, { maxBytes } = {}) {
   let result = text;
   const bounded = maxBytes !== undefined;

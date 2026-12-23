@@ -1,4 +1,3 @@
-// Anonymous readback is intentional: official assets must be pullable without credentials.
 import { createHash } from 'node:crypto';
 import { IMAGE_REPOSITORIES } from './candidate-manifest.mjs';
 import { boundedResponse } from './release-guard.mjs';
@@ -27,8 +26,6 @@ export function registryReader(imageRepository, { fetcher = fetch, credential } 
   const repository = imageRepository.slice('ghcr.io/'.length);
   let token;
   async function responseFor(kind, reference, { absent = false, timeout = 20000 } = {}) {
-    // Official versions are YYYY.MM.DD or YYYY.MM.DD.N (release-manifest.mjs).
-    // `latest` is only read back as a manifest, right after promotion moves it.
     const identity = /^(?:sha256:[a-f0-9]{64}|\d{4}\.\d{2}\.\d{2}(?:\.[1-9][0-9]{0,2})?|build-[a-f0-9]{40}-[1-9][0-9]*(?:-(?:amd64|arm64|index))?)$/.test(reference) || (kind === 'manifests' && reference === 'latest');
     if (!['manifests', 'blobs'].includes(kind) || !identity) throw new Error('Only immutable digests, exact official/build identities or the latest manifest may be read.');
     const url = `https://ghcr.io/v2/${repository}/${kind}/${reference}`;
@@ -48,7 +45,6 @@ export function registryReader(imageRepository, { fetcher = fetch, credential } 
       response = await get();
     }
     if (absent && response.status === 404) return null;
-    // Blob delivery may use GitHub's storage CDN. Never forward the pull token.
     let redirected = false;
     if (kind === 'blobs' && [302, 307].includes(response.status)) {
       const target = new URL(response.headers.get('location') || '');
@@ -66,8 +62,6 @@ export function registryReader(imageRepository, { fetcher = fetch, credential } 
     return response === null ? null : boundedResponse(response);
   }
 
-  // Layer bytes can be much larger than metadata. Verify them as a stream,
-  // bounded by the manifest descriptor, without Docker's local layer cache.
   read.verifyBlob = async function verifyBlob(reference, expectedSize) {
     if (!/^sha256:[a-f0-9]{64}$/.test(reference) || !Number.isSafeInteger(expectedSize) || expectedSize < 0) throw new Error('Layer verification requires an exact SHA-256 digest and a bounded descriptor size.');
     const response = await responseFor('blobs', reference, { timeout: 180000 });

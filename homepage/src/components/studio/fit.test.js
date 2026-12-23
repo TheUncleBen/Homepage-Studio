@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { candidates, fitCard, fits, LAST_RESORT, layout, relaxed, shapeOrder, standsUp } from "./fit.mjs";
 
-// jsdom has no layout: give each element the sizes a browser would measure.
 const sized = (node, { sw = 100, cw = 100, sh = 100, ch = 100 } = {}) => {
   for (const [key, value] of Object.entries({ scrollWidth: sw, clientWidth: cw, scrollHeight: sh, clientHeight: ch }))
     Object.defineProperty(node, key, { configurable: true, value });
@@ -59,7 +58,6 @@ describe("fits", () => {
     (className) => {
       expect(labelled(120, className)).toBe(true);
       expect(labelled(80, className)).toBe(false);
-      // One that would show in full at its widest is never cut.
       expect(labelled(120, className, 200)).toBe(false);
     },
   );

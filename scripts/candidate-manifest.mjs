@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Local artifact consistency, never authorization or publication.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -151,7 +149,6 @@ storage on your own host. Record findings against the artifact set above.
   files.set('SHA256SUMS', Buffer.from([...files.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`).join('')));
   const output = path.resolve(outputDirectory);
   await fs.mkdir(path.dirname(output), { recursive: true });
-  // Exclusive directory creation prevents concurrent invocations overwriting a bundle.
   await fs.mkdir(output);
   try {
     for (const [name, bytes] of files) await fs.writeFile(path.join(output, name), bytes, { flag: 'wx', mode: 0o644 });

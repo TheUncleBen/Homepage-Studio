@@ -13,8 +13,6 @@ import { BLOCK_NAMES, SIZE_NAMES, SizeBar, scoped } from "./show-editor";
 import ShowOn from "./show-on";
 import { Group, Row, Segmented, Select, Switch } from "./ui";
 
-// Which parts of the widget dialog apply to each kind of widget (Rule 1: only
-// show options that can apply).
 const HAS_LOGO = new Set(["service", "serviceWidget", "bookmark"]);
 const HAS_STATUS = new Set(["service", "serviceWidget"]);
 const HAS_VALUES = new Set(["serviceWidget"]);
@@ -22,7 +20,6 @@ const HAS_LINK = new Set(["service", "serviceWidget", "bookmark"]);
 
 export function lookSections(kind) {
   return {
-    // Charts read the history Studio's collector keeps for integration widgets.
     charts: kind === "serviceWidget",
     logo: HAS_LOGO.has(kind),
     status: HAS_STATUS.has(kind),
@@ -31,11 +28,8 @@ export function lookSections(kind) {
   };
 }
 
-// Several widgets edited together: a setting where they differ shows this
-// value, so no choice is pressed and the row says "Mixed".
 export const MIXED = "\u0000mixed";
 
-// The sections every one of these kinds has (several widgets at once).
 export function sharedSections(kinds) {
   const all = kinds.map(lookSections);
   return Object.fromEntries(Object.keys(lookSections("service")).map((key) => [key, all.every((one) => one[key])]));
@@ -47,8 +41,6 @@ function MixedNote({ value }) {
 
 const newLookId = () =>
   globalThis.crypto?.randomUUID?.() || `look-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-// A saved look is the widget's style; what it shows (its values, blocks and
-// size layouts) stays with the widget when a look is applied or saved.
 export const CONTENT_KEYS = Object.freeze(["values", "blocks", "sizes", "arrange"]);
 export const lookOnly = (look = {}) =>
   Object.fromEntries(Object.entries(look).filter(([key]) => !CONTENT_KEYS.includes(key)));
@@ -58,11 +50,6 @@ export const sameLook = (a, b) => JSON.stringify(Object.entries(a).sort()) === J
 
 const SCOPE_NAMES = { me: "Just me", dashboard: "This dashboard" };
 
-// Saved looks (board 24, owner request C2): a searchable list to apply one,
-// save this widget's look under a name (Just me or This dashboard), and one
-// place to rename, update or delete them. This dashboard's looks are saved
-// with the dashboard; Just me looks are kept on the account at once.
-// Updating one asks whether widgets that use it should change too.
 function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUpdateUsers }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -79,8 +66,6 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
   const scopes = [...(onChange ? ["dashboard"] : []), ...(personal?.available ? ["me"] : [])];
   const canSave =
     scopes.length > 0 && Object.keys(current).length > 0 && !all.some((entry) => sameLook(entry.look, current));
-  // Always shown where looks can be saved, so the section's summary holds
-  // and the feature can be found before the first one is saved.
   if (!all.length && !scopes.length) return null;
   const chosen = all.find((entry) => sameLook(entry.look, current));
   const needle = query.trim().toLocaleLowerCase();
@@ -161,7 +146,6 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
                     placeholder="Search saved looks"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    // Enter searches; it doesn't send the form around it.
                     onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
                   />
                 )}
@@ -292,7 +276,6 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
                                 disabled={sameLook(entry.look, current) || !Object.keys(current).length}
                                 title="Make it this widget's look"
                                 onClick={(event) => {
-                                  // Update turns itself off for good: focus moves on first.
                                   event.currentTarget.closest("li").querySelector("button")?.focus();
                                   update(entry);
                                 }}
@@ -397,12 +380,6 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
   );
 }
 
-// A row that only exists for the choice above it, drawn indented under it.
-// Where the status check goes: the service's site monitor address (web) or
-// ping host. Empty uses the service's own link.
-// The status address (T35, U8): empty means derived, from the widget's
-// Connection or its link, shown greyed; typing one overrides it. Check now
-// runs the card's own check on it before saving.
 function StatusAddress({ check, address, switchWhere = "" }) {
   const id = useId();
   const [result, setResult] = useState(null);
@@ -455,8 +432,6 @@ function StatusAddress({ check, address, switchWhere = "" }) {
             }}
           />
         </div>
-        {/* Where an empty address comes from, right under the field; then
-            Check now and its answer on one line (review L1). */}
         <span id={`${id}-from`} className="studio-muted studio-status-from">
           {own ? "Your own address" : derived ? `From the ${from}` : "Nothing to check yet"}
         </span>
@@ -543,7 +518,6 @@ function RulesEditor({ row, onChange }) {
       <span className="studio-muted" aria-hidden="true">
         Lower is worse
       </span>
-      {/* It only changes what a threshold means, so it waits for one. */}
       {unset && (
         <span id={hintId} className="studio-muted studio-rules-hint">
           Type a threshold first.
@@ -553,9 +527,6 @@ function RulesEditor({ row, onChange }) {
   );
 }
 
-// Each value's own name, number style, chart colour and colour rules. Which
-// block shows a value, and in what order, is set in Show; these follow the
-// value into every block. Rows come back in the widget's order.
 export function arrangeValues(fields, values = []) {
   const byField = new Map(values.map((value) => [value.field, value]));
   return fields.map(({ field, label }) => {
@@ -571,9 +542,6 @@ export function arrangeValues(fields, values = []) {
   });
 }
 
-// What a widget stores (Rule 2): only the values with a change, each with
-// only what changed; nothing when none has one. A value the widget isn't
-// drawing right now keeps its settings for when it comes back.
 export function storedValues(rows, values = []) {
   const listed = new Set(rows.map((row) => row.field));
   const stored = [
@@ -597,8 +565,6 @@ const FORMAT_CHOICES = [
   ["compact", "1.2 M"],
 ];
 
-// The name as it is typed: what is stored is trimmed, so showing that while
-// typing would drop the space between two words.
 function ValueName({ label, name, onChange }) {
   const [text, setText] = useState(name);
   const shown = text.trim() === name ? text : name;
@@ -617,9 +583,6 @@ function ValueName({ label, name, onChange }) {
   );
 }
 
-// numbers: the values Studio collects as numbers, in the collector's order,
-// which sets each one's chart colour unless it has its own (card-chart
-// chartSeries). Picking that colour again stores nothing (Rule 2).
 function ValueStyles({ fields, values = [], numbers = [], onChange }) {
   const { t } = useTranslation();
   const rows = arrangeValues(fields, values).map((row) => ({ ...row, label: t(row.label) }));
@@ -655,7 +618,6 @@ function ValueStyles({ fields, values = [], numbers = [], onChange }) {
               }
             />
           ) : (
-            // Holds the colour's column, so every row lines up.
             <span className="studio-value-no-colour" />
           )}
           <button
@@ -673,12 +635,6 @@ function ValueStyles({ fields, values = [], numbers = [], onChange }) {
   );
 }
 
-// The Look, Status and Behaviour parts of the widget editor, and every part
-// at once for several widgets. `look` and `behaviour` are the widget's own
-// sparse overrides; `inherited*` is what it gets from the dashboard. Every
-// change goes through setOverride, so a value equal to the dashboard's
-// removes the key (Rule 2).
-// Whether the value styles part has anything to show.
 export function valuesPartShown({ show, fields = [] }) {
   return Boolean(show.values && fields.length > 0);
 }
@@ -689,8 +645,6 @@ const CORNER_LABELS = { square: "square", default: "default corners", round: "ro
 const CHECK_LABELS = { web: "Web address", ping: "Ping", off: "No status check" };
 const CLICK_LABELS = { same: "opens link", new: "opens in a new tab", none: "no click" };
 
-// The one-line summaries of each part, so what a widget is set to reads
-// without opening anything.
 export function lookSummaries({ kind, look = {}, behaviour = {}, inheritedLook, inheritedBehaviour, savedLooks = [] }) {
   const show = lookSections(kind);
   const effective = { ...inheritedLook, ...look };
@@ -730,41 +684,26 @@ export default function LookEditor({
   sections,
   savedLooks,
   onSavedLooks,
-  // Just me looks ({ available, looks, change }) and the widgets on this
-  // dashboard that use a look, for Manage saved looks › Update.
   personalLooks,
   lookUsage,
   onUpdateLookUsers,
   statusAddress,
-  // An integration widget's Docker container ({ server, container, onChange }),
-  // kept on the entry around it like its logo (6a93f66 had it on that entry's
-  // own tile).
   docker,
-  // { skip, onChange }: the per-service exception to certificate checking (D1).
   certificate,
-  // An integration widget's own logo and description ({ icon, description,
-  // onIcon, onDescription }), shown with the header that draws them.
   identity,
   chartFields,
-  // The size being set up ("all" or a size class, shared with Show) and the
-  // live card's last fit (Auto says what it picked). Several widgets edited
-  // together have no sizes of their own to pick.
   scope = "all",
   onScope,
   fit,
 }) {
   const show = sections || lookSections(kind);
   const showId = useId();
-  // The widget editor shows each part in its own tab: look, values (number
-  // styles under Show), status (Behaviour) and page. "all" shows every part
-  // at once (several widgets edited together).
   const inPart = (name) => part === "all" || part === name;
   const sectioned = part !== "all";
   const effective = { ...inheritedLook, ...look };
   const acts = { ...inheritedBehaviour, ...behaviour };
   const setLook = (key, value) => onLook(setOverride(look, key, value, inheritedLook));
   const setBehaviour = (key, value) => onBehaviour(setOverride(behaviour, key, value, inheritedBehaviour));
-  // Header, text and alignment can differ by size (mock-ups v4, board 1).
   const sized = scoped(look, inheritedLook, onScope ? scope : "all");
   const ownTag = (key) => (sized.ownKey(key) ? <span className="studio-own-tag">this size</span> : null);
   const sizedChoice = (key, label, options, info) => (
@@ -782,7 +721,6 @@ export default function LookEditor({
   const tinted = effective.fill === "tint" || effective.fill === "solid";
   const pictured = effective.fill === "picture" || effective.fill === "pattern";
   const theme = useCardTheme();
-  // A background from the other kind of fill doesn't apply to this one.
   const backgroundFamily = familyOf(effective.background);
   const chosenBackground =
     pictured &&
@@ -1025,7 +963,6 @@ export default function LookEditor({
                   that keeps it easy to read.
                 </p>
               )}
-              {/* An exact solid colour has no strength to choose. */}
               {!(effective.fill === "solid" && custom && effective.colourFit === "exact") && (
                 <Choice
                   label="Strength"
@@ -1123,7 +1060,6 @@ export default function LookEditor({
                   autoComplete="off"
                   list={docker.servers?.length ? `${showId}-docker-servers` : undefined}
                 />
-                {/* docker.yaml's servers as choices; any name can still be typed (review L2). */}
                 {docker.servers?.length > 0 && (
                   <datalist id={`${showId}-docker-servers`}>
                     {docker.servers.map((name) => (
@@ -1145,7 +1081,6 @@ export default function LookEditor({
               </Row>
             </>
           )}
-          {/* A plain tile's switch: only with a web check, the one it affects. */}
           {certificate && acts.status === "web" && (
             <Row
               label="Check its certificate"
@@ -1245,7 +1180,6 @@ export default function LookEditor({
   );
 }
 
-// The status blocks a look shows at any size, which need the status check.
 function statusBlocks(look) {
   return [...new Set(allBlocks(look).map((block) => block.type))].filter(
     (type) => type === "status" || type === "response",

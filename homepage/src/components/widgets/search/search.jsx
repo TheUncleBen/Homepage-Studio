@@ -93,7 +93,6 @@ function subscribeToStoredProvider(onStoreChange) {
 export default function Search({ options }) {
   const { t } = useTranslation();
 
-  // options is a fresh object each render, so memo on provider itself
   const availableProviderIds = useMemo(() => getAvailableProviderIds(options.provider) ?? [], [options.provider]);
   const storedProvider = useSyncExternalStore(subscribeToStoredProvider, getStoredProvider, () => null);
   const storedProviderId = Object.keys(searchProviders).find(
@@ -113,7 +112,7 @@ export default function Search({ options }) {
 
     if (
       options.showSearchSuggestions &&
-      (selectedProvider.suggestionUrl || options.suggestionUrl) && // custom providers pass url via options
+      (selectedProvider.suggestionUrl || options.suggestionUrl) &&
       query.trim().length > 0 &&
       query.trim() !== searchSuggestions[0]
     ) {
@@ -133,9 +132,7 @@ export default function Search({ options }) {
             setSearchSuggestions(newSearchSuggestions);
           }
         })
-        .catch(() => {
-          // If there is an error, just ignore it. There just will be no search suggestions.
-        });
+        .catch(() => {});
     }
 
     return () => {

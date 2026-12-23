@@ -102,7 +102,6 @@ describe("background settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
     expect(onApply).toHaveBeenLastCalledWith({ source: "none" });
     fireEvent.click(screen.getByRole("radio", { name: "Coast" }));
-    // Choosing the dashboard's own background again follows it again.
     expect(screen.getByRole("button", { name: "Apply to arrangement" })).toBeDisabled();
   });
 });

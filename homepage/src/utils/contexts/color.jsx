@@ -13,7 +13,7 @@ const getInitialColor = () => {
     }
   }
 
-  return "slate"; // slate as the default color;
+  return "slate";
 };
 
 export const ColorContext = createContext();

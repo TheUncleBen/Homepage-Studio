@@ -15,9 +15,6 @@ const positionFields = (columns) => [
 
 const positionText = (rect) => Object.fromEntries(["x", "y", "w", "h"].map((key) => [key, String(rect[key])]));
 
-// Validate the raw text of every field without rewriting any of them. Content
-// minimums are not errors here: blur raises a field to its minimum and the
-// shared geometry enforces it on Apply, so older saved sizes still apply.
 export function validatePosition(text, columns = COLUMNS) {
   const rect = {};
   for (const [key, label, min, max] of positionFields(columns)) {
@@ -40,9 +37,6 @@ export function validatePosition(text, columns = COLUMNS) {
   return { rect, field: null, error: null };
 }
 
-// Slideshow timing fields, shown in display units (seconds or milliseconds)
-// and stored in milliseconds. Seconds keep fractional values so existing
-// timings such as 2.5 seconds still round-trip.
 const PLAYBACK_FIELDS = [
   {
     key: "intervalMs",
@@ -84,8 +78,6 @@ const playbackText = (playback) =>
 
 const numberPattern = (decimals) => (decimals ? /^\d+(\.\d+)?$/ : /^\d+$/);
 
-// Validate one raw slideshow field without touching the others. Returns the
-// stored millisecond value when valid, or a message describing the problem.
 export function validatePlaybackField(key, raw) {
   const field = PLAYBACK_FIELDS.find((item) => item.key === key);
   const value = String(raw ?? "").trim();
@@ -105,8 +97,6 @@ export function validatePlaybackField(key, raw) {
   return { value: Math.round(number * field.scale), error: null };
 }
 
-// Column, row, width and height as one group of rows. The raw text of each
-// field is kept while typing; only a valid set reaches onChange.
 export function PositionFields({
   rect,
   onChange,
@@ -230,8 +220,6 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
   );
   const timingInvalid = Object.values(timingErrors).some(Boolean);
   useEditorDraft(Boolean(invalid) || timingInvalid || JSON.stringify(draft) !== JSON.stringify(stack));
-  // Stacking can resize widgets that already match: the stack adds room for
-  // its own controls.
   const memberRects = stack.panelIds.map((id) => board.panels.find((panel) => panel.id === id)?.rect).filter(Boolean);
   const sameSize = memberRects.every((rect) => rect.w === memberRects[0].w && rect.h === memberRects[0].h);
   const occupied = new Set(board.stacks.filter((item) => item.id !== stack.id).flatMap((item) => item.panelIds));
@@ -241,8 +229,6 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
       ...current,
       playback: { ...current.playback, [key]: value },
     }));
-  // Keep the raw text while typing; only a valid value reaches the draft, and
-  // range clamping waits for blur so no keystroke rewrites the field.
   const updateTiming = (key, raw) => {
     setTimingText((current) => ({ ...current, [key]: raw }));
     const result = validatePlaybackField(key, raw);
@@ -328,7 +314,7 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
                 role="group"
                 aria-label={panel?.title}
                 tabIndex={-1}
-                style={{ outlineOffset: -2 }} // the list clips a ring drawn outside
+                style={{ outlineOffset: -2 }}
               >
                 <span className="studio-choice-order" aria-hidden="true">
                   {index + 1}
@@ -351,8 +337,6 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
                     disabled={index === 0}
                     aria-label={`Move ${panel?.title} earlier in stack`}
                     onClick={({ currentTarget }) => {
-                      // At the end of the list this turns itself off for good: focus goes to the
-                      // row, where Enter still held down does nothing.
                       flushSync(() => reorder(id, -1));
                       if (currentTarget.disabled) currentTarget.closest(".studio-choice").focus();
                     }}

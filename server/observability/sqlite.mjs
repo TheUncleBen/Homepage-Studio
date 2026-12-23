@@ -1,15 +1,9 @@
-// The one place that touches node:sqlite (approved plan D1, 6 Nov 2026). The
-// module is a release candidate in Node 24 and renamed in later versions, so
-// every other file goes through this adapter.
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 let sqlite;
 function load() {
   if (sqlite) return sqlite;
-  // Node prints one ExperimentalWarning the first time node:sqlite loads. It
-  // carries no information for an administrator, so that single warning is
-  // swallowed; every other warning still reaches stderr.
   const original = process.emitWarning;
   process.emitWarning = function (warning, ...rest) {
     const text = typeof warning === 'string' ? warning : warning?.message;
@@ -22,8 +16,6 @@ function load() {
 
 const Database = () => load().Database ?? load().DatabaseSync;
 
-// Memory is bounded per connection: SQLite's page cache is native memory that
-// worker resourceLimits do not cover (plan 5.1).
 const PRAGMAS = ['PRAGMA foreign_keys = ON', 'PRAGMA cache_size = -8192', 'PRAGMA temp_store = FILE', 'PRAGMA mmap_size = 0', 'PRAGMA busy_timeout = 5000'];
 
 export function openDatabase(file, { readOnly = false, journal = 'WAL' } = {}) {
@@ -49,7 +41,6 @@ export function openDatabase(file, { readOnly = false, journal = 'WAL' } = {}) {
     all: (sql, ...args) => statement(sql).all(...args),
     get: (sql, ...args) => statement(sql).get(...args),
     run: (sql, ...args) => statement(sql).run(...args),
-    // A write transaction; nested calls join the outer one.
     transaction(fn) {
       if (db.isTransaction) return fn();
       db.exec('BEGIN IMMEDIATE');
@@ -61,7 +52,6 @@ export function openDatabase(file, { readOnly = false, journal = 'WAL' } = {}) {
   };
 }
 
-// FTS5 is required for log search; checked once at start-up (plan R13).
 export function hasFts5() {
   const Db = Database();
   const db = new Db(':memory:');

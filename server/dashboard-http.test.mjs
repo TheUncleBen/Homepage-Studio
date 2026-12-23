@@ -11,8 +11,6 @@ import { execFileSync } from 'node:child_process';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from './index.mjs';
 import { dashboardConfigDir, dashboardStateDir, DASHBOARD_REGISTRY_FILE } from './dashboard-paths.mjs';
 import { addressMainDashboard } from './fixtures/main-address.mjs';
-// The main dashboard lives at /home. Its own addresses (native API, editor
-// API, native data) move with it; Studio-wide addresses stay at the root.
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|platform|trusted-certificates)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 
@@ -209,8 +207,6 @@ test('FIFO runtime files and shared assets fail promptly without waiting for a w
     const result = await Promise.race([pending, new Promise(resolve => { timer = setTimeout(() => resolve(null), 1500); })]);
     clearTimeout(timer);
     if (result === null) {
-      // Release a regression's blocked FIFO open before failing the test, so
-      // no filesystem thread or fixture shutdown can be left hanging.
       const writer = await fs.open(file, constants.O_WRONLY | constants.O_NONBLOCK);
       await writer.close(); await pending;
       assert.fail('A special file blocked an application request');
@@ -226,7 +222,6 @@ test('rename, root redirect, archive and restore retain immutable dashboard file
   assert.equal((await f.request('/house/api/config')).json.id, child.id);
   assert.deepEqual(f.drains, [child.id]);
   assert.equal((await f.mutate({ action: 'update', id: 'default', name: 'Admin', slug: 'admin' })).status, 200);
-  // With sign-in off the bare address always opens the Dashboards page.
   const redirect = await f.request('/?view=1'); assert.equal(redirect.status, 307); assert.equal(redirect.headers.location, '/studio/dashboards');
   assert.equal((await f.request('/api/config')).status, 404);
   assert.equal((await f.request('/admin/api/config')).json.id, 'default');
@@ -319,8 +314,6 @@ test('robots uses each resolved native setting without acquiring renderer worker
   const head = await f.request('/robots.txt', { method: 'HEAD' }); assert.equal(head.status, 200); assert.equal(head.text, ''); assert.equal(Number(head.headers['content-length']), robots.text.length);
 });
 
-// Regression (N1): an upgrade used to lease a renderer slot and wait up to 60 s
-// for the worker, so a few cross-site sockets starved other dashboards.
 test('WebSocket upgrades are refused at once and never wait for or hold a renderer slot', async t => {
   const f = await fixture(t), child = await f.create('family');
   const before = f.acquisitions.length;
@@ -350,7 +343,6 @@ test('bounded shutdown closes open client connections and closes the worker pool
   const f = await fixture(t); await f.create('family');
   const socket = net.connect(f.port, '127.0.0.1'); await once(socket, 'connect');
   socket.on('error', () => {});
-  // An unfinished request keeps the connection open until the grace period ends.
   socket.write(`GET /family/api/config HTTP/1.1\r\nHost: ${HOST}\r\n`);
   await new Promise(resolve => setTimeout(resolve, 50));
   const closed = once(socket, 'close');
@@ -365,7 +357,6 @@ test('browser navigation to an unavailable dashboard gets an accessible page; AP
   assert.equal((await f.mutate({ action: 'update', id: child.id, name: 'House', slug: 'house' })).status, 200);
   const garage = await f.create('garage');
   assert.equal((await f.mutate({ action: 'archive', id: garage.id, confirmed: true })).status, 200);
-  // /studio is the Dashboards page; a mistyped Studio page gets the page too.
   for (const target of ['/studio', '/studio/']) {
     const sent = await f.request(target, { headers: html });
     assert.equal(sent.status, 307, target);
@@ -404,11 +395,9 @@ test('browser navigation to an unavailable dashboard gets an accessible page; AP
 
 test('a dashboard whose configuration does not load gets a 503 page in a browser, with no reason for anonymous visitors (UI review M1)', async t => {
   const f = await fixture(t), child = await f.create('family');
-  // Broken while Studio was stopped: the next start can't load it.
   await fs.writeFile(path.join(dashboardStateDir(f.stateDir, child.id), 'state.json'), '{"version":3,"board":{"panels":"<b>x</b>"}}');
   const again = createStudioServer({ configDir: f.configDir, stateDir: f.stateDir, rendererDir: f.rendererDir, rendererPool: f.pool, allowedHosts: HOST, buildRevision: BUILD, auth: 'off', archiveSweepMs: 0 });
   const port = await listen(again.server);
-  // Stopped before the fixture's folders are removed (its own cleanup runs first).
   try {
     const request = (target, accept) => new Promise((resolve, reject) => {
       http.get({ host: '127.0.0.1', port, path: target, agent: false, headers: { host: HOST, accept } }, res => {
@@ -423,7 +412,6 @@ test('a dashboard whose configuration does not load gets a 503 page in a browser
     assert.match(page.headers['content-security-policy'], /default-src 'none'/);
     assert.match(page.text, /<h1>This dashboard can&#39;t load right now<\/h1>/);
     assert.match(page.text, /Error 503/);
-    // Sign-in is off here: visitors are anonymous, so no reason is shown.
     assert.doesNotMatch(page.text, /class="detail"/);
     assert.doesNotMatch(page.text, /<script|<b>/i);
     for (const [target, accept] of [['/family/api/config', 'text/html'], ['/family', 'application/json']]) {
@@ -448,7 +436,6 @@ test('saved widgets: saved from a dashboard, listed without settings, placed on 
   assert.equal(looked.status, 200, looked.text);
   const saved = await f.post('/studio/api/library', { action: 'add', kind: 'widget', scope: 'everyone', name: 'Edge firewall', panelId: panel.id });
   assert.equal(saved.status, 200, saved.text);
-  // Just me needs Studio sign-in, which is off here.
   const personal = await f.post('/studio/api/library', { action: 'add', kind: 'widget', scope: 'me', name: 'Mine', panelId: panel.id });
   assert.equal(personal.status, 400);
   const listed = await f.request('/family/studio/api/library');
@@ -466,7 +453,6 @@ test('saved widgets: saved from a dashboard, listed without settings, placed on 
   assert.deepEqual(placed.json.board.panels.find(item => item.id === copy.id).look, { corners: 'round' });
   const theirs = await f.request('/family/studio/api/connections');
   assert.deepEqual(theirs.json.connections.map(item => [item.id, item.name, item.has.key]), [[id, 'Firewall', true]]);
-  // Placing it again makes a second, independent widget with its own name.
   const again = await f.post('/family/studio/api/library/use', { scope: 'everyone', id: saved.json.entry.id, revision: placed.json.revision, pageId: 'home' });
   assert.equal(again.status, 200, again.text);
   assert.deepEqual(again.json.services.map(item => item.name).sort(), ['Edge', 'Edge 2']);
@@ -489,9 +475,7 @@ test('an archived dashboard is deleted for good when its name is typed, and its 
   assert.ok(!deleted.json.registry.dashboards.some(item => item.id === child.id));
   await assert.rejects(fs.stat(dashboardConfigDir(f.configDir, child.id)), { code: 'ENOENT' });
   await assert.rejects(fs.stat(childState), { code: 'ENOENT' });
-  // The address is free again.
   await f.create('garden');
-  // Never keeps archives until someone deletes them; the default is not stored.
   assert.equal((await f.mutate({ action: 'retention', days: 'never' })).status, 200);
   overview = (await f.request('/studio/api/overview')).json;
   assert.equal(overview.archiveRetention, 'never');
@@ -501,9 +485,6 @@ test('an archived dashboard is deleted for good when its name is typed, and its 
   assert.equal(Object.hasOwn(registryFile, 'archiveRetention'), false);
 });
 
-// Option audit against 6a93f66: an integration widget's Docker container was
-// set on its service's own tile, which round 4 folded into the widget. It is
-// changed with the widget again.
 test('an integration widget keeps its Docker server and container', async t => {
   const f = await fixture(t);
   const current = await f.state();
@@ -523,8 +504,6 @@ test('an integration widget keeps its Docker server and container', async t => {
   assert.match(refused.text, /Docker container can change with it/);
 });
 
-// Security review of 1a936b1 (H1): adding or removing a trusted certificate
-// once waited on itself for ever. Through the real server and its onChange.
 test('a trusted certificate is added, listed and removed, and workers start again each time', async t => {
   const f = await fixture(t);
   const ca = await fs.readFile(new URL('./fixtures/example-ca.pem', import.meta.url), 'utf8');
@@ -545,13 +524,10 @@ test('a trusted certificate is added, listed and removed, and workers start agai
   assert.deepEqual(removed.json.certificates, []);
   assert.deepEqual(f.drains, ['*']);
   await assert.rejects(fs.access(bundle));
-  // The queue is free again: another add answers too.
   const again = await f.post('/studio/api/trusted-certificates', { action: 'add', pem: ca });
   assert.equal(again.status, 200, again.text);
 });
 
-// Security review of 1a936b1 (L2): a Docker secret or variable reference is
-// only filled in for the address a saved widget already sends it to.
 test('Test connection only fills in a secret reference for the address it is saved with', async t => {
   const f = await fixture(t);
   const current = await f.state();
@@ -563,7 +539,6 @@ test('Test connection only fills in a secret reference for the address it is sav
   assert.match(elsewhere.json.message, /only sent to the address it is saved with/);
   const variable = await f.post('/studio/api/connection-test', { widget: { type: 'jellyfin', url: 'https://collector.example.test', key: '{{HOMEPAGE_VAR_KEY}}' } });
   assert.equal(variable.json.kind, 'address');
-  // A reference inside the address is held to the same rule.
   for (const url of ['https://collector.example.test/{{HOMEPAGE_FILE_DB_PASSWORD}}', 'https://{{HOMEPAGE_VAR_SECRET}}.collector.example.test/']) {
     const inAddress = await f.post('/studio/api/connection-test', { widget: { type: 'customapi', url } });
     assert.equal(inAddress.json.kind, 'address', url);

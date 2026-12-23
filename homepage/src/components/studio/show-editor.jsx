@@ -17,12 +17,6 @@ import {
 } from "./look.mjs";
 import { Group, Row, Segmented, Select, Switch } from "./ui";
 
-// Show (widget redesign, mock-ups v4, approved 9 Nov 2026): a widget is a
-// stack of blocks you compose. Each block card says what it is, which values
-// it shows (drag to reorder, x to take one out, + Value to add one) and its
-// own options. "Settings for" picks All sizes or one kind of size, which can
-// have its own blocks and layout; anything a size doesn't set follows All sizes.
-
 export const BLOCK_NAMES = {
   big: "Big number",
   numbers: "Numbers",
@@ -66,7 +60,6 @@ const RANGE_CHOICES = [
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-// Reading and writing the look at the size being edited.
 export function scoped(look = {}, inheritedLook = {}, scope = "all") {
   const effective = { ...inheritedLook, ...look };
   const own = scope !== "all" ? look.sizes?.[scope] || {} : null;
@@ -74,7 +67,6 @@ export function scoped(look = {}, inheritedLook = {}, scope = "all") {
   const ownKey = (key) => Boolean(own && Object.hasOwn(own, key));
   const write = (key, value) => {
     if (scope === "all") {
-      // The default blocks are stored as nothing (Rule 2).
       if (key === "blocks" && JSON.stringify(value) === JSON.stringify(DEFAULT_BLOCKS))
         return setOverride(look, key, undefined, inheritedLook);
       return setOverride(look, key, value, inheritedLook);
@@ -91,8 +83,6 @@ export function scoped(look = {}, inheritedLook = {}, scope = "all") {
   return { read, write, ownKey };
 }
 
-// "Settings for": All sizes or one kind of size, with a dot on sizes that
-// have their own settings and "now" on the size the widget is at.
 export function SizeBar({ look = {}, scope, onScope, now, onUseAll }) {
   const labelId = useId();
   const own = (key) => Boolean(look.sizes?.[key] && Object.keys(look.sizes[key]).length);
@@ -139,30 +129,19 @@ export function SizeBar({ look = {}, scope, onScope, now, onUseAll }) {
   );
 }
 
-// The numbers a chart block can draw (Rule 1): a pie or bars compare numbers
-// written the same way (counts with counts, not with milliseconds), a gauge
-// shows a percentage, a chart over time takes any (each unit its own axis).
-// Without the formats yet, every number.
 export function chartPool(type, numbers, formats = {}, picked = []) {
   if (type === "chart" || !numbers.some((key) => formats[key])) return numbers;
   if (type === "gauge") return numbers.filter((key) => formats[key] === "percent");
-  // The unit most of the given numbers share (the first such, on a tie).
   const common = (keys) => {
     const counts = new Map();
     for (const key of keys) if (formats[key]) counts.set(formats[key], (counts.get(formats[key]) || 0) + 1);
     return [...counts.entries()].sort((a, b) => b[1] - a[1])[0] || [undefined, 0];
   };
-  // The block's own numbers decide, by their largest group; a pie needs at
-  // least two to compare (UI review M1: Memory %, Running, Stopped as a pie
-  // is Running and Stopped, not Memory alone).
   let [unit, count] = common(picked);
   if (!unit || (type === "pie" && count < 2)) [unit] = common(numbers);
   return numbers.filter((key) => formats[key] === unit);
 }
 
-// Values a new block starts with: charts take the numbers they can draw, a
-// Big number the first value no other block shows, the rest whatever isn't
-// shown yet.
 export function startValues(type, keys, numbers, blocks, formats = {}) {
   if (!VALUE_BLOCKS.includes(type)) return undefined;
   const used = new Set(blocks.flatMap((block) => (Array.isArray(block.values) ? block.values : [])));
@@ -177,7 +156,6 @@ export function startValues(type, keys, numbers, blocks, formats = {}) {
   return free.length ? free : [...pool];
 }
 
-// Values in a block reorder by dragging (or the arrow keys on a focused one).
 function ValueChips({ block, keys, names, numbers, formats, onChange, label }) {
   const wrap = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -302,7 +280,7 @@ function BlockCard({
       data-key={`block-${block.id}`}
       aria-label={`Block ${index + 1}: ${name}`}
       tabIndex={-1}
-      style={{ outlineOffset: -2 }} // the list clips a ring drawn outside
+      style={{ outlineOffset: -2 }}
     >
       <header className="studio-block-card-head">
         <Select
@@ -321,8 +299,6 @@ function BlockCard({
                 aria-label={`Move ${name} up`}
                 disabled={index === 0}
                 onClick={({ currentTarget }) => {
-                  // At the end of the list this turns itself off for good: focus goes to the
-                  // block, where Enter still held down does nothing.
                   flushSync(() => onMove(-1));
                   if (currentTarget.disabled) currentTarget.closest("section").focus();
                 }}
@@ -386,7 +362,6 @@ function BlockCard({
                 value={value("columns")}
                 onChange={(next) => set("columns", next)}
                 options={options.columns
-                  // No more columns than values (UI review L4), keeping the one set.
                   .filter(
                     (key) => key === "auto" || Number(key) <= Math.max(1, keys.length) || key === value("columns"),
                   )
@@ -490,9 +465,6 @@ function BlockCard({
   );
 }
 
-// fields: the values the widget draws ([{ field, label }]); numbers: the ones
-// Studio can collect as numbers (charts can only use these); fit: the live
-// card's last fit (Auto shows what it picked).
 export default function ShowEditor({
   kind = "serviceWidget",
   look = {},
@@ -513,12 +485,9 @@ export default function ShowEditor({
   const { read, write, ownKey } = scoped(look, inheritedLook, scope);
   const valued = kind === "serviceWidget";
   const stored = read("blocks");
-  // A service tile has no values, so only its status, response time and logs
-  // blocks are listed (and it can have none: just its header).
   const blocks = (Array.isArray(stored) ? stored : DEFAULT_BLOCKS).filter(
     (block) => valued || !VALUE_BLOCKS.includes(block.type),
   );
-  // Every value the widget can show: those it draws, then its other choices.
   const names = {};
   for (const field of fields) names[field.field] = t(field.label || field.field);
   for (const choice of choices) {
@@ -528,16 +497,12 @@ export default function ShowEditor({
   const drawn = fields.map((field) => field.field);
   const numberKeys = Array.isArray(numbers) ? numbers : Object.keys(names);
   const resolved = blockFields(blocks, drawn, numberKeys);
-  // Only what can apply (Rule 1): a pie needs two numbers written the same
-  // way, bars one number, a gauge a percentage.
   const offered = BLOCK_TYPES.filter((type) => {
     if (!VALUE_BLOCKS.includes(type)) return true;
     if (!valued) return false;
     if (!COLLECTED_BLOCKS.includes(type)) return true;
     return chartPool(type, numberKeys, formats).length >= (type === "pie" ? 2 : 1);
   });
-  // Values a block asks for that the widget isn't drawing yet join its fields
-  // list, so the widget fetches them (board 27).
   const syncNative = (next) => {
     if (!onNativeFields || !choices.length) return;
     const wanted = new Set(next.flatMap((block) => (Array.isArray(block.values) ? block.values : [])));
@@ -682,7 +647,6 @@ export default function ShowEditor({
               const values = startValues(type, drawn, numberKeys, blocks, formats);
               const id = newId();
               flushSync(() => commit([...blocks, { id, type, ...(values ? { values } : {}) }]));
-              // The last one allowed turns this off for good: focus goes to the new block.
               if (blocks.length + 1 >= MAX_BLOCKS) document.querySelector(`[data-key="block-${id}"]`)?.focus();
             }}
           />
@@ -708,8 +672,6 @@ export default function ShowEditor({
   );
 }
 
-// Settings that would let a widget go smaller (mock-ups v4, Board 1), each a
-// one-tap change at the size being set up.
 const LABELLED = ["big", "numbers", "quiet", "bars"];
 export function remedies(effective = {}) {
   const blocks = Array.isArray(effective.blocks) ? effective.blocks : DEFAULT_BLOCKS;
@@ -755,13 +717,9 @@ export function remedies(effective = {}) {
   return out;
 }
 
-// Why the widget stopped where it did, or why its text is smaller than you
-// set, and one-tap changes that would let it go smaller.
 export function LimitNote({ look = {}, inheritedLook = {}, scope = "all", fit, limited, onLook }) {
   const squeezed = Boolean(fit?.squeezed || fit?.relaxed || fit?.fits === false);
   if (!fit || (!limited && !squeezed)) return null;
-  // Changes go to the size being set up, or to the size the widget is at when
-  // that size has its own settings, else to every size.
   const own = (key) => Boolean(look.sizes?.[key] && Object.keys(look.sizes[key]).length);
   const target = scope !== "all" ? scope : own(fit.sizeClass) ? fit.sizeClass : "all";
   const { read, write } = scoped(look, inheritedLook, target);
@@ -771,9 +729,7 @@ export function LimitNote({ look = {}, inheritedLook = {}, scope = "all", fit, l
     ? "Your blocks can't fit this space even at the smallest text, so Auto arranges them here and nothing is cut off."
     : squeezed
       ? "These settings need more room than this space has, so the text is drawn smaller than your smallest size for now. Nothing is cut off."
-      : // In pixels, as the widget is drawn (UI review M4); grid cells only
-        // when the drawn size isn't known.
-        `Stopped at ${
+      : `Stopped at ${
           fit.box?.w && fit.box?.h
             ? `${Math.round(fit.box.w)} × ${Math.round(fit.box.h)} px`
             : `${limited.w} × ${limited.h}`

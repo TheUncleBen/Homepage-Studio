@@ -4,8 +4,6 @@ import StudioIcon from "./icons";
 
 const CONTROL = ':is(button, input, select, textarea, a[href]):not([tabindex="-1"])';
 
-// The dialog's controls by closeness to the point in `box` before its child
-// `next` (null: its end). In each box, what precedes the point comes first.
 function nearestControls(dialog, box, next) {
   const found = [];
   for (; dialog.contains(box); next = box.nextSibling, box = box.parentElement) {
@@ -20,8 +18,6 @@ const controlsIn = (node) =>
     (control) => !control.closest("[hidden]"),
   );
 
-// docked: a widget's editor on a wide screen, a panel down the right with
-// the board visible beside it (owner T26, 6 Nov 2026).
 export default function StudioDialog({
   title,
   eyebrow,
@@ -43,8 +39,6 @@ export default function StudioDialog({
     const dialog = ref.current;
     if (busy) {
       pendingFocus.current = dialog?.contains(document.activeElement) ? document.activeElement : null;
-      // Disabled controls cannot retain focus. Keep it inside the modal even
-      // when every form action is unavailable for the duration of a write.
       dialog?.focus();
     } else if (pendingFocus.current) {
       const previous = pendingFocus.current;
@@ -52,8 +46,6 @@ export default function StudioDialog({
       if (dialog?.contains(previous) && !previous.matches(":disabled,[inert]")) previous.focus();
     }
   }, [busy]);
-  // Docked, the dialog is not modal, so the board beside it still takes
-  // input (resize the card, open another one); otherwise it is.
   const mode = useRef(null);
   const previousFocus = useRef(null);
   useLayoutEffect(() => {
@@ -73,13 +65,10 @@ export default function StudioDialog({
     const previous = previousFocus.current;
     const dialog = ref.current;
     const cancel = (event) => {
-      // A file field's own cancel (its picker was closed) bubbles up to here.
       if (event.target !== dialog) return;
       event.preventDefault();
       close.current?.();
     };
-    // The browser may close a modal dialog without asking (a repeated close
-    // request). It stays open for as long as its form is mounted.
     const closed = () => {
       if (!dialog.open && mode.current === "modal") dialog.showModal();
     };
@@ -93,10 +82,6 @@ export default function StudioDialog({
       onReturnFocus?.(previous);
     };
   }, [onReturnFocus]);
-  // A control that removes or replaces itself, or waits disabled, drops focus
-  // to the page behind. Focus goes to what took its place, else to the nearest
-  // control left. A disabled one gets it back once it can be used again; no
-  // other control holds it meanwhile, or the next key would act on that one.
   useEffect(() => {
     const dialog = ref.current;
     let last = null;
@@ -108,7 +93,6 @@ export default function StudioDialog({
       settle();
       last = dialog.contains(target) ? target : null;
     };
-    // Going on elsewhere, even to a spot that takes no focus, ends the wait.
     const pressed = ({ target }) => {
       if (!waiting || waiting.contains(target)) return;
       if (last === waiting) last = null;
@@ -149,13 +133,11 @@ export default function StudioDialog({
       if (!dialog.contains(place)) return;
       const fresh = records.filter(({ target }) => target === place);
       const inPlace = fresh.filter(({ nextSibling }) => nextSibling === next);
-      // The next item, where the one that went was in a list.
       const following = next && next.nodeName === gone.nodeName && next.className === gone.className ? [next] : [];
       const spots = [inPlace, fresh].map((some) => some.flatMap(({ addedNodes }) => [...addedNodes]));
       const near = [...spots[0], ...following, ...spots[1]].flatMap(controlsIn);
       for (const control of [...near, ...nearestControls(dialog, place, next)]) {
         if (!dialog.contains(control)) continue;
-        // Often disabled only until the same task ends.
         if (control.matches(":disabled")) {
           if (!last.isConnected) last = control;
           wait(control);
@@ -178,8 +160,6 @@ export default function StudioDialog({
       observer.disconnect();
     };
   }, []);
-  // Moving on to another view (Dashboard settings to Images) removes the
-  // focused control: keep focus on the dialog, which its new title names.
   const shownTitle = useRef(title);
   useLayoutEffect(() => {
     if (shownTitle.current === title) return;
@@ -194,8 +174,6 @@ export default function StudioDialog({
       aria-labelledby="studio-dialog-title"
       aria-busy={busy || undefined}
       onKeyDown={(event) => {
-        // Esc is answered here: a modal dialog's own cancel event cannot be
-        // refused twice in a row, so a second Esc would close it regardless.
         if (event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           close.current?.();
@@ -228,12 +206,9 @@ export default function StudioDialog({
   );
 }
 
-// Sign-in answers that need the person to act in the sign-in pages.
 function signInAction(error) {
   const code = error?.details?.code;
   if (typeof window === "undefined" || (code !== "REAUTH_REQUIRED" && code !== "AUTH_REQUIRED")) return null;
-  // Both open in a new tab so unsaved work on this page survives. After
-  // confirming, the person comes back and saves again.
   return code === "REAUTH_REQUIRED"
     ? {
         heading: "Confirm it’s you",
@@ -265,7 +240,6 @@ export function ErrorMessage({ error, onReload, heading, arrangement = false }) 
         <p>{action.after}</p>
       </div>
     );
-  // A name that is taken is a 409 too, but nobody else's change.
   const conflict = error.status === 409 && !/_NAME_TAKEN$/.test(error.details?.code ?? "");
   return (
     <div className="studio-error" role="alert">

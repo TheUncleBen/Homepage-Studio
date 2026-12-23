@@ -44,7 +44,6 @@ test('the engine runs monitors, keeps logs per dashboard and answers through the
     for (let i = 0; i < 40; i++) { overview = await host.call('overview', { scopes: ['default'], admin: false }); if (overview.counts.up === 1) break; await wait(100); }
     assert.equal(overview.total, 1, 'one dashboard sees only its own monitor');
     assert.equal(overview.counts.up, 1);
-    // Every successful check adds a response time point (UI review H1).
     let series = [];
     for (let i = 0; i < 40 && !series.length; i++) { series = (await host.call('metricList', { scopes: ['default'] })).series.filter(item => item.resource === 'monitor:a' && item.name === 'response_ms'); if (!series.length) await wait(100); }
     assert.equal(series.length, 1, 'the response time series exists after one check');
@@ -55,8 +54,6 @@ test('the engine runs monitors, keeps logs per dashboard and answers through the
     await assert.rejects(host.call('nothing'), /Unknown call/);
     const stored = await host.call('storage');
     assert.equal(stored.health.storage, 'ok');
-    // Many newer incidents on a dashboard someone can't see never push their
-    // own out of the list (audit, 7 Nov 2026).
     const side = openMain(join(root, 'observability'));
     try {
       side.run("INSERT INTO incident (id, monitor_id, scope, name, opened) VALUES ('old-home', 'a', 'default', 'a', 1)");
@@ -86,7 +83,7 @@ test('history is kept while the engine waits for its definitions', async () => {
       db.run("INSERT INTO monitor_state (monitor_id, scope, state, since) VALUES ('a', 'default', 'up', 1)");
       again.start();
       await again.call('health');
-      await wait(1500); // the first tick, before any definitions
+      await wait(1500);
       assert.equal(db.get('SELECT COUNT(*) AS n FROM monitor_state').n, 1);
     } finally { await again.stop(); db.close(); }
   } finally {
@@ -101,7 +98,6 @@ test('the host restarts an engine that exits and replays its definitions', async
   try {
     host.start();
     await host.set('definitions', { definitions: { monitors: [{ id: 'p', name: 'p', scope: 'default', type: 'push', push: { tokenHash: hashToken('push-token-abcdef') }, interval: 60, timeout: 10, failures: 1, retryInterval: 20, successes: 1, notify: { channels: [] } }] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
-    // The engine ends after stop; the host starts a new one.
     await host.call('stop');
     await wait(150);
     await assert.rejects(host.call('health', null, 500), /restarting/);
@@ -153,7 +149,7 @@ test('a recovery notice counts one minute as "1 minute", and a "down" that faile
     assert.ok(await until(() => received.length === 1), 'the first try, refused');
     await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'up' });
     assert.ok(await until(() => received.length === 2));
-    await wait(5500); // past the first retry
+    await wait(5500);
     await t.test('one minute', () => assert.match(received[1].message, /^Down for 1 minute\n/));
     await t.test('nothing after the recovery', () => assert.deepEqual(received.map(item => item.title), ['Router is down', 'Router is up again']));
   } finally {
@@ -169,7 +165,6 @@ test('a saved key that a service repeats is masked in the notice and in the file
   const key = 'headerkey-0123456789';
   const received = [];
   const server = http.createServer(async (req, res) => {
-    // The second value is longer than what a message quotes: cut inside the key.
     if (req.method === 'GET') return res.end(JSON.stringify({ status: `rejected key ${key}`, long: `${'x'.repeat(45)} ${key}` }));
     let body = ''; for await (const chunk of req) body += chunk;
     received.push(JSON.parse(body).message);
@@ -251,7 +246,6 @@ test('a dashboard list that can\'t be read deletes nothing: card history and mas
   let db;
   try {
     await studio.start();
-    // Sent twice: a card that changed is checked at once.
     for (const name of ['Card', 'My card']) await studio.syncCards({ id: 'default' }, [{ panel: 'p1', check: 'web', url: `http://127.0.0.1:${server.address().port}/`, name }]);
     db = openMain(dir);
     const rows = () => db.get("SELECT COUNT(*) AS n FROM check_result WHERE monitor_id = 'card:default:p1'").n;
@@ -260,7 +254,6 @@ test('a dashboard list that can\'t be read deletes nothing: card history and mas
     await studio.refresh();
     studio.log({ source_type: 'studio', message: 'refused with plainvalue-0123456789 today' });
     await t.test('history', async () => { assert.ok(rows() > 0); assert.equal((await studio.panelStatus('default'))?.p1?.state, 'up'); });
-    // Deleted for real once the list can be read again.
     list = [];
     await studio.refresh();
     await t.test('a deleted dashboard still goes', () => assert.equal(rows(), 0));
@@ -312,7 +305,6 @@ test('one failed read of saved connections, a widget file, personal connections 
       writeFileSync(secretFile, 'filekey-0123456789\n');
       await studio.refresh();
     }
-    // A file that is gone has no keys, so its old one is no longer a secret.
     rmSync(widgets);
     await studio.refresh();
     studio.log({ source_type: 'studio', message: 'after removal: widgetkey-0123456789' });
@@ -335,13 +327,12 @@ test('a log export waits for a slow download before it reads the next page', asy
     await studio.start();
     for (let i = 0; i < 700; i++) studio.log({ source_type: 'studio', message: `exported ${i}` });
     const current = { user: { role: 'admin', username: 'a', id: 'u' }, fresh: () => true };
-    // Answers as a stalled client does: every write asks to wait.
     const start = () => {
       const res = Object.assign(new EventEmitter(), { rows: 0, destroyed: false, ended: false, writableNeedDrain: false, writeHead() {}, write() { res.rows++; res.writableNeedDrain = true; return false; }, end() { res.ended = true; }, destroy() { res.destroyed = true; res.writableNeedDrain = false; res.emit('close'); } });
       res.finished = studio.handleApi({ method: 'GET', url: '/studio/api/ops/logs/export?range=1h&q=exported', headers: {} }, res, '/studio/api/ops/logs/export', { current, json: (_, status, value) => assert.fail(`${status} ${JSON.stringify(value)}`), readBody: async () => ({}), manifest: { dashboards: [] } });
       return res;
     };
-    await wait(3000); // written in batches
+    await wait(3000);
     const slow = start();
     assert.ok(await until(() => slow.rows >= 500));
     await wait(500);
@@ -350,7 +341,6 @@ test('a log export waits for a slow download before it reads the next page', asy
     slow.emit('drain');
     await slow.finished;
     assert.deepEqual([slow.rows, slow.ended, slow.listenerCount('close')], [700, true, 0]);
-    // A client that leaves instead ends the export.
     const gone = start();
     assert.ok(await until(() => gone.rows >= 500));
     gone.destroy();
@@ -362,7 +352,6 @@ test('a log export waits for a slow download before it reads the next page', asy
   }
 });
 
-// Answers every notice; the titles and texts that arrived.
 async function hook() {
   const received = [];
   const server = http.createServer(async (req, res) => { let body = ''; for await (const chunk of req) body += chunk; received.push(JSON.parse(body)); res.end(); });
@@ -382,7 +371,6 @@ test('reminders keep their interval when their time can\'t be saved, and mask a 
   }
   db.exec("CREATE TRIGGER full BEFORE UPDATE OF notified ON incident BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
   db.close();
-  // The engine with its one-minute loops every 100 ms.
   const entry = join(root, 'fast.mjs');
   writeFileSync(entry, `const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 60000 ? 100 : ms); await import(${JSON.stringify(new URL('./engine.mjs', import.meta.url).href)});`);
   const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root } });
@@ -392,7 +380,7 @@ test('reminders keep their interval when their time can\'t be saved, and mask a 
     await host.set('secrets', { list: [['latekey-0123456789', 'API header']] });
     await host.set('definitions', { definitions: { monitors: ['router', 'nas'].map(id => ({ ...pushMonitor, id, name: id, push: { tokenHash: hashToken(`push-token-${id}`) }, notify: { channels: ['c1'], resendMinutes: 60 } })), channels: [channel] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
     await until(() => received.length >= 2);
-    await wait(1000); // about ten more rounds
+    await wait(1000);
     assert.deepEqual(received.map(item => item.title).sort(), ['nas is still down', 'router is still down']);
     for (const item of received) assert.match(item.message, /^refused \[secret: API header\]\n/);
   } finally {
@@ -412,7 +400,6 @@ for (const [at, trigger] of [['statement', "BEFORE INSERT ON incident BEGIN SELE
     host.start();
     await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1'] } }], channels: [channel] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
     db = openMain(dir);
-    // Every state change fails, as on a full disk.
     db.exec(`CREATE TABLE space (id INTEGER PRIMARY KEY); CREATE TABLE wanted (id INTEGER REFERENCES space (id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER full ${trigger}; END`);
     await assert.rejects(host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' }));
     const sent = Date.now();
@@ -536,7 +523,7 @@ test('lines logged while the engine starts or restarts are stored with the saved
     try {
       await host.set('secrets', { list: [] });
       await host.set('definitions', {});
-      await host.set('secrets', { list: [[key, 'Plex key']] }); // changed since
+      await host.set('secrets', { list: [[key, 'Plex key']] });
       host.start();
       assert.deepEqual(await host.call('health'), ['secrets', 'definitions', 'health']);
     } finally {
@@ -553,7 +540,6 @@ test('log alerts and certificate warnings are sent once when nothing about them 
   const cert = readFileSync(file('cert.pem'), 'utf8');
   const secure = https.createServer({ key: readFileSync(file('key.pem')), cert }, (req, res) => res.end('ok'));
   await new Promise(resolve => secure.listen(0, '127.0.0.1', resolve));
-  // The engine with its one-minute loops every 100 ms.
   const entry = file('fast.mjs');
   writeFileSync(entry, `const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 60000 ? 100 : ms); await import(${JSON.stringify(new URL('./engine.mjs', import.meta.url).href)});`);
   const full = (table, name = table) => `CREATE TRIGGER full_${name} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;`;
@@ -574,7 +560,7 @@ test('log alerts and certificate warnings are sent once when nothing about them 
           await host.call('checkNow', { id: 'vault', scopes: null });
           await until(() => received.length >= 3);
           await host.call('checkNow', { id: 'vault', scopes: null });
-          await wait(1500); // another check and about ten more rounds
+          await wait(1500);
           assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: First', 'Log alert: Second', 'Vault: certificate expires soon']);
         } finally {
           db.close();
@@ -606,9 +592,7 @@ test('a saved key that lies across the cut of a push message, an intake event or
     await studio.start();
     await wait(300);
     const post = async (path, body, headers = {}) => { let answer; await studio.handlePublic({ method: 'POST', url: path, headers }, {}, path, { json: (_, status) => { answer = status; }, readBody: async () => body, clientIp: () => '192.0.2.9' }); return answer; };
-    // The key begins 25 characters before the cut.
     const line = (start, cut) => `${start} ${'x'.repeat(cut - start.length - 27)} ${key} tail`;
-    // Masking shortens the first word, which brings what follows into view.
     const long = (start, cut) => line(`${start} password=${'p'.repeat(9000)}`, cut);
     const events = [{ message: line('INTAKE', 8192) }, { message: long('SHORTENED', 16384) }, { message: 'RESOURCE', resource: line('r', 120) }, { message: 'NAMES', event_type: key, fields: { [key]: 1, [`x-${key}`]: 2, code: 3 } }];
     assert.equal(await post('/studio/ingest/logs', { events }, { authorization: 'Bearer intake-token-0123456789' }), 202);
@@ -654,10 +638,9 @@ test('the answer to a test of a DNS monitor is masked', async () => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
   const text = 'txtkey-0123456789';
-  // Answers every question with one TXT record.
   const dns = dgram.createSocket('udp4');
   dns.on('message', (query, from) => {
-    const end = query.indexOf(0, 12) + 5; // the question's name, type and class
+    const end = query.indexOf(0, 12) + 5;
     const head = Buffer.from(query.subarray(0, 12));
     head.writeUInt16BE(0x8180, 2); head.writeUInt16BE(1, 6); head.writeUInt16BE(0, 8); head.writeUInt16BE(0, 10);
     const record = Buffer.from([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60, 0, text.length + 1, text.length]);
@@ -686,7 +669,6 @@ test('removing a person also clears the details of a sign-in that was not writte
     const signedIn = (user_id, username) => ({ source_type: 'audit', source_id: 'sign-in', category: 'security', severity: 5, event_type: 'auth.signed-in', actor: username, message: `${username}: signed in`, fields: { ip: '192.0.2.4', user_id, username } });
     host.cast('log', [signedIn('u1', 'carol'), signedIn('u2', 'robin')]);
     await host.call('forgetUser', { userId: 'u1', names: ['carol'] });
-    // The same without a name to look for.
     host.cast('log', [signedIn('u3', 'sam')]);
     await host.call('forgetUser', { userId: 'u3' });
     await host.stop();

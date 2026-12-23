@@ -34,9 +34,6 @@ async function expectListHeadingsInsidePanel(list) {
   }
 }
 
-// A click that lands before the native calendar has hydrated does nothing
-// (seen once in WebKit on 16 Dec 2026). Click again only while the month has
-// not changed, so a late first click can never skip a month.
 async function nextMonth(calendar, from, to) {
   await expect(async () => {
     if (await calendar.getByRole('button', { name: from, exact: true }).isVisible()) await calendar.getByRole('button', { name: '>', exact: true }).click();
@@ -61,7 +58,6 @@ test('native calendar, chart and process list fit their minima at desktop and na
   await expect(list).toContainText('native-process-5');
   await expectListHeadingsInsidePanel(list);
   await expect.poll(() => fixture.cpuSamples).toBeGreaterThan(1);
-  // Arranging in the editor never remounts native content.
   await openEditor(page);
   await expect(calendar.getByRole('button', { name: 'October 2026', exact: true })).toBeVisible();
   await expect(chart.locator('svg.recharts-surface')).toBeVisible();
@@ -73,7 +69,6 @@ test('native calendar, chart and process list fit their minima at desktop and na
   await expect(calendar.getByRole('button', { name: 'November 2026', exact: true })).toBeVisible();
   expect(await chart.locator('svg.recharts-surface').evaluate((node, original) => node === original, chartNode)).toBe(true);
   await finishArrangement(page);
-  // A fresh page needs the clock running to render the calendar.
   await page.clock.resume();
   await page.goto('/dashboard');
   await expect(calendar.getByRole('button', { name: 'October 2026', exact: true })).toBeVisible();
@@ -154,15 +149,11 @@ test('an actual native iframe keeps its document and controls through move, resi
   await preserved();
   expect(fixture.loads).toBe(1);
 
-  // On the live dashboard, the embedded document keeps its controls and
-  // state through stack navigation.
   await stackBoth();
   await finishArrangement(page);
   await page.goto('/dashboard');
   if (await activePanel(page).getAttribute('data-panel-id') !== source.id) await carousel(page).press('ArrowRight');
   await content.getByRole('textbox', { name: 'Embedded note', exact: true }).fill('Live document survives');
-  // The fixture reports iframe-local pixels; its parent must finish the slide
-  // transition before a fixed-distance pointer assertion has a stable origin.
   await expect.poll(() => panel.locator('.studio-panel-slide').evaluate(element =>
     element.getAnimations().filter(animation => animation.playState === 'running').length,
   )).toBe(0);

@@ -20,7 +20,6 @@ const getSchemaFromGateway = async (parentRef, routeNamespace) => {
     .getNamespacedCustomObject({
       group: HTTPROUTE_API_GROUP,
       version: HTTPROUTE_API_VERSION,
-      // parentRef namespace is optional, defaults to the route's namespace
       namespace: parentRef.namespace ?? routeNamespace,
       plural: "gateways",
       name: parentRef.name,

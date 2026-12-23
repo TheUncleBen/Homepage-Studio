@@ -52,7 +52,7 @@ function health(origin, host, timeout) {
       response.once('error', reject);
       response.once('end', () => {
         let body;
-        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* Startup can briefly return another response. */ }
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { }
         resolveHealth({ status: response.statusCode, body });
       });
     });
@@ -65,8 +65,6 @@ export function createRendererPool({
   configRoot, stateRoot, appRoot, workerScript, allowedHosts = process.env.HOMEPAGE_ALLOWED_HOSTS,
   buildRevision = process.env.STUDIO_BUILD_REVISION || 'unreleased',
   maxWorkers, idleMs, startupMs, workerEnv = {},
-  // Each line a dashboard's worker writes, for Studio's logs (Operations ›
-  // Logs). The lines still reach the container's own output unchanged.
   onOutput = null,
 } = {}) {
   configRoot = resolve(configRoot);
@@ -80,10 +78,6 @@ export function createRendererPool({
   const current = new Map();
   const records = new Set();
   let closed = false; let closeResult; let queue = Promise.resolve();
-  // The queue orders record bookkeeping only. Nothing awaits a worker stop
-  // while holding it, so one slow-exiting worker never delays other
-  // dashboards. A stopping worker stays in `records`, and so counts against
-  // maxWorkers, until its process has exited.
   const serial = operation => {
     const result = queue.then(operation, operation);
     queue = result.catch(() => {});
@@ -101,8 +95,6 @@ export function createRendererPool({
     record.draining = true;
     clearTimeout(record.idleTimer);
     record.stopping = (async () => {
-      // launch() may still be reserving a port. Its closed/stopping check then
-      // prevents a delayed child from escaping shutdown.
       if (record.child?.pid && !record.exited) {
         record.child.kill('SIGTERM');
         let timer;
@@ -148,10 +140,8 @@ export function createRendererPool({
           NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: String(port),
           HOMEPAGE_CONFIG_DIR: record.configDir, HOMEPAGE_ALLOWED_HOSTS: hosts.join(','),
           STUDIO_DASHBOARD_ID: record.id, STUDIO_DASHBOARD_BASE_PATH: record.basePath,
-          // Saved connections the dashboard's widgets refer to (server/connections.mjs).
           ...(stateRoot ? { STUDIO_CONNECTIONS_FILE: join(dashboardStateDir(resolve(stateRoot), record.id), CONNECTIONS_FILE) } : {}),
           STUDIO_RENDERER_INSTANCE: record.instance,
-          // The platform default look each dashboard inherits (server/platform.mjs).
           STUDIO_PLATFORM_FILE: join(resolve(configRoot), 'studio-platform.json'),
           STUDIO_BUILD_REVISION: buildRevision, HOMEPAGE_AUTH_ENABLED: 'false',
           HOMEPAGE_MCP_ALLOW_WRITE: 'false', NEXT_TELEMETRY_DISABLED: '1', LOG_TARGETS: 'stdout',
@@ -185,7 +175,7 @@ export function createRendererPool({
         if (closed || record.stopping || record.exited) throw new RendererError('The dashboard renderer could not start. Check the application logs and runtime files.');
         let result;
         try { result = await health(record.origin, host, Math.min(1000, Math.max(1, deadline - Date.now()))); }
-        catch { /* A child can be initializing before its listener exists. */ }
+        catch { }
         if (result?.status === 200) {
           const body = result.body;
           if (body?.protocolVersion !== PROTOCOL || body?.upstreamCommit !== UPSTREAM_COMMIT || body?.buildRevision !== buildRevision) throw new RendererError('The dashboard renderer does not match this application build. Replace it with the complete qualified image.', 'RENDERER_BUILD_MISMATCH');
@@ -227,7 +217,6 @@ export function createRendererPool({
             if (idle) void stop(idle);
           }
           if (records.size >= maxWorkers) {
-            // Wait for a slot outside the queue; other dashboards keep going.
             const stopping = [...records].filter(item => item.stopping).map(item => item.stopping);
             if (stopping.length) return { wait: Promise.race(stopping) };
             throw new RendererError('All dashboard renderers are busy. Retry shortly, or increase STUDIO_RENDERER_MAX_WORKERS for this deployment.', 'RENDERER_CAPACITY');
@@ -235,8 +224,6 @@ export function createRendererPool({
           found = { id: entry.id, basePath: dashboardBasePath(entry), instance: randomUUID(), configDir, refs: 0, lastUsed: Date.now(), draining: false, exited: false };
           records.add(found); current.set(found.id, found);
           found.ready = launch(found, host);
-          // A synchronous caller cancellation must not leave a rejected startup
-          // promise unobserved; acquire below still receives the actual error.
           found.ready.catch(() => {});
         }
         clearTimeout(found.idleTimer); found.refs += 1;
@@ -261,10 +248,7 @@ export function createRendererPool({
 
   return {
     acquire,
-    // Resolves once an unleased worker has exited; a leased one stops on its
-    // last release. The wait happens outside the queue.
     async drain(id) {
-      // Wrapped so the queue does not adopt (and wait for) the stop promise.
       const result = await serial(() => {
         const record = current.get(id);
         if (!record) return {};
@@ -273,8 +257,6 @@ export function createRendererPool({
       });
       await result.stopping;
     },
-    // Every worker starts again on its next request (a changed environment,
-    // such as trusted certificates). Leased workers stop on their last release.
     async drainAll() {
       const result = await serial(() => {
         const stopping = [];

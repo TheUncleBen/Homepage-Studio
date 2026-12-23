@@ -1,7 +1,3 @@
-// History storage for the observability engine (plan 7.5, 10.2): main.db for
-// monitor state, check history, incidents and metrics, plus numbered log and
-// audit segment files. Only the engine thread writes; retention removes whole
-// files. Definitions (monitors, channels…) live in observability.json instead.
 import fs from 'node:fs';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
@@ -13,15 +9,12 @@ import { searchText } from './model.mjs';
 export const STREAMS = { logs: 'logs', audit: 'audit' };
 const SEGMENT_MAX_BYTES = 256 * 1024 * 1024;
 
-// Local calendar day (deployment TZ) or month, for segment boundaries.
 export function localDay(ts) {
   const d = new Date(ts);
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 }
 const periodOf = (stream, ts) => (stream === 'audit' ? localDay(ts).slice(0, 6) : localDay(ts));
 
-// Create, write, sync, rename, read back and remove a file: the start-up
-// self-test for the history directory (plan 10.6).
 export function selfTest(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(dir);
@@ -52,14 +45,12 @@ export function openMain(dir, { journal = 'WAL' } = {}) {
   db.exec(MAIN_SCHEMA);
   const version = db.get("SELECT value FROM meta WHERE key = 'schema'")?.value;
   if (version && Number(version) < SCHEMA_VERSION) {
-    // An older history is brought up to date (schema.mjs), in one transaction.
     db.exec('BEGIN');
     try {
       for (let step = Number(version) + 1; step <= SCHEMA_VERSION; step++) if (SCHEMA_STEPS[step]) db.exec(SCHEMA_STEPS[step]);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   } else if (version && Number(version) !== SCHEMA_VERSION) {
-    // From a newer Studio (or unreadable): set aside, never adopted.
     db.close();
     const aside = join(dir, `set-aside-${Date.now()}`);
     fs.mkdirSync(aside, { mode: 0o700 });
@@ -71,11 +62,10 @@ export function openMain(dir, { journal = 'WAL' } = {}) {
   return db;
 }
 
-// The segment writer for one stream.
 function createStream(dir, main, stream, journal) {
   const folder = join(dir, stream);
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  let current = null; // { seq, day, db, path }
+  let current = null;
   const insertSql = 'INSERT INTO event (id, ts, received, severity, category, source_type, source_id, scope, resource, panel, event_type, error_class, message, fields, actor, correlation, fingerprint, restricted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
   function open(day) {
     const last = main.get('SELECT seq, file, day, closed FROM segment WHERE stream = ? ORDER BY seq DESC LIMIT 1', stream);
@@ -95,15 +85,12 @@ function createStream(dir, main, stream, journal) {
   }
   function ensure(ts) {
     const day = periodOf(stream, ts);
-    // Never go back to an older period when the clock jumps backward: the
-    // current segment keeps taking events (plan 7.5).
     if (current && current.day >= day && fileSize(current.path) < SEGMENT_MAX_BYTES) return current;
     if (current) { current.db.close(); main.run('UPDATE segment SET closed = 1, bytes = ? WHERE stream = ? AND seq = ?', fileSize(current.path), stream, current.seq); }
     current = { ...open(current && current.day > day ? current.day : day), first: Infinity, last: -Infinity, unsaved: 0 };
     return current;
   }
   return {
-    // Writes events (all received now) in one transaction. Returns where they went.
     write(events) {
       if (!events.length) return null;
       const segment = ensure(events[0].received);
@@ -116,8 +103,6 @@ function createStream(dir, main, stream, journal) {
       });
       for (const event of events) { segment.first = Math.min(segment.first, event.ts); segment.last = Math.max(segment.last, event.ts); }
       segment.unsaved += events.length;
-      // The events are stored by now, so a failure here (a full disk) must not
-      // make them count as lost: the next batch saves these numbers with its own.
       try { main.run('UPDATE segment SET first_ts = MIN(COALESCE(first_ts, ?), ?), last_ts = MAX(COALESCE(last_ts, ?), ?), events = events + ? WHERE stream = ? AND seq = ?', segment.first, segment.first, segment.last, segment.last, segment.unsaved, stream, segment.seq); segment.unsaved = 0; } catch {}
       return { stream, seq: segment.seq };
     },
@@ -133,16 +118,12 @@ function createStream(dir, main, stream, journal) {
       main.run('DELETE FROM event_repeat WHERE stream = ? AND seq = ?', stream, seq);
       return true;
     },
-    // Gradual FTS merging on a closed segment (plan 7.5), a small step at a time.
     mergeStep(seq) {
       const row = main.get('SELECT file FROM segment WHERE stream = ? AND seq = ? AND closed = 1', stream, seq);
       if (!row) return;
       const db = openDatabase(join(folder, row.file), { journal });
       try { db.run("INSERT INTO event_fts (event_fts, rank) VALUES ('merge', 64)"); } finally { db.close(); }
     },
-    // A removed person (security review L1): their events keep what happened
-    // but name "removed person" instead of them, in the actor and in the
-    // message Studio wrote, and the search index is kept in step.
     forgetNames(names, replacement) {
       if (!names.length) return 0;
       const escaped = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -179,7 +160,6 @@ export function createStorage({ dir, journal = 'WAL' }) {
   return {
     dir, main, streams,
     journalMode: main.journalMode(),
-    // Bytes used by everything in the history directory.
     usage() {
       const segments = main.all('SELECT stream, seq, file, day, first_ts, last_ts, events, bytes, closed FROM segment ORDER BY stream, seq');
       for (const stream of Object.values(streams)) stream.refreshSize();
@@ -193,9 +173,6 @@ export function createStorage({ dir, journal = 'WAL' }) {
       }
       return { total, main: fileSize(join(dir, 'main.db')), logs: byStream.logs, audit: byStream.audit, segments };
     },
-    // Retention: whole files only. Logs by age and the shared budget; audit
-    // by its own age. The segment being written, and anything newer than the
-    // newest write, is never removed (plan 7.5).
     retain({ logDays, auditDays, budgetBytes, now = Date.now() }) {
       const removed = [];
       const newest = main.get('SELECT MAX(last_ts) AS t FROM segment')?.t ?? now;

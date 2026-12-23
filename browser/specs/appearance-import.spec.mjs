@@ -2,8 +2,6 @@ import { DASHBOARDS, expect, openSettings, saveFiles, studioApi, test } from '..
 import { downloadText, fileText, NATIVE_FILES, openFiles, playback, seedNative } from '../helpers/engineering.mjs';
 
 const token = (page, name) => page.evaluate(key => getComputedStyle(document.documentElement).getPropertyValue(key).trim(), name);
-// Settings and configuration files open on the dashboard's settings page and
-// return to the Dashboards page when they close.
 async function backToLive(page) {
   await page.waitForURL(`**${DASHBOARDS}`);
   await page.goto('/dashboard');
@@ -16,9 +14,7 @@ test('appearance persists, follows device changes and preserves native state and
   });
   await page.emulateMedia({ colorScheme: 'light' });
   let dialog = await openSettings(page);
-  // Follow device is the default mode, so the dashboard stores no mode.
   await expect(dialog.getByRole('radiogroup', { name: 'Display mode', exact: true }).getByRole('radio', { name: 'Follow device', exact: true })).toHaveAttribute('aria-checked', 'true');
-  // The accent follows the platform until the dashboard chooses its own.
   await dialog.getByRole('group', { name: 'Accent', exact: true }).getByRole('button', { name: 'Ocean', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
   await backToLive(page);
@@ -28,7 +24,6 @@ test('appearance persists, follows device changes and preserves native state and
   await expect.poll(() => token(page, '--studio-bg')).toBe('#f3f1ec');
   const saved = await studioApi(request, '/dashboard/studio/api/state');
   expect(saved.settingsConfig).toMatchObject({ title: 'Appearance fixture', 'x-retained': null, studioTheme: { accent: '#81a8c8' } });
-  // Following the device needs no reload: the same input keeps its query.
   await search.fill('A native query that survives theme changes');
   const originalInput = await search.elementHandle();
   const history = await studioApi(request, '/dashboard/studio/api/backups');
@@ -47,8 +42,6 @@ test('appearance persists, follows device changes and preserves native state and
   dialog = await openSettings(page);
   await dialog.getByRole('button', { name: 'Sage', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
-  // The user's CSS must still win over the generated appearance, whatever
-  // the order of the head elements.
   await backToLive(page);
   await expect.poll(() => token(page, '--studio-accent')).toBe('#c1b6cc');
   expect((await studioApi(request, '/dashboard/studio/api/state')).settingsConfig.studioTheme).toEqual({ accent: '#91b09e' });

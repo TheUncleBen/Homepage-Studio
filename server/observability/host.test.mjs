@@ -1,6 +1,3 @@
-// A monitoring or log-search worker that can't start (a module missing from
-// the image, say) is restarted with a back-off; it must never take the
-// server down with it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -18,7 +15,6 @@ test('a worker that fails to load is reported, not fatal', async () => {
   process.on('unhandledRejection', onRejection);
   const logs = [];
   const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'test engine', onLog: entry => logs.push(entry.message) });
-  // A value every new engine is given (replayed on start), as definitions are.
   host.set('definitions', { monitors: [] });
   host.set('ca', { pem: [] });
   host.start();

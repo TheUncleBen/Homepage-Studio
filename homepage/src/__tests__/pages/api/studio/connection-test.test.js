@@ -83,14 +83,12 @@ describe("Test connection endpoint", () => {
     expect(
       testEndpoints({ mappings: { a: { segments: ["x"] }, b: { endpoint: "b" }, c: { params: ["all"] } } }),
     ).toEqual(["b", "c"]);
-    // pfSense API v2 answers on its v2 read; the v1 read's 404 doesn't fail it.
     expect(
       combinedResult([
         { ok: false, kind: "address", message: "x", ms: 3 },
         { ok: true, kind: "ok", message: "y", ms: 40 },
       ]),
     ).toEqual({ ok: true, kind: "ok", message: "Connected in 40 ms." });
-    // A refused key fails the widget even when another read is public.
     expect(
       combinedResult([
         { ok: true, kind: "ok", message: "y", ms: 4 },
@@ -244,7 +242,6 @@ describe("Test connection results", () => {
     expect(connectionTestResult({ status: 403, body: {} }).kind).toBe("permission");
     expect(connectionTestResult({ status: 404, body: {} }).kind).toBe("address");
     expect(connectionTestResult({ status: 502, body: {} }).message).toMatch(/\(502\)/);
-    // The widget's handler couldn't read the answer: not the service's fault.
     expect(connectionTestResult({ status: 500, body: { error: "Unexpected error" } }).message).toMatch(
       /answered, but not in the way this widget expects/,
     );

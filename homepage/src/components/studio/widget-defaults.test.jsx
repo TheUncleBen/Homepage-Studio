@@ -34,7 +34,6 @@ describe("dashboard widget defaults", () => {
     expect(onChange.mock.lastCall[0].studioDefaults).toEqual({ refresh: "1m", showOn: "desktop+tablet" });
     fireEvent.click(showOn.getByRole("button", { name: "Tablet" }));
     expect(onChange.mock.lastCall[0].studioDefaults).toEqual({ refresh: "1m", showOn: "desktop" });
-    // The last layout left on stays on.
     fireEvent.click(showOn.getByRole("button", { name: "Desktop" }));
     expect(onChange.mock.lastCall[0].studioDefaults).toEqual({ refresh: "1m", showOn: "desktop" });
     pick("Refresh", "Auto");
@@ -93,7 +92,6 @@ describe("dashboard widget defaults", () => {
     save();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(input.validationMessage).toMatch(/^Use hex/);
-    // A colour from the picker replaces the text, so saving works again.
     fireEvent.change(screen.getByLabelText("Pick Good colour"), { target: { value: "#22aa55" } });
     save();
     expect(onSubmit).toHaveBeenCalledTimes(1);

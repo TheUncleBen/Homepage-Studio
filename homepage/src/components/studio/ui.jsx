@@ -2,10 +2,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import StudioIcon from "./icons";
 
-// Studio's shared form pieces, modelled on iOS grouped lists: a section is a
-// rounded group of rows, a row is a label with its control, and anything that
-// needs explaining sits behind a small info button instead of on the page.
-
 export function InfoButton({ label, open, onToggle, controls }) {
   return (
     <button
@@ -15,7 +11,6 @@ export function InfoButton({ label, open, onToggle, controls }) {
       aria-expanded={open}
       aria-controls={controls}
       onClick={onToggle}
-      // Esc closes the open note first, not the dialog around it.
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) {
           event.preventDefault();
@@ -60,7 +55,6 @@ export function Group({ title, info, aside, children, className = "" }) {
   );
 }
 
-// A labelled row. Long controls (lists, editors) stack under the label.
 export function Row({ label, htmlFor, info, stacked = false, children, className = "" }) {
   const help = useInfo();
   return (
@@ -97,8 +91,6 @@ export function Switch({ checked, onChange, label, id, disabled = false, describ
   );
 }
 
-// One choice from a few, as a segmented control (a radio group). An option
-// is [value, text] or [value, text, { disabled, describedBy }].
 export function Segmented({ value, onChange, options, label, id, disabled = false }) {
   const index = Math.max(
     0,
@@ -142,9 +134,6 @@ export function Segmented({ value, onChange, options, label, id, disabled = fals
   );
 }
 
-// Several on or off at once, drawn like Segmented (toggle buttons). options
-// are [value, text]; value is the array of values that are on. With
-// required, the last one on can't be turned off.
 export function MultiSegmented({ value = [], onChange, options, label, id, required = false }) {
   return (
     <div role="group" aria-label={label} id={id} className="studio-segmented studio-multi-segmented">
@@ -171,8 +160,6 @@ export function MultiSegmented({ value = [], onChange, options, label, id, requi
   );
 }
 
-// A row that opens more below it, for content most people never need. The body
-// stays mounted while closed, and opens when a field in it stops a save.
 export function Disclosure({ title, icon, children, defaultOpen = false, className = "" }) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
@@ -190,15 +177,11 @@ export function Disclosure({ title, icon, children, defaultOpen = false, classNa
   );
 }
 
-// One section of a dialog that opens one at a time (board 24): its title,
-// what it covers, and a summary of what it is set to while closed. The body
-// stays mounted while closed, so nothing typed in it is lost.
 export function Section({ title, detail, summary, open, onToggle, attention, children, className = "" }) {
   const id = useId();
   const ref = useRef(null);
   const opened = useRef(open);
   useEffect(() => {
-    // Opening a section further down brings its start into view.
     if (open && !opened.current) ref.current?.scrollIntoView?.({ block: "nearest" });
     opened.current = open;
   }, [open]);
@@ -206,8 +189,6 @@ export function Section({ title, detail, summary, open, onToggle, attention, chi
     <section
       ref={ref}
       className={`studio-section${open ? " studio-section-open" : ""} ${className}`.trim()}
-      // The first field in it that stops a save opens it, so the browser can
-      // show its message.
       onInvalidCapture={(event) => {
         const first = event.currentTarget.querySelector(":is(input, select, textarea):invalid");
         if (!open && event.target === first) onToggle();
@@ -234,7 +215,6 @@ export function Section({ title, detail, summary, open, onToggle, attention, chi
   );
 }
 
-// A tappable row inside a group: Duplicate, Delete, Edit the service, ….
 export function ActionRow({ icon, children, danger = false, detail, ...props }) {
   return (
     <button type="button" className={`studio-action-row${danger ? " studio-action-danger" : ""}`} {...props}>
@@ -246,16 +226,12 @@ export function ActionRow({ icon, children, danger = false, detail, ...props }) 
   );
 }
 
-// Scrolls a form that just opened into view and focuses its first field.
 export function revealForm(element) {
   if (!element) return;
   element.scrollIntoView?.({ block: "nearest" });
   element.querySelector("input, textarea, select")?.focus({ preventScroll: true });
 }
 
-// A themed dropdown (mock-ups v4: every dropdown in Studio is this list, never
-// the white system one). options are [value, text, detail?]. With a
-// placeholder and no matching value it is a menu ("+ Add a block").
 export function Select({ value, onChange, options, label, id, placeholder, className = "", disabled = false }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -263,8 +239,6 @@ export function Select({ value, onChange, options, label, id, placeholder, class
   const button = useRef(null);
   const listId = useId();
   const chosen = options.find(([option]) => option === value);
-  // The list floats (position: fixed) under the button, or above it when
-  // there is more room there, and follows it while anything scrolls.
   const [place, setPlace] = useState(null);
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -316,8 +290,6 @@ export function Select({ value, onChange, options, label, id, placeholder, class
     button.current?.focus();
     if (option !== value || placeholder) onChange(option);
   };
-  // Typing letters jumps to the next option that starts with them, as a
-  // system list does.
   const typed = useRef({ text: "", at: 0 });
   const typeAhead = (event) => {
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || event.key === " ") return false;

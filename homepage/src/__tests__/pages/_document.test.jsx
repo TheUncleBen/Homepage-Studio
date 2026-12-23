@@ -17,7 +17,6 @@ describe("pages/_document", () => {
 
     expect(html).toContain('meta name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('meta name="msapplication-config" content="/browserconfig.xml"');
-    // The manifest link is the dashboard page's own (Install as app can be off).
     expect(html).not.toContain('rel="manifest"');
     expect(html).toContain('link rel="preload" href="/api/config/custom.css" as="style"');
     expect(html).toContain('link rel="stylesheet" href="/api/config/custom.css"');

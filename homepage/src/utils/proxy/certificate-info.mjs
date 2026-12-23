@@ -3,10 +3,6 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import tls from "node:tls";
 
-// Which certificate an address sends, for Test connection and Check now when
-// the certificate isn't trusted (owner T43 on 53ebc3b): its names and who
-// issued it, so the owner can tell a reverse proxy's certificate from an
-// app's own. Only public certificate fields; nothing is sent to the address.
 const TIMEOUT_MS = 5000;
 
 const first = (value) => (Array.isArray(value) ? value[0] : value);
@@ -41,8 +37,6 @@ export function describeCertificate(certificate) {
   };
 }
 
-// "portainer.example.lan:9443 sent a certificate for localhost, issued by
-// Portainer to itself."
 export function certificateSentence(host, info) {
   if (!info) return "";
   const names = info.names.length ? info.names.join(", ") : "no name";
@@ -56,8 +50,6 @@ export function certificateSentence(host, info) {
   return `${host} sent a certificate for ${names}${by}${info.expired ? ", which has expired" : ""}.`;
 }
 
-// Reads the certificate an https address sends. Resolves null for anything
-// that isn't https, or when the address can't be reached in time.
 export function fetchCertificate(address, { timeoutMs = TIMEOUT_MS, connect = tls.connect } = {}) {
   let url;
   try {
@@ -76,9 +68,7 @@ export function fetchCertificate(address, { timeoutMs = TIMEOUT_MS, connect = tl
       clearTimeout(timer);
       try {
         socket?.destroy();
-      } catch {
-        // already closed
-      }
+      } catch {}
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
@@ -97,8 +87,6 @@ export function fetchCertificate(address, { timeoutMs = TIMEOUT_MS, connect = tl
   });
 }
 
-// The names of the certificates Studio trusts besides the public ones
-// (Administration › Trusted certificates, loaded through NODE_EXTRA_CA_CERTS).
 export function trustedNames(bundle = process.env.NODE_EXTRA_CA_CERTS) {
   if (!bundle) return [];
   let text = "";
@@ -114,15 +102,11 @@ export function trustedNames(bundle = process.env.NODE_EXTRA_CA_CERTS) {
       const cn = (subject.split("\n").find((line) => line.startsWith("CN=")) || "").slice(3);
       const o = (subject.split("\n").find((line) => line.startsWith("O=")) || "").slice(2);
       if (cn || o) names.push(clean(cn || o));
-    } catch {
-      // not a certificate Node can read
-    }
+    } catch {}
   }
   return names;
 }
 
-// Whether the certificate's issuer is one Studio was told to trust: if it is
-// and the check still fails, the chain or the name is the problem, not trust.
 export function issuerSentence(info, names = trustedNames()) {
   if (!info?.issuer || info.selfSigned)
     return info?.selfSigned ? "Studio can only trust it if you add this exact certificate." : "";

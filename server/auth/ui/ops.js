@@ -1,8 +1,3 @@
-// Operations: monitors, incidents, metrics and logs (observability plan and
-// build addendum, 6 Nov 2026), plus Administration › Monitoring and logs.
-// It uses app.js's building blocks (window.StudioUI), so it looks and behaves
-// like the rest of Studio: grouped lists, rows, sheets, info buttons. Every
-// value from the server is set as text, never parsed as HTML.
 (() => {
   'use strict';
   const UI = window.StudioUI;
@@ -12,10 +7,6 @@
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
 
-  // ---- Shared pieces ---------------------------------------------------------
-
-  // Status in shape and words as well as colour (addendum 4): circle up,
-  // triangle down, diamond warning or pending, square maintenance or paused.
   const STATES = {
     up: ['Up', 'circle'], down: ['Down', 'triangle'], unreachable: ['Can’t check', 'diamond'], pending: ['Failing', 'diamond'],
     maintenance: ['Maintenance', 'square'], paused: ['Paused', 'square'], unknown: ['Not checked yet', 'ring'],
@@ -28,9 +19,6 @@
   const SEVERITY = { 0: 'Critical', 1: 'Critical', 2: 'Critical', 3: 'Error', 4: 'Warning', 5: 'Notice', 6: 'Info', 7: 'Debug' };
   const severityBadge = n => badge(SEVERITY[n] ?? 'Info', n <= 3 ? 'danger' : n === 4 ? 'warn' : '');
   const percent = v => (v === null || v === undefined ? '—' : v <= 0 ? '0%' : v >= 1 ? '100%' : `${(Math.floor(v * 10000) / 100).toFixed(2)}%`);
-  // Availability ranges the monitor has history for; the first longer one
-  // reads "Since <when>" and longer ones are left out (no 90-day claim for a
-  // monitor added today).
   function availabilityRanges(a, first) {
     const today = new Date().setHours(0, 0, 0, 0);
     const ranges = [['24 hours', a.day, Date.now() - 86400e3], ['7 days', a.week, today - 6 * 86400e3], ['30 days', a.month, today - 29 * 86400e3], ['90 days', a.quarter, today - 89 * 86400e3]];
@@ -47,15 +35,11 @@
   const bytes = n => (!Number.isFinite(n) ? '—' : n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const time = ts => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
   const shortTime = ts => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  // A day bucket starts at the server's midnight, so it is named in the
-  // server's zone, by its noon: counting back over a clock change can land an
-  // hour before midnight. A zone this browser doesn't know is read as UTC.
   function dayName(ts, timeZone) {
     const name = zone => new Date(ts + 12 * 3600e3).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: zone });
     try { return name(timeZone ?? 'UTC'); } catch { return name('UTC'); }
   }
   const minutes = m => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
-  // A sentence-long value goes under its label instead of squeezing it.
   const longRow = (label, text) => row(label, value(text), { className: String(text).length > 32 ? 'ops-long' : '' });
   const loading = () => h('p', { class: 'empty-row', text: 'Loading…' });
   const emptyRow = text => h('p', { class: 'empty-row', text });
@@ -66,7 +50,6 @@
     node.append(...children.filter(Boolean));
     return node;
   }
-  // A labelled input row, for dialogs.
   function inputRow(label, attrs = {}, options = {}) {
     const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs });
     return { input, row: row(label, input, options) };
@@ -75,8 +58,6 @@
     const select = h('select', {}, choices.map(([val, text]) => h('option', { value: val, text, selected: val === current ? true : undefined })));
     return { select, row: row(label, select, options) };
   }
-  // Status bars: one per hour (or day), up / down / maintenance, with words.
-  // Every hour (or day) gets a slot, checked or not, so the bars read as time.
   function slots(rows, count, step, last) {
     const end = rows.length ? Math.max(rows.at(-1).start, last) : last;
     return Array.from({ length: count }, (_, index) => {
@@ -95,7 +76,6 @@
     });
     return holder;
   }
-  // A line chart with min, average and max in words beside it.
   function lineChart(points, { label, format = v => String(Math.round(v)) }) {
     const values = points.map(point => point[1]).filter(Number.isFinite);
     if (values.length < 2) return emptyRow('Not enough data yet.');
@@ -117,8 +97,6 @@
     return h('div', { class: 'ops-chart' }, chart, h('p', { class: 'ops-chart-facts' }, h('span', { text: `Average ${format(avg)}` }), h('span', { text: `Lowest ${format(min)}` }), h('span', { text: `Highest ${format(max)}` })));
   }
 
-  // ---- The Operations page ---------------------------------------------------
-
   async function operationsPage() {
     const state = await call('/studio/auth/state');
     const me = state.user;
@@ -129,17 +107,14 @@
       return;
     }
     const admin = access.admin;
-    // The next step for a certificate problem (UI review L4), worded as on the card.
     const certificateHint = (cls, card) => {
       if (!/^tls-/.test(cls ?? '')) return null;
       if (admin) return longRow('Next step', `Add its authority in Administration › Trusted certificates, or ${card ? 'turn off Check its certificate when you edit the card' : 'turn off Check the certificate in the monitor’s settings'}.`);
-      // Someone without the editor may not be able to change the card (review R2).
       return longRow('Next step', `Ask an administrator to add its authority in Trusted certificates, or ask someone who can edit the ${card ? 'card' : 'monitor'} to turn off its certificate check.`);
     };
     const names = new Map(access.dashboards.map(entry => [entry.id, entry.name]));
     names.set('studio', 'Studio');
     const scopeName = scope => names.get(scope) ?? 'Removed dashboard';
-    // Sections the person can use.
     const tabs = [
       access.monitoring ? ['overview', 'Overview', 'pulse'] : null,
       access.monitoring ? ['monitors', 'Monitors', 'list'] : null,
@@ -158,22 +133,17 @@
     const layout = h('div', { class: 'admin-layout' });
     const pageTitle = h('h1', { class: 'admin-title', text: 'Operations' });
     const message = notice();
-    // One dashboard filter for every section; remembered in this browser.
     let remembered = '';
     try { remembered = localStorage.getItem('studio-ops-dashboard') ?? ''; } catch {}
-    // The one in force: a section only offers the dashboards it can show.
     let filter = '';
     const filterChoices = () => [['', admin ? 'Everything' : 'All my dashboards'], ...access.dashboards.filter(entry => admin || entry[tab === 'logs' ? 'logs' : 'monitoring']).map(entry => [entry.id, entry.name]), ...(admin ? [['studio', 'Studio only']] : [])];
     const offered = id => filterChoices().some(([val]) => val === id);
     const filterSelect = () => filterChoices().length > 2 ? h('select', { class: 'ops-filter', 'aria-label': 'Show', onchange: event => { remembered = event.target.value; try { localStorage.setItem('studio-ops-dashboard', remembered); } catch {} drawPanel(true); } }, filterChoices().map(([val, text]) => h('option', { value: val, text, selected: val === filter ? true : undefined }))) : null;
     let timer = null;
-    // Counts what the panel shows, so a slow answer never replaces something newer.
     let shown = 0;
-    let showing = ''; // the open detail page, such as monitor/<id>
-    let detailTitle = ''; // the open monitor's or incident's name
-    let monitorsState = null; // a state chosen on Overview
-    // What the person chose in the open section, for when it is drawn again;
-    // another section starts afresh. Notes not added yet stay with their incident.
+    let showing = '';
+    let detailTitle = '';
+    let monitorsState = null;
     let kept = {};
     let chartRange = '24h';
     const notes = {};
@@ -187,7 +157,6 @@
       layout.classList.toggle('listing', listing);
       pageTitle.classList.toggle('in-section', !listing);
       sectionTitle.textContent = detailTitle || tabs.find(([key]) => key === tab)[1];
-      // On a phone the list and the section take turns.
       if (layout.contains(document.activeElement)) refocus(listing ? tabList.children[tabs.findIndex(([key]) => key === tab)] : back);
     }
     narrow.addEventListener('change', drawTabs);
@@ -203,14 +172,12 @@
       if (history.state?.opsSection) { history.back(); return; }
       listing = true; history.replaceState(null, '', location.pathname); drawTabs(); window.scrollTo(0, 0);
     }
-    // Detail views (#monitor/<id>, #incident/<id>) open inside their section.
     function open(path) { location.hash = path; }
     function route() {
       const [section, ...rest] = location.hash.slice(1).split('/');
       detailTitle = '';
       let id = '';
-      try { id = decodeURIComponent(rest.join('/')); } catch { /* not an address Studio made: show the list */ }
-      // A detail page has one Back, to its section (its own ‹ Monitors / ‹ Incidents).
+      try { id = decodeURIComponent(rest.join('/')); } catch { }
       if (section === 'monitor' && rest[0] && access.monitoring) { tab = 'monitors'; listing = false; back.hidden = true; drawTabs(); return id ? monitorDetail(id) : drawPanel(); }
       if (section === 'incident' && rest[0] && access.monitoring) { tab = 'incidents'; listing = false; back.hidden = true; drawTabs(); return incidentDetail(rest[0]); }
       if (section.startsWith('logs') && access.logs) { tab = 'logs'; listing = false; drawTabs(); return drawPanel(); }
@@ -220,7 +187,6 @@
     window.addEventListener('hashchange', route);
     window.addEventListener('popstate', route);
 
-    // `picked`: redrawn because the person picked a dashboard under Show.
     function drawPanel(picked = false) {
       clearInterval(timer);
       shown++;
@@ -234,7 +200,6 @@
     const withFilter = extra => qs({ dashboard: filter, ...extra });
     const filterBar = (...extra) => { const select = filterSelect(); return toolbar(select ? h('label', { class: 'toolbar-info' }, h('span', { text: 'Show' }), select) : null, ...extra); };
 
-    // ---- Overview ----
     function overviewTab() {
       const holder = h('div', { class: 'stack' }, loading());
       async function load() {
@@ -263,10 +228,8 @@
       return [filterBar(), holder];
     }
 
-    // ---- Monitors ----
     function monitorsTab() {
       const holder = h('div', { class: 'stack' }, loading());
-      // Opened from an Overview count: only monitors in that state, until cleared.
       let only = kept.only = monitorsState ?? kept.only;
       monitorsState = null;
       const onlyPill = only ? pill(`Only ${(STATES[only] ?? STATES.unknown)[0]}`, { iconName: 'close', 'aria-label': `Showing only ${(STATES[only] ?? STATES.unknown)[0]}. Show all`, onclick: () => { only = kept.only = null; onlyPill.remove(); draw(); refocus(); } }) : null;
@@ -300,7 +263,7 @@
     async function monitorDetail(id) {
       clearInterval(timer);
       const mine = ++shown;
-      const opening = showing !== 'monitor/' + id; // or drawn again in place
+      const opening = showing !== 'monitor/' + id;
       showing = 'monitor/' + id;
       if (opening) chartRange = '24h';
       const again = () => { if (showing === 'monitor/' + id) monitorDetail(id); };
@@ -331,13 +294,12 @@
       const avail = group({ title: 'Availability', info: 'Up time ÷ (up + down). Maintenance and time not checked are left out.' },
         h('div', { class: 'ops-avail', 'data-count': String(availabilityRanges(a, detail.history.first).length) }, ...availabilityRanges(a, detail.history.first).map(([label, v]) => h('div', {}, h('strong', { text: percent(v) }), h('small', { text: label })))));
       const hourly = group({ title: 'Last 24 hours' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.hourly, 24, 3600e3, Math.floor(Date.now() / 3600e3) * 3600e3), { label: 'Status each hour for the last 24 hours' })));
-      // The server's today, counted on from its newest day.
       const newest = detail.history.daily.at(-1)?.start;
       const today = newest + Math.floor((Date.now() - newest) / 86400e3) * 86400e3;
       const daily = detail.history.daily.length > 1 ? group({ title: 'Last 90 days' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.daily, 90, 86400e3, today), { label: 'Status each day for the last 90 days', name: ts => dayName(ts, detail.history.timeZone) }))) : null;
       const chartHolder = h('div', { class: 'ops-pad' }, loading());
       const response = group({ title: 'Response time', aside: rangePicker(chartRange, range => { chartRange = range; loadChart(range); }) }, chartHolder);
-      let chartNumber = 0; // a slower earlier answer never replaces a newer one
+      let chartNumber = 0;
       async function loadChart(range) {
         const mine = ++chartNumber;
         try {
@@ -371,12 +333,11 @@
       return segmented({ value: initial, label: 'Time range', options: [['24h', '24 h'], ['7d', '7 d'], ['30d', '30 d']], onChange });
     }
 
-    // ---- Incidents ----
     function incidentsTab() {
       const holder = h('div', { class: 'stack' }, loading());
       let openOnly = Boolean(kept.openOnly);
       const only = segmented({ value: openOnly ? 'open' : 'all', label: 'Incidents to show', options: [['all', 'Recent'], ['open', 'Open']], onChange: option => { openOnly = kept.openOnly = option === 'open'; load(); } });
-      let number = 0; // a slower earlier answer never replaces a newer one
+      let number = 0;
       async function load() {
         const mine = ++number;
         try {
@@ -413,7 +374,6 @@
       const addNote = h('button', { type: 'button', class: 'primary small-button', text: 'Add note' });
       addNote.addEventListener('click', () => busy(addNote, 'Adding…', async () => { const text = note.value; if (!text.trim()) return; try { await ops(`incidents/${id}/note`, { text }); if (note.value === text) note.value = ''; again(); } catch (error) { failure(box, error); } }));
       const KIND_TEXT = { down: 'Down', up: 'Back up', closed: 'Ended', ack: 'Acknowledged', note: 'Note', notified: 'Notified' };
-      // The entry's own words, without repeating its title.
       const entryText = item => { const title = KIND_TEXT[item.kind] ?? item.kind; const text = String(item.text ?? '').replace(new RegExp(`^${title} · `), ''); return text === title ? '' : text; };
       put(panel, backTo('incidents', 'Incidents'),
         h('div', { class: 'ops-head' }, h('h2', { class: 'ops-name', text: incident.name }), stateMark(incident.closed ? 'up' : 'down'), h('span', { class: 'muted small', text: incident.closed ? `lasted ${minutes(Math.max(1, Math.round((incident.closed - incident.opened) / 60000)))}` : `since ${shortTime(incident.opened)}` })),
@@ -424,25 +384,16 @@
           h('div', { class: 'ops-note' }, note, addNote)));
     }
 
-    // ---- Logs ----
     let pendingLogs = null;
     const RANGES = [['15m', '15 min'], ['1h', '1 h'], ['24h', '24 h'], ['7d', '7 d']];
     function logsTab(picked) {
       const start = pendingLogs; pendingLogs = null;
       const hashQuery = new URLSearchParams(location.hash.split('?')[1] ?? '');
       const fromHash = key => (start ? '' : hashQuery.get(key) ?? '');
-      // Drawn again on the search it shows: with what its address leaves out.
       const before = !start && kept.logs?.address === location.hash ? kept.logs : null;
-      // One box that searches as you type (mock-ups v4, board 8). Level,
-      // source, service and problem are chips beside it, each one choice at a
-      // time; the box keeps the full search language for anything more.
       const queryInput = h('input', { type: 'search', class: 'ops-query', placeholder: 'Search the logs', 'aria-label': 'Search the logs', autocomplete: 'off', spellcheck: 'false', value: start?.query ?? before?.query ?? hashQuery.get('q') ?? '' });
       const chosen = { severity: fromHash('level'), source: fromHash('source'), resource: fromHash('resource'), class: fromHash('class') };
-      // Opened from a widget's Logs block or Investigate: only that widget's
-      // lines, shown as a chip that can be taken off. The name is only a label.
       let widget = fromHash('panel') ? { panel: fromHash('panel'), scope: fromHash('scope'), name: fromHash('name').slice(0, 80) } : null;
-      // A link to one dashboard's lines shows that dashboard, not the
-      // remembered one: the two together would find nothing.
       const linked = widget?.scope || /(?:^|\s)dashboard:"?([^\s"]+)/.exec(queryInput.value)?.[1];
       if (before && !picked) filter = before.filter;
       else if (filter && linked && !picked && offered(linked)) filter = linked;
@@ -461,26 +412,21 @@
       let grouped = Boolean(before?.grouped);
       const groupToggle = segmented({ value: grouped ? 'groups' : 'events', label: 'Show', options: [['events', 'Events'], ['groups', 'Similar together']], onChange: option => { grouped = option === 'groups'; search(); } });
       let next = null, lastParams = null;
-      // Searches as you type, a moment after the last key; Enter searches now.
       let typing = null;
       const searchSoon = () => {
         clearTimeout(typing);
         Object.assign(kept.logs, { query: queryInput.value, window: null });
-        // Not once the person has left: the address is another section's by then.
         typing = setTimeout(() => { if (!queryInput.isConnected || (listing && narrow.matches)) return; window_ = null; search(); }, 350);
       };
       queryInput.addEventListener('input', searchSoon);
       queryInput.addEventListener('keydown', event => { if (event.key === 'Enter') { clearTimeout(typing); window_ = null; search(); } });
       const quote = text => (/[\s"]/.test(String(text)) ? `"${String(text).replace(/"/g, '')}"` : String(text));
-      // skip: one chip row left out, so that row can list its other choices.
       const chipTerms = skip => [
         widget ? `${widget.scope ? `dashboard:${quote(widget.scope)} ` : ''}panel:${quote(widget.panel)}` : '',
         ...Object.entries(chosen).filter(([field, v]) => v && field !== skip).map(([field, v]) => `${field}:${quote(v)}`),
       ].filter(Boolean);
       const fullQuery = skip => [queryInput.value.trim(), ...chipTerms(skip)].filter(Boolean).join(' ');
       const params = () => ({ q: fullQuery(), ...(window_ ? { from: Math.round(window_.from), to: Math.round(window_.to) } : { range }), dashboard: filter });
-      // Each search gets a number; a slower earlier answer never replaces a
-      // newer one (typing starts many searches).
       let searchNumber = 0;
       async function search() {
         clearTimeout(typing);
@@ -493,8 +439,6 @@
         put(results, loading());
         const p = qs(lastParams);
         try {
-          // A row with a chip chosen lists what the search finds without that
-          // chip, so another choice is one click away (not Any first).
           const own = Object.keys(chosen).filter(field => chosen[field] && field !== 'severity');
           const [hist, list, facetData, ...others] = await Promise.all([ops('logs/histogram?' + p), grouped ? ops('logs/groups?' + p) : ops('logs/search?' + p + '&limit=100'), ops('logs/facets?' + p),
             ...own.map(field => ops('logs/facets?' + qs({ ...lastParams, q: fullQuery(field) })).catch(() => null))]);
@@ -513,15 +457,11 @@
           if (!bar.n) return;
           const height = (bar.n / max) * 30;
           const rect = svg('rect', { x: index * width + 0.15, y: 30 - height, width: Math.max(0.3, width - 0.3), height, class: bar.errors ? 'ops-hist-error' : bar.warnings ? 'ops-hist-warn' : 'ops-hist' }, svg('title', {}, document.createTextNode(`${shortTime(bar.start)}: ${plural(bar.n, 'event', 'events')}${bar.errors ? `, ${plural(bar.errors, 'error', 'errors')}` : ''}`)));
-          // A bar narrows the search to its time.
           rect.addEventListener('click', () => { window_ = { from: bar.start, to: bar.start + data.step }; search(); });
           chart.append(rect);
         });
         put(histogram, chart, window_ ? h('button', { type: 'button', class: 'link-button small', text: `Showing ${shortTime(window_.from)} to ${time(window_.to)} · show the whole range`, onclick: () => { window_ = null; search(); } }) : null);
       }
-      // Chip rows: Any, then what this search found (with how many), and the
-      // chip in force even when the search no longer finds it, so it can be
-      // taken off. Level is always there: its choices don't depend on data.
       const LEVELS = [['warning', 'Warnings and errors'], ['error', 'Errors']];
       function chipRow(label, field, items) {
         const pick = valueOf => { chosen[field] = chosen[field] === valueOf ? '' : valueOf; window_ = null; search(); };
@@ -532,8 +472,6 @@
           shown.map(item => h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(item.value === now), onclick: () => pick(item.value) }, h('span', { text: item.text }), item.count !== undefined ? h('small', { text: String(item.count) }) : null)));
       }
       const FACET_KEY = { source: 'source_type', resource: 'resource', class: 'error_class' };
-      // Plain words for the kinds of source (UI review L4); the search
-      // language keeps the short names (source:ingest).
       const SOURCE_LABEL = { studio: 'Studio', renderer: 'Dashboards', monitor: 'Monitors', integration: 'Widgets', browser: 'Browsers', config: 'Configuration', audit: 'Admin changes', ingest: 'Sent in', syslog: 'Syslog', docker: 'Docker' };
       function drawFacets(data, without = {}) {
         const found = key => ((without[Object.keys(FACET_KEY).find(field => FACET_KEY[field] === key)] ?? data).facets?.[key] ?? []).slice(0, 6);
@@ -546,9 +484,6 @@
           chipRow('Level', 'severity', LEVELS.map(([v, text]) => ({ value: v, text }))),
           sets.filter(([, field, items]) => items.length || chosen[field]).map(([label, field, items]) => chipRow(label, field, items)));
       }
-      // Why a search found nothing, when it's the search itself: a filter
-      // name or level Studio doesn't know (server/observability/query.mjs),
-      // or a quote left open.
       const FILTERS = ['sev', 'severity', 'level', 'source', 'src', 'resource', 'res', 'type', 'event', 'class', 'error', 'dashboard', 'scope', 'category', 'cat', 'group', 'panel', 'id', 'actor'];
       const LEVEL_WORDS = ['critical', 'crit', 'error', 'err', 'errors', 'warning', 'warn', 'warnings', 'notice', 'info', 'debug'];
       function queryHint(text) {
@@ -605,7 +540,6 @@
         holder.append(summary);
         return holder;
       }
-      // The button pressed goes with the old results. (A touch screen's keyboard stays away.)
       const keepFocus = () => { if (!matchMedia('(pointer: coarse)').matches) queryInput.focus(); };
       async function surrounding(event) {
         openDialog('Around this event', close => {
@@ -624,7 +558,6 @@
           onClick: () => { queryInput.value = `group:${item.fingerprint}`; groupToggle.querySelector('[role=radio]')?.click(); keepFocus(); },
         })) : [emptyRow('No events match.')]));
       }
-      // Saved searches, shared between administrators.
       const views = h('select', { 'aria-label': 'Saved searches', class: 'ops-views', hidden: true, onchange: event => { const view = savedViews.find(item => item.id === event.target.value); if (view) { queryInput.value = view.query; for (const key of Object.keys(chosen)) chosen[key] = ''; widget = null; range = view.range in Object.fromEntries(RANGES) ? view.range : '1h'; window_ = null; search(); } event.target.value = ''; } });
       let savedViews = [];
       if (admin) ops('views').then(data => { savedViews = data.views; put(views, h('option', { value: '', text: savedViews.length ? 'Saved searches' : 'No saved searches' }), savedViews.map(item => h('option', { value: item.id, text: item.name }))); views.hidden = !savedViews.length; }).catch(() => { views.hidden = true; });
@@ -665,9 +598,7 @@
         histogram, facets, status, results];
     }
 
-    // ---- Editors (administrators) ----
     let configCache = null;
-    // Null, with the reason on the page, when the settings can't be loaded.
     async function config() {
       try { configCache = await ops('config'); return configCache; }
       catch (error) { say(message, error.message); return null; }
@@ -688,7 +619,6 @@
         const settingsHolder = h('div', {});
         let read = () => ({});
         const before = existing?.[type] ?? {};
-        // Another type (or a group's dashboard) and back: its fields as they were left.
         const drawn = {};
         let groupMode = existing?.group?.mode ?? 'any';
         function drawSettings() {
@@ -696,7 +626,6 @@
           if (drawn[key]) { read = drawn[key].read; put(settingsHolder, drawn[key].nodes); return; }
           const s = existing?.type === type ? existing[type] ?? {} : {};
           const rows = [];
-          // Rows from here on are less common and sit under More options.
           let basic = Infinity;
           const field = (label, key, attrs = {}, options) => { const r = inputRow(label, { value: s[key] ?? attrs.value ?? '', ...attrs }, options); rows.push(r.row); return r.input; };
           if (type === 'http') {
@@ -763,7 +692,6 @@
         typeSelect.select.addEventListener('change', () => { type = typeSelect.select.value; drawSettings(); });
         scope.select.addEventListener('change', () => { if (type === 'group') drawSettings(); });
         drawSettings();
-        // Timing and notifications, tucked away until needed.
         const interval = inputRow('Check every (seconds)', { type: 'number', min: 20, max: 86400, value: existing?.interval ?? 60 });
         const timeout = inputRow('Give up after (seconds)', { type: 'number', min: 1, max: 120, value: existing?.timeout ?? 10 });
         const failures = inputRow('Failed checks before down', { type: 'number', min: 1, max: 10, value: existing?.failures ?? 2 }, { info: 'A failure first shows as Failing and is checked again sooner; the monitor goes down after this many in a row.' });
@@ -822,8 +750,6 @@
         return [h('p', { class: 'muted small', text: 'This card’s address and check come from the card itself. Here you choose who hears when it goes down.' }), group({ title: 'Notify' }, rows), group({}, row('Pause the check', paused)), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save)];
       });
     }
-    // Maintenance: the windows, each opening for editing (Delete inside,
-    // confirmed), like channels and sources.
     async function maintenanceDialog(onChanged) {
       const cfg = await config();
       if (!cfg) return;
@@ -840,7 +766,6 @@
         const name = inputRow('Name', { maxlength: 80, placeholder: 'Router update', value: existing?.name ?? '' });
         const scopes = cfg.dashboards.map(entry => [entry.id, entry.name]).concat([['studio', 'Studio only']]);
         const scope = selectRow('Dashboard', scopes, existing?.scope ?? (filter && filter !== 'studio' ? filter : scopes[0][0]));
-        // A window that was "now" or one-off is edited as "now, for so many minutes from now".
         let kind = existing && ['daily', 'weekly'].includes(existing.kind) ? existing.kind : 'now';
         const when = segmented({ value: kind, label: 'When', options: [['now', 'Now'], ['daily', 'Every day'], ['weekly', 'Every week']], onChange: option => { kind = option; drawWhen(); } });
         const whenHolder = h('div', {});
@@ -854,7 +779,6 @@
         drawWhen();
         const covered = new Set(existing?.monitors ?? []);
         const monitorsHolder = h('div', {});
-        // Cards' monitors too (they come from the dashboards, not the config).
         let cards = [];
         ops('monitors').then(answer => { cards = (answer.monitors ?? []).filter(item => item.card); drawMonitors(); }).catch(() => {});
         function drawMonitors() {
@@ -893,14 +817,10 @@
     return `${item.kind === 'daily' ? 'Every day' : item.days.map(d => DAY_NAMES[d]).join(', ')} ${item.from}–${item.to}`;
   }
 
-  // ---- Administration › Monitoring and logs ---------------------------------
-
-  // `keep`: the fields that hold unsaved changes (app.js, unsavedFields).
   function adminPanel(keep) {
     const holder = h('div', { class: 'stack' }, loading());
     const message = notice();
     async function load() {
-      // Drawn again meanwhile: the section on the page loads, with the fields.
       if (keep.shown !== load) return keep.shown();
       let cfg;
       try { cfg = await ops('config'); } catch (error) { put(holder, h('div', { class: 'notice error', role: 'alert', text: error.message })); return; }
@@ -909,13 +829,11 @@
       const s = cfg.settings;
       const usage = cfg.storage?.usage;
       const health = cfg.storage?.health;
-      // Storage and how long things are kept.
       const stored = keep('storage', () => {
         const logDays = h('input', { type: 'number', min: 1, max: 365, value: s.logDays, 'aria-label': 'Keep logs for (days)' });
         const auditDays = h('input', { type: 'number', min: 30, max: 3650, value: s.auditDays, 'aria-label': 'Keep sign-in and audit events for (days)' });
         const metricDays = h('input', { type: 'number', min: 7, max: 365, value: s.metricDays, 'aria-label': 'Keep metrics for (days)' });
         const budget = h('input', { type: 'number', min: 100, max: 1048576, value: s.budgetMB, 'aria-label': 'Disk budget (MB)' });
-        // Save shows once something changed, like the other settings pages.
         const save = pill('Save', { primary: true, hidden: true });
         for (const input of [logDays, auditDays, metricDays, budget]) input.addEventListener('input', () => { save.hidden = false; });
         return { logDays, auditDays, metricDays, budget, save, read: () => ({ logDays: logDays.value, auditDays: auditDays.value, metricDays: metricDays.value, budgetMB: budget.value }) };
@@ -928,13 +846,10 @@
         usage ? row('Used', value(`${bytes(usage.total)} of ${s.budgetMB >= 1024 ? (s.budgetMB / 1024).toFixed(s.budgetMB % 1024 ? 1 : 0) + ' GB' : s.budgetMB + ' MB'}`)) : null,
         usage?.oldest ? row('Oldest event', value(new Date(usage.oldest).toLocaleDateString())) : null,
         row('Keep logs for (days)', logDays), row('Keep sign-in and audit events for (days)', auditDays), row('Keep metrics for (days)', metricDays), row('Disk budget (MB)', budget));
-      // Notification channels.
       const channels = group({ title: 'Notification channels', aside: pill('Add', { iconName: 'plus', onclick: () => channelDialog(null) }), info: 'Where monitors and log alerts send their messages. Keys and addresses are never shown again after saving.' },
         cfg.channels.length ? cfg.channels.map(channel => navRow({ title: channel.name, detail: CHANNEL_LABELS[channel.type], onClick: () => channelDialog(channel) })) : [h('p', { class: 'empty-row', text: cfg.storage?.emailReady ? 'None yet.' : 'None yet. Email needs Studio’s email settings (STUDIO_SMTP_HOST).' })]);
-      // Log alerts.
       const alerts = group({ title: 'Log alerts', aside: cfg.channels.length ? pill('Add', { iconName: 'plus', onclick: () => alertDialog(null) }) : null, info: 'Sends a notification when a search finds at least so many events within a time, then stays quiet for a while.' },
         cfg.alerts.length ? cfg.alerts.map(alert => navRow({ title: alert.name, detail: `${alert.threshold}+ in ${alert.minutes} min · ${alert.query}`, onClick: () => alertDialog(alert) })) : [h('p', { class: 'empty-row', text: cfg.channels.length ? 'None yet.' : 'Add a notification channel first.' })]);
-      // Log sources.
       const httpsSources = cfg.sources.filter(item => item.kind === 'https');
       const syslogSources = cfg.sources.filter(item => item.kind === 'syslog');
       const intake = group({ title: 'Send logs to Studio', aside: pill('Add', { iconName: 'plus', onclick: () => sourceDialog('https', null) }), info: 'Other apps and scripts can send events over HTTPS with a token. Each source belongs to one dashboard, and only people with Logs on it see them.' },
@@ -974,7 +889,7 @@
           if (existing) kind.select.disabled = true;
           const fields = h('div', {});
           let read = () => ({});
-          const drawn = {}; // another type and back: its fields as they were left
+          const drawn = {};
           const secret = (label, key, attrs = {}) => inputRow(label, { type: key === 'url' ? 'url' : 'password', placeholder: existing?.[key + 'Set'] ? 'Saved · leave empty to keep' : attrs.placeholder ?? '', autocomplete: 'off', ...attrs });
           function draw() {
             if (drawn[type]) { read = drawn[type].read; put(fields, drawn[type].node); return; }

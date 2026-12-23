@@ -15,10 +15,8 @@ const iconSetURLs = {
 export default function ResolvedIcon({ icon, width = 32, height = 32, alt = "logo" }) {
   const { settings } = useContext(SettingsContext);
   const { theme } = useContext(ThemeContext);
-  // Studio's own light or dark mode decides which version of a logo shows.
   const { mode } = useCardTheme();
 
-  // direct or relative URLs; Studio uploads live under the dashboard's address
   if (icon.startsWith("http") || icon.startsWith("/")) {
     return (
       <Image
@@ -37,7 +35,6 @@ export default function ResolvedIcon({ icon, width = 32, height = 32, alt = "log
     );
   }
 
-  // check mdi- or si- prefixed icons
   const prefix = icon.split("-")[0];
 
   if (prefix === "sh") {
@@ -70,14 +67,12 @@ export default function ResolvedIcon({ icon, width = 32, height = 32, alt = "log
   }
 
   if (prefix in iconSetURLs) {
-    // default to theme setting
     let iconName = icon.replace(`${prefix}-`, "").replace(".svg", "");
     let iconColor =
       settings.iconStyle === "theme"
         ? `rgb(var(--color-${theme === "dark" ? 300 : 900}) / var(--tw-text-opacity, 1))`
         : "linear-gradient(180deg, rgb(var(--color-logo-start)), rgb(var(--color-logo-stop)))";
 
-    // use custom hex color if provided
     const colorMatches = icon.match(/[#][a-f0-9][a-f0-9][a-f0-9][a-f0-9][a-f0-9][a-f0-9]$/i);
     if (colorMatches?.length) {
       iconName = icon.replace(`${prefix}-`, "").replace(".svg", "").replace(`-${colorMatches[0]}`, "");
@@ -101,13 +96,11 @@ export default function ResolvedIcon({ icon, width = 32, height = 32, alt = "log
     );
   }
 
-  // fallback to dashboard-icons (Studio's built-in logos)
   const builtIn = builtInIcon(icon);
   if (!builtIn) return null;
   return <BuiltInLogo key={icon} builtIn={builtIn} dark={mode === "dark"} width={width} height={height} alt={alt} />;
 }
 
-// The offline copy, or the project's CDN for a name newer than the pinned set.
 function BuiltInLogo({ builtIn, dark, width, height, alt }) {
   const [offline, setOffline] = useState(true);
   return (

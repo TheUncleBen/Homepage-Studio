@@ -23,9 +23,6 @@ function PageLabel({ page }) {
   );
 }
 
-// Viewing: links, one per page, so every page has an address and back and
-// forward move between pages. Tabs that don't fit go into a "more" menu; the
-// current page always stays visible.
 function LiveTabs({ board, pages, currentId, onSelect, dropTarget }) {
   const holder = useRef(null);
   const measure = useRef(null);
@@ -34,14 +31,11 @@ function LiveTabs({ board, pages, currentId, onSelect, dropTarget }) {
   useLayoutEffect(() => {
     const update = () => {
       if (!holder.current || !measure.current) return;
-      // The tabs sit inside the bar's padding.
       const style = getComputedStyle(holder.current);
       const available =
         holder.current.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
       const widths = [...measure.current.children].map((child) => child.getBoundingClientRect().width + 4);
       const total = widths.reduce((sum, value) => sum + value, 0);
-      // What the bar's start needs for every tab: the centred search bar
-      // gives way to it before tabs fold into "more" (review M3).
       const bar = holder.current.closest(".studio-topbar");
       const start = holder.current.closest(".studio-top-start");
       if (bar && start) {
@@ -74,7 +68,6 @@ function LiveTabs({ board, pages, currentId, onSelect, dropTarget }) {
   if (currentIndex >= fit) shown = [...pages.slice(0, Math.max(0, fit - 1)), pages[currentIndex]];
   const hidden = pages.filter((page) => !shown.includes(page));
   const open = (event, page) => {
-    // Let the browser handle new-tab clicks; an ordinary click switches here.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     onSelect(page.id);
@@ -142,10 +135,8 @@ function RenameField({ board, page, onDone, onCancel, onEscape = onCancel }) {
     if (finished.current) return;
     finished.current = true;
     if (problem || value.trim() === page.name) onCancel();
-    // Refused while something else is being saved: the name stays here to confirm again.
     else if (!onDone(value.trim())) finished.current = false;
   };
-  // Under its field, moved left where the window would cut it off.
   useLayoutEffect(() => {
     const place = () => {
       if (!bar.current) return;
@@ -189,8 +180,6 @@ function RenameField({ board, page, onDone, onCancel, onEscape = onCancel }) {
   );
 }
 
-// Editing: the same tabs plus a grip to reorder, a menu on the current page,
-// rename in place and Add page.
 function EditTabs({
   board,
   pages,
@@ -245,11 +234,8 @@ function EditTabs({
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
   };
-  // Naming or deleting a page takes the focused control away: focus goes to
-  // that page's tab, or to the page in view when it is gone.
   const refocus = useRef(null);
   const keepFocus = (id) => {
-    // Leaving the name by a click elsewhere keeps the focus of that click.
     if (document.activeElement !== document.body) refocus.current = id;
   };
   useLayoutEffect(() => {
@@ -262,7 +248,6 @@ function EditTabs({
   const index = pages.findIndex((page) => page.id === currentId);
   const current = pages[index];
   const scroller = useRef(null);
-  // The page being edited is always in view.
   useEffect(() => {
     tabs.current.get(currentId)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [currentId]);
@@ -272,7 +257,6 @@ function EditTabs({
   };
   return (
     <nav className="studio-pages studio-pages-editing" aria-label="Pages">
-      {/* The tabs scroll; Add page stays in view after them. */}
       <div className="studio-pages-scroll" ref={scroller}>
         {order.map((page) =>
           renaming === page.id ? (
@@ -405,7 +389,6 @@ function EditTabs({
               icon: "arrowRight",
               onSelect: () => actions.move(current.id, index + 1),
             },
-            // With two pages before it, Move left already does this.
             index > 1 && {
               id: "first",
               label: "Make first page",
@@ -413,7 +396,6 @@ function EditTabs({
               onSelect: () => actions.move(current.id, 0),
             },
             { id: "link", label: "Copy link to page", icon: "link", onSelect: () => actions.copyLink(current) },
-            // Even or centred grid, per page (board 23).
             actions.grid && "-",
             actions.grid && {
               id: "grid-even",
@@ -447,7 +429,6 @@ function EditTabs({
 
 export default function PageTabs({ editing, pages, ...props }) {
   const [renaming, setRenaming] = useState(null);
-  // A page just added and the page before it, so Esc can take it back.
   const [added, setAdded] = useState(null);
   const { actions, currentId } = props;
   const add = useCallback(() => {
@@ -475,13 +456,10 @@ export default function PageTabs({ editing, pages, ...props }) {
         }}
       />
     );
-  // One page: no tab bar at all, exactly like a dashboard without pages.
   if (pages.length < 2) return null;
   return <LiveTabs pages={pages} {...props} />;
 }
 
-// Deleting a page that has widgets: move them (an arrangement change, undoable)
-// or, for administrators with no unsaved arrangement, delete them with the page.
 export function DeletePageDialog({
   page,
   pages,
@@ -495,7 +473,6 @@ export function DeletePageDialog({
   const others = pages.filter((item) => item.id !== page.id);
   const [choice, setChoice] = useState("move");
   const [target, setTarget] = useState(others[0]?.id);
-  // The page chosen may be deleted by someone else while this is open.
   const to = others.some((item) => item.id === target) ? target : others[0]?.id;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
@@ -576,7 +553,6 @@ export function DeletePageDialog({
   );
 }
 
-// A page icon uses the same choices as widget icons.
 export function PageIconEditor({ page, onApply, onClose }) {
   const [value, setValue] = useState(page.icon || "");
   return (
@@ -612,7 +588,6 @@ export function PageIconEditor({ page, onApply, onClose }) {
   );
 }
 
-// Picks widgets and stacks from other pages to bring onto this one.
 export function MoveHereDialog({ board, pageId, onMove, onClose }) {
   const [chosen, setChosen] = useState([]);
   const others = (board.pages || []).filter((page) => page.id !== pageId);

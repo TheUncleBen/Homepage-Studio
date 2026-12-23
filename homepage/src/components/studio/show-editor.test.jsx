@@ -179,7 +179,6 @@ describe("ShowEditor", () => {
   });
 });
 
-// Enter as a browser gives it: the focused button is clicked unless the key was handled.
 const pressEnter = () => {
   const target = document.activeElement;
   if (fireEvent.keyDown(target, { key: "Enter" }) && target.matches("button")) fireEvent.click(target);
@@ -213,7 +212,6 @@ describe("focus when a block button turns itself off", () => {
     up.focus();
     pressEnter();
     expect(up).toBeDisabled();
-    // Held or pressed again, Enter does not undo the move.
     pressEnter();
     expect(up).toBeDisabled();
     expect(screen.getByRole("region", { name: "Block 1: Recent logs" })).toHaveFocus();
@@ -232,7 +230,6 @@ describe("focus when a block button turns itself off", () => {
     expect(add).toHaveFocus();
     addBlock("Numbers");
     expect(add).toBeDisabled();
-    // Held or pressed again, Enter opens nothing.
     pressEnter();
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(screen.getByRole("region", { name: `Block ${MAX_BLOCKS}: Numbers` })).toHaveFocus();

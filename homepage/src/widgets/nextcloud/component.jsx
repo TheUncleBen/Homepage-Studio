@@ -13,24 +13,18 @@ export default function Component({ service }) {
   const { widget } = service;
   const { data: nextcloudData, error: nextcloudError } = useWidgetAPI(widget, "serverinfo");
 
-  // Support for deprecated fields (cpuload, memoryusage)
   const [showCpuLoad, showMemoryUsage] = useMemo(() => {
-    // Default values if fields is not set
     if (!widget.fields) return [false, false];
 
-    // Studio: in a Studio card the fields list alone decides (no limit).
     if (uncapped) return [true, true];
 
-    // Allows for backwards compatibility with existing values of fields
     if (widget.fields.length <= 4) return [true, true];
 
-    // If all fields are enabled, drop cpuload and memoryusage
     if (widget.fields.length === 6) return [false, false];
 
     const hasCpuLoad = widget.fields?.includes("cpuload");
     const hasMemoryUsage = widget.fields?.includes("memoryusage");
 
-    // If (for some reason) 5 fields are set, drop memoryusage
     if (hasCpuLoad && hasMemoryUsage) return [true, false];
     return [!hasCpuLoad, !hasMemoryUsage];
   }, [widget.fields, uncapped]);

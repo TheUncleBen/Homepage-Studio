@@ -18,7 +18,6 @@ export default function Component({ service }) {
     version === 1 ? "interface" : "interfacev2",
   );
 
-  // Studio: in a Studio card every chosen value shows (no four-value limit).
   const fits = (field) => uncapped || widget.fields?.filter((f) => f !== field).length <= 4;
   const showWanIP = fits("wanIP") && widget.fields?.includes("wanIP");
   const showDiskUsage = fits("disk") && widget.fields?.includes("disk");

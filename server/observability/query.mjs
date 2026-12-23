@@ -1,7 +1,3 @@
-// Log search (plan 7.7). Runs in the query worker with read-only
-// connections, one segment at a time, checking its deadline between pieces.
-// Every query is limited to the scopes the person may read: the caller
-// passes them, and no query runs without them.
 import { join } from 'node:path';
 import { openDatabase } from './sqlite.mjs';
 
@@ -9,8 +5,6 @@ const SEVERITY_WORDS = { __proto__: null, critical: 2, crit: 2, error: 3, err: 3
 const FIELD_ALIASES = { __proto__: null, sev: 'severity', severity: 'severity', level: 'severity', source: 'source', src: 'source', resource: 'resource', res: 'resource', type: 'type', event: 'type', class: 'class', error: 'class', dashboard: 'dashboard', scope: 'dashboard', category: 'category', cat: 'category', group: 'group', panel: 'panel', id: 'id', actor: 'actor' };
 export const MAX_QUERY = 1000;
 
-// Splits a typed search into terms. Every chip in the UI has this same text
-// form, so a copied search works when pasted.
 export function parseQuery(text) {
   const terms = [];
   const input = String(text ?? '').slice(0, MAX_QUERY);
@@ -28,13 +22,8 @@ export function parseQuery(text) {
   return terms;
 }
 
-// Why a typed search can't find anything because of the search itself: a
-// filter name or level Studio doesn't know, or a quote left open. The log
-// view shows the same reasons (server/auth/ui/ops.js queryHint).
 export function queryProblem(text) {
   const input = String(text ?? '');
-  // An escaped \" is part of the words, not a quote. A name: with nothing
-  // straight after it (syslog's "sshd: Failed …") is just a word.
   if ((input.replace(/\\./g, '').match(/"/g) ?? []).length % 2) return 'A quote is left open: close it with another ".';
   for (const [, name, raw] of input.matchAll(/(?:^|\s)-?([a-z]+):("[^"]*"|\S+)/gi)) {
     const field = FIELD_ALIASES[name.toLowerCase()];
@@ -46,7 +35,6 @@ export function queryProblem(text) {
 }
 
 const ftsString = value => `"${value.replace(/"/g, '""')}"`;
-// Words become prefix searches; a quoted phrase is matched as typed.
 function ftsTerm(term) {
   const words = term.value.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
   if (!words.length) return null;
@@ -54,7 +42,6 @@ function ftsTerm(term) {
   return words.map(word => `${ftsString(word)}*`).join(' AND ');
 }
 
-// Builds the WHERE clause shared by search, facets and the histogram.
 export function buildFilter(terms, { from, to, scopes, restricted }) {
   const where = ['e.ts >= ?', 'e.ts <= ?'];
   const args = [from, to];
@@ -109,7 +96,7 @@ function rowToEvent(row, where) {
 
 export function createQueryRunner({ dir }) {
   let main = null;
-  const segments = new Map(); // path → db
+  const segments = new Map();
   function mainDb() { main ??= openDatabase(join(dir, 'main.db'), { readOnly: true }); return main; }
   function segmentDb(stream, file) {
     const path = join(dir, stream, file);
@@ -118,7 +105,6 @@ export function createQueryRunner({ dir }) {
     return db;
   }
   function listSegments(from, to) {
-    // Close connections to files retention has removed.
     const live = new Set(mainDb().all('SELECT stream, file FROM segment').map(row => join(dir, row.stream, row.file)));
     for (const [path, db] of segments) if (!live.has(path)) { db.close(); segments.delete(path); }
     return mainDb().all('SELECT stream, seq, file, first_ts, last_ts FROM segment WHERE last_ts IS NOT NULL AND last_ts >= ? AND first_ts <= ? ORDER BY last_ts DESC', from, to);
@@ -148,7 +134,6 @@ export function createQueryRunner({ dir }) {
       let results = [];
       let partial = false;
       for (const segment of listSegments(from, to)) {
-        // Once enough newer results exist, older segments can't contribute.
         if (results.length >= limit && segment.last_ts < results[limit - 1].ts) break;
         if (late()) { partial = true; break; }
         let db;
@@ -204,7 +189,6 @@ export function createQueryRunner({ dir }) {
       for (let i = 0; i * step < to - from; i++) bars.push({ start: from + i * step, ...(counts.get(i) ?? { n: 0, errors: 0, warnings: 0 }) });
       return { step, bars, partial };
     },
-    // The same source's events around one event (plan 7.7, Show surrounding).
     context({ id, stream, seq, scopes, restricted = false, span = 50 }) {
       const segment = mainDb().get('SELECT stream, seq, file FROM segment WHERE stream = ? AND seq = ?', stream, seq);
       if (!segment) return null;
@@ -219,7 +203,6 @@ export function createQueryRunner({ dir }) {
       const events = [...after.reverse(), pivot, ...before].map(row => rowToEvent(row, segment));
       return { pivot: id, events: withPersonal(withRepeats(events)) };
     },
-    // Repeated errors grouped by their shape (plan 7.6, Group similar).
     groups({ query = '', from, to, scopes, restricted = false, budgetMs = 8000 }) {
       const filter = buildFilter(parseQuery(query), { from, to, scopes, restricted });
       const late = deadlineFor(budgetMs);
@@ -234,7 +217,6 @@ export function createQueryRunner({ dir }) {
           if (!prior) groups.set(row.f, { fingerprint: row.f, count: row.n, first: row.first, last: row.last, severity: row.severity, sample: row.sample, stream: segment.stream, seq: segment.seq });
           else { prior.count += row.n; prior.first = Math.min(prior.first, row.first); if (row.last > prior.last) { prior.last = row.last; prior.sample = row.sample; prior.stream = segment.stream; prior.seq = segment.seq; } prior.severity = Math.min(prior.severity, row.severity); }
         }
-        // An entry counts each repeat, as in count().
         const repeats = mainDb().get('SELECT json_group_object(id, repeat) AS list FROM event_repeat WHERE stream = ? AND seq = ? AND last_ts >= ?', segment.stream, segment.seq, from).list;
         for (const row of db.all(`SELECT e.fingerprint AS f, SUM(r.value - 1) AS n FROM json_each(?) r JOIN event e ON e.id = r.key WHERE ${filter.sql} GROUP BY e.fingerprint`, repeats, ...filter.args)) {
           const group = groups.get(row.f);
@@ -242,7 +224,6 @@ export function createQueryRunner({ dir }) {
         }
       }
       const list = [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 100);
-      // Each group's newest event, for its words.
       for (const group of list) {
         const segment = mainDb().get('SELECT stream, seq, file FROM segment WHERE stream = ? AND seq = ?', group.stream, group.seq);
         if (!segment) continue;
@@ -252,7 +233,6 @@ export function createQueryRunner({ dir }) {
       withRepeats(list.map(group => group.event).filter(Boolean));
       return { groups: list, partial };
     },
-    // How many events match, for log alert rules; an entry counts each repeat.
     count({ query = '', from, to, scopes, restricted = false, budgetMs = 5000 }) {
       const filter = buildFilter(parseQuery(query), { from, to, scopes, restricted });
       const late = deadlineFor(budgetMs);

@@ -1,8 +1,3 @@
-#!/usr/bin/env node
-// In-place upgrade qualification (owner direction, 10 Nov 2026): a deployment of
-// the previously delivered candidate is updated by changing only the image, on
-// the same volumes, exactly as docs/UPGRADING.md tells operators to. Runs only in
-// disposable GitHub-hosted CI VMs; the previous image is pulled anonymously.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -67,7 +62,6 @@ try {
   await docker(['network', 'create', '--driver', 'bridge', env.STUDIO_NETWORK_NAME]);
   networkCreated = true;
 
-  // 1. The previous candidate, from its public digest, on fresh volumes.
   await docker(['pull', baseline.image]);
   composeStarted = true;
   await docker([...composeArgs, 'up', '--detach', '--no-build', '--pull', 'never'], { env: { ...env, STUDIO_IMAGE: baseline.image } });
@@ -78,7 +72,6 @@ try {
   const previousMarker = await marker();
   console.log(`Previous candidate ${baseline.sourceCommit} running with data version ${previousMarker.version}.`);
 
-  // 2. The update an operator makes: only the image changes; volumes stay.
   await docker([...composeArgs, 'up', '--detach', '--force-recreate', '--no-build', '--pull', 'never']);
   await healthy();
   const after = createDashboardFixture({ origin, expectedRevision: env.STUDIO_EXPECTED_REVISION });
@@ -91,7 +84,6 @@ try {
     const backups = await docker([...composeArgs, 'exec', '-T', 'studio', 'ls', '/app/state/studio-backups']);
     assert.ok(backups.split('\n').includes(upgraded.backup), 'The before-upgrade backup exists on the volume');
   }
-  // 3. A second restart on the new image changes nothing.
   await docker([...composeArgs, 'restart']);
   await healthy();
   await after.assertPersisted(record);

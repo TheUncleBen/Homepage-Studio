@@ -1,6 +1,3 @@
-// Check runners (plan 5.2). Node built-ins only. Every check has a hard
-// deadline; sockets and child processes are destroyed when it passes.
-// A result is { ok, ms, code?, cls?, message?, certExpires?, warning? }.
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -11,12 +8,6 @@ import { spawn } from 'node:child_process';
 import { classifyError, CLASS_SENTENCES } from '../../homepage/src/utils/studio/error-classes.mjs';
 import { forgetIntermediates, learnIntermediates, learnedIntermediates, MISSING_ISSUER } from '../../homepage/src/utils/proxy/aia.mjs';
 
-// The certificates a check trusts: the deployment's (public authorities plus
-// Administration › Trusted certificates) and any intermediate fetched for a
-// server that left it out (aia.mjs: each one proven to chain to those).
-// Intermediates learned against one trusted list are dropped as soon as the
-// list changes (security review M2): removing a root must also stop
-// everything learned through it.
 let learnedAgainst;
 function sameList(ca) {
   if (ca !== learnedAgainst) {
@@ -30,9 +21,6 @@ function trustList(ca) {
   if (!ca && !learned.length) return null;
   return [...(ca ?? tls.rootCertificates), ...learned];
 }
-// When a certificate check failed only for a missing intermediate, fetch it
-// (owner decision, 10 Nov 2026). True when there is something new to try.
-// It never runs past the check's own deadline (review L3).
 async function learnFor(url, code, ca, msLeft) {
   if (!MISSING_ISSUER.has(String(code ?? '')) || !(msLeft > 0)) return false;
   sameList(ca);
@@ -52,13 +40,11 @@ export function failure(error, extra = {}) {
   return { ok: false, cls, message: extra.message ?? CLASS_SENTENCES[cls], ...extra };
 }
 
-// "200-399,404" → test function.
 export function acceptsStatus(spec) {
   const ranges = String(spec || '200-399').split(',').map(part => part.split('-').map(Number));
   return code => ranges.some(([low, high]) => (high ? code >= low && code <= high : code === low));
 }
 
-// A dotted path into JSON: "data.items.0.status".
 export function jsonValue(value, path) {
   let current = value;
   for (const key of String(path).split('.').filter(Boolean)) {
@@ -108,26 +94,15 @@ function certExpiry(cert) {
   return Number.isFinite(t) ? t : null;
 }
 
-// HTTP(S). With card: true it follows a Studio card's own rule (plan 5.9):
-// HEAD, then GET when the answer is above 403; up at 403 or below;
-// a certificate it doesn't trust is down, unless certificate checking is
-// off for it (then a warning).
 export async function runHttp(config, { timeoutMs, ca, family = 'auto', mask = text => text } = {}) {
   const deadline = AbortSignal.timeout(timeoutMs);
   const started = Date.now();
-  // Certificates are checked (owner decision D1, 7 Nov 2026), a card's too,
-  // unless the monitor or the card's service opts out; then a certificate
-  // problem is a warning, not down.
   const verify = config.verifyTls !== false;
-  // allowPartialTrustChain: a trusted intermediate (or an app's own
-  // certificate added as trusted) is enough, as in browsers (owner T43).
   const agentOptions = () => { const trusted = trustList(ca); return { rejectUnauthorized: verify, ...(trusted ? { ca: trusted, allowPartialTrustChain: true } : {}) }; };
   let learning = verify;
   const headers = Object.fromEntries((config.headers ?? []).map(header => [header.name, header.value]));
   const accept = config.card ? code => code <= 403 : acceptsStatus(config.accept);
   let url = config.url, method = config.card ? 'HEAD' : config.method ?? 'GET';
-  // Custom headers (an Authorization, say) go only to the address's own
-  // origin; a redirect elsewhere gets none, as browsers and curl do.
   let origin = null;
   try { origin = new URL(config.url).origin; } catch {}
   try {
@@ -136,8 +111,6 @@ export async function runHttp(config, { timeoutMs, ca, family = 'auto', mask = t
       try {
         answer = await request(url, { method, headers: new URL(url).origin === origin ? headers : {}, body: method === 'POST' ? config.body : undefined, timeoutMs, agentOptions: agentOptions(), family, signal: deadline });
       } catch (error) {
-        // The handshake failed, so the request never reached the server:
-        // safe to try once more after fetching a missing intermediate.
         if (learning && url.startsWith('https:') && !deadline.aborted && await learnFor(url, error.code, ca, started + timeoutMs - Date.now())) { learning = false; hop -= 1; continue; }
         throw error;
       }
@@ -153,8 +126,6 @@ export async function runHttp(config, { timeoutMs, ca, family = 'auto', mask = t
     const result = { ms: round(answer.total), code: answer.status, certExpires: url.startsWith('https:') ? certExpiry(answer.cert) : null };
     if (!verify && url.startsWith('https:') && answer.authorized === false && answer.authorizationError) {
       const cls = classifyError({ code: String(answer.authorizationError) });
-      // A card whose service turned its certificate check off chose that:
-      // only an expired certificate is still worth a warning.
       if (!config.card || cls === 'tls-expired') result.warning = { cls, message: CLASS_SENTENCES[cls] ?? 'The certificate isn\'t trusted' };
     }
     if (!accept(answer.status)) {
@@ -192,8 +163,6 @@ export function runTcp({ host, port }, { timeoutMs, family = 'auto' } = {}) {
   });
 }
 
-// iputils ping, unprivileged (the image strips setuid; see Dockerfile).
-// Refuses to report 0 ms for an answer it couldn't parse (owner T8).
 export function parsePing(output) {
   const loss = /(\d+(?:\.\d+)?)% packet loss/.exec(output);
   const rtt = /= [\d.]+\/([\d.]+)\/[\d.]+/.exec(output) ?? /time[=<]([\d.]+) ?ms/.exec(output);
@@ -250,7 +219,6 @@ export async function runDns({ name, recordType = 'A', resolver: server, expect 
   } finally { clearTimeout(timer); }
 }
 
-// Certificate expiry for any TLS endpoint, and whether its chain is trusted.
 export async function runTls(target, options = {}) {
   const begun = Date.now();
   const first = await tlsOnce(target, options);
@@ -287,8 +255,6 @@ function tlsOnce({ host, port = 443, warnDays = 14 }, { timeoutMs, ca, family = 
   });
 }
 
-// Resolves a host the way the monitor will connect to it, for the result
-// shown with a check ("10.0.0.5").
 export function resolveAddress(host, family = 'auto') {
   return new Promise(resolve => lookup(host, { family: familyOption(family) }, (error, address) => resolve(error ? null : address)));
 }

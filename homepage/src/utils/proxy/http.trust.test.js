@@ -9,9 +9,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { httpProxy, trustOptions } from "./http";
 
-// Owner T43 on 53ebc3b: a certificate from the owner's own authority must
-// work when only an intermediate is trusted, or when the server sends no
-// intermediate but that intermediate is trusted (as in browsers).
 const dir = mkdtempSync(join(tmpdir(), "studio-trust-"));
 const ssl = (...args) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
 let servers = [];

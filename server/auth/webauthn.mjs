@@ -1,11 +1,8 @@
-// Passkeys through @simplewebauthn/server. Studio never parses CBOR, COSE
-// or attestation data itself.
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { AuthError } from './store.mjs';
 
 const TIMEOUT_MS = 120000;
 
-// rpName is read at each registration: the deployment name can change.
 export function createPasskeys({ rpID, rpName, origin }) {
   return {
     async registrationOptions(user) {
@@ -17,9 +14,6 @@ export function createPasskeys({ rpID, rpName, origin }) {
         attestationType: 'none',
         timeout: TIMEOUT_MS,
         excludeCredentials: (user.passkeys ?? []).map(passkey => ({ id: passkey.id, transports: passkey.transports })),
-        // Discoverable credentials allow sign-in without typing a username.
-        // User verification (biometrics or PIN) makes a passkey a complete
-        // multi-factor sign-in.
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
       });
     },

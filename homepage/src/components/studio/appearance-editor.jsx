@@ -18,8 +18,6 @@ import { BUILT_IN_LOOK, readLook, setOverride } from "./look.mjs";
 import { Group, Row, Segmented, Switch } from "./ui";
 import useSystemTheme from "./use-system-theme";
 
-// What a dashboard gets when it sets nothing: the platform defaults from
-// Administration → Appearance, or the built-in Graphite and eggplant.
 function platformDefaults(platform) {
   return {
     mode: ["dark", "light", "system"].includes(platform?.mode) ? platform.mode : "system",
@@ -28,10 +26,6 @@ function platformDefaults(platform) {
   };
 }
 
-// Rule 2: a dashboard stores a row only while it differs from the platform
-// default; choosing the default's value removes the key. There is no
-// separate "Default" choice.
-// name: the dashboard's name, as its top bar shows it.
 export default function AppearanceEditor({ settings, platform, logo, name, onLogoChange, onChange, onValidity }) {
   const fallback = platformDefaults(platform);
   const effective = applyPlatformDefaults(settings, platform);
@@ -75,7 +69,6 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
   const cardLook = { ...BUILT_IN_LOOK, ...card };
   const setCard = (key, value) => change({ card: setOverride(card, key, value, BUILT_IN_LOOK) });
   const pageBackground = readLook({ background: effective.studioTheme?.pageBackground }).background;
-  // A background from the other kind of fill doesn't apply to it.
   const cardBackground = FILL_FAMILIES[cardLook.fill]?.includes(familyOf(card.background))
     ? card.background
     : undefined;
@@ -299,10 +292,8 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
               fill="page"
               value={pageBackground}
               tokens={previewTheme}
-              // An inherited background has nothing of this dashboard's to remove.
               allowNone={settings.studioTheme?.pageBackground !== undefined}
               onChange={(value) =>
-                // Rule 2: the administrator's default background again follows it.
                 change({
                   pageBackground:
                     JSON.stringify(value ?? null) === JSON.stringify(platform?.background ?? null) ? undefined : value,
@@ -336,8 +327,6 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
               <i />
             </span>
           </div>
-          {/* The accent as Studio uses it: a selected tab's marker, not a
-              button that looks clickable. */}
           <span className="studio-appearance-preview-tabs" aria-hidden="true">
             <span className="is-on">Home</span>
             <span>Media</span>

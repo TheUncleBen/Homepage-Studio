@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// One line per integration for the Add a widget list: what the app is, then
-// what the widget shows (owner request, 4 Nov 2026: no shared, repetitive
-// description). The values come from the widget itself (its documented field
-// choices, else the labels its component draws) in Homepage's English text,
-// so they cannot drift from what a card shows. The kind of app is reviewed
-// by hand; an app left out here gets only its values rather than a guess.
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -52,7 +46,6 @@ export const CATEGORIES = {
   xteve: 'IPTV proxy', yourspotify: 'Spotify statistics', zabbix: 'Infrastructure monitoring',
 };
 
-// Information widgets stand on their own; each says what it shows.
 export const INFO = {
   customapi: 'Values from any JSON API, on their own.',
   datetime: 'The date and time, in the format you choose.',
@@ -74,7 +67,6 @@ export const INFO = {
   weatherapi: 'Current weather from WeatherAPI.',
 };
 
-// Widgets whose values are named at run time (lists, streams, queries).
 export const VALUES = {
   argocd: 'Apps, synced, out of sync, healthy and more',
   calendar: 'Upcoming events from your calendars and media apps',
@@ -116,7 +108,6 @@ function listed(labels) {
   return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
 }
 
-// Adds `description` to every catalog entry.
 export async function describeCatalog(source, byType, serviceRegistry) {
   const strings = JSON.parse(await readFile(join(source, 'public/locales/en/common.json'), 'utf8'));
   const paths = Object.fromEntries([...serviceRegistry.matchAll(/^\s+"?([a-z0-9_]+)"?:\s*dynamic\(\(\) => import\("([^"]+)"\)\)/gm)].map(match => [match[1], match[2]]));
@@ -136,18 +127,12 @@ export async function describeCatalog(source, byType, serviceRegistry) {
   for (const item of byType.info.values()) item.description = INFO[item.type] || `${item.name}.`;
 }
 
-// Setup guides name the exact Docker secret and reference for each secret a
-// widget takes (owner request, 4 Nov 2026), e.g. pfSense's password:
-// secret homepage_pfsense_password, variable HOMEPAGE_FILE_PFSENSE_PASSWORD,
-// and {{HOMEPAGE_FILE_PFSENSE_PASSWORD}} in the widget's settings.
 export function secretNames(type, key) {
   const part = (text) => text.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').toUpperCase();
   const variable = `HOMEPAGE_FILE_${part(type)}_${part(key)}`;
   return { variable, secret: variable.replace(/^HOMEPAGE_FILE_/, 'homepage_').toLowerCase(), reference: `{{${variable}}}` };
 }
 
-// Secrets a widget's documentation sends somewhere other than a secret
-// setting (reviewed): pfSense's v2 API key goes in a request header.
 const EXTRA_SECRETS = {
   pfsense: [{ key: 'headers.X-API-Key', label: 'API key (v2), as the X-API-Key header', name: 'api_key' }],
 };

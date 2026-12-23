@@ -1,6 +1,3 @@
-// HTTP surface for sign-in, account and administration under /studio/auth/,
-// plus the /studio/account and /studio/admin pages. The controller has
-// already checked Host, Origin, Fetch Metadata and the editor write header.
 import { readFile } from 'node:fs/promises';
 import { LANGUAGES } from '../../homepage/src/components/studio/languages.mjs';
 import { createRequire } from 'node:module';
@@ -13,18 +10,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const MAX_BODY = 64 * 1024;
 
-// Pages that need no session; everything else in the auth UI does.
 const PUBLIC_PAGES = new Set(['/studio/auth/sign-in', '/studio/auth/setup', '/studio/auth/enroll', '/studio/auth/recover', '/studio/auth/recovery']);
 const SIGNED_IN_PAGES = new Set(['/studio/dashboards', '/studio/account', '/studio/admin', '/studio/operations']);
-// Images also come from the icon CDN Homepage uses, for the tile icons in the
-// Dashboards page's previews (server/dashboard-preview.mjs).
 export const AUTH_PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 let assets;
 async function loadAssets() {
   assets ||= (async () => {
-    // The package does not export package.json; resolve its entry (script/index.js)
-    // and step up to the package root for the prebuilt browser bundle.
     const webauthn = await readFile(join(dirname(require.resolve('@simplewebauthn/browser')), '..', 'dist', 'bundle', 'index.umd.min.js'));
     return new Map([
       ['/studio/auth/assets/app.js', { body: await readFile(join(here, 'ui', 'app.js')), type: 'text/javascript; charset=utf-8' }],
@@ -63,8 +55,6 @@ function shell(page, name) {
 `;
 }
 
-// The Dashboards page and its assets also run with sign-in off, served by
-// the controller without the sign-in routes.
 export async function sendStudioAsset(res, path) {
   const asset = (await loadAssets()).get(path);
   if (!asset) return json(res, 404, { error: 'Not found.' });
@@ -119,14 +109,10 @@ export function isAuthPath(path) {
   return path.startsWith('/studio/auth/') || SIGNED_IN_PAGES.has(path);
 }
 
-// Pages and redirects a person can reach by following a link from another
-// site: an emailed invitation, a bookmark redirect, or the identity
-// provider's return. They only render a page or redirect.
 export function isAuthNavigation(method, path) {
   return ['GET', 'HEAD'].includes(method) && (PUBLIC_PAGES.has(path) || SIGNED_IN_PAGES.has(path) || path === '/studio/auth/oidc/start' || path === '/studio/auth/oidc/callback');
 }
 
-// Paths a request may reach while signed out.
 export function isPublicAuthPath(path) {
   return PUBLIC_PAGES.has(path) || path.startsWith('/studio/auth/assets/') || path === '/studio/auth/state' || /^\/studio\/auth\/(password|second-factor(\/passkey|\/email)?|passkey\/(options|verify)|setup\/(start|resume)|invite\/(details|start)|enroll\/(totp\/start|totp\/confirm|passkey\/options|passkey\/verify|finish)|recover\/(request|details|finish)|recovery\/redeem|oidc\/(start|callback|backchannel-logout)|sign-out)$/.test(path);
 }
@@ -138,8 +124,6 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
     const method = req.method;
     const providerFailed = (error, next) => {
       const code = error instanceof AuthError ? error.code : 'OIDC_FAILED';
-      // Someone already signed in was linking or confirming: show the
-      // problem on their account page.
       return redirect(res, (current ? '/studio/account?error=' : '/studio/auth/sign-in?error=') + encodeURIComponent(code) + (next && !current ? '&' + new URLSearchParams({ next: auth.safeNext(next) }) : ''));
     };
     try {
@@ -152,8 +136,6 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         return sendStudioPage(res, path.split('/').pop(), auth.siteName());
       }
       if (method === 'GET' && path === '/studio/auth/state') return json(res, 200, auth.state(current));
-      // Plain sign-in can start from a link. Confirming and linking change an
-      // existing session, so they start with a same-origin POST (oidc/begin).
       if (method === 'GET' && path === '/studio/auth/oidc/start') {
         try { return redirect(res, await auth.oidcStart(res, { intent: 'signin', next: url.searchParams.get('next') ?? '/' })); }
         catch (error) {
@@ -170,12 +152,10 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
         return json(res, 200, auth.account.view(current));
       }
-      // Your own preferences (server/personal.mjs), edited on the account page.
       if (method === 'GET' && path === '/studio/auth/account/preferences') {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
         return json(res, 200, { preferences: await preferences.read(current.user.id), languages: LANGUAGES });
       }
-      // Your own saved items (server/saved-items.mjs), on the account page.
       if (method === 'GET' && path === '/studio/auth/account/saved') {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
         return json(res, 200, await saved.list(current));
@@ -259,8 +239,6 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
       if (path.startsWith('/studio/auth/admin/')) signedIn();
       return json(res, 200, await route());
     } catch (error) {
-      // Preference checks (server/personal.mjs) explain themselves too.
-      // So do saved items (server/saved-items.mjs and the stores it uses).
       const known = error instanceof AuthError || ['PreferenceError', 'SavedItemsError', 'LibraryError', 'ConnectionError', 'ImageError'].includes(error?.name);
       const status = known ? error.status : 500;
       if (error.retryAfter && !res.headersSent) res.setHeader('retry-after', String(error.retryAfter));

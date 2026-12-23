@@ -2,9 +2,6 @@ import { Fragment, useState } from "react";
 
 import StudioIcon from "./icons";
 
-// Setup guidance from the widget catalog (scripts/build-catalog.mjs): plain
-// blocks whose text keeps a little inline Markdown. It is drawn as React
-// elements, never as HTML, and only http(s) links become links.
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)\s]+\))|(_[^_]+_)|(\*[^*]+\*)/g;
 
 export function GuideText({ text }) {
@@ -123,9 +120,6 @@ function CopyValue({ label, value }) {
   );
 }
 
-// Each secret the widget takes, with the exact names to use for it as a
-// Docker secret (board 25; docs/DEPLOY.md, "Widget API keys as Docker
-// secrets").
 export function SecretSteps({ secrets, name }) {
   return (
     <div className="studio-guide-secrets">

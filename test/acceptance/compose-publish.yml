@@ -1,6 +1,3 @@
-# Acceptance tests only: publishes Studio on the disposable runner so the suite
-# can reach it without a reverse proxy. Deployments use portainer-compose.yml
-# alone and reach Studio through the proxy network.
 services:
   studio:
     ports:

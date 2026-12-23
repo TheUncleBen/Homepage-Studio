@@ -37,8 +37,6 @@ describe("Stack pointer/trackpad gestures", () => {
       act(() => {
         result.current.onPointerDown(pointer(root, 200, 0, child));
         result.current.onPointerMove(pointer(root, 140, 0, child));
-        // Real touch transfers its implicit child capture before the owner's
-        // gotpointercapture. hasPointerCapture already names the pending owner.
         child.dispatchEvent(Object.assign(new Event("lostpointercapture", { bubbles: true }), { pointerId: 1 }));
       });
       expect(controller.getSnapshot().blockedReasons).toContain("gesture");
@@ -246,7 +244,6 @@ describe("Stack pointer/trackpad gestures", () => {
       ])
         expect(at(selector), selector).toBe(true);
       for (const selector of [".text", ".body", ".tall-child"]) expect(at(selector), selector).toBe(false);
-      // Mouse behavior is unchanged: only the original interactive list applies.
       expect(at(".label", "mouse")).toBe(false);
       expect(at(".wide-child", "mouse")).toBe(false);
       expect(at(".input", "mouse")).toBe(true);

@@ -1,7 +1,5 @@
 import { isAbsolute, resolve } from 'node:path';
 
-// This function is serialized for `docker exec node -e`, so it deliberately
-// uses only its arguments and built-in modules available in the runtime image.
 function inspectRendererProcesses({ parentPid, rendererRoot }) {
   const fs = require('node:fs');
   const records = [];
@@ -16,8 +14,6 @@ function inspectRendererProcesses({ parentPid, rendererRoot }) {
         const split = value.indexOf('=');
         return [value.slice(0, split), value.slice(split + 1)];
       }));
-      // Next changes process.title and Linux cmdline. The controller supplies
-      // these stable markers and cwd before launching each direct child.
       if (!env.STUDIO_DASHBOARD_ID || !env.STUDIO_RENDERER_INSTANCE) continue;
       if (fs.readlinkSync(base + '/cwd') !== rendererRoot) continue;
       const uid = Number(status.match(/^Uid:\s+(\d+)/m)?.[1]);

@@ -167,7 +167,6 @@ describe("widgets/truenas/proxy transport limits", () => {
     const socket = sockets[0];
     expect(socket.close.mock.calls.length + socket.terminate.mock.calls.length).toBe(1);
     expect(socket.readyState).toBe(3);
-    // A late socket error after cleanup must not be an unhandled 'error' event.
     expect(socket.handlers.get("error")?.size).toBeGreaterThan(0);
     for (const call of logger.error.mock.calls) expect(JSON.stringify(call)).not.toContain("hunter2");
   });

@@ -70,7 +70,6 @@ async function handler(req, res) {
   }
   const params = { method: "GET", headers };
 
-  // providers.longhorn.skipCertificateCheck: true is its certificate exception (D1).
   const [status, contentType, data] = await certificateCheck.run(
     { check: longhornSettings.skipCertificateCheck !== true },
     () => httpProxy(apiUrl, params),

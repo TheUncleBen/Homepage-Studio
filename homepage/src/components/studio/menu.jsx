@@ -4,8 +4,6 @@ import StudioIcon from "./icons";
 
 export const MENU_ITEMS = '[role^="menuitem"]:not([disabled])';
 
-// Menu keys, for the element holding the items. `close` closes the menu and
-// returns focus to its opener; Tab then carries on from there.
 export function menuKeyDown(event, close) {
   const entries = [...event.currentTarget.querySelectorAll(MENU_ITEMS)];
   const index = entries.indexOf(document.activeElement);
@@ -24,9 +22,6 @@ export function menuKeyDown(event, close) {
   } else if (event.key === "Tab") close();
 }
 
-// One menu for Studio: the page menu, the widget right-click menu and the
-// bulk bar's overflow use it. Opened at a point or under a control, kept on
-// screen, and driven by the keyboard like a native menu.
 export default function Menu({ anchor, items, label, onClose, returnFocus }) {
   const holder = useRef(null);
   const [position, setPosition] = useState({ left: anchor.x, top: anchor.y, visibility: "hidden" });
@@ -41,7 +36,6 @@ export default function Menu({ anchor, items, label, onClose, returnFocus }) {
         : below;
     setPosition({ left, top });
   }, [anchor.x, anchor.y, anchor.above]);
-  // A hidden element can't take focus, so this waits until the menu is placed.
   const placed = !position.visibility;
   useLayoutEffect(() => {
     if (placed) holder.current.querySelector(MENU_ITEMS)?.focus();

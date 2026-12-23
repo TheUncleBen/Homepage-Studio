@@ -2,8 +2,6 @@ import { expect, test } from '@playwright/test';
 
 const PASSWORD = 'a long and unusual passphrase';
 
-// A Chromium virtual authenticator stands in for a platform passkey with
-// user verification (fingerprint, face or PIN).
 async function virtualAuthenticator(page) {
   const client = await page.context().newCDPSession(page);
   await client.send('WebAuthn.enable');
@@ -43,9 +41,6 @@ test('first administrator sets up with a passkey, signs out and signs back in wi
   await expect(open).toBeDisabled();
   await page.getByLabel('I have saved these codes').check();
   await open.click();
-  // On a fresh deployment Studio first asks for the main dashboard's address.
-  // Administration's address shows for a moment before it sends the browser
-  // there, so wait for what the page says, not for its address.
   const ask = page.getByRole('dialog', { name: 'Choose the main dashboard’s address' });
   await expect(ask.or(page.getByRole('heading', { name: 'Administration' }))).toBeVisible();
   if (await ask.isVisible()) {
@@ -61,8 +56,6 @@ test('first administrator sets up with a passkey, signs out and signs back in wi
   await expect(sections.getByRole('button', { name: 'People' })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.nav-row', { hasText: 'Studio Admin' })).toBeVisible();
 
-  // On a phone, Administration opens on its list of sections, like iOS
-  // Settings: a section opens on its own, and Back returns to the list.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(sections.getByRole('button', { name: 'Groups' })).toBeVisible();
@@ -76,11 +69,6 @@ test('first administrator sets up with a passkey, signs out and signs back in wi
   await expect(sections.getByRole('button', { name: 'Groups' })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // An administrator without a default dashboard lands on the Dashboards
-  // page. The live dashboard shows the account menu and no editing controls;
-  // its editor has them. (STUDIO_BROWSER_NO_NATIVE=1 runs against a
-  // controller without the native dashboard, for local checks of the sign-in
-  // pages alone.)
   await page.goto('/');
   await expect(page).toHaveURL(/\/studio\/dashboards$/);
   await expect(page.getByRole('button', { name: 'Account: Studio Admin' })).toBeVisible();
@@ -95,20 +83,17 @@ test('first administrator sets up with a passkey, signs out and signs back in wi
 
   await page.goto('/studio/account');
   await expect(page.getByRole('heading', { name: 'My account' })).toBeVisible();
-  // Sign out lives in the account menu of the top bar.
   await page.getByRole('button', { name: 'Account: Studio Admin' }).click();
   await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/studio\/auth\/sign-in\?signedOut=1$/);
   await expect(page.getByText('You are signed out.')).toBeVisible();
 
-  // Signed out, the dashboard sends people to sign-in.
   await page.goto('/');
   await expect(page).toHaveURL(/\/studio\/auth\/sign-in\?next=%2F$/);
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await expect(page).toHaveURL(/\/studio\/dashboards$/);
   await expect(page.getByRole('button', { name: 'Account: Studio Admin' })).toBeVisible();
 
-  // Groups reorder by dragging a row by its handle, and the order is saved.
   await page.goto('/studio/admin');
   await page.getByRole('navigation', { name: 'Administration sections' }).getByRole('button', { name: 'Groups' }).click();
   const rows = page.locator('ul.reorder-list > li.draggable');

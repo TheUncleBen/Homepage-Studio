@@ -18,7 +18,6 @@ const widget = {
   config: { url: 'https://fw.example.test', key: 'typed-secret', version: 2, type: 'ignored' },
   service: { href: 'https://fw.example.test', ping: 'fw.example.test', siteMonitor: '' },
   look: { corners: 'round' },
-  // Never kept: size and place belong to each dashboard's layout.
   rect: { x: 0, y: 0, w: 10, h: 5 },
   pageId: 'home',
 };

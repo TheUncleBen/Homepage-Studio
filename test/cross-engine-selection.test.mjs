@@ -1,7 +1,3 @@
-// Guards the Firefox/WebKit desktop acceptance selection. The desktop config
-// selects scenarios by the `@cross-engine` Playwright tag rather than by title,
-// so renaming a test cannot silently drop it from the other engines, and adding
-// or removing a tag must be a deliberate change to EXPECTED_CROSS_ENGINE_TESTS.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFile } from 'node:child_process';
@@ -51,7 +47,6 @@ test('Playwright itself lists every cross-engine scenario once per desktop engin
   }
   const { stdout } = await promisify(execFile)(process.execPath, [cli, 'test', '--config', path.join(browser, 'desktop.config.mjs'), '--list'], {
     cwd: root, timeout: 60000, maxBuffer: 4 * 1024 * 1024,
-    // Listing loads the config but runs no test and contacts no deployment.
     env: { ...process.env, STUDIO_BROWSER_ORIGIN: 'http://127.0.0.1:9', STUDIO_DISPOSABLE_BROWSER_TEST: '1', STUDIO_TEST_CONTAINERS: '' },
   });
   const listed = stdout.split('\n').map(line => line.match(/^\s*\[(\w+)\] › (\S+?):\d+:\d+ › (.+)$/)).filter(Boolean);

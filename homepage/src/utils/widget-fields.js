@@ -16,9 +16,6 @@ export default function withWidgetFields(service, defaultFields, maxFields = 4) 
   };
 }
 
-// Studio: inside a Studio card (and when chart history reads a widget), the
-// card arranges and folds the values itself, so Homepage's limit on how many a
-// widget shows does not apply. Owner request, 4 Nov 2026.
 export function useUncappedFields() {
   const card = useContext(CardLookContext);
   const collect = useContext(CollectContext);

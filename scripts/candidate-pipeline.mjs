@@ -1,7 +1,3 @@
-#!/usr/bin/env node
-// Candidate delivery retains the exact natively qualified application image.
-// A marked development-branch push or manual run requests delivery; no owner review
-// is needed for engineering candidates. Official promotion remains separate.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,9 +53,6 @@ export async function stageNativeTarget(platform, sourceTree, { environment = pr
   await docker(['login', 'ghcr.io', '--username', RELEASE_OWNER, '--password-stdin'], environment.GITHUB_TOKEN + '\n');
   const images = {};
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
-    // The full commit, globally unique run ID, native architecture and first-attempt
-    // guard reserve a new candidate name. A pull-only probe before first creation
-    // cannot prove absence, so let the standard authenticated push create packages.
     await docker(['tag', localNames[name], `${repository}:${tag}`]);
     await docker(['push', `${repository}:${tag}`]);
     const raw = await readers[name]('manifests', tag);
@@ -88,7 +81,6 @@ export async function assembleCandidate(receipts, inputDirectory, { environment 
   for (const name of Object.keys(IMAGE_REPOSITORIES)) if (await readers[name]('manifests', identity, { absent: true }) !== null) throw new Error('A candidate index already exists; do not replace it.');
   await docker(['login', 'ghcr.io', '--username', RELEASE_OWNER, '--password-stdin'], environment.GITHUB_TOKEN + '\n');
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
-    // Check all staged child/config bytes before constructing this index.
     for (const target of receipts) {
       const child = await readers[name]('manifests', target.images[name].digest);
       const inspected = await inspectArchitectureManifest(child, value => readers[name]('blobs', value), { imageName: name, sourceCommit: environment.GITHUB_SHA, platform: target.runnerPlatform });
@@ -127,8 +119,6 @@ async function checkCandidateIndex(candidate, name, read, reference = candidate.
 async function pullCandidateImages(candidate, docker, access) {
   for (const [name, image] of Object.entries(candidate.images)) for (const platform of PLATFORMS) {
     const target = image.manifests[platform];
-    // A classic Docker store binds each digest reference to one image ID.
-    // The verified index already binds these exact platform-specific manifests.
     await docker(['pull', '--platform', platform, `${IMAGE_REPOSITORIES[name]}@${target.digest}`]);
     const expectedId = target.configDigest;
     const inspected = JSON.parse(await docker(['image', 'inspect', expectedId]))[0];
@@ -138,9 +128,6 @@ async function pullCandidateImages(candidate, docker, access) {
 
 export async function verifyPublicCandidate(candidate, { registry } = {}) {
   validateCandidateManifest(candidate);
-  // Metadata access-denied responses identify a one-time package setting.
-  // Every unique layer in each repository is then streamed and hashed without
-  // credentials or a Docker cache. Layer failures never become "access pending".
   const pendingPackages = [];
   const layers = new Map();
   for (const name of Object.keys(IMAGE_REPOSITORIES)) {

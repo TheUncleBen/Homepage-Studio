@@ -1,7 +1,5 @@
 import { defineConfig } from '@playwright/test';
 
-// Studio sign-in qualification. It needs a fresh deployment with sign-in on
-// and no accounts yet, because it creates the first administrator.
 if (!process.env.STUDIO_BROWSER_ORIGIN) throw new Error('Point STUDIO_BROWSER_ORIGIN at a disposable Studio deployment with sign-in on and no accounts.');
 if (process.env.STUDIO_TEST_CONTAINERS !== '1' && process.env.STUDIO_DISPOSABLE_BROWSER_TEST !== '1') throw new Error('Explicitly enable a disposable browser test deployment; this suite creates accounts.');
 

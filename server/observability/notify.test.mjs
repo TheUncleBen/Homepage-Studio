@@ -1,5 +1,3 @@
-// Notification requests (observability plan 5.10): the signed webhook as
-// documented, real delivery to a local receiver, and failures with a reason.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -39,7 +37,6 @@ test('send delivers the body and reports a refusal with its status', async t => 
   assert.equal(received[0].headers['content-type'], 'application/json');
   assert.equal(JSON.parse(received[0].body).title, 'Plex is down');
   await assert.rejects(send(base + '/refuse', { body: 'x' }), /HTTP 403 · nope/);
-  // Redirects are not followed.
   await assert.rejects(send(base + '/redirect', { body: 'x' }), /HTTP 302/);
   assert.equal(received.filter(item => item.path === '/ok').length, 1);
   await assert.rejects(send('file:///etc/passwd'), { code: 'BAD_ADDRESS' });

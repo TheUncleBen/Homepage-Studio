@@ -1,10 +1,3 @@
-// Durable sign-in data under <state>/auth/. Two JSON files, each replaced
-// atomically by the one controller process:
-//   auth.json      users, factors, groups, access lists, policies, settings
-//   sessions.json  signed-in sessions (only token hashes are stored)
-// plus audit.jsonl, an append-only security log rotated by size.
-// A file that cannot be read safely makes the store unavailable: sign-in
-// fails closed and nothing falls back to open access.
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -124,11 +117,8 @@ export function createAuthStore({ stateRoot }) {
     }
   }
 
-  // Returns a deep copy; callers never hold references into the live data.
   function read() { available(); return structuredClone(data); }
 
-  // Applies `change` to a copy and publishes it atomically. The function may
-  // return a value, which mutate() resolves with.
   function mutate(change) {
     return serial(async () => {
       available();
@@ -147,8 +137,6 @@ export function createAuthStore({ stateRoot }) {
     });
   }
 
-  // Sessions change often. Creation and removal are written before they are
-  // reported; last-seen updates are batched.
   async function persistSessions() {
     sessionsDirty = false;
     await writeJson(directory, SESSIONS_FILE, { version: 1, sessions: [...sessions.values()] });
@@ -168,7 +156,6 @@ export function createAuthStore({ stateRoot }) {
     put: session => serial(async () => {
       available();
       if (!sessions.has(session.id) && sessions.size >= MAX_SESSIONS) {
-        // Remove the least recently used session rather than refusing sign-in.
         const oldest = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt)[0];
         sessions.delete(oldest.id);
       }
@@ -193,7 +180,6 @@ export function createAuthStore({ stateRoot }) {
 
   async function audit(event) {
     const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n';
-    // Also on stdout, so log tooling such as fail2ban or CrowdSec can act on it.
     console.log('studio-auth', line.trim());
     try {
       const file = join(directory, AUDIT_FILE);

@@ -7,21 +7,10 @@ import { SWRConfig } from "swr";
 import { SettingsContext } from "utils/contexts/settings";
 import { CollectContext } from "utils/studio/collect-context";
 
-// Chart history (owner choice, 1 Nov 2026: an always-on collector for the
-// widgets shown as charts). The values a widget shows are worked out inside
-// its React component, so the collector renders the component on the server:
-// a first pass records which requests it makes, the requests run through the
-// normal proxy, and later passes render with those answers until the widget
-// asks for nothing new. Each value's number comes from the formatter call
-// that would have written it ("common.number", "common.bytes", …), so units
-// and locales never have to be read back from text.
-
 const START = "\u0002";
 const END = "\u0003";
 const MAX_PASSES = 4;
 
-// A translator that writes each formatted number as a marker carrying the
-// raw value and its format, and everything else as its key.
 function markerTranslator(key, options) {
   const name = Array.isArray(key) ? key[0] : key;
   if (typeof name === "string" && name.startsWith("common.") && options && options.value !== undefined) {
@@ -48,7 +37,6 @@ function collectI18n() {
   return instance;
 }
 
-// The first formatted number in a value, or null when it has none.
 export function readMarker(value) {
   if (typeof value === "number" && Number.isFinite(value)) return { format: "plain", value };
   if (typeof value !== "string") return null;
@@ -68,9 +56,6 @@ const keyOf = (props, index) => {
   return typeof props.field === "string" ? props.field : typeof label === "string" ? label : `#${index}`;
 };
 
-// Renders a widget component for its values. load(key) answers one of the
-// widget's own requests (its SWR key) with the response data, or throws.
-// Returns { values: [{ field, label, value, format, … }] } or { error }.
 export async function collectWidget(Component, service, load) {
   const answers = {};
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
@@ -128,8 +113,6 @@ export async function collectWidget(Component, service, load) {
         .filter(Boolean);
       return { values };
     }
-    // A request that fails answers with an error, as the proxy would, so
-    // the widget reports its error instead of waiting.
     for (const key of wanted) {
       try {
         answers[key] = await load(key);

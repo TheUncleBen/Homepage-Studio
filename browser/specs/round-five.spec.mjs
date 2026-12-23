@@ -1,9 +1,6 @@
 import { addInformation, expect, openEditor, test } from '../helpers/dashboard.mjs';
 import { seedNative } from '../helpers/engineering.mjs';
 
-// Owner feedback on 65f724c: fillers (U6), Show on per layout (D2), the
-// centred search bar (F2) and the docked widget editor (T26).
-
 test('fillers: a heading and a note show on the dashboard, a note stays text, and a spacer is invisible there', async ({ page }) => {
   await openEditor(page);
   await addInformation(page, 'Heading', 'text: Media\n');
@@ -54,10 +51,6 @@ test('on a wide screen the widget editor docks beside the board and keeps the de
   await expect(dialog).toHaveClass(/studio-dialog-docked/);
   await expect(page.getByText('Docked fixture', { exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Layout size' }).getByRole('button', { name: 'Desktop', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  // The board beside it stays usable (UI review H1): not modal, the board
-  // keeps its width and scrolls sideways at most by the panel's room, so the
-  // card being edited sits beside the panel; another widget's edit switches
-  // the panel, Esc closes it.
   expect(await dialog.evaluate(element => element.matches(':modal'))).toBe(false);
   const room = await dialog.evaluate(element => element.getBoundingClientRect().width + 64);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(room + 1);

@@ -29,7 +29,6 @@ describe("QNAP production proxy secret handling", () => {
     const seen = [];
     server = http.createServer(async (req, res) => {
       for await (const _chunk of req) {
-        /* consume the synthetic login body */
       }
       seen.push(req.url);
       if (req.url === "/cgi-bin/authLogin.cgi") {

@@ -26,8 +26,6 @@ export async function archiveFixtures(request, ids) {
   }
 }
 
-// The same upstream URL and cookie name are deliberately used by both native
-// renderer workers. A shared cookie jar would send the other dashboard's cookie.
 export async function privateUpstreamFixture() {
   const suffix = fixtureId();
   const users = ['Alpha', 'Beta'].map(name => ({ name, token: `fixture-${name.toLowerCase()}-${suffix}`, cookie: `session-${name.toLowerCase()}-${suffix}` }));
@@ -37,9 +35,6 @@ export async function privateUpstreamFixture() {
   const server = createServer((request, response) => {
     const user = users.find(entry => request.headers.authorization === `Bearer ${entry.token}`);
     const cookies = request.headers.cookie || '';
-    // A card's status check (B3 on 65f724c) asks the widget's own address
-    // without any credentials; it gets a 401, as a real API would answer.
-    // Credentials that belong to nobody, or another address, are violations.
     if (!request.headers.authorization && !cookies && request.url === '/private-metrics') {
       probes.push(request.method);
       response.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"Sign in"}');

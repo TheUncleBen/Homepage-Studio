@@ -17,17 +17,8 @@ import { SettingsContext } from "utils/contexts/settings";
 import { statusFrom, statusKind } from "utils/studio/status-check";
 
 const TARGETS = { same: "_self", new: "_blank" };
-// When each service was first seen down, so "since" means since it failed.
 const downSince = new Map();
 
-// The check behind a card's status: the service's own siteMonitor or ping
-// when set, otherwise its widget's Connection address or its link
-// (fallback=1) when the card asks for one.
-//
-// Studio's monitoring engine runs that check on the server for every card
-// (owner decision D6), so every browser shows the same status and history.
-// One request a dashboard serves all its cards. A card the engine doesn't
-// check yet (just added) makes the check itself until it does.
 function cardMonitorStatus(panel) {
   if (!panel) return null;
   if (panel.state === "up") return { state: "up", ms: panel.ms ?? undefined, since: panel.since };
@@ -36,9 +27,6 @@ function cardMonitorStatus(panel) {
   if (panel.state === "maintenance" || panel.state === "paused") return { state: panel.state };
   return { state: "pending" };
 }
-// What a down card says in place of its description: "No answer since
-// 12:48", "Answered 502 since 12:48", or a reason that is a sentence of its
-// own ("Name not found · check the address") with the time as its own part.
 export function downNote(status, time) {
   const reason = !status.code && status.text && status.text !== "Error" ? status.text : null;
   const what = status.code ? `Answered ${status.code}` : (reason ?? "No answer");
@@ -47,8 +35,6 @@ export function downNote(status, time) {
 }
 function useStatus(service, groupName, check, connected = false, panelId = null) {
   const kind = statusKind(check);
-  // An integration widget's Connection address is used when nothing else is
-  // set (utils/studio/status-address); the browser never sees that address.
   const has = (kind === "ping" ? service.ping : service.siteMonitor) || service.href || connected;
   const usable = Boolean(kind && has && groupName && service.name);
   const { data: monitored, error: monitoredError } = useSWR(
@@ -57,9 +43,6 @@ function useStatus(service, groupName, check, connected = false, panelId = null)
     { refreshInterval: 30000, dedupingInterval: 10000 },
   );
   const fromMonitor = monitored?.available ? cardMonitorStatus(monitored.panels?.[panelId]) : null;
-  // Until the engine has checked a new or changed card, the card checks for
-  // itself, so its status and response time show at once (owner feedback on
-  // 53ebc3b: they took minutes to appear).
   const waiting = fromMonitor?.state === "pending";
   const own = usable && (!panelId || monitoredError || (monitored && (!fromMonitor || waiting)));
   const key = own
@@ -77,7 +60,6 @@ function useStatus(service, groupName, check, connected = false, panelId = null)
 function StatusMark({ status, show }) {
   const { t } = useTranslation();
   if (!status) return null;
-  // Under a millisecond (a ping on the local network) says so, not "0 ms".
   const time = !Number.isFinite(status.ms)
     ? ""
     : status.ms < 1
@@ -151,10 +133,6 @@ export function CardHead({ icon, name, description, note, href, card, status, ex
   );
 }
 
-// A service tile: its logo, name and status. With nothing else to show it
-// stays one compact row; when its check fails it says so in words.
-// connected: an integration widget's card, whose Connection address the
-// status check can use.
 export function ServiceCard({ service, groupName, children, connected = false }) {
   const card = useContext(CardLookContext);
   const settings = useContext(SettingsContext)?.settings;
@@ -173,10 +151,7 @@ export function ServiceCard({ service, groupName, children, connected = false })
   const key = `${groupName}\u0000${service.name}`;
   if (down && !downSince.has(key)) downSince.set(key, new Date());
   if (status?.state === "up") downSince.delete(key);
-  // The engine knows when it went down; a card's own check only since this page opened.
   const since = down && Number.isFinite(status.since) ? new Date(status.since) : downSince.get(key);
-  // A down service says so in place of its description, so even a compact
-  // card shows why it is red.
   const note = down
     ? downNote(
         status,
@@ -187,15 +162,10 @@ export function ServiceCard({ service, groupName, children, connected = false })
         }),
       )
     : null;
-  // The card's blocks at its size (mock-ups v4). An integration widget draws
-  // them with its values; a service card has only status, response time and
-  // logs blocks to draw.
   const { ref, effective, context } = useBlockFit(card);
   const sized = useMemo(
     () => ({
       ...card,
-      // The name the card shows, for links that label it elsewhere (the
-      // Operations logs chip; UI review M3).
       shownName: service?.name || "",
       header: effective.header,
       logoPos: effective.logoPos,
@@ -232,7 +202,6 @@ export function ServiceCard({ service, groupName, children, connected = false })
   );
 }
 
-// An integration widget, under its service's logo and name.
 export function WidgetCard({ service, widget, groupName }) {
   return (
     <ServiceCard service={service} groupName={groupName} connected={typeof widget?.type === "string"}>
@@ -251,8 +220,6 @@ export function BookmarkCard({ bookmark }) {
       description = "";
     }
   }
-  // Fitted like any card, so on a short row it says what its name and
-  // address need and the board grows it (UI review R1).
   const { ref, context } = useBlockFit(card);
   return (
     <CardFitContext.Provider value={context}>

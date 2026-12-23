@@ -4,9 +4,6 @@ import { loadYaml } from '../homepage/src/utils/config/yaml-parser.mjs';
 
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
 function readEnvironmentFile(file) {
-  // Operator-provided secret paths may use symbolic links (for example mounted
-  // Kubernetes secrets). Follow native semantics, but never block on a pipe or
-  // read an unbounded special file while calculating the public crawl policy.
   const descriptor = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(descriptor);
@@ -39,12 +36,8 @@ export async function renderRobotsPolicy(manifest, readPolicy) {
     try { return { dashboard, disabled: !!(await readPolicy(dashboard)).disableIndexing }; }
     catch { return { dashboard, disabled: true }; }
   }));
-  // The bare address is no dashboard: it leads each person to theirs.
   const lines = ['User-agent: *', 'Allow: /', 'Disallow: /studio/'];
   for (const { dashboard, disabled } of entries) {
-    // Archived dashboards answer 404 at their slug, so listing them would only
-    // disclose retired (possibly private) names to anyone reading robots.txt.
-    // A main dashboard without an address yet isn't served anywhere.
     if (!dashboard.slug || dashboard.archived) continue;
     if (disabled) lines.push(...boundaryRules('Disallow', dashboard.slug));
     lines.push(`Disallow: /${dashboard.slug}/studio/`);

@@ -70,14 +70,12 @@ describe("Studio grid geometry", () => {
     const projection = projectBoard(value, width);
     expect(projection.columns).toBe(16);
     const at = (id) => projection.units.find((unit) => unit.id === id).rect;
-    // Every panel is half (8 of 16) or, wider than half the desktop, full width.
     projection.units.forEach((unit, index) => {
       expect([8, 16], unit.id).toContain(unit.rect.w);
       expect([0, 8], unit.id).toContain(unit.rect.x);
       expect(unit.rect.x + unit.rect.w).toBeLessThanOrEqual(16);
       projection.units.slice(index + 1).forEach((other) => expect(intersects(unit.rect, other.rect)).toBe(false));
     });
-    // Two halves share a row and meet in the middle; quarters pair up two-up.
     expect(at("0-0")).toMatchObject({ x: 0, y: 0, w: 8 });
     expect(at("0-1")).toMatchObject({ x: 8, y: 0, w: 8 });
     expect([at("4-0"), at("4-1"), at("4-2"), at("4-3")].map(({ x, y }) => [x, y])).toEqual([
@@ -120,7 +118,6 @@ describe("Studio grid geometry", () => {
     const value = { ...board(), panels: tiles(9) };
     const before = JSON.stringify(value);
     const projection = expectReadingOrder(value, width);
-    // Two halves per projected row, filling it; only the last row has a remainder.
     projection.units.forEach((unit) => {
       const index = Number(unit.id.slice(1));
       expect(unit.rect, unit.id).toEqual({ x: (index % 2) * 8, y: Math.floor(index / 2) * 6, w: 8, h: 6 });
@@ -245,8 +242,6 @@ describe("Studio grid geometry", () => {
         h: 1,
       }).panels.find((item) => item.id === panel.id);
       expect(resized.rect).toMatchObject(panelMinimum(panel));
-      // The room is measured at the desktop reference width; narrower, the
-      // card grows taller when its content needs it (Board 6).
       expect(pixelRect(resized.rect, REFERENCE_WIDTH.desktop).height).toBeGreaterThanOrEqual(84);
     });
     const stacked = stackBoard(value, ["link", "embed"], "stack");
@@ -262,10 +257,6 @@ describe("Studio grid geometry", () => {
       },
       284,
     );
-    // On a phone (board 22) small widgets next to each other in reading
-    // order pair up at half width, tiles with tiles and cards with cards;
-    // one without a like small neighbour, and anything wider than a quarter
-    // of desktop, takes the full width. A link tile and a metrics card don't pair.
     expect(projection.units.map((unit) => [unit.id, unit.rect.w])).toEqual([
       ["bookmark", 8],
       ["calendar", 8],
@@ -291,7 +282,6 @@ describe("Studio grid geometry", () => {
     expect(home.panels.map((panel) => panel.id)).toEqual(["a", "b", "c"]);
     const media = pageBoard(whole, "media");
     expect(media.panels.map((panel) => panel.id)).toEqual(["m"]);
-    // "m" sits at the same spot as "a" on another page: no collision.
     const moved = mergePage(whole, moveUnit(home, "b", { x: 0, y: 0, w: 8, h: 6 }));
     expect(moved.panels.find((panel) => panel.id === "m").rect).toEqual({ x: 0, y: 0, w: 8, h: 6 });
     expect(moved.panels.find((panel) => panel.id === "a").rect.y).toBe(6);
@@ -315,7 +305,6 @@ describe("Tidy up", () => {
     };
     const tidy = tidyBoard(board);
     expect(Object.fromEntries(tidy.panels.map((panel) => [panel.id, panel.rect.y]))).toEqual({ a: 0, b: 0, c: 3 });
-    // A tidy page stays as it is.
     expect(tidyBoard(tidy)).toBe(tidy);
   });
 });
@@ -343,7 +332,6 @@ describe("spacing", () => {
     expect(gapOf({})).toBe(12);
     expect(gapOf({ studioTheme: { spacing: "roomy" } })).toBe(20);
     expect(gapOf({ studioTheme: { spacing: "toString" } })).toBe(12);
-    // At the reference width a row is 36 px whatever the spacing.
     expect(pixelRect({ x: 0, y: 1, w: 2, h: 2 }, 1360, 24, 6)).toMatchObject({ left: 0, top: 42, height: 78 });
   });
 });
@@ -367,7 +355,6 @@ describe("rows follow the columns (Board 5)", () => {
       const box = pixelRect(rect, width, 24, 12);
       return box.width / box.height;
     };
-    // The gap stays fixed in pixels, so the shape is kept closely, not exactly.
     for (const width of [900, 1100, 1600]) expect(Math.abs(shape(width) / shape(1360) - 1)).toBeLessThan(0.06);
     expect(rowHeight(1600)).toBeGreaterThan(rowHeight(1360));
     expect(rowHeight(1100)).toBeLessThan(rowHeight(1360));
@@ -379,7 +366,6 @@ describe("rows follow the columns (Board 5)", () => {
     expect(rowHeight(Number.NaN)).toBe(ROW_HEIGHT);
     expect(rowHeight(100)).toBe(ROW_MIN);
     expect(rowHeight(20000)).toBe(ROW_MAX);
-    // The same width always gives the same row, to the hundredth.
     expect(rowHeight(1234.5678)).toBe(Math.round(rowHeight(1234.5678) * 100) / 100);
   });
 });
@@ -423,7 +409,6 @@ describe("grownUnits (Board 6: grow instead of clipping)", () => {
     ];
     const grown = new Map(grownUnits(row, new Map([["clock", 3]])).map((unit) => [unit.id, unit.rect]));
     expect(grown.get("clock")).toEqual({ x: 0, y: 0, w: 6, h: 3 });
-    // Its neighbour stretches to the band's new bottom: no hole (UI review R2).
     expect(grown.get("tile")).toEqual({ x: 6, y: 0, w: 6, h: 3 });
     for (const id of ["under-clock", "under-tile", "far"]) expect(grown.get(id).y, id).toBe(3);
     for (const id of ["under-clock", "under-tile", "far"]) expect(grown.get(id).h, id).toBe(2);

@@ -73,7 +73,6 @@ describe("icon chooser", () => {
     render(<IconChooser value="" onPick={onPick} />);
     const search = await screen.findByRole("searchbox", { name: "Search logos" });
     fireEvent.change(search, { target: { value: "graf" } });
-    // The browser sends the form around it on Enter unless the key is answered.
     expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
     const grid = await screen.findByRole("radiogroup", { name: "Built-in logos" });
     expect(within(grid).getAllByRole("radio")).toHaveLength(1);
@@ -96,7 +95,6 @@ describe("icon chooser", () => {
     render(<IconChooser value="mdi-server" onPick={onPick} />);
     const input = screen.getByLabelText("Icon name or address");
     expect(input).toHaveValue("mdi-server");
-    // Enter never sends the form around it, also with nothing to use.
     fireEvent.change(input, { target: { value: "" } });
     expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
     expect(onPick).not.toHaveBeenCalled();

@@ -1,7 +1,4 @@
-#!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Precompress only immutable build assets. Requests stream these representations
-// directly; runtime configuration and integration responses are never included.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +19,6 @@ export async function compressStaticAssets(directory) {
       if (entry.isDirectory()) { await walk(filename); continue; }
       if (!types.has(path.extname(filename).toLowerCase())) continue;
       const bytes = await fs.readFile(filename);
-      // Tiny bootstrap/manifest files are cheaper to serve as-is.
       const [gz, br] = bytes.length < 1024 ? [] : await Promise.all([
         gzipAsync(bytes, { level: 6 }),
         brotliAsync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }),
@@ -30,8 +26,6 @@ export async function compressStaticAssets(directory) {
       if (bytes.length >= 1024) { summary.files++; summary.bytes += bytes.length; }
       for (const [suffix, compressed, key] of [['gz', gz, 'gzipBytes'], ['br', br, 'brotliBytes']]) {
         const destination = `${filename}.${suffix}`;
-        // A rebuilt tree may contain prior sidecars; never follow a link when
-        // replacing one, and remove a sidecar if it no longer saves bytes.
         const existing = await fs.lstat(destination).catch(error => { if (error.code !== 'ENOENT') throw error; });
         if (existing && !existing.isFile()) throw new Error('Compressed assets must be regular files.');
         if (existing) await fs.unlink(destination);

@@ -15,7 +15,6 @@ export async function widgetsFromConfig() {
 
   if (!widgets) return [];
 
-  // map easy to write YAML objects into easy to consume JS arrays
   const widgetsArray = widgets.map((group, index) => ({
     type: Object.keys(group)[0],
     options: {
@@ -31,14 +30,12 @@ export async function cleanWidgetGroups(widgets) {
     const sanitizedOptions = widget.options;
     const optionKeys = Object.keys(sanitizedOptions);
 
-    // delete private options from the sanitized options
     ["username", "password", "key", "apiKey", "headers", "requestBody", "method"].forEach((pO) => {
       if (optionKeys.includes(pO)) {
         delete sanitizedOptions[pO];
       }
     });
 
-    // delete url from the sanitized options if the widget is not a search or glances widget
     if (widget.type !== "search" && widget.type !== "glances" && optionKeys.includes("url")) {
       delete sanitizedOptions.url;
     }
@@ -73,7 +70,6 @@ export async function getPrivateWidgetOptions(type, widgetIndex) {
           headers,
           requestBody,
           method,
-          // The per-widget certificate exception (owner decision D1).
           skipCertificateCheck: skipCertificateCheck === true,
         },
       };

@@ -18,10 +18,9 @@ export default async function genericProxyHandler(req, res, map) {
     }
 
     if (widget) {
-      // if there are more than one question marks, replace others to &
       let urlString = formatApiCall(widgets[widget.type].api, { endpoint, ...widget }).replace(/(?<=\?.*)\?/g, "&");
       if (widget.type === "customapi" && widget.url?.endsWith("/")) {
-        urlString += "/"; // Ensure we dont lose the trailing slash for custom API calls
+        urlString += "/";
       }
       const url = new URL(urlString);
 

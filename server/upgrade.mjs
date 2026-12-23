@@ -1,22 +1,3 @@
-// Upgrades in place (owner, 10 Nov 2026): changing the image digest is the
-// whole upgrade. At every start, before anything reads the volumes, Studio
-// compares the data version recorded in the state volume with the one this
-// build expects and brings the data up to date:
-//
-// - a new deployment (empty volumes) is stamped with the current version;
-// - older data is first saved as a "before upgrade" backup (Administration →
-//   Backups, or `node server/backups.mjs list`), then each migration runs in
-//   order and the version is recorded after each one;
-// - if a migration fails, the backup is put back and Studio stops with a
-//   message in the log, so the orchestrator can roll back to the old image,
-//   which still finds the data it understands;
-// - data written by a newer Studio is never opened by an older one: Studio
-//   stops and says which backup to restore (rolling back after an upgrade).
-//
-// Adding a migration: append { to: DATA_VERSION + 1, name, run } to
-// MIGRATIONS and raise DATA_VERSION. A migration receives the two volume
-// roots, must be safe to run again after an interruption, and must not need
-// the network or the native renderer.
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBackupStore, parseBackup, restoreBackupFiles } from './backups.mjs';
@@ -32,10 +13,7 @@ export class UpgradeError extends Error {
 }
 
 export const MIGRATIONS = Object.freeze([
-  // Version 1 starts the record. Data from before it (candidates up to
-  // 1c3b5bd) may still hold widget looks from before the block widgets.
   { to: 1, name: 'Convert widget looks from before the block widgets', run: migrateLegacyLooks },
-  // Candidates up to cf02529 wrote new deployments' YAML files on one line.
   { to: 2, name: 'Rewrite one-line YAML files as readable YAML', run: migrateReadableYaml },
 ]);
 
@@ -66,8 +44,6 @@ async function writeDataVersion(stateRoot, version, buildRevision, extra = {}) {
   await fs.rename(temporary, file);
 }
 
-// The data version a backup was made at (0 when it predates the record),
-// or NaN when its record is unreadable.
 export function backupDataVersion(backup) {
   const entry = backup.files.find(file => file.volume === 'state' && file.path === DATA_MARKER);
   if (!entry) return 0;
@@ -76,10 +52,6 @@ export function backupDataVersion(backup) {
   return Number.isSafeInteger(version) && version >= 0 ? version : NaN;
 }
 
-// An upgrade stays "unconfirmed" until the new version has run this long,
-// past Swarm's 180-second update monitor. Until then, an older image that
-// starts on the data (an automatic rollback) puts back the before-upgrade
-// backup by itself instead of refusing to start.
 export const CONFIRM_AFTER_MS = 240 * 1000;
 export async function confirmDataVersion(stateRoot) {
   const recorded = await readDataVersion(stateRoot);
@@ -92,12 +64,9 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
   await fs.mkdir(stateRoot, { recursive: true, mode: 0o700 });
   let recorded = await readDataVersion(stateRoot);
   if (recorded && recorded.version > target && recorded.confirmed === false && typeof recorded.backup === 'string') {
-    // A newer image upgraded the data and didn't stay up (Swarm rolled back
-    // to this image): put its before-upgrade backup back, if this image can
-    // read it.
     const store = createBackupStore({ configRoot, stateRoot, buildRevision });
     let version = NaN;
-    try { version = backupDataVersion(await parseBackup(await store.read(recorded.backup))); } catch { /* Refused below. */ }
+    try { version = backupDataVersion(await parseBackup(await store.read(recorded.backup))); } catch { }
     if (version <= target) {
       await restoreBackupFiles({ configRoot, stateRoot, name: recorded.backup });
       log.log(`Studio upgrade: a newer version's upgrade was rolled back; put back ${recorded.backup}.`);
@@ -105,7 +74,6 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
     }
   }
   if (!recorded) {
-    // Nothing yet in either volume: a new deployment, already current.
     const used = await exists(join(configRoot, 'studio-dashboards.json')) || await exists(join(configRoot, 'services.yaml')) || await exists(join(stateRoot, 'state.json'));
     if (!used) { await writeDataVersion(stateRoot, target, buildRevision); return { from: target, to: target, fresh: true }; }
   }
@@ -139,7 +107,6 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
     catch (restoreError) {
       throw new UpgradeError(`The upgrade to data version ${step.to} failed, and putting back ${backup.name} failed too (${restoreError.code || restoreError.message}). The next start tries again to put it back.`, 'UPGRADE_ROLLBACK_FAILED');
     } finally {
-      // Every failed start makes a backup; only the newest few are kept.
       await pruneUpgradeBackups(store).catch(() => {});
     }
     throw new UpgradeError(`The upgrade to data version ${step.to} failed and the data was put back as it was. Deploy the previous image, and report this log.`, 'UPGRADE_FAILED');
@@ -148,7 +115,6 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
   return { from, to: target, backup: backup.name };
 }
 
-// Keep the newest few automatic upgrade backups; the rest are pruned.
 async function pruneUpgradeBackups(store) {
   const automatic = (await store.list()).filter(item => item.kind === 'before-upgrade');
   for (const item of automatic.slice(KEEP_UPGRADE_BACKUPS)) await store.remove(item.name);

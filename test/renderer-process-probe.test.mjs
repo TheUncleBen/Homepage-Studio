@@ -20,8 +20,6 @@ async function unusedPort() {
   return port;
 }
 
-// Returns the error code when this host cannot bind IPv6 loopback at all, or
-// null when it can. Any other bind failure is rethrown so it stays visible.
 async function ipv6LoopbackUnavailable() {
   const server = net.createServer();
   try {

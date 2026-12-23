@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import { boardFocusOrder, useBoardFocusOrder } from "./focus-order";
 
-// DOM order mirrors the board: panel hosts in board order, then stack shells.
 function Board({ order, after = true }) {
   const canvas = useRef(null);
   useBoardFocusOrder(canvas, order);
@@ -56,7 +55,6 @@ describe("Board focus order", () => {
     const walk = [];
     for (let step = 0; step < 6; step += 1) {
       const event = tab();
-      // An uncancelled Tab is left to the browser; emulate its DOM-order step.
       if (event) {
         const all = [...document.querySelectorAll("a[href],button:not(:disabled),input,[tabindex]")].filter(
           (element) => !element.closest("[inert]"),
@@ -84,7 +82,6 @@ describe("Board focus order", () => {
     render(<Board order={["stack", "lower", "right"]} after={false} />);
     screen.getByText("Right button").focus();
     expect(tab()).toBe(true);
-    // The browser continues from the board's last element in DOM order.
     expect(document.activeElement).toHaveTextContent("Play slideshow");
   });
 
@@ -92,7 +89,6 @@ describe("Board focus order", () => {
     render(<Board order={["stack", "lower", "right"]} after={false} />);
     document.activeElement.blur();
     expect(fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true })).toBe(true);
-    // The browser enters at the page's last element in DOM order.
     screen.getByText("Play slideshow").focus();
     expect(document.activeElement).toHaveTextContent("Right button");
   });

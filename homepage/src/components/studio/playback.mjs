@@ -1,8 +1,4 @@
-/**
- * Homepage Studio stack playback. This module has no DOM or persistence access.
- * Timer/clock injection makes every transition reproducible in tests.
- * SPDX-License-Identifier: AGPL-3.0-or-later
- */
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export const DEFAULT_INTERVAL_MS = 10_000;
 export const DEFAULT_MANUAL_HOLD_MS = 30_000;
 
@@ -25,15 +21,6 @@ function members(value) {
   return [...value];
 }
 
-/**
- * A manual successful switch while playing holds the chosen member for
- * max(intervalMs, manualHoldMs), then advances once and resumes intervalMs. Blocking
- * freezes the remaining visible-time budget. It never creates catch-up ticks.
- * Explicit Pause remains paused across manual navigation and blocker changes.
- *
- * subscribe() reports transitions, not animation frames/countdown ticks.
- * getSnapshot() has stable identity until a reported transition.
- */
 export function createStackPlayback(options = {}) {
   let ids = members(options.ids ?? []);
   let intervalMs = duration(options.intervalMs ?? DEFAULT_INTERVAL_MS, "intervalMs");
@@ -93,7 +80,6 @@ export function createStackPlayback(options = {}) {
       loop,
       destroyed,
     });
-    // Schedule before notification. A listener may synchronously pause/dispose.
     for (const listener of [...listeners]) listener(snapshot);
   }
 
@@ -108,7 +94,6 @@ export function createStackPlayback(options = {}) {
       if (destroyed || token !== generation || !canRun()) return;
       timer = null;
       const time = readNow();
-      // A host scheduler may fire early; preserve the original deadline.
       if (time < dueAt) {
         remainingMs = dueAt - time;
         arm();
@@ -129,7 +114,6 @@ export function createStackPlayback(options = {}) {
       activeIndex = (activeIndex + 1) % ids.length;
       holding = false;
       remainingMs = intervalMs;
-      // Even after a suspended timer, schedule from this actual transition.
       arm();
       publish();
     }, remainingMs);
@@ -195,7 +179,6 @@ export function createStackPlayback(options = {}) {
 
   function update(settings = {}) {
     if (destroyed) return false;
-    // Validate the complete change before mutating running state.
     const nextIds = settings.ids === undefined ? ids : members(settings.ids);
     const nextInterval = duration(settings.intervalMs ?? intervalMs, "intervalMs");
     const nextManual = duration(settings.manualHoldMs ?? manualHoldMs, "manualHoldMs");
@@ -215,8 +198,6 @@ export function createStackPlayback(options = {}) {
       holding = false;
       remainingMs = nextInterval;
     } else if (!holding && nextInterval !== intervalMs) remainingMs = nextInterval;
-    // Updating the configured manual duration affects the next user switch;
-    // an already active hold retains its budget.
     intervalMs = nextInterval;
     manualHoldMs = nextManual;
     loop = nextLoop;

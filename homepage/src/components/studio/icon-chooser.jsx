@@ -12,7 +12,6 @@ import ResolvedIcon from "components/resolvedicon";
 const SHOWN = 120;
 let indexPromise = null;
 
-// The built-in logo index is fetched once, the first time a chooser opens.
 export function loadIndex() {
   if (!indexPromise)
     indexPromise = fetch(dashboardPath("/studio-icons/index.json"), { credentials: "same-origin" })
@@ -28,8 +27,6 @@ export function loadIndex() {
   return indexPromise;
 }
 
-// Best matches first: the name itself, then names that start with the
-// search, then any other match in the name, aliases or categories.
 export function searchIcons(icons, query) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!words.length) return icons;
@@ -86,7 +83,6 @@ function BuiltInIcons({ value, onPick }) {
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setQuery(event.target.value)}
-          // Enter searches; it doesn't send the form around it.
           onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
         />
       </label>
@@ -120,7 +116,6 @@ function BuiltInIcons({ value, onPick }) {
   );
 }
 
-// Anything else an icon can be: another icon set or an address.
 function OtherIcon({ value, onPick }) {
   const [text, setText] = useState(tabOf(value) === "other" ? value : "");
   const id = useId();
@@ -148,7 +143,6 @@ function OtherIcon({ value, onPick }) {
           className="studio-button"
           disabled={!trimmed || trimmed === value}
           onClick={(event) => {
-            // Use turns itself off for good: focus moves on first.
             event.currentTarget.previousElementSibling.focus();
             onPick(trimmed);
           }}
@@ -164,8 +158,6 @@ function OtherIcon({ value, onPick }) {
   );
 }
 
-// Choosing an icon: a built-in logo, one uploaded to this dashboard, or a
-// name or address typed in.
 export function IconChooser({ value, onPick }) {
   const [tab, setTab] = useState(() => tabOf(value));
   const uploaded = IMAGE_REFERENCE.exec(value || "")?.[1] ?? null;
@@ -188,8 +180,6 @@ export function IconChooser({ value, onPick }) {
   );
 }
 
-// The icon setting on a widget or bookmark: what it shows now, Change, and
-// Remove. The chooser opens in place.
 export function IconField({ id, label, value, onChange, emptyText = "No icon" }) {
   const [open, setOpen] = useState(false);
   return (

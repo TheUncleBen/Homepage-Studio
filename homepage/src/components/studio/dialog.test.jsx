@@ -94,7 +94,6 @@ describe("focus on a control that goes away", () => {
     save.focus();
     rerender(view(true));
     await settle();
-    // A browser takes focus from a control as it is disabled; this DOM doesn't.
     Object.defineProperty(document, "activeElement", { configurable: true, get: () => document.body });
     const focus = vi.spyOn(save, "focus");
     rerender(view(false));
@@ -113,7 +112,6 @@ describe("focus on a control that goes away", () => {
 describe("focus on a control that stays disabled, or goes from a list", () => {
   const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
   const button = (name) => screen.getByRole("button", { name });
-  // A browser takes focus from a control as it is disabled; this DOM doesn't.
   const dropFocus = () =>
     Object.defineProperty(document, "activeElement", { configurable: true, get: () => document.body });
   const restore = () => delete document.activeElement;
@@ -137,7 +135,6 @@ describe("focus on a control that stays disabled, or goes from a list", () => {
     button("Update").focus();
     rerender(view(true));
     await settle(300);
-    // Enter presses whatever has focus.
     document.activeElement.click();
     expect(beside).not.toHaveBeenCalled();
     expect(button("Update")).toHaveFocus();
@@ -187,7 +184,6 @@ describe("focus on a control that stays disabled, or goes from a list", () => {
     button("Remove B").focus();
     rerender(list(["A", "C", "D"]));
     await waitFor(() => expect(button("Remove C")).toHaveFocus());
-    // A slow removal: only the next item gets focus, without a scroll.
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     try {
       rerender(list(["A", "C", "D"], true));
@@ -226,7 +222,6 @@ describe("Dialog dismissal", () => {
       </StudioDialog>,
     );
     const input = screen.getByRole("textbox", { name: "Draft" });
-    // A prevented key press is not a close request to the browser.
     expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
     expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
     expect(onClose).toHaveBeenCalledTimes(2);

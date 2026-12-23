@@ -76,7 +76,6 @@ export default function Component({ service: configuredService }) {
   }
 
   if (running === undefined) {
-    // Aggregate across all environments
     running = stats.reduce((sum, env) => sum + (env?.containers?.running ?? 0), 0);
     totalContainers = stats.reduce((sum, env) => sum + (env?.containers?.total ?? 0), 0);
     stopped = totalContainers - running;

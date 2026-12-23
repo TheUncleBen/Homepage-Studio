@@ -1,5 +1,3 @@
-// Sign-in, sessions, enrolment, recovery and administration. HTTP parsing
-// lives in routes.mjs; this module owns the rules and the stored data.
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
@@ -24,8 +22,6 @@ const BACKUP_CODE_COUNT = 10;
 const MAX_FACTOR_ATTEMPTS = 5;
 const TOUCH_INTERVAL = MINUTE;
 const COOKIE_MAX_SECONDS = 400 * 24 * 60 * 60;
-// Linking proves both accounts within this many minutes (owner direction,
-// 24 Oct 2026).
 const LINK_MINUTES = 5;
 export const RECOVERY_FILE = 'recovery.json';
 
@@ -43,8 +39,6 @@ function cleanText(value, max, label, { optional = false } = {}) {
   if (!text || text.length > max || /[\u0000-\u001f\u007f]/.test(text)) fail(`Enter ${label} of 1 to ${max} characters.`, 'INVALID_FIELD');
   return text;
 }
-// A name from the identity provider gets the same cleaning as one typed here.
-// It never fails a sign-in: a name that can't be used is left out.
 function providerName(value) {
   if (typeof value !== 'string') return null;
   const text = value.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100).trim();
@@ -61,8 +55,6 @@ function cleanEmail(value) {
   return email;
 }
 
-// Exponential delay after repeated failures, never a permanent lockout, so
-// an attacker cannot lock the real owner out.
 function createThrottle(now) {
   const entries = new Map();
   const FREE = 5, MAX_DELAY = 15 * MINUTE;
@@ -91,10 +83,6 @@ function createThrottle(now) {
       if (entries.size > 10000) for (const [key, entry] of entries) if (time - entry.seen > MAX_DELAY) entries.delete(key);
     },
     success(keys) { for (const key of keys) entries.delete(key); },
-    // Counts an attempt before any slow work, so parallel requests cannot
-    // all pass check() before the first failure is recorded. The returned
-    // function takes the count back when the attempt turns out correct, and
-    // the wait it started: the second step checks the same keys straight away.
     attempt(keys) {
       throttle.check(keys);
       const before = keys.map(key => entries.get(key)?.until ?? 0);
@@ -105,7 +93,6 @@ function createThrottle(now) {
           const entry = entries.get(key);
           if (!entry) continue;
           entry.count = Math.max(0, entry.count - 1);
-          // Another failure since then keeps its own wait.
           if (entry.until === started[index]) entry.until = before[index];
           else entry.until = entry.count >= FREE ? entry.seen + delay(entry.count) : 0;
         }
@@ -115,12 +102,6 @@ function createThrottle(now) {
   return throttle;
 }
 
-// The stored role is the one an administrator set. A provider administrator
-// group adds Administrator on top of it, and only for a session that signed
-// in through that provider, because a local sign-in cannot tell whether the
-// person is still in the group. For provider-only accounts the groups decide
-// the role once administrator groups are listed; until then the stored role
-// applies.
 export function effectiveRole(data, user, method) {
   const mapped = (data?.settings?.oidc?.adminGroups?.length ?? 0) > 0;
   if (user.source === 'oidc') return mapped ? (user.providerAdmin ? 'admin' : 'member') : (user.role === 'admin' ? 'admin' : 'member');
@@ -144,32 +125,23 @@ export function publicUser(user, data) {
   };
 }
 
-// Local accounts must keep a complete multi-factor sign-in: a passkey, or a
-// password together with TOTP. Identity-provider-only accounts have no
-// local factors.
 function hasCompleteLocalFactors(user) {
   return (user.passkeys?.length ?? 0) > 0 || (Boolean(user.password) && Boolean(user.totp));
 }
 
-// Administrators who can always sign in as one: local administrators and
-// provider accounts whose groups (or stored role) make them one. With local
-// sign-in off, only people who can sign in through the provider count.
 function activeAdmins(data) {
   const method = user => (user.source === 'oidc' || !data.settings.localSignIn ? 'oidc' : 'local');
   return data.users.filter(user => !user.disabled && user.status === 'active' && (method(user) === 'local' || user.oidc) && effectiveRole(data, user, method(user)) === 'admin');
 }
 
 export function createAuthService({ config, stateRoot, now = () => Date.now(), listDashboards = async () => [], mailAccent, onUserRemoved = async () => {}, onAudit = () => {} }) {
-  // The deployment's name: Administration's setting, else STUDIO_DEPLOYMENT_NAME.
   const siteName = () => (store.ready && store.read().settings.deploymentName) || config.deploymentName;
   const store = createAuthStore({ stateRoot });
   const passkeys = createPasskeys({ ...config, rpName: siteName });
-  // Email buttons use the platform's accent colour.
   const mailer = createMailer(config.smtp, siteName, mailAccent);
   const oidc = createOidc(config.oidc, config);
   const throttle = createThrottle(now);
   const pending = new Map();
-  // Work that finishes after its response, such as recovery emails.
   const background = new Set();
 
   function putPending(value, ttl = PENDING_TTL) {
@@ -192,8 +164,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   const deploymentGroups = key => config.oidc?.[key] ?? null;
   const sameNames = (a, b) => a.length === b.length && [...a].sort().every((name, index) => name === [...b].sort()[index]);
 
-  // Applies what the deployment sets: provider group lists (authoritative
-  // while set) and the one-time administrator seed.
   async function initialize() {
     await store.initialize();
     const data = store.read();
@@ -234,9 +204,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     }
   }
 
-  // Sends one email. A failure is recorded in Activity with the mail
-  // server's answer, so a refused sender or a bad login shows up where an
-  // administrator looks, and the caller decides what the person sees.
   async function sendMail(kind, user, to, message) {
     try { await mailer.send({ to, ...message }); return { sent: true }; }
     catch (error) {
@@ -246,25 +213,15 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return { sent: false, reason };
     }
   }
-  // A security alert: a short title (the subject and heading) and what happened.
   async function notify(user, title, event, to = user.email) {
     if (!mailer || !to) return;
     await sendMail('Security alert', user, to, mailMessages(siteName()).alert({ name: user.displayName || user.username, title, event, link: new URL('/studio/account', config.origin).href }));
   }
-  // An email change is announced to the old address as well as the new one.
   async function notifyEmailChange(user, oldEmail, title, event) {
     await notify(user, title, event);
     if (oldEmail && oldEmail.toLowerCase() !== (user.email ?? '').toLowerCase()) await notify(user, title, event, oldEmail);
   }
 
-  // ---- Sessions -----------------------------------------------------------
-
-  // The latest proxy that forwarded a request Studio did not trust, so
-  // Administration can say which address to add to STUDIO_TRUSTED_PROXIES
-  // (owner report, 4 Nov 2026: Activity showed a Docker address). Only the
-  // address is kept; the forwarded header is never trusted from it. Only a
-  // signed-in request records it, so a stranger's X-Forwarded-For can't make
-  // Administration suggest trusting the stranger.
   let untrustedProxy = null;
   function clientIp(req, { signedIn = false } = {}) {
     const remote = String(req.socket?.remoteAddress ?? '').replace(/^::ffff:/, '');
@@ -274,7 +231,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       if (signedIn && req.headers['x-forwarded-for']) untrustedProxy = { address: remote, at: now() };
       return remote;
     }
-    // Walk X-Forwarded-For from the right, skipping trusted proxies.
     const chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map(part => part.trim().replace(/^::ffff:/, '')).filter(Boolean);
     for (let index = chain.length - 1; index >= 0; index--) {
       const address = chain[index];
@@ -321,8 +277,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return session;
   }
 
-  // Fresh credentials for an existing session: a new token, so a token
-  // observed before re-authentication stops working.
   async function refreshSession(res, session, fields = {}) {
     const token = randomToken();
     const next = { ...session, ...fields, id: tokenHash(token), authAt: now(), lastSeenAt: now() };
@@ -342,12 +296,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return false;
   }
 
-  // Identity-provider sessions re-check groups with the refresh token every
-  // few minutes. Without a refresh token (Authentik 2024.2 and later issue
-  // one only for the offline_access scope) the session ends at its check
-  // time, so a person removed at the provider cannot stay signed in. One
-  // re-check runs per session at a time: a dashboard loads in parallel, and
-  // providers that rotate refresh tokens reject the second use.
   const rechecks = new Map();
   function recheckProvider(session, user) {
     if (!oidc || session.method !== 'oidc' || !session.oidc) return session;
@@ -355,11 +303,8 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (!rechecks.has(session.id)) rechecks.set(session.id, runRecheck(session.id, user).finally(() => rechecks.delete(session.id)));
     return rechecks.get(session.id);
   }
-  // Whether the most recent provider sign-in since start-up returned a
-  // refresh token. Without one, provider sessions end at each re-check.
   let lastProviderSignIn = null;
   async function runRecheck(id, user) {
-    // Read the stored session again: an earlier re-check may have finished.
     const session = store.sessions.get(id);
     if (!session?.oidc) return null;
     if ((session.oidc.nextCheckAt ?? 0) > now() || (session.oidc.retryAt ?? 0) > now()) return session;
@@ -369,8 +314,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     let result;
     try { result = await oidc.refresh(refreshToken, user.oidc?.subject); }
     catch {
-      // The provider is unreachable. Try again in a minute, but not past one
-      // more full interval: an outage must not keep old groups for good.
       if (now() > session.oidc.nextCheckAt + oidc.refreshMinutes * MINUTE) return null;
       const retry = { ...session, oidc: { ...session.oidc, retryAt: now() + MINUTE } };
       store.sessions.touch(id, { oidc: retry.oidc });
@@ -402,8 +345,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (!user || user.disabled || user.status !== 'active') { await store.sessions.remove(item => item.id === session.id); return null; }
     let policy = effectivePolicy(data, user);
     if (sessionExpired(session, policy, time)) { await store.sessions.remove(item => item.id === session.id); return null; }
-    // Local sign-in turned off, or an account that is not local, ends local
-    // sessions, except a recovery session.
     if ((!data.settings.localSignIn || user.source !== 'local') && session.method === 'local' && !session.recovery) { await store.sessions.remove(item => item.id === session.id); return null; }
     session = await recheckProvider(session, user);
     if (!session) {
@@ -426,27 +367,18 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     };
   }
 
-  // source: the request, or the signed-in person (who carries their request's
-  // address), so every event someone causes records where it came from.
   async function audit(type, fields = {}, source) {
     const ip = source?.socket ? clientIp(source) : source?.ip;
     const event = { type, ...fields, ...(ip ? { ip } : {}) };
     await store.audit(event);
-    // Also to Studio's logs (Operations › Logs), as a restricted event.
     try { onAudit(event, findUser(store.read(), fields.userId ?? fields.by)); } catch {}
   }
-
-  // ---- Provider groups and roles -----------------------------------------
 
   function ensureIdpGroup(data, name) {
     if (data.groups.some(group => group.kind === 'idp' && group.name === name)) return;
     if (data.groups.length >= MAX_GROUPS) return;
     data.groups.push({ id: randomUUID(), kind: 'idp', name, policyId: null });
   }
-  // Computes allowed status and the provider administrator grant from
-  // provider groups. The grant is kept apart from the stored role, so it
-  // goes away as soon as the provider stops mapping the person to it
-  // (see effectiveRole).
   function canAutoCreate(settings, groups) {
     const set = new Set(groups);
     return settings.autoCreate && [...settings.allowedGroups, ...settings.adminGroups].some(name => set.has(name));
@@ -458,9 +390,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const allowed = !settings.allowedGroups.length || settings.allowedGroups.some(name => set.has(name)) || providerAdmin;
     return { allowed, user: { ...user, oidcGroups: knownProviderGroups(data, groups), providerAdmin } };
   }
-  // Only the administrator and allowed groups come over from the provider,
-  // plus provider groups an administrator listed by hand. A person's other
-  // provider groups are neither stored nor listed.
   function knownProviderGroups(data, groups) {
     const settings = data.settings.oidc;
     const known = new Set([...settings.adminGroups, ...settings.allowedGroups, ...data.groups.filter(group => group.kind === 'idp').map(group => group.name)]);
@@ -470,8 +399,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const configured = new Set([...data.settings.oidc.adminGroups, ...data.settings.oidc.allowedGroups]);
     for (const name of groups) if (configured.has(name)) ensureIdpGroup(data, name);
   }
-
-  // ---- Shared factor checks ----------------------------------------------
 
   async function checkSecondFactor(user, entry, body, req) {
     const method = body?.method;
@@ -525,12 +452,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   function requireLocalSignIn(data) {
     if (!data.settings.localSignIn) fail('Local sign-in is turned off. Use single sign-on.', 'LOCAL_SIGN_IN_DISABLED', 403);
   }
-  // Claiming proves a local account from a session signed in through the
-  // provider, as the first half of linking the two.
   function requireProviderSession(current) {
     if (!current || current.session.method !== 'oidc' || current.user.source !== 'oidc') fail('Sign in with single sign-on first, then claim your local account.', 'NOT_PROVIDER_ACCOUNT', 409);
   }
-  // Local sign-in proof for a link, kept for this browser session only.
   async function claimed(req, current, user) {
     if (user.source !== 'local') genericSignInFailure();
     if (user.oidc) fail('That local account is already linked. Unlink it first from its account page.', 'ALREADY_LINKED', 409);
@@ -538,8 +462,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     await audit('link-local-verified', { userId: user.id, by: current.user.id }, req);
     return { ok: true, next: 'link' };
   }
-
-  // ---- Sign-in ------------------------------------------------------------
 
   async function passwordStep(req, body, { intent = 'signin', current } = {}) {
     const data = store.read();
@@ -550,8 +472,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const correct = throttle.attempt(keys);
     const user = data.users.find(item => item.username === username);
     const ok = await verifyPassword(String(body?.password ?? ''), user?.password);
-    // A seeded administrator signs in with the deployment's password once,
-    // and must add a second step before anything else.
     const seeded = intent === 'signin' && user?.status === 'seeded';
     if (!ok || !user || user.disabled || (user.status !== 'active' && !seeded) || (intent !== 'reauth' && user.source !== 'local')) {
       await audit('sign-in-failed', { username: username.slice(0, 64), step: 'password' }, req);
@@ -679,8 +599,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return { ok: true, logoutUrl };
   }
 
-  // ---- Enrolment (first administrator and invitations) -------------------
-
   function enrollmentView(entry) {
     return { username: entry.username, displayName: entry.displayName, hasTotp: Boolean(entry.totp?.confirmed), passkeys: entry.passkeys.map(item => ({ id: item.id, name: item.name })), complete: Boolean(entry.passkeys.length || entry.totp?.confirmed) };
   }
@@ -689,8 +607,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   async function startSetup(req, res, body) {
     const data = store.read();
     if (data.users.length || config.adminSeed) fail('Studio is already set up. Sign in instead.', 'SETUP_DONE', 409);
-    // Owner decision D6 (23 Oct 2026): the first visitor creates the
-    // administrator, without a setup code. One browser at a time.
     if (setupClaim && setupClaim.expiresAt > now() && pending.has(setupClaim.key)) fail('Setup was started in another browser or tab in the last 30 minutes. Finish it there, or wait until it expires and reload this page.', 'SETUP_IN_PROGRESS', 409);
     const username = normalizeUsername(body?.username);
     const displayName = cleanText(body?.displayName ?? username, 100, 'a display name');
@@ -699,13 +615,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (problem) fail(problem, 'WEAK_PASSWORD');
     const token = putPending({ kind: 'enroll', purpose: 'setup', username, displayName, email, passwordHash: await hashPassword(body.password), passkeys: [], webauthnUserId: randomBytes(32).toString('base64url') }, SETUP_TTL);
     setupClaim = { key: tokenHash(token), expiresAt: now() + SETUP_TTL };
-    // Lets this browser carry on after a reload, without exposing the token
-    // to page scripts.
     appendCookie(res, cookie(config.setupCookieName, token, { maxAge: SETUP_TTL / 1000, path: '/' }));
     await audit('setup-started', { username }, req);
     return { token, enrollment: enrollmentView(takePending(token, 'enroll', { keep: true })) };
   }
-  // Picks up a setup this browser started, for example after a reload.
   async function resumeSetup(req) {
     if (store.read().users.length) fail('Studio is already set up. Sign in instead.', 'SETUP_DONE', 409);
     const token = readCookie(req, config.setupCookieName);
@@ -822,8 +735,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return { ok: true, backupCodes: backup.codes };
   }
 
-  // ---- Recovery -----------------------------------------------------------
-
   async function requestRecovery(req, body) {
     const data = store.read();
     const keys = ['ip:' + clientIp(req), 'recover'];
@@ -831,11 +742,8 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     throttle.failure(keys.slice(0, 1));
     const lookup = typeof body?.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
     const user = data.users.find(item => item.status === 'active' && !item.disabled && item.source === 'local' && (item.username === lookup || (item.email && item.email.toLowerCase() === lookup)));
-    // Same answer whether or not the account exists.
     const answer = { ok: true, message: mailer ? 'If that account has an email address, a reset link is on its way.' : 'Email is not set up here. Ask an administrator to reset your account.' };
     if (!mailer || !user?.email || !data.settings.localSignIn) return answer;
-    // Answer before writing or sending anything, so the response time does
-    // not reveal whether the account exists.
     const ip = clientIp(req);
     const work = (async () => {
       const token = randomToken();
@@ -896,9 +804,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return { ok: true };
   }
 
-  // Command-line recovery: `studio-auth recover` writes a one-time link into
-  // the auth folder. Redeeming it signs in as that user, even with local
-  // sign-in turned off. It needs shell access to the container.
   async function redeemRecovery(req, res, body) {
     const file = join(store.directory, RECOVERY_FILE);
     let request;
@@ -927,13 +832,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return { ok: true };
   }
 
-  // ---- Account ------------------------------------------------------------
-
   function requireFresh(current) {
     if (!current.fresh()) throw new AuthError('Confirm it’s you to continue.', 'REAUTH_REQUIRED', 401);
   }
-  // Local sign-in methods are for local accounts, linked or not: a local
-  // session is never checked against the provider.
   function requireLocalAccount(current) {
     if (current.user.source !== 'local') fail('This account signs in through single sign-on and has no local factors.', 'NOT_LOCAL', 409);
   }
@@ -961,8 +862,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     });
     if (event) await audit(event, { userId: current.user.id }, current);
   }
-  // A default dashboard is null (none) or the id of a dashboard in the
-  // registry. Archived dashboards can't be chosen.
   async function checkDefaultDashboard(id, allowed = () => true) {
     if (id === null) return null;
     const dashboards = await listDashboards();
@@ -983,13 +882,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       const email = body?.email === undefined ? undefined : cleanEmail(body.email);
       const changing = email !== undefined && email !== (current.user.email ?? null);
       if (changing && current.user.emailFromProvider && current.user.oidc) fail(`Your email follows your ${oidc?.name ?? 'single sign-on'} account. Change it there.`, 'EMAIL_FROM_PROVIDER', 409);
-      // The username is what people sign in with, so changing it needs a recent
-      // sign-in, like the email.
       const username = body?.username === undefined ? current.user.username : normalizeUsername(body.username);
       const renaming = username !== current.user.username;
       if (changing || renaming) requireFresh(current);
       const before = current.user.username;
-      // Saving the profile as it is changes nothing and leaves no audit event.
       if (!changing && !renaming && displayName === current.user.displayName) return accountView(current);
       await store.mutate(data => {
         if (renaming && data.users.some(item => item.username === username && item.id !== current.user.id)) fail('That username is taken.', 'USERNAME_TAKEN', 409);
@@ -1116,14 +1012,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return { ...current, user };
   }
 
-  // ---- Administration -----------------------------------------------------
-
   function requireAdmin(current, { fresh = true } = {}) {
     if (current?.user.role !== 'admin') fail('Only administrators can do this.', 'FORBIDDEN', 403);
     if (fresh) requireFresh(current);
   }
-  // Judged against the stored data, so an installation that already has none
-  // (opened with the recovery command) can still be repaired.
   function guardAdmins(data) {
     if (!activeAdmins(data).length && activeAdmins(store.read()).length) fail('Studio needs at least one active administrator. Make someone else an administrator first.', 'LAST_ADMIN', 409);
   }
@@ -1139,7 +1031,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return sendMail('Invitation', user, user.email, mailMessages(siteName()).invite({ name: user.displayName || user.username, link, hours: INVITE_HOURS }));
   }
   function policyFields(body) {
-    // Messages use the dialog's names and units (Idle sign-out, 90 days).
     const minutes = (value, label, min, max, range, empty) => {
       if (value === null) return null;
       if (!Number.isInteger(value) || value < min || value > max) fail(`${label} must be ${range}, or left empty for ${empty}.`, 'INVALID_POLICY');
@@ -1175,7 +1066,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         deploymentNameDefault: config.deploymentName,
         email: Boolean(mailer), keyConfigured: Boolean(config.key), fresh: current.fresh(), currentUserId: current.user.id,
         canDisableLocal: canDisableLocal(data, current),
-        // Seen within the last day: an older sighting may be a removed proxy.
         proxy: { trustedConfigured: Boolean(config.trustedProxies), untrusted: untrustedProxy && now() - untrustedProxy.at < 24 * 60 * MINUTE ? untrustedProxy.address : null },
         deployment: { adminGroups: Boolean(deploymentGroups('adminGroups')), allowedGroups: Boolean(deploymentGroups('allowedGroups')), adminSeed: Boolean(config.adminSeed) },
       };
@@ -1242,7 +1132,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       });
       if (body.disabled === true) await store.sessions.remove(item => item.userId === body.id);
       await audit('user-updated', { userId: body.id, by: current.user.id, fields: Object.keys(body).filter(key => key !== 'id') }, current);
-      // Someone renamed by an administrator hears about it like a rename of their own.
       if (renamed) await notify(renamed.user, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
       return admin.overview(current);
     },
@@ -1254,8 +1143,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         user = findUser(data, body?.id);
         if (!user) fail('That user no longer exists.', 'NOT_FOUND', 404);
         if (user.source !== 'local') fail('This account signs in through single sign-on and has no local factors.', 'NOT_LOCAL', 409);
-        // A reset starts the account again from nothing, including any linked
-        // provider identity, which may be the reason for the reset.
         Object.assign(user, { password: null, totp: null, passkeys: [], backupCodes: [], status: 'invited', oidc: null, oidcGroups: [], providerAdmin: false, emailFromProvider: false, displayNameFromProvider: false });
         guardAdmins(data);
         token = await issueInvite(data, user, current.user.id);
@@ -1290,7 +1177,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         const before = data.users.length;
         removed = data.users.find(user => user.id === body?.id) ?? null;
         data.users = data.users.filter(user => user.id !== body?.id);
-        // The names their events carry, except any someone else still goes by.
         const taken = new Set(data.users.flatMap(user => [user.username, user.displayName]).filter(Boolean));
         names = [removed?.username, removed?.displayName].filter(name => name && !taken.has(name));
         if (data.users.length === before) fail('That user no longer exists.', 'NOT_FOUND', 404);
@@ -1299,7 +1185,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         guardAdmins(data);
       });
       await store.sessions.remove(item => item.userId === body.id);
-      // Their own images and preferences go with the account.
       await onUserRemoved(body.id, { names });
       await audit('user-deleted', { userId: body.id, by: current.user.id }, current);
       return admin.overview(current);
@@ -1316,8 +1201,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       await store.mutate(data => {
         if (body?.action === 'create') {
           if (data.groups.length >= MAX_GROUPS) fail(`Studio holds up to ${MAX_GROUPS} groups.`, 'GROUP_LIMIT', 409);
-          // A provider group can be added by its exact name before anyone in
-          // it signs in, so dashboards can be shared with it ahead of time.
           if (body.kind === 'idp') {
             if (!oidc) fail('Single sign-on is not configured.', 'OIDC_NOT_CONFIGURED', 409);
             const name = cleanText(body.name, 200, 'the group name exactly as the provider sends it');
@@ -1331,7 +1214,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           return;
         }
         if (body?.action === 'reorder') {
-          // The whole order at once, as dragged in Administration → Groups.
           const ids = body.ids;
           if (!Array.isArray(ids) || ids.length !== data.groups.length || new Set(ids).size !== ids.length || ids.some(id => !data.groups.some(group => group.id === id))) fail('The group list changed. Reload it and try again.', 'GROUPS_CHANGED', 409);
           data.groups = ids.map(id => data.groups.find(group => group.id === id));
@@ -1350,8 +1232,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           }
           if (defaultDashboardId !== undefined) group.defaultDashboardId = defaultDashboardId;
         } else if (body.action === 'move') {
-          // Group order decides whose default dashboard wins for someone in
-          // several groups: the first group with a default.
           if (!['up', 'down'].includes(body.direction)) fail('Move the group up or down.', 'INVALID_ACTION');
           const index = data.groups.indexOf(group), target = index + (body.direction === 'up' ? -1 : 1);
           if (target >= 0 && target < data.groups.length) [data.groups[index], data.groups[target]] = [data.groups[target], data.groups[index]];
@@ -1387,7 +1267,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       await store.mutate(data => {
         const next = structuredClone(data.settings);
         if (body?.emailCode !== undefined) next.emailCode = body.emailCode === true;
-        // An empty name goes back to the deployment's (STUDIO_DEPLOYMENT_NAME).
         if (body?.deploymentName !== undefined) {
           const name = typeof body.deploymentName === 'string' ? body.deploymentName.trim() : null;
           if (name && (name.length > 60 || /[\u0000-\u001f\u007f<>]/.test(name))) fail('Use a plain name of up to 60 characters, without < or >.', 'INVALID_SETTINGS');
@@ -1398,7 +1277,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
             if (!Array.isArray(value) || value.length > 50 || value.some(name => typeof name !== 'string' || !name.trim() || name.length > 200)) fail(`List ${label} as group names.`, 'INVALID_SETTINGS');
             return [...new Set(value.map(name => name.trim()))];
           };
-          // Lists set by the deployment can't be changed here (owner decision L5).
           const pick = (key, label) => {
             const locked = deploymentGroups(key);
             if (!locked) return body.oidc[key] === undefined ? next.oidc[key] : names(body.oidc[key] ?? [], label);
@@ -1414,8 +1292,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
             fail(`Before turning off local sign-in, sign in through ${oidc?.name ?? 'single sign-on'} as an administrator whose provider group is listed under administrator groups.`, 'LOCAL_SIGN_IN_REQUIRED', 409);
           }
         }
-        // New group lists apply at each person's next provider sign-in, so
-        // judge them now by the groups the provider last reported.
         if (body?.oidc !== undefined) {
           const after = { ...data, settings: next };
           guardAdmins({ ...after, users: data.users.map(user => {
@@ -1424,7 +1300,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
             return applied.allowed ? applied.user : { ...user, oidc: null };
           }) });
         }
-        // The audit names only the settings that really changed.
         changed = Object.keys(next).filter(key => JSON.stringify(next[key] ?? null) !== JSON.stringify(data.settings[key] ?? null));
         data.settings = next;
       });
@@ -1451,8 +1326,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return Boolean(user && data.settings.oidc.adminGroups.some(name => (user.oidcGroups ?? []).includes(name)));
   }
 
-  // Who besides administrators can open a dashboard, for its card on the
-  // Dashboards page: group and people names from its access list.
   function audience(dashboardId) {
     const data = store.read();
     const groups = [], people = [];
@@ -1464,13 +1337,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return { groups: groups.sort(), people: people.sort() };
   }
 
-  // Copies the access list when a dashboard is duplicated with "copy access".
   async function copyGrants(fromId, toId) {
     await store.mutate(data => { data.grants[toId] = structuredClone(data.grants[fromId] ?? []); });
   }
 
-  // A dashboard deleted for good: its access list goes, and nobody keeps it
-  // as their default.
   async function forgetDashboard(id) {
     await store.mutate(data => {
       delete data.grants[id];
@@ -1479,13 +1349,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     });
   }
 
-  // ---- Single sign-on -----------------------------------------------------
-
-  // Owner direction (24 Oct 2026): a person links their own local and
-  // provider accounts, proving both in this browser within LINK_MINUTES.
-  // Signed in locally, the local proof is a recent sign-in; signed in through
-  // the provider, it is a claim (local password and second step, or a
-  // passkey). Either way the provider is asked for a fresh sign-in next.
   function linkTarget(current) {
     if (!current) fail('Sign in first.', 'AUTH_REQUIRED', 401);
     if (current.user.source === 'local') {
@@ -1501,8 +1364,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   async function oidcStart(res, { intent = 'signin', next = '/', current } = {}) {
     if (!oidc) fail('Single sign-on is not configured.', 'OIDC_NOT_CONFIGURED', 404);
     const localUserId = intent === 'link' ? linkTarget(current) : undefined;
-    // Linking and confirming it's you both need a sign-in that just happened
-    // at the provider, not one remembered from an earlier browser session.
     const flow = await oidc.start({ fresh: intent === 'link' || intent === 'reauth' });
     const id = randomToken();
     pending.set('oidc:' + tokenHash(id), { kind: 'oidc', ...flow, intent, next: safeNext(next), sessionId: current?.session.id, userId: current?.user.id, localUserId, createdAt: now(), expiresAt: now() + PENDING_TTL });
@@ -1510,8 +1371,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     return flow.url;
   }
 
-  // The page a provider sign-in in progress was started for, so a failed
-  // return can still lead there.
   function oidcNext(req) {
     const flow = pending.get('oidc:' + tokenHash(String(readCookie(req, config.flowCookieName) ?? '')));
     return flow?.intent === 'signin' && flow.next !== '/' ? flow.next : undefined;
@@ -1540,9 +1399,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       return '/studio/account?link=confirm';
     }
     let user = findLinked(data);
-    // Owner decision (23 Oct 2026): a new account is created only for someone
-    // in an allowed or administrator group. With neither list set, nobody is
-    // created; existing and linked accounts still sign in.
     if (!user && !canAutoCreate(data.settings.oidc, result.groups)) {
       await audit('sign-in-failed', { step: 'oidc', reason: data.settings.oidc.autoCreate ? 'no-group' : 'no-account' }, req);
       fail('There is no Studio account for you yet. Ask an administrator to invite you or add you to an allowed group.', 'NO_ACCOUNT', 403);
@@ -1571,11 +1427,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       const applied = applyProviderGroups(draft, target, result.groups).user;
       target.oidcGroups = applied.oidcGroups;
       target.providerAdmin = applied.providerAdmin;
-      // The name follows the provider like the email, for provider accounts
-      // and linked local accounts alike.
       if (result.name) { target.displayName = result.name; target.displayNameFromProvider = true; }
-      // Owner decision L4: the email follows the provider's verified email,
-      // for provider accounts and linked local accounts alike.
       if (result.email) {
         if (result.email !== target.email) emailChange = { from: target.email ?? null };
         target.email = result.email;
@@ -1591,7 +1443,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       await audit('reauthenticated', { userId: user.id, method: 'oidc' }, req);
       return flow.next;
     }
-    // A sign-in the provider remembers from earlier is not a recent one.
     await createSession(req, res, user, { method: 'oidc', oidcState, authAt: Math.min(now(), result.authTime) });
     await audit('signed-in', { userId: user.id, method: 'oidc' }, req);
     return flow.next;
@@ -1605,9 +1456,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     };
   }
 
-  // Checks a link before it is shown for confirmation and again when it is
-  // confirmed. Returns the local account, the identity, which side the
-  // person started from, and a provider-only account to merge, if any.
   function linkPlan(data, current, localUserId, identity) {
     const local = findUser(data, localUserId);
     if (!local || local.source !== 'local' || local.disabled || local.status !== 'active') fail('That local account can no longer be linked. Start again.', 'FLOW_EXPIRED', 410);
@@ -1619,8 +1467,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (local.oidc) fail('That local account is already linked. Unlink it first.', 'ALREADY_LINKED', 409);
     const holder = data.users.find(user => user.oidc && user.oidc.issuer === identity.issuer && user.oidc.subject === identity.subject);
     if (holder && holder.source !== 'oidc') fail('That identity is already linked to another Studio account.', 'IDENTITY_IN_USE', 409);
-    // A disabled provider account stays disabled: merging it would let that
-    // identity sign in again and carry its shares over.
     if (holder?.disabled) fail(`That ${oidc.name} account belongs to a disabled Studio account. Ask an administrator.`, 'LINK_TARGET_DISABLED', 403);
     if (!applyProviderGroups(data, local, identity.groups ?? []).allowed) fail(`Your ${oidc.name} account isn't in a group allowed to use this Studio.`, 'GROUP_NOT_ALLOWED', 403);
     return { localUserId: local.id, identity: { issuer: identity.issuer, subject: identity.subject }, fromProvider, mergeUserId: holder?.id ?? null };
@@ -1646,10 +1492,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     };
   }
 
-  // Confirms a link shown on the account page. Owner decisions L3 and L4:
-  // a provider-only account for the same identity is merged into the local
-  // account, and the local email takes the provider's verified email. The
-  // password never changes.
   async function confirmLink(req, res, current) {
     const key = 'link:' + current.session.id;
     const entry = pendingLink(current);
@@ -1687,12 +1529,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       guardAdmins(draft);
       return target;
     });
-    // Other sign-ins of both accounts end; this browser carries on.
     const keep = entry.fromProvider ? null : current.session.id;
     await store.sessions.remove(item => (item.userId === local.id || item.userId === merged?.id) && item.id !== keep);
     if (entry.fromProvider) {
-      // The provider-only session belonged to the merged account; continue as
-      // the local account, signed in through the provider just now.
       await createSession(req, res, local, { method: 'oidc', oidcState: entry.oidcState });
     }
     await audit('identity-linked', { userId: local.id, by: current.user.id, merged: merged?.id ?? null, emailChanged: Boolean(entry.email && entry.email !== oldEmail) }, req);
@@ -1707,7 +1546,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     try { claims = await oidc.verifyLogoutToken(String(body?.logout_token ?? '')); }
     catch { fail('Invalid logout token.', 'INVALID_LOGOUT_TOKEN', 400); }
     const data = store.read();
-    // A token with only a session id names whoever that session belongs to.
     const userId = claims.subject
       ? data.users.find(item => item.oidc && item.oidc.issuer === claims.issuer && item.oidc.subject === claims.subject)?.id
       : store.sessions.all().find(item => item.method === 'oidc' && item.oidc?.sid === claims.sid)?.userId;
@@ -1723,7 +1561,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
 
   function safeNext(next) {
     const value = typeof next === 'string' ? next : '/';
-    // Same-origin paths only: no scheme, no protocol-relative or backslash tricks.
     if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || /[\u0000-\u001f]/.test(value) || value.startsWith('/studio/auth/')) return '/';
     return value.slice(0, 2000);
   }
@@ -1745,7 +1582,6 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   return {
     config, store, initialize, close: async () => { await Promise.allSettled([...background]); return store.close(); },
     get ready() { return store.ready; },
-    // With an administrator seed, the open setup page never appears.
     setupRequired: () => store.ready && store.read().users.length === 0 && !config.adminSeed,
     principal, clientIp, audit, state, safeNext, readCookie, clearSessionCookie,
     passwordStep, secondFactorStep, secondFactorPasskeyOptions, sendEmailCode, passkeyOptions, passkeyStep, signOut,

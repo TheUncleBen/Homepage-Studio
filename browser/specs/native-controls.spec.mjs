@@ -47,11 +47,8 @@ test.describe('touch direct manipulation', () => {
 
   test('vertical scrolling on the live dashboard never arranges; in the editor a finger on the move handle moves and deliberately stacks a panel', async ({ page, request }) => {
     await seedServicePanels(request, [
-      // Wide enough that the phone shows them one above the other.
       { name: 'Touch source', rect: { x: 0, y: 0, w: 12, h: 3 } },
       { name: 'Touch target', rect: { x: 0, y: 3, w: 12, h: 3 } },
-      // Tall enough that the phone page scrolls: phones close up the gaps
-      // between rows, so distance down the desktop page is not enough.
       { name: 'Scroll fixture', rect: { x: 0, y: 6, w: 5, h: 24 } },
     ]);
     await page.goto('/dashboard');
@@ -66,14 +63,12 @@ test.describe('touch direct manipulation', () => {
     };
     const handle = page.getByRole('button', { name: /^Move Touch source\. Use arrow keys/ });
     try {
-      // The live card has no editing bar; a finger on the card itself scrolls.
       let point = await center(source);
       const scrollBefore = await page.evaluate(() => scrollY);
       await touch.start(point.x, point.y);
       await touch.move(point, { x: point.x, y: point.y - 100 });
       await touch.end();
       await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrollBefore + 20);
-      // A held finger on the live dashboard does nothing either.
       point = await center(source);
       await touch.start(point.x, point.y);
       await page.waitForTimeout(900);
@@ -83,14 +78,12 @@ test.describe('touch direct manipulation', () => {
 
       await openEditor(page);
       const before = await panelPixels(source);
-      // On a touch screen a widget shows its controls once tapped.
       await source.tap();
       point = await center(handle);
       await touch.start(point.x, point.y);
       await touch.move(point, { x: point.x, y: point.y + 100 });
       await touch.end();
       await expect.poll(async () => (await panelPixels(source)).top).toBeGreaterThan(before.top + 50);
-      // The move saves on its own; Undo puts the panel back and saves that too.
       await expectSaved(page);
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       await expect.poll(() => panelPixels(source)).toEqual(before);
@@ -139,7 +132,6 @@ test.describe('touch on panel bodies', () => {
       search.rect = { x: 0, y: 0, w: 4, h: 3 };
       hold.rect = { x: 0, y: 4, w: 4, h: 3 };
       board.panels.find(panel => panel.title === 'Link fixture').rect = { x: 0, y: 8, w: 4, h: 3 };
-      // Tall, so the phone page scrolls: phones close up gaps between rows.
       board.panels.find(panel => panel.title === 'Tall page marker').rect = { x: 0, y: 12, w: 24, h: 24 };
       board.stacks = [{ id: 'body-stack', panelIds: [swipe.id, search.id], rect: { x: 0, y: 0, w: 4, h: 4 }, playback: playback() }];
     });
@@ -154,14 +146,12 @@ test.describe('touch on panel bodies', () => {
       return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     };
     try {
-      // A short tap on the body neither opens the title picker nor edits.
       let point = await center(activePanel(page).locator('.studio-native-content'));
       await touch.start(point.x, point.y);
       await touch.end();
       await expect(picker).toHaveCount(0);
       await expect(done).toHaveCount(0);
 
-      // Horizontal swipe across the stacked widget's body changes the slide.
       await touch.start(point.x + 60, point.y);
       await touch.move({ x: point.x + 60, y: point.y }, { x: point.x - 100, y: point.y + 4 });
       await touch.end();
@@ -169,7 +159,6 @@ test.describe('touch on panel bodies', () => {
       await expect(picker).toHaveCount(0);
       await expect(done).toHaveCount(0);
 
-      // A swipe or hold that starts on the native search input stays with it.
       const input = activePanel(page).getByRole('combobox');
       point = await center(input);
       await touch.start(point.x + 40, point.y);
@@ -181,7 +170,6 @@ test.describe('touch on panel bodies', () => {
       await touch.end();
       await expect(done).toHaveCount(0);
 
-      // A hold that starts on a native link neither selects nor navigates.
       const link = page.locator('[data-panel-kind="service"][aria-label="Link fixture"] a[href]').first();
       const url = page.url();
       point = await center(link);
@@ -191,7 +179,6 @@ test.describe('touch on panel bodies', () => {
       await expect(done).toHaveCount(0);
       expect(page.url()).toBe(url);
 
-      // Vertical page scroll still starts from a body before any hold.
       const holdBody = page.locator('[data-panel-kind="informationWidget"][aria-label="Greeting 2"] .studio-native-content');
       point = await center(holdBody);
       const scrollBefore = await page.evaluate(() => scrollY);
@@ -201,8 +188,6 @@ test.describe('touch on panel bodies', () => {
       await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrollBefore + 20);
       await expect(done).toHaveCount(0);
 
-      // Holding the body neither edits nor selects: arranging happens only
-      // in the editor.
       point = await center(holdBody);
       await touch.start(point.x, point.y);
       await page.waitForTimeout(900);
@@ -220,12 +205,9 @@ test.describe('phone delete', () => {
   test('Delete under More actions closes the dialog and deletes at once; Undo brings the widget back', async ({ page, request }) => {
     await seedServicePanels(request, [{ name: 'Delete fixture', rect: { x: 0, y: 0, w: 5, h: 3 } }]);
     await openEditor(page);
-    // On a touch screen a widget shows its controls once tapped.
     await servicePanel(page, 'Delete fixture').tap();
     await page.getByRole('button', { name: 'Edit Delete fixture', exact: true }).click();
     const dialog = page.getByRole('dialog');
-    // Delete sits with Duplicate in the ⋯ (More actions) menu beside the tabs,
-    // and behaves as the card menu's Delete does (board 23).
     await dialog.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menu', { name: 'Widget actions' }).getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -248,18 +230,13 @@ test.describe('selection checkbox target size', () => {
       test(`the editor's selection target is at least ${minimum} px and toggles from its edge`, async ({ page, request }) => {
         await seedServicePanels(request, [{ name: 'Target tile', rect: { x: 0, y: 0, w: 5, h: 3 } }]);
         await openEditor(page);
-        // On a touch screen a widget shows its controls once tapped.
         if (use.hasTouch) await servicePanel(page, 'Target tile').tap();
         const checkbox = page.getByRole('checkbox', { name: 'Select Target tile', exact: true });
         const target = page.locator('.studio-select-target').filter({ has: checkbox });
         const bounds = await target.boundingBox();
         expect(bounds.width).toBeGreaterThanOrEqual(minimum);
         expect(bounds.height).toBeGreaterThanOrEqual(minimum);
-        // A press near the target's corner, outside the drawn box, still
-        // selects. The invisible input fills the target; the box is drawn.
         const box = await target.locator('.studio-select-box').boundingBox();
-        // Inset a little, clear of the card's rounded corner, and still
-        // outside the drawn box (which is centred in the target).
         const inset = use.hasTouch ? 6 : 2;
         const x = bounds.x + inset;
         const y = bounds.y + inset;
@@ -267,7 +244,6 @@ test.describe('selection checkbox target size', () => {
         if (use.hasTouch) await page.touchscreen.tap(x, y);
         else await page.mouse.click(x, y);
         await expect(checkbox).toBeChecked();
-        // The larger target does not change the header's height.
         const header = servicePanel(page, 'Target tile').locator('.studio-panel-header');
         const height = (await header.boundingBox()).height;
         await page.addStyleTag({ content: '.studio-select-target { display: none !important; }' });
@@ -284,7 +260,6 @@ test.describe('selection checkbox target size', () => {
         const bounds = await target.boundingBox();
         expect(bounds.width).toBeGreaterThanOrEqual(minimum);
         expect(bounds.height).toBeGreaterThanOrEqual(minimum);
-        // As for a panel: the invisible input fills the target; the box is drawn.
         const box = await target.locator('.studio-select-box').boundingBox();
         const inset = use.hasTouch ? 6 : 2;
         const x = bounds.x + inset;
@@ -294,14 +269,11 @@ test.describe('selection checkbox target size', () => {
         else await page.mouse.click(x, y);
         await expect(checkbox).toBeChecked();
         await expect(shell).toHaveClass(/\bstudio-selected\b/);
-        // Toggling again removes the stack from the selection, as for a panel.
         if (use.hasTouch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
         else await checkbox.click();
         await expect(checkbox).not.toBeChecked();
         await expect(shell).not.toHaveClass(/\bstudio-selected\b/);
-        // Selection never rearranged anything: there is nothing to undo.
         await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
-        // The target sits over the corner and does not change the stack's size.
         const height = (await shell.boundingBox()).height;
         await page.addStyleTag({ content: '.studio-select-target { display: none !important; }' });
         expect((await shell.boundingBox()).height).toBe(height);
@@ -340,7 +312,6 @@ test('native search state survives stacking and moving out in the editor; bookma
   await expect(search.getByRole('combobox')).toBeVisible();
   await expect(bookmark.getByRole('link').first()).toHaveAttribute('href', 'https://example.test/reference');
   expect((await studioApi(request, '/dashboard/studio/api/board')).board).toEqual(beforeReload.board);
-  // The native search query is transient; only config/layout must survive reload.
 });
 
 test('an edited manual navigation delay survives save/reload and sets the next automatic advance', async ({ page, request }) => {
@@ -410,7 +381,6 @@ test('the native Custom API widget renders an actual private proxy response', as
   await expect(widget).toContainText('ready');
   expect(JSON.stringify(await studioApi(request, '/dashboard/studio/api/board'))).not.toContain(fixtureUrl);
 
-  // Populate the same synthetic dashboard for actual desktop/mobile visual review.
   await addBookmark(page);
   await addInformation(page, 'Search', 'provider: duckduckgo\nshowSearchSuggestions: false\nfocus: false\n');
   await addInformation(page, 'Greeting', 'text: Your own space\ntext_size: xl\n');

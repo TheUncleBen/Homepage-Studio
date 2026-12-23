@@ -7,7 +7,6 @@ import { useUncappedFields } from "utils/widget-fields";
 
 export default function Component({ service }) {
   const { t } = useTranslation();
-  // Studio: no four-value limit inside a Studio card.
   const limit = useUncappedFields() ? Infinity : 4;
   const { widget } = service;
 

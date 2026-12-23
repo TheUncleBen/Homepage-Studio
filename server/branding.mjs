@@ -1,8 +1,5 @@
 import { readFile } from 'node:fs/promises';
 
-// The deployment's name (STUDIO_DEPLOYMENT_NAME) shows next to the Studio
-// logo on Studio's own pages, on the sign-in page, in page titles, in email
-// and in passkey prompts. Dashboard pages show the dashboard's name instead.
 export const DEFAULT_DEPLOYMENT_NAME = 'Homepage Studio';
 export function readDeploymentName(value = process.env.STUDIO_DEPLOYMENT_NAME) {
   const name = String(value ?? '').trim();
@@ -11,8 +8,6 @@ export function readDeploymentName(value = process.env.STUDIO_DEPLOYMENT_NAME) {
   return name;
 }
 
-// The Studio logo and its icon sizes. They are public: the sign-in page and
-// every browser tab need them before anyone signs in.
 const BRAND_FILES = new Map([
   ['logo.svg', 'image/svg+xml'],
   ['favicon.ico', 'image/x-icon'],

@@ -85,8 +85,6 @@ export default async function homeassistantProxyHandler(req, res) {
         return res.status(400).json({ error: "Error parsing widget custom label" });
       }
     }
-    // Studio: every dashboard renders in Studio cards, which have no four-value
-    // limit (owner request, 4 Nov 2026), so every custom query is answered.
     queries = widget.custom;
   }
 

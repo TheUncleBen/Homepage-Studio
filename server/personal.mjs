@@ -7,17 +7,6 @@ import { createConnectionStore } from './connections.mjs';
 import { createLibrary } from './library.mjs';
 import { LANGUAGES } from '../homepage/src/components/studio/languages.mjs';
 
-// Each signed-in person's own things, kept apart from every dashboard:
-// - images: logos and backgrounds uploaded "Just me". Only that person sees
-//   them in the library. Using one on a dashboard copies it into that
-//   dashboard's own library, so the dashboard never depends on the account.
-// - connections: service addresses and keys saved "Just me"
-//   (server/connections.mjs). Using one on a dashboard copies it there, as
-//   with images.
-// - library: widgets and looks saved "Just me" (server/library.mjs).
-// - preferences: how that person likes to see dashboards (search engine,
-//   light or dark, motion, language, clock, temperature).
-// Stored under <state>/people/<user id>/ and removed with the account.
 export const PEOPLE_DIR = 'people';
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PREFERENCES_FILE = 'preferences.json';
@@ -35,8 +24,6 @@ export const SEARCH_ENGINES = Object.freeze({
   kagi: { name: 'Kagi', url: 'https://kagi.com/search?q=%s', suggestions: false },
 });
 
-// Every preference with its choices. The first choice is the default, and a
-// default is never stored (Rule 2): choosing it again removes the key.
 export const PREFERENCE_CHOICES = Object.freeze({
   searchEngine: ['google', 'duckduckgo', 'bing', 'brave', 'startpage', 'kagi', 'custom'],
   searchSuggestions: [true, false],
@@ -59,7 +46,6 @@ function webAddress(value, { needsQuery }) {
   return !needsQuery || value.includes('%s');
 }
 
-// Checks a whole preferences object and returns it without defaults.
 export function validatePreferences(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PreferenceError('Send your preferences as an object.');
   const out = {};
@@ -75,8 +61,6 @@ export function validatePreferences(value) {
     if (!choices.includes(entry)) throw new PreferenceError('Choose one of the offered values.');
     if (entry !== choices[0]) out[key] = entry;
   }
-  // Custom keeps what was typed even while another engine is chosen, so
-  // switching back restores it; but Custom itself needs an address.
   if (out.searchEngine === 'custom' && !out.searchUrl) throw new PreferenceError('Add the search address for your custom engine.');
   return out;
 }
@@ -89,7 +73,6 @@ async function readPreferences(dir) {
     if (!stat.isFile() || stat.size > 16 * 1024) return {};
     return validatePreferences(JSON.parse(await handle.readFile('utf8')));
   } catch (error) {
-    // A missing or damaged file means the defaults; nothing else depends on it.
     if (['ENOENT', 'ELOOP'].includes(error.code) || error instanceof SyntaxError || error instanceof PreferenceError) return {};
     throw error;
   } finally { await handle?.close(); }
@@ -125,7 +108,6 @@ export function createPersonalStore({ stateRoot }) {
       person = {
         images: createImageLibrary({ stateDir: dir }),
         connections: createConnectionStore({ dir }),
-        // Saved widgets and looks kept Just me (server/library.mjs).
         library: createLibrary({ dir }),
         preferences: {
           read: () => serial(() => readPreferences(dir)),
@@ -138,8 +120,6 @@ export function createPersonalStore({ stateRoot }) {
   }
   return {
     forUser,
-    // Everyone's own saved connections, secrets included: only for masking
-    // them in Studio's logs (server/observability).
     async allConnections() {
       let ids = [];
       try { ids = (await fs.readdir(root)).filter(name => USER_ID.test(name)); } catch { return []; }
@@ -147,7 +127,6 @@ export function createPersonalStore({ stateRoot }) {
       for (const id of ids) out.push(...await forUser(id).connections.list().catch(() => []));
       return out;
     },
-    // Removes everything a deleted account kept.
     async removeUser(userId) {
       const dir = dirFor(userId);
       people.delete(userId);

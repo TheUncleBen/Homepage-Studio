@@ -1,6 +1,3 @@
-// Numeric series (plan 6): Studio's own health, its host, containers and
-// monitors' response times. Every series belongs to one scope, so a
-// dashboard's numbers are never visible through another dashboard.
 import fs from 'node:fs';
 import os from 'node:os';
 
@@ -40,8 +37,6 @@ export function createMetrics({ db, now = () => Date.now(), onEvent = () => {} }
   }
   return {
     record,
-    // Points for a range, from the finest table that covers it, at most about
-    // 300 points; gaps stay gaps (plan 6.5).
     read({ scope, resource, name, range = '24h' }) {
       const span = METRIC_RANGES[range];
       if (!span) throw Object.assign(new Error('Choose a range.'), { status: 400, code: 'INVALID_RANGE' });
@@ -85,9 +80,6 @@ export function createMetrics({ db, now = () => Date.now(), onEvent = () => {} }
   };
 }
 
-// The Studio node, from inside its container: CPU from /proc/stat, memory
-// from the cgroup when it has a limit, else the host, and the state volume's
-// free space (plan 6.2, 5).
 export function createHostSampler({ stateRoot }) {
   let last = null;
   const read = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };

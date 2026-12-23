@@ -24,7 +24,6 @@ describe("Studio's filler widgets (U6)", () => {
     const { container } = filler("heading", { text: "Media", text_size: "2xl" });
     expect(screen.getByRole("heading", { level: 2, name: "Media" })).toBeTruthy();
     expect(container.querySelector(".studio-filler-heading").className).toContain("studio-datetime-2xl");
-    // An unknown size falls back to Extra large.
     const other = filler("heading", { text: "Other", text_size: "huge" });
     expect(other.container.querySelector(".studio-filler-heading").className).toContain("studio-datetime-xl");
   });

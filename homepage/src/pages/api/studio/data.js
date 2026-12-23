@@ -37,8 +37,6 @@ async function configurationSnapshot() {
       }),
     );
   } catch {
-    // Missing/unreadable files can be transient during replacement. Do not send
-    // filesystem errors or private paths to the browser.
     throw new NativeSnapshotChanged();
   }
   const hash = createHash("sha256");
@@ -50,8 +48,6 @@ async function configurationSnapshot() {
   });
   return {
     revision: hash.digest("hex"),
-    // A rollback can restore identical bytes after a helper read newer data.
-    // File identities detect those replacements and stay entirely server-side.
     identity: files.map(({ identity }) => identity).join("\0"),
   };
 }
@@ -63,11 +59,7 @@ async function handler(req, res) {
   }
   res.setHeader("Cache-Control", "private, no-store");
   try {
-    // Native helpers read files independently. Check both bytes and private file
-    // identities around them without holding a writer lock across discovery.
     const before = await configurationSnapshot();
-    // Same privacy boundary as native getDashboardData: providers remain server-side;
-    // native helpers retain responsibility for sanitizing each widget's render options.
     const { providers, ...settings } = getSettings();
     const [services, bookmarks, widgets] = await Promise.all([
       servicesResponse(),
@@ -85,7 +77,6 @@ async function handler(req, res) {
       settings,
       protocolVersion: 1,
       configurationRevision: after.revision,
-      // Open dashboards reload the platform CSS when the default look changes.
       platformRevision: readPlatformDefaults()?.revision ?? null,
     });
   } catch (error) {

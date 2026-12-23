@@ -18,9 +18,6 @@ const buildRevision = process.env.NEXT_PUBLIC_REVISION;
 const homepageVersion = process.env.NEXT_PUBLIC_HOMEPAGE_VERSION;
 const sourceUrl = `https://github.com/TheUncleBen/Homepage-Studio${/^[a-f0-9]{40}$/i.test(buildRevision || "") ? `/tree/${buildRevision}` : ""}`;
 
-// Plain-English names for the fixed action codes the controller records with
-// each snapshot. Snapshots from earlier releases, or codes this build does not
-// know, use the neutral fallback.
 export const SNAPSHOT_ACTION_LABELS = {
   "arrangement-saved": "Arrangement saved",
   "settings-saved": "Appearance and settings saved",
@@ -64,21 +61,16 @@ const AGE_UNITS = [
   ["minute", 60],
 ];
 
-// A relative age such as "5 minutes ago". A timestamp slightly in the future
-// (clock skew between browser and server) reads as "just now", never "in …".
 export function snapshotAge(createdAt, now = Date.now(), locale = undefined) {
   const time = Date.parse(createdAt);
   if (!Number.isFinite(time)) return "";
   const seconds = Math.max(0, (now - time) / 1000);
   if (seconds < 60) return "just now";
-  // numeric "always" says "1 day ago": "yesterday" would be wrong for a
-  // snapshot from two calendar days back that is under 48 hours old.
   const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
   const [unit, size] = AGE_UNITS.find(([, length]) => seconds >= length);
   return format.format(-Math.floor(seconds / size), unit);
 }
 
-// Relative ages refresh while the snapshot list stays open.
 const AGE_REFRESH_MS = 30 * 1000;
 
 export function downloadFile(name, text, type = "application/json") {
@@ -90,7 +82,6 @@ export function downloadFile(name, text, type = "application/json") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Each language named in itself, so anyone can find their own.
 function languageOptions() {
   const named = LANGUAGES.map((code) => {
     try {
@@ -102,8 +93,6 @@ function languageOptions() {
   return named.sort((a, b) => a[1].localeCompare(b[1]));
 }
 
-// How the dashboard appears in a browser tab, on a home screen and to search
-// engines. Uses Homepage's own settings (title, favicon, pwa, disableIndexing).
 export function BrowserSettings({ settings, onChange }) {
   const set = (patch) => {
     const next = { ...settings };
@@ -296,8 +285,6 @@ export default function SettingsEditor({
               "target",
               "title",
               "language",
-              // Studio decides these (Page background, and the base for
-              // Homepage's widget palette), so they are not read or shown.
               "color",
               "background",
               "backgroundOpacity",
@@ -493,8 +480,6 @@ export function FilesEditor({ state, onSaved, onClose, onReload }) {
   );
 }
 
-// An export carries saved connections without their keys, so the import
-// says which ones need a key typed in again.
 export function importNote(result) {
   const parts = [];
   const names = Array.isArray(result?.connectionsNeedingKeys) ? result.connectionsNeedingKeys : [];
@@ -519,7 +504,6 @@ export function SnapshotEditor({ state, backups, onSaved, onClose, onReload }) {
     return () => clearInterval(timer);
   }, []);
   const busy = reading || pending;
-  // A picked backup that is not imported yet is a draft: closing asks first.
   useEditorDraft(
     Boolean(archive),
     busy,
@@ -609,7 +593,6 @@ export function SnapshotEditor({ state, backups, onSaved, onClose, onReload }) {
                 className={`studio-snapshot${chosen === backup.id ? " studio-snapshot-selected" : ""}`}
                 key={backup.id}
                 aria-pressed={chosen === backup.id}
-                // Separate the stacked lines explicitly so the name never runs them together.
                 aria-label={[age ? `${label}, ${age}` : label, exact, files].filter(Boolean).join(". ")}
                 disabled={busy}
                 onClick={() => {
@@ -691,7 +674,6 @@ export function SnapshotEditor({ state, backups, onSaved, onClose, onReload }) {
           Download snapshot
         </button>
         <span className="studio-footer-spacer" />
-        {/* Dismiss words: Cancel beside a main action, Done where there is none. */}
         <button className="studio-button studio-quiet" disabled={busy} onClick={onClose}>
           Cancel
         </button>

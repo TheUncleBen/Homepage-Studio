@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import ConfigForm from "./config-form";
 import StudioDialog from "./dialog";
 
-// Enter as a browser gives it: the focused button is clicked unless the key was handled.
 const pressEnter = () => {
   const target = document.activeElement;
   if (fireEvent.keyDown(target, { key: "Enter" }) && target.matches("button")) fireEvent.click(target);
@@ -80,7 +79,6 @@ describe("Coherent native option drafts", () => {
     const type = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
     type("Mixed 3", "manual");
     expect(saved().mixed).toEqual([8080, true, "manual"]);
-    // Neither a typing mistake nor a new row turns the numbers into text.
     type("Ports 2", "44x");
     type("Ports 2", "444");
     fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
@@ -98,7 +96,6 @@ describe("Coherent native option drafts", () => {
     const type = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
     type("Cluster 4 value", "homelab");
     expect(saved()).toEqual({ show: false, digits: 1, unset: null, label: "homelab" });
-    // Clearing and retyping an entry keeps its kind of value.
     type("Cluster 1 value", "");
     type("Cluster 1 value", "true");
     type("Cluster 2 value", "");
@@ -168,8 +165,6 @@ describe("Coherent native option drafts", () => {
     );
     expect(changed).not.toHaveBeenCalled();
     expect(screen.getByTestId("config-value")).toHaveTextContent("{}");
-    // Nothing chosen means the widget's own default fields: one switch, on,
-    // and no field switches until it is turned off.
     const useDefault = screen.getByRole("switch", { name: "Its usual set" });
     expect(useDefault).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByRole("switch", { name: "Total" })).not.toBeInTheDocument();
@@ -186,11 +181,9 @@ describe("Coherent native option drafts", () => {
     expect(JSON.parse(screen.getByTestId("config-value").textContent)).toEqual({
       fields: ["healthy", "total"],
     });
-    // Turning every field off goes back to the default and writes nothing.
     fireEvent.click(screen.getByRole("switch", { name: "Total" }));
     fireEvent.click(screen.getByRole("switch", { name: "Healthy" }));
     expect(screen.getByTestId("config-value")).toHaveTextContent("{}");
-    // Turning the default back on clears any picked fields and hides the list.
     fireEvent.click(screen.getByRole("switch", { name: "Total" }));
     fireEvent.click(useDefault);
     expect(screen.getByTestId("config-value")).toHaveTextContent("{}");
@@ -211,7 +204,6 @@ describe("Coherent native option drafts", () => {
     up.focus();
     pressEnter();
     expect(up).toBeDisabled();
-    // Held or pressed again, Enter does not undo the move.
     pressEnter();
     expect(up).toBeDisabled();
     expect(screen.getByRole("group", { name: "Total" })).toHaveFocus();
@@ -249,11 +241,9 @@ describe("Coherent native option drafts", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "2025.8.0 or later" }));
     expect(JSON.parse(screen.getByTestId("config-value").textContent)).toEqual({ version: 2 });
-    // Going back to the default leaves the field out again.
     fireEvent.click(screen.getByRole("radio", { name: "Before 2025.8.0" }));
     expect(screen.getByTestId("config-value")).toHaveTextContent("{}");
     unmount();
-    // A value the documentation doesn't list stays visible and chosen.
     render(<Fixture initial={{ version: 3 }} fields={[versionField]} />);
     expect(screen.getByRole("radio", { name: "Version 3" })).toHaveAttribute("aria-checked", "true");
   });
@@ -280,7 +270,6 @@ describe("Coherent native option drafts", () => {
     pick("Text size", "Extra large");
     expect(screen.queryByText("timeStyle")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Time" }).textContent).toMatch(/^Short/);
-    // With a time shown, no date style means no date.
     expect(screen.getByRole("combobox", { name: "Date" }).textContent).toBe("Off");
     pick("Date", /^Full/);
     expect(JSON.parse(screen.getByTestId("config-value").textContent)).toEqual({
@@ -289,11 +278,9 @@ describe("Coherent native option drafts", () => {
     });
     pick("Text size", "Large");
     pick("Time", "Off");
-    // With no time shown, no date style means numbers.
     pick("Date", /^Numbers/);
     expect(JSON.parse(screen.getByTestId("config-value").textContent)).toEqual({ format: { hour12: false } });
     unmount();
-    // Other Intl options keep the name/value editor, so nothing is lost.
     render(<Fixture initial={{ format: { hour: "2-digit", minute: "2-digit" } }} fields={fields} />);
     expect(screen.queryByLabelText("Time")).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Shows" })).toBeInTheDocument();
@@ -313,13 +300,11 @@ describe("Coherent native option drafts", () => {
     const onChange = vi.fn();
     render(<Fixture fields={fields} initial={{}} onChange={onChange} />);
     const json = screen.getByRole("textbox", { name: "Value mappings" });
-    // Laid out as a filled box shows it, and the empty box fits all of it.
     const example = JSON.stringify([{ field: "key", label: "Field 1", format: "text" }], null, 2);
     expect(json).toHaveAttribute("placeholder", example);
     expect(json).toHaveAttribute("rows", String(example.split("\n").length));
     fireEvent.change(json, { target: { value: '[{"field":"cpu","label":"CPU"}]' } });
     expect(screen.getByTestId("config-value")).toHaveTextContent('{"mappings":[{"field":"cpu","label":"CPU"}]}');
-    // A list of plain values keeps the simple list editor.
     expect(screen.getByRole("group", { name: "Tags" })).toBeInTheDocument();
   });
 

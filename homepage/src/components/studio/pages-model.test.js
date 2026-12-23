@@ -69,7 +69,6 @@ describe("pages", () => {
       ],
     };
     for (const { id } of named.pages) expect(pageFromHash(named, pageHash(named, id))).toBe(id);
-    // The first page with an address, and a page alone on one, keep it.
     expect(pageHash(named, "new-page")).toBe("#page");
     expect(pageHash(named, "p3")).toBe("#new-page-2");
     expect(pageHash(named, "p4")).toBe("#r-d");
@@ -112,7 +111,6 @@ describe("pages", () => {
     const moved = moveToPage(arranged, "a", "media").layouts;
     expect(moved.tablet).toEqual({ ...layouts.tablet, a: at(0, 26, 8) });
     expect(moved.phone).toEqual({ ...layouts.phone, a: at(0, 9, 4) });
-    // A place that is free there too is kept.
     const stack = moveToPage(arranged, "s", "home").layouts;
     expect(stack.tablet).toEqual(layouts.tablet);
     expect(stack.phone).toEqual({ ...layouts.phone, s: at(0, 12, 4) });

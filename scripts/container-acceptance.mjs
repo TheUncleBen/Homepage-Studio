@@ -1,6 +1,3 @@
-#!/usr/bin/env node
-// This integration suite creates and destroys a one-node Swarm. It deliberately
-// runs only in disposable GitHub-hosted CI VMs, never against an existing Swarm.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -22,15 +19,9 @@ const execute = promisify(execFile);
 const identity = `studio-acceptance-${process.pid}`;
 const port = 17778;
 const origin = `http://localhost:${port}`;
-// The long editing and browser qualification runs with Studio sign-in off; a
-// separate phase below qualifies the same image with sign-in on.
-// The shipped templates publish no port; the test-only override files publish
-// one on this disposable runner instead of a reverse proxy.
 const env = { ...process.env, STUDIO_AUTH: 'off', STUDIO_PUBLIC_ORIGIN: origin, STUDIO_TEST_PORT: String(port), STUDIO_NETWORK_NAME: `${identity}-proxy`, STUDIO_BACKUP_RETENTION: '25', STUDIO_RENDERER_MAX_WORKERS: '8', STUDIO_RENDERER_IDLE_SECONDS: '600', STUDIO_RENDERER_STARTUP_SECONDS: '30' };
 const composeArgs = ['compose', '--project-name', identity, '--file', 'portainer-compose.yml', '--file', 'test/acceptance/compose-publish.yml'];
 const swarmFiles = ['--compose-file', 'portainer-swarm.yml', '--compose-file', 'test/acceptance/swarm-publish.yml'];
-// Synthetic secrets: a random encryption key, and off for the unused
-// single sign-on and email secrets, as a deployment without them has.
 const secretValues = { studio_auth_key: randomBytes(48).toString('base64'), studio_oidc_client_secret: 'off', studio_smtp_password: 'off', studio_admin_password: 'off' };
 let secretsDirectory;
 let networkCreated = false;
@@ -61,8 +52,6 @@ async function composeHealth(services = ['studio']) {
 }
 
 async function workers(container) {
-  // Both templates run docker-init as PID 1; the entrypoint execs the
-  // controller as its child, so locate the controller by its command line.
   const controller = Number(await docker(['exec', container, 'node', '-e', `
     const fs = require('node:fs');
     const found = fs.readdirSync('/proc').filter(name => /^\\d+$/.test(name)).filter(pid => {
@@ -178,8 +167,6 @@ async function swarmDiagnostics() {
 
 try {
   assert.equal(await docker(['info', '--format', '{{.Swarm.LocalNodeState}}']), 'inactive', 'Refuse to use or alter an existing Swarm');
-  // The UID 1000 application reads the secret files from a folder the runner
-  // user owns, so this disposable folder is world-readable.
   secretsDirectory = await mkdtemp(path.join(tmpdir(), `${identity}-secrets-`));
   for (const [name, value] of Object.entries(secretValues)) await writeFile(path.join(secretsDirectory, name), value, { mode: 0o444 });
   await chmod(secretsDirectory, 0o755);
@@ -223,10 +210,6 @@ try {
       throw new Error(`Real ${label} qualification failed: ${(error.stderr || error.message).slice(-5000)}`);
     }
   }
-  // Independently qualify retention on a real Docker volume after the browser
-  // suite. Each snapshot represents the revision immediately before its save.
-  // Compare the observed post-commit API history and actual filenames without
-  // issuing an extra readiness call. Normal container health remains enabled.
   let retainedState = await state();
   const committedRevisions = [];
   for (let index = 0; index < 26; index += 1) {
@@ -245,8 +228,6 @@ try {
   assert.deepEqual(retainedFiles, retainedHistory.map(item => `${item.id}.json`).sort(), 'On-volume snapshot files must exactly match the API history');
   assert.deepEqual((await request(`${HOME}/studio/api/backups`)).json(), retainedHistory, 'Reading history must not change or resurrect entries');
   console.log('PASS: real Docker volume retains the exact newest25 pre-save revisions after26 committed saves; API history and on-volume snapshot identities agree.');
-  // Sign-in on, the default: the same volumes lock behind first-administrator
-  // setup and the container health check still passes.
   const signInEnv = { ...env, STUDIO_AUTH: 'on' };
   await docker([...composeArgs, 'up', '--detach', '--force-recreate', '--no-build', '--pull', 'never'], { env: signInEnv });
   await composeHealth();
@@ -260,8 +241,6 @@ try {
   assert.match(setupPage.headers.get('content-security-policy') || '', /script-src 'self'/);
   for (const asset of ['app.js', 'app.css', 'webauthn.js']) assert.equal((await fetch(new URL('/studio/auth/assets/' + asset, origin), { signal: AbortSignal.timeout(35000) })).status, 200, asset);
   assert.match(await docker([...composeArgs, 'exec', '-T', 'studio', 'node', 'server/auth/cli.mjs', 'list'], { env: signInEnv }), /No accounts yet/);
-  // Chromium with a virtual passkey: first-administrator setup, sign-out and
-  // passkey sign-in against the real image.
   try {
     const signInResult = await execute(process.execPath, ['browser/node_modules/@playwright/test/cli.js', 'test', '--config', 'browser/sign-in.config.mjs'], {
       env: { ...signInEnv, STUDIO_BROWSER_ORIGIN: origin }, timeout: 300000, maxBuffer: 8 * 1024 * 1024,
@@ -283,8 +262,6 @@ try {
   await docker(['swarm', 'init', '--advertise-addr', address]);
   swarmStarted = true;
   env.STUDIO_NODE = await docker(['node', 'inspect', 'self', '--format', '{{.Description.Hostname}}']);
-  // The stack joins a pre-created overlay network and external secrets, as a
-  // deployment does (docs/DEPLOY.md, steps 2 and 5).
   await docker(['network', 'create', '--driver', 'overlay', '--attachable', env.STUDIO_NETWORK_NAME]);
   for (const name of Object.keys(secretValues)) await docker(['secret', 'create', name, path.join(secretsDirectory, name)]);
   await docker(['stack', 'config', ...swarmFiles]);
@@ -326,7 +303,6 @@ try {
   }
   if (stackStarted) {
     await cleanup(() => docker(['stack', 'rm', identity]));
-    // Stopped task containers can still hold volumes while Swarm removes them.
     await cleanup(() => eventually(async () => assert.equal(await docker(['ps', '--all', '--quiet', '--filter', `label=com.docker.stack.namespace=${identity}`]), ''), 'Fixture task removal', 60000));
     for (const suffix of ['config', 'state']) await cleanup(() => docker(['volume', 'rm', `${identity}_${suffix}`]));
   }

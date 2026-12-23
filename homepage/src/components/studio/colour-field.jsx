@@ -4,12 +4,8 @@ import { parseColour } from "./appearance.mjs";
 
 const HINT = "Use hex, such as #b299be, or rgb, such as rgb(178, 153, 190).";
 
-// Counts the fields whose text isn't a colour, so an editor can ask before
-// discarding them: its value is the setter of a number.
 export const UnreadableColours = createContext(null);
 
-// A colour: pick it, or type or paste it as hex or rgb. The picked or typed
-// colour is sent as hex once it is valid; until then the form can't be saved.
 export default function ColourField({ label, value, onChange }) {
   const [text, setText] = useState(value);
   const [shown, setShown] = useState(value);

@@ -13,20 +13,10 @@ import { httpProxy } from "utils/proxy/http";
 import { captureResponse, fromController } from "utils/studio/internal";
 import widgets from "widgets/widgets";
 
-// Test connection, asked for by the Studio controller only (it strips every
-// x-studio-* header a browser sends and adds this token itself). Runs the
-// widget's own first request with the dialog's address and key, and answers
-// with a plain reason only: never the service's response.
-// Shorter than the controller's 30-second wait, so a slow address gets its own answer.
 const TEST_TIMEOUT_MS = 20_000;
 
 export const config = { api: { bodyParser: { sizeLimit: "32kb" } } };
 
-// The requests Test connection makes: every plain read the widget can make
-// (GET, no path segments; optional parameters are left out), up to
-// MAX_TESTED. A widget picks some of them by its settings (pfSense API v1
-// or v2, Portainer Docker or Kubernetes), so testing only the first one
-// failed for widgets that worked (owner T8/T43 on 53ebc3b).
 export const MAX_TESTED = 6;
 export function testEndpoints(definition) {
   return Object.entries(definition?.mappings || {})
@@ -34,14 +24,10 @@ export function testEndpoints(definition) {
     .slice(0, MAX_TESTED)
     .map(([name]) => name);
 }
-// Kept for callers that want one: the first of them.
 export function firstEndpoint(definition) {
   return testEndpoints(definition)[0];
 }
 
-// One answer from several requests. The key or login being refused, or the
-// address not answering at all, applies to the whole widget; a request that
-// only fits another version or mode of the app doesn't, when another works.
 const WIDGET_WIDE = ["certificate", "unreachable", "key", "permission"];
 const ORDER = ["certificate", "unreachable", "key", "permission", "service", "address", "format", "unknown"];
 export function combinedResult(results) {
@@ -79,13 +65,8 @@ const CERTIFICATE_WORDS = {
 
 const shortMs = (ms) => (ms < 1 ? "<1 ms" : `${Math.round(ms)} ms`);
 
-// Check now, in the widget's Status setting (U8): the same check the card
-// runs (pages/api/siteMonitor.js, pages/api/ping.js) on the dialog's
-// address before it is saved. Answers with a plain result only.
 export async function statusCheck({ check, address, skipCertificateCheck }) {
-  // A saved connection's address, or a Docker secret / variable reference.
   const typed = typeof address === "string" ? address.trim() : "";
-  // Secret files never go into an address that is being checked.
   if (/HOMEPAGE_FILE_/.test(typed))
     return { ok: false, kind: "address", message: "A secret file can't be part of a status address." };
   const text = withReferences(resolveWidgetConnection({ url: typed }).url || typed);
@@ -97,7 +78,6 @@ export async function statusCheck({ check, address, skipCertificateCheck }) {
   }
   if (check === "ping") {
     const host = url ? url.hostname : text;
-    // A leading "-" would read as an option to the ping command.
     if (!host || host.startsWith("-") || !/^[A-Za-z0-9.:[\]-]{1,253}$/.test(host))
       return { ok: false, kind: "address", message: "Enter a host name or address to ping." };
     const answer = await ping.probe(host.replace(/^\[|\]$/g, ""));
@@ -109,8 +89,6 @@ export async function statusCheck({ check, address, skipCertificateCheck }) {
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password)
     return { ok: false, kind: "address", message: "Enter a web address that starts with http:// or https://." };
   let started = performance.now();
-  // Checked as the saved card will be: the certificate too, unless the
-  // dialog's Check its certificate is off (D1).
   const checkCertificate = skipCertificateCheck !== true;
   let [status, , data, headers] = await httpProxy(url.href, { method: "HEAD", cookieJar: false, checkCertificate });
   let ms = performance.now() - started;
@@ -128,7 +106,6 @@ export async function statusCheck({ check, address, skipCertificateCheck }) {
         )
       : { ok: false, kind: "down", message: "Down · no answer" };
   }
-  // As the card decides (utils/studio/status-check.js): a sign-in page is up.
   return status <= 403
     ? { ok: true, kind: "up", message: `Up · ${shortMs(ms)}` }
     : { ok: false, kind: "down", message: `Down · answered ${status}` };
@@ -174,11 +151,8 @@ async function handler(req, res) {
     return { ...connectionTestResult({ status: result.status, body: result.body, ms }), ms };
   };
   let timer;
-  // Set once the answer has gone: the remaining reads aren't sent.
   let answered = false;
   const results = await Promise.race([
-    // One after another (a widget that signs in shouldn't sign in six times
-    // at once); a widget-wide failure answers for the rest.
     (async () => {
       const out = [];
       for (const endpoint of endpoints.length ? endpoints : [undefined]) {
@@ -200,7 +174,6 @@ async function handler(req, res) {
   return res.status(200).json(await withCertificate(combinedResult(results), widget.url));
 }
 
-// A certificate failure says which certificate the address sent (owner T43).
 export async function withCertificate(answer, address) {
   if (answer?.kind !== "certificate" || typeof address !== "string") return answer;
   const sent = await fetchCertificate(address).catch(() => null);
@@ -210,12 +183,6 @@ export async function withCertificate(answer, address) {
   return sentence ? { ...answer, message: `${answer.message} ${sentence}` } : answer;
 }
 
-// The widget as the real one is loaded: services.yaml's {{HOMEPAGE_VAR_…}}
-// and {{HOMEPAGE_FILE_…}} references (a key in a Docker secret) are filled
-// in when the file is read, so the test fills them in too. Strings only;
-// keys and structure stay as sent. The controller only sends a reference
-// with the address a saved widget already uses it for (server/index.mjs). A secret file usually ends in a line
-// break, which the YAML reader drops from a plain value, so this does too.
 export function withReferences(value) {
   if (typeof value === "string")
     return value.includes("{{") ? substituteEnvironmentVars(value).replace(/[\r\n]+$/, "") : value;
@@ -225,5 +192,4 @@ export function withReferences(value) {
   return value;
 }
 
-// Host check and native sign-in first, like every other route.
 export default withAuth(handler);

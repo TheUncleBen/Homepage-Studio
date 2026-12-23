@@ -305,7 +305,6 @@ async function publicationFixture(t, options = {}) {
   const inputs = path.join(temp, 'inputs'); await fs.mkdir(inputs);
   for (const [name, bytes] of Object.entries(files)) await fs.writeFile(path.join(inputs, name), bytes);
   const assets = await prepareOfficialAssets(candidate, release, inputs, root, path.join(temp, 'official'));
-  // The downloaded bundle is what candidate delivery rendered, not a copy of the release assets.
   const bundleDirectory = path.join(temp, 'qualified-bundle');
   await materializeCandidate(candidate, inputs, root, bundleDirectory);
   const qualifiedBundle = await loadQualifiedCandidateBundle(bundleDirectory);
@@ -367,7 +366,6 @@ async function publicationFixture(t, options = {}) {
     const result = { name, size: bytes.length, state: 'uploaded', digest: `sha256:${state.badUpload ? '0'.repeat(64) : sha256(bytes)}` };
     state.uploads.push(result); return result;
   };
-  // The owner's release credential: the same synthetic repository, with its writes marked.
   const refRequest = async (suffix, options = {}) => {
     if (state.credentialFailure) throw new Error('GitHub repository API failed (401); no unverified authorization is accepted.');
     if (suffix === '' && state.credentialRepository) return { full_name: state.credentialRepository };
@@ -388,7 +386,7 @@ async function publicationFixture(t, options = {}) {
 
 test('official promotion preserves image bytes, creates one fresh ref and publishes only after every asset hash matches', async t => {
   const f = await publicationFixture(t);
-  f.context.responses['/actions/runs/456'].path += `@${DEV}`; // Documented REST representation; bare paths are also returned.
+  f.context.responses['/actions/runs/456'].path += `@${DEV}`;
   const receipt = await promoteRelease(f.candidate, f.release, f.assets, f.options);
   assert.equal(receipt.releaseId, 999);
   assert.equal(receipt.githubImmutable, false, 'GitHub optional immutability is not fabricated or required.');
@@ -746,7 +744,7 @@ test('first private package access preserves the qualified candidate and exact a
   assert.deepEqual(result.pendingPackages, Object.values(IMAGE_REPOSITORIES));
   assert.equal(f.state.docker.filter(args => args[0] === 'pull').length, 2);
   assert.ok(f.state.docker.every(args => !['build', 'buildx', 'push'].includes(args[0])));
-  f.state.publicAccess = true; // Simulates the one-time GitHub package setting only.
+  f.state.publicAccess = true;
   const verified = await verifyPublicCandidate(f.candidate, f.options);
   assert.equal(verified.anonymousAccess, 'passed');
   assert.equal(verified.verificationMethod, 'registry-stream-sha256');
@@ -848,8 +846,6 @@ test('workflow contracts run full native qualification once per push and retain 
   assert.equal(candidate.jobs.publish, undefined);
   assert.ok(Object.values(candidate.jobs).every(job => !job.environment));
   assert.ok(!candidateText.includes('STUDIO_PACKAGE_METADATA_TOKEN'));
-  // The architecture jobs wait only for the required native source checks (lint,
-  // unit tests, audit, redirect check), which run once and gate every image build.
   assert.equal(candidate.jobs.native.needs, 'native-checks');
   assert.equal(candidate.jobs['native-checks'].needs, undefined);
   assert.equal(candidate.jobs['native-checks'].if, candidate.jobs.native.if);

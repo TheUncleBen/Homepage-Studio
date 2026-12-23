@@ -7,17 +7,9 @@ import useSystemTheme from "./use-system-theme";
 
 import { SettingsContext } from "utils/contexts/settings";
 
-// How the card being rendered arranges its values. Homepage's Container and
-// Block read it; outside a Studio card it is null and they render as upstream.
 export const CardLookContext = createContext(null);
-// One value's place inside a card: hero, below or hidden, with its label and
-// number style. Set by Container for each Block.
 export const ValueSlotContext = createContext(null);
-// The card being fitted (studio-card.jsx): the blocks in force at its size
-// and a way for the blocks to say which they drew and with how many values.
 export const CardFitContext = createContext(null);
-// The last fit of each card, by panel id, for the editor beside the board: the
-// size kind, what Auto picked, the text scale, and whether the settings fit.
 export const cardFits = new Map();
 export function publishFit(id, result) {
   if (!id) return;
@@ -34,14 +26,8 @@ export function useCardFit(id) {
   }, [id]);
   return id ? (cardFits.get(id) ?? null) : null;
 }
-// The values each widget last rendered, by panel id, so the widget dialog can
-// offer them for arranging without asking the integration again.
 export const widgetFields = new Map();
 
-// Each card's live data, by panel id: how to fetch it again now ("Refresh
-// now"), when it last arrived and how often it updates ("Updated 12 s ago").
-// Filled by useWidgetAPI for the requests a card makes; cards without any
-// (links, bookmarks, the clock) have none.
 const liveCards = new Map();
 export function cardLive(id) {
   let live = liveCards.get(id);
@@ -63,12 +49,9 @@ export function refreshCards(ids) {
 }
 export const canRefresh = (id) => Boolean(liveCards.get(id)?.refreshers.size);
 
-// The dashboard's widget defaults: look in settings.yaml studioTheme.card,
-// behaviour in studioDefaults. A widget's own sparse keys win (Rule 2).
 export function dashboardLook(settings) {
   return readLook(settings?.studioTheme?.card);
 }
-// Links follow Homepage's own settings.target, so native and Studio cards agree.
 const TARGET_FROM_NATIVE = { _self: "same", _blank: "new" };
 export function dashboardBehaviour(settings) {
   const target = TARGET_FROM_NATIVE[settings?.target];
@@ -81,8 +64,6 @@ export function resolvedBehaviour(settings, panel) {
   return inheritedBehaviour(dashboardBehaviour(settings), panel?.behaviour);
 }
 
-// The image an icon name loads, for reading its colour. Masked icon sets
-// (mdi-, si-) take the theme colour, so they have none of their own.
 export function iconImageUrl(icon) {
   if (typeof icon !== "string" || !icon) return null;
   if (/^https?:\/\//i.test(icon) || icon.startsWith("/")) return icon;
@@ -99,8 +80,6 @@ export function iconImageUrl(icon) {
 
 const logoColours = new Map();
 
-// The most characteristic colour of a logo: opaque pixels, weighted toward
-// saturated ones, so a white or grey outline doesn't win over the brand hue.
 export function dominantColour(pixels) {
   const buckets = new Map();
   for (let index = 0; index < pixels.length; index += 4) {
@@ -146,7 +125,6 @@ function readLogoColour(url) {
         context.drawImage(image, 0, 0, 32, 32);
         resolve(dominantColour(context.getImageData(0, 0, 32, 32).data));
       } catch {
-        // A logo served without CORS can't be read; the accent stands in.
         resolve(null);
       }
     };
@@ -185,7 +163,6 @@ function mixHex(first, second, amount) {
     .join("")}`;
 }
 
-// The theme a card is fitted against, read from the dashboard's appearance.
 export function useCardTheme() {
   const settings = useContext(SettingsContext)?.settings;
   const systemDark = useSystemTheme();
@@ -195,13 +172,10 @@ export function useCardTheme() {
   }, [settings, systemDark]);
 }
 
-// Colours for a card's fill. Plain, picture and pattern keep the theme's own;
-// tint washes the surface with the colour; solid fits the colour itself.
 export function fillColours(look, logoColour, theme) {
   if (look.fill !== "tint" && look.fill !== "solid") return null;
   const own = look.colour && look.colour !== "logo";
   const source = own ? look.colour : logoColour || theme.accent;
-  // "Use my exact colour" applies to a colour the widget chose.
   const exact = own && look.colourFit === "exact";
   if (look.fill === "solid") {
     const fitted = exact ? exactColour(source, theme) : fitColour(source, theme, look.strength);

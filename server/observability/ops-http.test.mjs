@@ -1,7 +1,3 @@
-// Operations through the real controller (build addendum, 6 Nov 2026): each
-// person sees only the dashboards an administrator gave them Monitoring or
-// Logs on, export is for administrators, and with sign-in off Operations is
-// closed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -91,8 +87,6 @@ async function createAdmin({ request, post }) {
   assert.equal(finished.status, 200, finished.text);
   assert.equal(finished.json.backupCodes.length, 10);
   const cookie = sessionCookie(finished);
-  // A new deployment's main dashboard has no address: the first
-  // administrator is asked for one, suggested as "dashboard".
   const overview = await request('/studio/api/overview', { cookie });
   assert.equal(overview.json.mainNeedsAddress, true);
   assert.equal(overview.json.suggestedSlug, 'dashboard');
@@ -116,7 +110,6 @@ async function inviteMember({ post }, adminCookie, username = 'member') {
   await post('/studio/auth/enroll/totp/confirm', { token: started.json.token, code: currentCode(totp.json.secret) });
   const finished = await post('/studio/auth/enroll/finish', { token: started.json.token });
   assert.equal(finished.status, 200, finished.text);
-  // The invitation works once.
   assert.equal((await post('/studio/auth/invite/details', { invite })).status, 410);
   return { cookie: sessionCookie(finished), backupCodes: finished.json.backupCodes, invited: invited.json.user };
 }
@@ -139,7 +132,6 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.equal(created.status, 200, created.text);
   const lab = created.json.dashboard.id;
 
-  // Push monitors on each dashboard, and an intake source on Lab.
   const home = await post('/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Home backup', scope: 'default', type: 'push', push: { period: 3600 } } }, { cookie: admin.cookie });
   assert.equal(home.status, 200, home.text);
   assert.match(home.json.token, /^[A-Za-z0-9_-]{20,}$/, 'a new push monitor shows its token once');
@@ -150,11 +142,8 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.equal(source.status, 200, source.text);
   const homeSource = await post('/studio/api/ops/config', { kind: 'source', action: 'save', item: { name: 'Home app', kind: 'https', scope: 'default' } }, { cookie: admin.cookie });
 
-  // Heartbeats: a known token is accepted, an unknown one looks like a missing page.
   assert.equal((await request('/studio/push/' + home.json.token)).status, 200);
   assert.equal((await request('/studio/push/' + 'x'.repeat(32))).status, 404);
-  // A ping keeps the monitor up; ?status=down (here by POST, as a script
-  // sends it, without the editor header) brings it down.
   const monitorState = async () => (await request('/studio/api/ops/monitors/' + home.json.item.id, { cookie: admin.cookie })).json.monitor.state;
   assert.equal(await eventually(async () => (await monitorState()) === 'up'), true, 'a heartbeat leaves the push monitor up');
   const failed = await request('/studio/push/' + home.json.token + '?status=down', { method: 'POST', body: JSON.stringify({ msg: 'disk full' }), headers: { 'content-type': 'application/json' } });
@@ -162,16 +151,12 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.equal(await eventually(async () => (await monitorState()) === 'down'), true, '?status=down brings it down');
   assert.equal((await request('/studio/push/' + home.json.token)).status, 200);
   assert.equal(await eventually(async () => (await monitorState()) === 'up'), true, 'the next heartbeat brings it back up');
-  // Log intake with each source's token.
-  // As documented: a plain POST with the token, no editor header or Origin.
   const send = (token, message) => request('/studio/ingest/logs', { method: 'POST', body: JSON.stringify({ events: [{ message, level: 'error' }] }), headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token } });
   assert.equal((await send(source.json.token, 'lab only failure')).status, 202);
   assert.equal((await send(homeSource.json.token, 'home only failure')).status, 202);
   assert.equal((await send('y'.repeat(32), 'nobody')).status, 401);
 
-  // No grants yet: no Operations at all.
   assert.equal((await request('/studio/api/ops/access', { cookie: member.cookie })).status, 403);
-  // View on both dashboards, Monitoring and Logs on Home only.
   await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view', monitoring: true, logs: true }] }, { cookie: admin.cookie });
   await post('/studio/auth/admin/grants', { dashboardId: lab, grants: [{ subject: 'user:' + member.invited.id, level: 'view' }] }, { cookie: admin.cookie });
   const access = await request('/studio/api/ops/access', { cookie: member.cookie });
@@ -182,7 +167,6 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.deepEqual(dashboardAccess.json.operations, { monitoring: true, logs: true });
   assert.equal(dashboardAccess.json.operationsMenu, true);
 
-  // A check address with credentials never reaches a viewer whole.
   const router = await post('/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Router', scope: 'default', type: 'http', interval: 600, http: { url: 'http://admin:RouterPass99@127.0.0.1:1/status?apikey=SECRETKEY123' } } }, { cookie: admin.cookie });
   assert.equal(router.status, 200, router.text);
   const seenByMember = (await request('/studio/api/ops/monitors/' + router.json.item.id, { cookie: member.cookie })).json.monitor;
@@ -199,7 +183,6 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.equal(mine.status, 200);
   assert.equal(mine.json.definition, undefined, 'only administrators get the saved settings');
 
-  // Logs: Home's events only, never Lab's, Studio's or sign-in events.
   const search = async (cookie, q = '') => (await request('/studio/api/ops/logs/search?range=1h&q=' + encodeURIComponent(q), { cookie })).json;
   const seen = await eventually(async () => { const result = await search(member.cookie, 'only failure'); return result.events?.length ? result : null; });
   assert.deepEqual(seen.events.map(event => event.message), ['home only failure']);
@@ -208,16 +191,13 @@ test('each person sees only the dashboards given to them; export and settings st
   const adminView = await eventually(async () => { const result = await search(admin.cookie, 'type:auth.*'); return result.events?.length ? result : null; });
   assert.ok(adminView.events.some(event => event.event_type === 'auth.signed-in' || event.event_type === 'auth.setup-completed'), 'administrators see sign-in events');
   assert.equal((await search(member.cookie, 'type:auth.*')).events.length, 0);
-  // Dashboard changes are audit events: administrators see who made them.
   const changes = await eventually(async () => { const result = await search(admin.cookie, 'type:dashboard.*'); return result.events?.length ? result : null; });
   assert.ok(changes.events.some(event => event.event_type === 'dashboard.create' && event.actor === 'admin' && /Lab/.test(event.message)));
   assert.equal((await search(member.cookie, 'type:dashboard.*')).events.length, 0);
   assert.equal((await request('/studio/api/ops/logs/search?range=1h&dashboard=' + lab, { cookie: member.cookie })).status, 404);
 
-  // A limit below one or with a fraction is brought into range.
   for (const limit of ['-1', '0.5', '1.5']) for (const target of ['logs/search?range=1h&', 'incidents?']) assert.equal((await request(`/studio/api/ops/${target}limit=${limit}`, { cookie: admin.cookie })).status, 200, `${target}limit=${limit}`);
 
-  // Settings and export are for administrators.
   assert.equal((await request('/studio/api/ops/config', { cookie: member.cookie })).status, 403);
   const view = await post('/studio/api/ops/config', { kind: 'view', action: 'save', item: { name: 'Lab errors', query: 'dashboard:' + lab + ' severity:error', range: '1h' } }, { cookie: admin.cookie });
   assert.equal(view.status, 200, view.text);
@@ -230,12 +210,10 @@ test('each person sees only the dashboards given to them; export and settings st
   assert.match(exported.headers['content-disposition'], /attachment; filename="studio-logs-/);
   assert.match(exported.text, /lab only failure/);
 
-  // Monitoring without Logs: monitors yes, logs no.
   await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view', monitoring: true }] }, { cookie: admin.cookie });
   assert.equal((await request('/studio/api/ops/logs/search?range=1h', { cookie: member.cookie })).status, 403);
   assert.equal((await request('/studio/api/ops/monitors', { cookie: member.cookie })).status, 200);
 
-  // Cards' status is open to anyone who can view the dashboard.
   const panels = await request('/studio/api/panel-status', { cookie: member.cookie });
   assert.equal(panels.status, 200);
   assert.equal(typeof panels.json.panels, 'object');
@@ -248,7 +226,6 @@ test('keys saved after start, personal keys, widget keys and file secrets are ma
   const source = await post('/studio/api/ops/config', { kind: 'source', action: 'save', item: { name: 'Home app', kind: 'https', scope: 'default' } }, { cookie: admin.cookie });
   assert.equal(source.status, 200, source.text);
 
-  // A widget key typed into services.yaml and a Docker-style secret file.
   const configDir = path.join(path.dirname(stateDir), 'config');
   await fs.writeFile(path.join(configDir, 'services.yaml'), '- Media:\n    - Plex:\n        href: http://plex.test\n        widget:\n          type: plex\n          url: http://plex.test\n          key: WIDGETKEY-4242\n');
   const secretFile = path.join(path.dirname(stateDir), 'file-secret');
@@ -256,7 +233,6 @@ test('keys saved after start, personal keys, widget keys and file secrets are ma
   process.env.HOMEPAGE_FILE_TEST_SECRET = secretFile;
   t.after(() => { delete process.env.HOMEPAGE_FILE_TEST_SECRET; });
 
-  // A shared connection saved now, and a personal one; each save refreshes the list.
   const shared = await post('/studio/api/connections', { action: 'add', name: 'Late', url: 'http://late.test', key: 'LATECONNKEY-777' }, { cookie: admin.cookie });
   assert.equal(shared.status, 200, shared.text);
   const personal = await post('/studio/api/my-connections', { action: 'add', name: 'Mine', url: 'http://mine.test', key: 'PERSONALKEY-888' }, { cookie: admin.cookie });
@@ -287,7 +263,6 @@ test('a saved key that lies across the cut of a widget error or its name leaves 
   const key = 'savedkey-0123456789-abcdefghij';
   const saved = await post('/studio/api/connections', { action: 'add', name: 'Plex', url: 'http://plex.test', key }, { cookie: admin.cookie });
   assert.equal(saved.status, 200, saved.text);
-  // The key begins 25 characters before the cut.
   const line = (start, cut) => `${start} ${'x'.repeat(cut - start.length - 27)} ${key} tail`;
   const sent = await post('/studio/api/client-errors', { errors: [{ message: line('LEAK', 500), widget: line('w', 80) }] }, { cookie: admin.cookie });
   assert.equal(sent.status, 202, sent.text);
@@ -311,11 +286,8 @@ test('a widget\'s Logs block reads only its dashboard with a logs grant, and a b
   assert.equal((await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view', logs: true }, { subject: 'user:' + viewer.invited.id, level: 'view' }] }, { cookie: admin.cookie })).status, 200);
   assert.equal((await post('/studio/auth/admin/grants', { dashboardId: lab, grants: [{ subject: 'user:' + member.invited.id, level: 'view' }] }, { cookie: admin.cookie })).status, 200);
   assert.ok((await request('/studio/api/state', { cookie: admin.cookie })).json.board.panels.some(panel => panel.id === id));
-  // A view-only person's browser reports a widget error, and names a widget
-  // that isn't on this board.
   const sent = await post('/studio/api/client-errors', { errors: [{ message: 'Svc: did not answer', widget: 'x', panel: id }, { message: 'Session expired: sign in again', widget: 'x', panel: 'p-not-on-board' }] }, { cookie: viewer.cookie });
   assert.equal(sent.status, 202, sent.text);
-  // Exactly the Logs block's request (card-logs.jsx).
   const block = (cookie, panel, dashboard = 'default') => request('/studio/api/ops/logs/search?' + new URLSearchParams({ q: `panel:${panel}`, dashboard, range: '24h', limit: '10' }), { cookie });
   const seen = await eventually(async () => { const found = await block(member.cookie, id); return found.json?.events?.length ? found : null; });
   assert.ok(seen, 'the widget\'s line reaches its Logs block');
@@ -332,7 +304,6 @@ test('removing a person takes their name out of the logs and incidents', async t
   const admin = await createAdmin(context);
   const member = await inviteMember(context, admin.cookie, 'carol');
   await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view', monitoring: true, logs: true }] }, { cookie: admin.cookie });
-  // Carol acknowledges an incident on a push monitor that reported a failure.
   const monitor = await post('/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Nightly job', scope: 'default', type: 'push', push: { period: 3600 } } }, { cookie: admin.cookie });
   await request('/studio/push/' + monitor.json.token + '?status=down');
   const incident = await eventually(async () => (await request('/studio/api/ops/incidents', { cookie: member.cookie })).json?.incidents?.[0]);

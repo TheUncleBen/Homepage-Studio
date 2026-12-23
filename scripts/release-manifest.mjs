@@ -1,6 +1,3 @@
-#!/usr/bin/env node
-// Offline consistency checks and digest-pinned template generation only.
-// This tool cannot authenticate owner approval and has no publication commands.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -33,8 +30,6 @@ export function artifactFingerprint(manifest) {
   }));
 }
 
-// Global standard GS-007: the UTC date of the official release, plus .1, .2 …
-// for further official releases on the same day.
 export const OFFICIAL_VERSION = /^\d{4}\.\d{2}\.\d{2}(?:\.[1-9][0-9]{0,2})?$/;
 export function versionDate(version) { return String(version).split('.').slice(0, 3).join('.'); }
 export function versionSequence(version) { const part = String(version).split('.')[3]; return part === undefined ? 0 : Number(part); }
@@ -42,7 +37,6 @@ export function utcDate(when) {
   const iso = new Date(when).toISOString();
   return `${iso.slice(0, 4)}.${iso.slice(5, 7)}.${iso.slice(8, 10)}`;
 }
-// The official name that must already exist before this one may be published.
 export function previousSameDayVersion(version) {
   const sequence = versionSequence(version);
   if (sequence === 0) return null;
@@ -79,11 +73,6 @@ export function validateReleaseManifest(manifest) {
   return { version: manifest.version, artifactSetSha256: fingerprint };
 }
 
-// The bundle's example values come from the repository's portainer.env.example,
-// minus STUDIO_IMAGE: bundle templates already carry the image digest as the
-// default. Candidate and release bundles render the image line identically, so
-// a release publishes the very templates its candidate was tested with, and
-// setting STUDIO_IMAGE (for example to `latest`) replaces the pinned digest.
 export const LATEST_IMAGE = 'ghcr.io/theuncleben/homepage-studio:latest';
 export const bundleImageLine = reference => `\${STUDIO_IMAGE:-${reference}}`;
 const BUNDLE_IMAGE_SECTION = `# --- Image -------------------------------------------------------------------

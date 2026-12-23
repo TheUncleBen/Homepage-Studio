@@ -13,9 +13,6 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const registryTypes = text => [...text.matchAll(/^\s+([a-z0-9_]+):\s*dynamic\(/gm)].map(match => match[1]);
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
-// Inspect configuration boundaries, never arbitrary nested objects with a type.
-// A Calendar integration is not a separate Sonarr service. A provider is not an
-// information widget merely because its mapping has the same name.
 export function inspectExamples(value, kind, knownTypes) {
   const types = new Set(knownTypes);
   const found = [];
@@ -34,7 +31,7 @@ export function inspectExamples(value, kind, knownTypes) {
     for (const [key, child] of Object.entries(node)) {
       if (key === 'widget') {
         if (record(child) && types.has(child.type)) found.push(child);
-        continue; // Do not descend into integrations, mappings, or API examples.
+        continue;
       }
       if (key === 'widgets' && Array.isArray(child)) {
         for (const widget of child) if (record(widget) && types.has(widget.type)) found.push(widget);
@@ -48,7 +45,7 @@ export function inspectExamples(value, kind, knownTypes) {
 }
 
 export function fieldType(value) {
-  if (value === null || value === undefined) return null; // A blank example proves no type.
+  if (value === null || value === undefined) return null;
   if (Array.isArray(value)) return 'array';
   if (record(value)) return 'object';
   if (typeof value === 'boolean') return 'boolean';
@@ -75,8 +72,6 @@ function defineField(item, key, types, metadata = {}) {
 
 const TEXT_SIZES = [['xs', 'Extra small'], ['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large'], ['xl', 'Extra large'], ['2xl', '2× large'], ['3xl', '3× large'], ['4xl', '4× large']];
 
-// Studio's own fillers: their settings, and what the dialog says about them.
-// Nothing here comes from Homepage's documentation.
 export function studioFillers() {
   const item = (type, name, fields, guide, example) => ({
     type, name, docs: '', fields, defaults: {}, example, examples: [example],
@@ -105,8 +100,6 @@ export function studioFillers() {
   ];
 }
 
-// Only literal documented field lists are collected. Multiple or qualified
-// lists keep their contexts; they are never flattened into a universal enum.
 export function documentedFields(markdown) {
   const result = [];
   for (const line of markdown.split(/\r?\n/)) {
@@ -120,16 +113,12 @@ export function documentedFields(markdown) {
   return result;
 }
 
-// The names a widget's `fields` option can match, read from the values its
-// component draws: a Block's field, else its label (services/widget/
-// container.jsx). A Block without a value is only the loading placeholder.
-// Returns null when a name is made at run time, so the source can't list them.
 export function drawnFields(text, folder) {
   const names = new Set();
   for (const [, block] of text.matchAll(/<Block\b([\s\S]*?)\/>/g)) {
     if (!/\svalue=/.test(block)) continue;
     const name = (/\sfield=("[^"]+"|\{[^}]*\})/.exec(block) || /\slabel=("[^"]+"|\{[^}]*\})/.exec(block))?.[1];
-    if (!name) continue; // A message, such as "No data".
+    if (!name) continue;
     const literals = /\bt\(|`/.test(name) ? [] : [...name.matchAll(/"(\w+\.[\w.]+)"/g)].map(match => match[1]);
     if (!literals.length) return null;
     for (const literal of literals) names.add(literal.startsWith(`${folder}.`) ? literal.slice(folder.length + 1) : literal);
@@ -137,8 +126,6 @@ export function drawnFields(text, folder) {
   return [...names];
 }
 
-// Widgets that show different values per mode or version, whose pages name the
-// modes in ways documentedFields can't read. Checked against their components.
 const REVIEWED_FIELD_MODES = {
   fileflows: [
     { context: 'Version 1 (default)', choices: ['queue', 'processing', 'processed', 'time'] },
@@ -154,16 +141,9 @@ const REVIEWED_FIELD_MODES = {
   ],
 };
 
-// Setup guidance for the widget dialog and the widget reference: a page's
-// prose, lists, tables, notes and shell commands, as plain blocks. YAML
-// examples are left out (the dialog's fields and Advanced YAML cover them),
-// as are images and, when the field picker lists them, "Allowed fields".
-// Inline Markdown (`code`, **bold**, [links]) stays in the text; links are
-// made absolute against the documentation site.
 export function guideBlocks(markdown, folderUrl, { dropAllowedFields = false } = {}) {
   const lines = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/);
   const absolute = text => text.replace(/\]\((?!https?:|#)([^)\s]+)\)/g, (_, href) => `](${new URL(href.replace(/\.md(?=#|$)/, '/').replace(/(^|\/)index\/$/, '$1'), folderUrl).href})`);
-  // Homepage's four-value limit is left out: Studio cards show every chosen value.
   const withoutFieldLimit = text => text
     .replace(/If more than (?:4|four) fields are provided, only the first 4 are displayed\./g, '')
     .replace(/Only 4 fields can be shown at a time, with the default being/g, 'The default is')
@@ -193,7 +173,6 @@ export function guideBlocks(markdown, folderUrl, { dropAllowedFields = false } =
         while (index < source.length && !/^\s*```/.test(source[index])) body.push(source[index++]);
         index += 1;
         if (/^ya?ml$/i.test(fence[1])) {
-          // "For version 2:" introduces an example that isn't shown.
           if (into.at(-1)?.type === 'p' && into.at(-1).text.endsWith(':')) into.pop();
           continue;
         }
@@ -247,7 +226,6 @@ export function guideBlocks(markdown, folderUrl, { dropAllowedFields = false } =
     flush();
   };
   parse(lines, blocks);
-  // A heading left with nothing under it (its examples were removed) goes too.
   return blocks.filter((block, position) => block.type !== 'heading' || (blocks[position + 1] && blocks[position + 1].type !== 'heading'));
 }
 
@@ -265,8 +243,6 @@ function applyReviewedCorrections(byType) {
     set(kind, 'customapi', 'headers', ['object']);
     set(kind, 'customapi', 'requestBody', ['string', 'object']);
   }
-  // The service widget's code knows these three; block is its default. The
-  // information widget has no display setting.
   set('service', 'customapi', 'display', ['string'], {
     choices: ['block', 'list', 'dynamic-list'],
     defaultChoice: 'block',
@@ -283,9 +259,6 @@ function applyReviewedCorrections(byType) {
   set('service', 'ntfy', 'password', ['string'], { description: 'Optional Basic authentication password; use together with username.' });
   set('service', 'qnap', 'volume', ['string'], { description: 'Optional QNAP volume name to show through the volumeUsage field; poolUsage otherwise aggregates volumes.' });
   set('info', 'datetime', 'locale', ['string'], { exampleValue: 'en-GB', description: 'Leave empty to follow the dashboard’s language. A language tag such as en-GB or de writes this clock in that language’s style.' });
-  // Text size is a choice of the sizes the widget's code knows (its docs leave
-  // out lg, the default). Format gets the Date & Time editor: what the time
-  // and the date show, with a live example; other Intl options stay in YAML.
   const sizes = TEXT_SIZES;
   set('info', 'datetime', 'text_size', ['string'], { label: 'Text size', choices: sizes.map(([value]) => value), defaultChoice: 'lg', choiceLabels: Object.fromEntries(sizes) });
   set('info', 'datetime', 'format', ['object'], { label: 'Shows', editor: 'dateTimeFormat', description: 'What the clock writes. More Intl.DateTimeFormat options, such as hour or weekday on their own, can be set in YAML.' });
@@ -293,11 +266,6 @@ function applyReviewedCorrections(byType) {
   set('info', 'resources', 'network', ['boolean', 'string'], { description: 'false disables network; true uses the default interface; a string selects an interface. A named host interface requires the documented read-only /sys mount.' });
   for (const key of ['username', 'password']) set('service', 'rutorrent', key, ['string', 'boolean'], { description: 'Use a credential string, omit when unnecessary, or use the native boolean false to disable it. Boolean true is not a credential.' });
   set('service', 'peanut', 'key', ['string'], { label: 'UPS name', sensitive: false, description: 'The UPS name, not an API credential. The documented default is ups.' });
-  // Widgets that speak to more than one release of their app. Homepage
-  // can't tell which release it is talking to, so the version field is a
-  // choice between the documented releases. Labels follow each widget's
-  // documentation; the first choice is the native default, used when the
-  // field is left out. Checked against the widgets' own code in the fork.
   const versions = (kinds, type, app, choices, extra = '', lead = `Which ${app} you run, so the widget uses the matching API`) => {
     for (const kind of kinds) {
       const item = byType[kind].get(type);
@@ -330,15 +298,10 @@ function applyReviewedCorrections(byType) {
   versions(['service'], 'vikunja', 'Vikunja', [[1, 'Before 1.0.0-rc4'], [2, '1.0.0-rc4 or later']]);
   versions(['service'], 'wgeasy', 'wg-easy', [[1, 'Before 15'], [2, '15 or later']]);
   note('service', 'komga', 'Username plus password takes precedence over key. Clear both when choosing API-key authentication.');
-  // These documented credentials have deliberately blank examples, which do
-  // not prove a type. Their pinned native proxies confirm string credentials.
   set('service', 'photoprism', 'key', ['string'], { label: 'App password', sensitive: true, description: 'PhotoPrism app password. Omit username and password when using this authentication method.' });
   note('service', 'photoprism', 'Username plus password takes precedence over key. Clear both when choosing an app password.');
   set('service', 'gamedig', 'gameToken', ['string'], { label: 'Game token', sensitive: true, description: 'Optional GameDig token for server types that require one. Leave unset for other games.' });
 
-  // Reviewed native lists whose prose, emphasis or malformed example syntax
-  // cannot safely be treated as a generic documentation schema. Keep the
-  // original documented order and leave native defaults absent.
   const reviewedFieldLists = {
     arcane: ['running', 'stopped', 'total', 'images', 'images_used', 'images_unused', 'image_updates'],
     backrest: ['num_success_latest', 'num_failure_latest', 'num_success_30', 'num_plans', 'num_failure_30', 'bytes_added_30'],
@@ -368,8 +331,6 @@ function applyReviewedCorrections(byType) {
   });
   note('info', 'resources', 'CPU and memory describe container usage. Disks must be mounted into the Homepage container. Glances provides separate host/remote statistics.');
   note('info', 'openmeteo', 'Without a latitude and longitude, the card says “Click to allow” and, once clicked, uses the location of the browser viewing it. That works only over HTTPS or on localhost; a VPN or private network alone is not enough. Enter both to show one place for everyone.');
-  // These pages introduce each list in preceding prose rather than in its
-  // "Allowed fields" line. Retain the documented context explicitly.
   for (const [type, contexts] of [
     ['azuredevops', ['Pipelines', 'Pull requests']],
     ['beszel', ['All systems (systemId omitted)', 'Single system (systemId set)']],
@@ -406,8 +367,6 @@ export async function buildCatalog(sourceDirectory) {
       for (const block of markdown.matchAll(/```ya?ml\s*\n([\s\S]*?)```/g)) {
         blockIndex += 1;
         let parsed;
-        // Parse quoted native templates as-is. Replacing {{...}} corrupts valid
-        // Home Assistant expressions and is unnecessary for this pinned corpus.
         try { parsed = parse(block[1], { maxAliasCount: 20 }); }
         catch { warnings.push({ path, block: blockIndex, reason: 'Incomplete or invalid YAML example; preserved in native documentation, not treated as a schema.' }); continue; }
         for (const widget of inspectExamples(parsed, kind, registry[kind])) {
@@ -440,8 +399,6 @@ export async function buildCatalog(sourceDirectory) {
     const item = byType.service.get(doc.types[0]);
     const field = defineField(item, 'fields', ['array'], { exampleValue: null, source: doc.docs, description: 'Optional ordered list of visible native fields. Leave unset for the native default.' });
     if (options.length === 1 && options[0].unconditional) {
-      // Homepage's "up to 4" is not recorded: Studio cards show every chosen
-      // value (owner request, 4 Nov 2026).
       field.choices = options[0].choices;
     } else {
       field.optionGroups = options.map(({ context, choices }) => ({ context, choices }));
@@ -449,7 +406,6 @@ export async function buildCatalog(sourceDirectory) {
     }
   }
   applyReviewedCorrections(byType);
-  // Homepage's pages can list a value the widget never draws, or leave one out.
   for (const item of byType.service.values()) {
     const field = item.fields.find(entry => entry.key === 'fields');
     const path = new RegExp(`^\\s+${item.type}: dynamic\\(\\(\\) => import\\("([^"]+)"`, 'm').exec(serviceRegistry)?.[1];
@@ -475,12 +431,8 @@ export async function buildCatalog(sourceDirectory) {
   const weather = byType.info.get('weatherapi');
   if (weather) { weather.name = 'WeatherAPI'; weather.documentationStatus = 'registered-undocumented'; weather.setupNotes = ['A distinct native implementation exists in the source, but the pinned documentation has no dedicated WeatherAPI configuration page. Use advanced configuration with source review; this entry is not evidence of live-tested support.']; }
 
-  // Studio's own information widgets (U6, owner feedback T8 on 65f724c):
-  // fillers where Homepage has nothing. Studio draws them
-  // (homepage/src/components/studio/fillers.jsx); Homepage doesn't know them.
   for (const item of studioFillers()) byType.info.set(item.type, item);
 
-  // Product names as their makers write them (upstream page titles vary).
   const NAMES = { adguard: 'AdGuard Home', pihole: 'Pi-hole', truenas: 'TrueNAS', opnsense: 'OPNsense', gitlab: 'GitLab', mikrotik: 'MikroTik', seerr: 'Seerr', unifi: 'UniFi Controller', unifi_console: 'UniFi Controller', healthchecks: 'Healthchecks', weatherapi: 'WeatherAPI', openwrt: 'OpenWrt', nzbget: 'NZBGet', calibreweb: 'Calibre-Web', coinmarketcap: 'CoinMarketCap', crowdsec: 'CrowdSec', pyload: 'pyLoad' };
   for (const kind of ['service', 'info']) for (const [type, name] of Object.entries(NAMES)) if (byType[kind].has(type)) byType[kind].get(type).name = name;
   await describeCatalog(source, byType, serviceRegistry);
@@ -505,7 +457,6 @@ export async function writeCatalog(sourceDirectory, destinationDirectory = proce
   await writeFile(join(destination, 'public/catalog.json'), `${JSON.stringify(catalog, null, 2)}\n`);
   await mkdir(join(destination, 'third-party'), { recursive: true });
   await copyFile(join(source, 'LICENSE'), join(destination, 'third-party/homepage-LICENSE'));
-  // Do not overwrite the product's derived-image/source-availability notice.
   await writeFile(join(destination, 'third-party/catalog-NOTICE.txt'), `Catalog documentation examples derive from gethomepage/homepage v${HOMEPAGE_VERSION}, pinned commit ${SOURCE_COMMIT}. These upstream examples retain Homepage's GPL-3.0 license; see homepage-LICENSE. Studio's generator and reviewed metadata use AGPL-3.0-or-later. No source or license for the derived renderer is replaced by this generated catalog notice.\n`);
   return catalog;
 }

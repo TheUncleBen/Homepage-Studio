@@ -43,9 +43,7 @@ describe("browser widget errors", () => {
     vi.stubGlobal("fetch", fetch);
     enableClientErrors(true);
     const key = "savedkey-0123456789-abcdefghij";
-    // The key begins 15 characters before the 500th.
     const crossing = `${"x".repeat(484)} ${key} tail`;
-    // Three bytes a character: the request's limit is in bytes.
     const long = Array.from({ length: 11 }, (_, index) => `${index} ${"€".repeat(1500)} ${key}`);
     const short = Array.from({ length: 11 }, (_, index) => `Sonarr: ${index}`);
     reportClientError({ panel: "a", message: `${"x".repeat(16 * 1024)} ${key}` });

@@ -27,7 +27,6 @@ export default function SignIn({ providers, settings, autoLogin }) {
     () => Object.values(providers ?? {}).find((provider) => provider.type !== "credentials"),
     [providers],
   );
-  // Try to avoid auto-login loop, e.g. if there was an error (or explicitly disabled via query param)
   const autoLoginBlocked = Boolean(error) || router.query?.autologin === "0";
   const redirecting = Boolean(autoLogin && oidcProvider && !autoLoginBlocked);
 
@@ -41,10 +40,7 @@ export default function SignIn({ providers, settings, autoLogin }) {
     try {
       lastAttempt = Number(window.sessionStorage.getItem(dashboardStorageKey(AUTO_LOGIN_KEY))) || 0;
       window.sessionStorage.setItem(dashboardStorageKey(AUTO_LOGIN_KEY), String(Date.now()));
-    } catch {
-      // sessionStorage throws when site data is blocked, fall through and redirect anyway
-    }
-    // Getting here quickly means the session never stuck, hand it back to the user
+    } catch {}
     if (Date.now() - lastAttempt < AUTO_LOGIN_RETRY_MS) {
       router.replace(dashboardPath(`/auth/signin?autologin=0&callbackUrl=${encodeURIComponent(callbackUrl)}`));
       return;
@@ -239,10 +235,8 @@ export default function SignIn({ providers, settings, autoLogin }) {
 }
 
 export async function getServerSideProps(context) {
-  // Avoid getProviders() fetch
   let providers = {};
   try {
-    // Dynamic so a bad config throws in here rather than at page load
     const { authOptions } = await import("pages/api/auth/[...nextauth]");
     providers = Object.fromEntries(authOptions.providers.map(({ id, name, type }) => [id, { id, name, type }]));
   } catch (e) {

@@ -102,7 +102,6 @@ const menuFor = async (name) => {
 
 describe("Menu keyboard", () => {
   function open(onClose = vi.fn()) {
-    // A browser refuses focus to a hidden element; jsdom does not.
     const focus = HTMLElement.prototype.focus;
     vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function visibleOnly(...args) {
       if (getComputedStyle(this).visibility !== "hidden") focus.apply(this, args);
@@ -142,7 +141,6 @@ describe("Menu keyboard", () => {
   it.each(["Escape", "Tab"])("%s closes it and returns focus to its opener", (key) => {
     const { opener, onClose, one } = open();
     expect(one).toHaveFocus();
-    // Tab itself is left to the browser, which carries on from the opener.
     expect(press(key)).toBe(key === "Tab");
     expect(onClose).toHaveBeenCalled();
     expect(opener).toHaveFocus();
@@ -177,7 +175,6 @@ describe("Widget menu while editing", () => {
       "Move to page…",
       "DeleteDel",
     ]);
-    // Nothing copied yet, so there is nothing to paste.
     expect(within(menu).getByRole("menuitem", { name: /Paste look/ })).toBeDisabled();
   });
 
@@ -187,12 +184,10 @@ describe("Widget menu while editing", () => {
     expect(await screen.findByText("Look copied")).toBeInTheDocument();
     fireEvent.click(within(await menuFor("weather")).getByRole("menuitem", { name: /Paste look/ }));
     expect(await screen.findByText("Look pasted")).toBeInTheDocument();
-    // Saved by itself (autosave).
     await waitFor(() => expect(writes.length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
     const saved = writes.at(-1).body.board.panels.find((item) => item.id === "weather");
     expect(saved.look).toEqual({ corners: "round", edge: "shadow" });
-    // The copy is kept for pasting on other dashboards.
     expect(JSON.parse(localStorage.getItem("studio-look-clipboard"))).toEqual({ corners: "round", edge: "shadow" });
   });
 
@@ -200,7 +195,6 @@ describe("Widget menu while editing", () => {
     const { writes } = await mount({ mode: "edit" });
     fireEvent.click(within(await menuFor("clock")).getByRole("menuitem", { name: /every datetime widget/ }));
     expect(await screen.findByText("Look used on 2 datetime widgets")).toBeInTheDocument();
-    // Saved by itself (autosave).
     await waitFor(() => expect(writes.length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
     const looks = Object.fromEntries(writes.at(-1).body.board.panels.map((item) => [item.id, item.look]));
@@ -270,18 +264,15 @@ describe("Several widgets at once", () => {
     fireEvent.keyDown(window, { key: "a", ctrlKey: true });
     fireEvent.click(within(screen.getByRole("toolbar", { name: "2 selected" })).getByRole("button", { name: "Look" }));
     const dialog = await screen.findByRole("dialog");
-    // Clock has round corners and a shadow, weather the defaults.
     expect(within(dialog).getAllByText("Mixed")).toHaveLength(2);
     const apply = within(dialog).getByRole("button", { name: "Apply to 2 widgets" });
     expect(apply).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("radio", { name: "Square" }));
     fireEvent.click(apply);
     expect(await screen.findByText("Changed 2 widgets")).toBeInTheDocument();
-    // Saved by itself (autosave).
     await waitFor(() => expect(writes.length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
     const looks = Object.fromEntries(writes.at(-1).body.board.panels.map((item) => [item.id, item.look]));
-    // Only the changed setting is applied; each keeps its own edge.
     expect(looks.clock).toEqual({ corners: "square", edge: "shadow" });
     expect(looks.weather).toEqual({ corners: "square" });
   });
@@ -307,7 +298,6 @@ describe("Tidy up", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
     expect(await screen.findByText("Tidied up")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tidy up" })).toBeDisabled();
-    // Saved by itself (autosave).
     await waitFor(() => expect(writes.length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
     expect(writes.at(-1).body.board.panels.find((item) => item.id === "weather").rect.y).toBe(0);
@@ -345,11 +335,9 @@ describe("Widget controls on touch screens", () => {
     tap(screen.getByTestId("native-weather"));
     expect(section("clock").classList.contains("studio-tools-shown")).toBe(false);
     expect(section("weather").classList.contains("studio-tools-shown")).toBe(true);
-    // A mouse click changes nothing; the controls show on hover there.
     fireEvent.pointerDown(screen.getByTestId("native-clock"), { pointerType: "mouse" });
     fireEvent.click(screen.getByTestId("native-clock"));
     expect(section("weather").classList.contains("studio-tools-shown")).toBe(true);
-    // A tap on empty space hides them again.
     tap(document.querySelector(".studio-canvas"));
     expect(section("weather").classList.contains("studio-tools-shown")).toBe(false);
   });

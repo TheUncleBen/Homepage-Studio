@@ -57,7 +57,6 @@ describe("Custom API empty mappings hint", () => {
 
   it("shows a non-blocking hint while mappings are empty and hides it once one is added", () => {
     renderEditor(customApi);
-    // A new widget with an address also offers Test connection, whose result is a status too.
     expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
     expect(screen.getByText(/has no/)).toHaveTextContent(
       "This Custom API widget has no mappings yet, so it will show nothing.",
@@ -163,7 +162,6 @@ describe("Content picker names", () => {
         onRestore={vi.fn()}
       />,
     );
-    // The name stays as it is; the subtitle tells the two apart.
     const customApi = screen.getAllByRole("button", { name: /^Custom API/ });
     expect(customApi.map((item) => item.textContent)).toEqual([
       "Custom APIStands on its own, no app needed.",
@@ -231,7 +229,6 @@ describe("widget look in the widget dialog", () => {
     const onSaved = renderBookmark(fetchMock);
     fireEvent.click(screen.getByRole("tab", { name: "Look" }));
     fireEvent.click(screen.getByRole("radio", { name: "Line" }));
-    // Back to the dashboard's edge: the key is removed, not stored.
     expect(screen.getByTestId("preview")).toHaveTextContent("null");
     fireEvent.click(screen.getByRole("radio", { name: "Round" }));
     expect(screen.getByTestId("preview")).toHaveTextContent('{"corners":"round"}');
@@ -396,8 +393,6 @@ describe("widget look in the widget dialog", () => {
   });
 });
 
-// Owner rule and Q2, 4 Nov 2026: every widget is self-contained. There is no
-// group and no service to choose; the widget's name and link are its own.
 describe("a self-contained widget", () => {
   it("adds a widget with only its name: no Group, no Service picker", async () => {
     const fetchMock = vi.fn(
@@ -426,8 +421,6 @@ describe("a self-contained widget", () => {
   });
 });
 
-// Board 24: the dialog's settings live in sections opened one at a time, each
-// summarised while closed; the setup guide has a section of its own.
 describe("widget dialog sections", () => {
   const board = {
     version: 3,
@@ -471,7 +464,6 @@ describe("widget dialog sections", () => {
   it("edits an existing item in tabs, keeping every tab's settings while another is open", () => {
     renderBookmark();
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    // A bookmark shows no values, so it has no Show tab.
     expect(tabs).toEqual(["Data", "Look", "Behaviour"]);
     expect(screen.getByRole("tab", { name: "Data" })).toHaveAttribute("aria-selected", "true");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Docs site" } });
@@ -481,9 +473,7 @@ describe("widget dialog sections", () => {
     expect(screen.getByRole("combobox", { name: "Page" })).toHaveTextContent("Media");
     expect(screen.queryByRole("radiogroup", { name: "Fill" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Data" }));
-    // What was typed on another tab is still there.
     expect(screen.getByLabelText("Name")).toHaveValue("Docs site");
-    // The arrow keys move between tabs.
     fireEvent.keyDown(screen.getByRole("tab", { name: "Data" }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: "Behaviour" })).toHaveAttribute("aria-selected", "true");
   });
@@ -569,7 +559,6 @@ describe("widget dialog sections", () => {
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.getByRole("menuitem", { name: "Duplicate" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
-    // A bookmark can't be saved as a saved widget.
     expect(screen.queryByRole("menuitem", { name: "Save as a saved widget" })).toBeNull();
   });
 
@@ -693,8 +682,6 @@ describe("a saved look updated from the widget dialog", () => {
   });
 });
 
-// Board 26: Links and Saved tabs, the search kept for Back, and saved widgets
-// placed as new widgets.
 describe("adding a widget", () => {
   const catalog = {
     info: [{ type: "datetime", name: "Date & Time" }],
@@ -866,11 +853,9 @@ describe("adding a widget", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Save as a saved widget" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Clock" } });
     fireEvent.click(screen.getByRole("radio", { name: "Everyone" }));
-    // Enter in the name saves the copy; it doesn't send the widget's form.
     screen.getByLabelText("Name").focus();
     expect(fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" })).toBe(false);
     await screen.findByText(/Saved as “Clock” for everyone/);
-    // Focus follows the form to its note, then back to the menu it came from.
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toHaveFocus());
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
@@ -891,7 +876,6 @@ describe("the preview's resize corner", () => {
         <ResizeCorner rect={rect} minimum={{ w: 2, h: 2 }} columns={24} onChange={onChange} />
       </div>,
     );
-    // Drawn 6 columns of 40 px and 4 rows of 48 px.
     view.getByTestId("card").getBoundingClientRect = () => ({ width: 240, height: 192, left: 0, top: 0 });
     const corner = view.getByRole("button", { name: /^Resize:/ });
     fireEvent.pointerDown(corner, { clientX: 500, clientY: 400, pointerId: 1 });

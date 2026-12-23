@@ -18,7 +18,6 @@ describe("info notes", () => {
     fireEvent.keyDown(button, { key: "Escape" });
     expect(screen.queryByRole("note")).toBe(null);
     expect(outer).not.toHaveBeenCalled();
-    // With the note closed, Esc reaches the dialog as usual.
     fireEvent.keyDown(button, { key: "Escape" });
     expect(outer).toHaveBeenCalledTimes(1);
   });

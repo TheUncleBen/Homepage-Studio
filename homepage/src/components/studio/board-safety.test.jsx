@@ -211,8 +211,6 @@ async function mountBoard({
       {beside}
     </SWRConfig>,
   );
-  // The editor page opens straight into editing, the settings page straight
-  // into the settings dialog.
   if (!firstBoardRead && typeof access !== "function") {
     if (mode === "edit")
       await waitFor(() => expect(screen.getByRole("button", { name: "Done", exact: true })).toBeEnabled());
@@ -326,8 +324,6 @@ describe("Native board save and draft safety", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
   });
-  // Owner decision, 4 Nov 2026: the phone has its own layout, so arrow keys
-  // move a widget one cell on it, as on desktop, and desktop is untouched.
   it("moves a widget on the phone layout from the keyboard while retaining the native input", async () => {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(354);
     try {
@@ -418,7 +414,6 @@ describe("Native board save and draft safety", () => {
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     const [path, body] = write.mock.calls[0];
     expect(path).toBe("/studio/api/board");
-    // Every page of the dashboard, never only the page in view.
     expect(body.board.panels.map((panel) => panel.id)).toEqual(["clock", "search"]);
     expect(body.board.pageId).toBeUndefined();
     expect(body.revision).toBe("before");
@@ -541,7 +536,6 @@ describe("Native board save and draft safety", () => {
   it("names a staged but unimported backup in the discard prompt and keeps its text inert", async () => {
     const { writer, onLeave } = await mountBoard({ mode: "settings" });
     const settings = await openSettings();
-    // The settings page stays put while its dialog loads and is open.
     expect(onLeave).not.toHaveBeenCalled();
     fireEvent.click(within(settings).getByRole("button", { name: /Snapshots & restore/ }));
     const name = `<img src=x onerror="window.injected=1">${"very-long-backup-name-".repeat(8)}.json`;
@@ -579,7 +573,6 @@ describe("Native board save and draft safety", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(writer).not.toHaveBeenCalled();
-    // Closing the settings page goes back to the Dashboards page.
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
@@ -600,7 +593,6 @@ describe("Native board save and draft safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stack" }));
     const shell = document.querySelector("[data-stack-shell-id]");
     const checkbox = within(shell).getByRole("checkbox", { name: /^Select stack (Clock|Search)$/ });
-    // The bulk bar, with Size, shows only while something is selected.
     expect(checkbox).not.toBeChecked();
     expect(screen.queryByRole("button", { name: "Size" })).toBeNull();
     fireEvent.click(checkbox);
@@ -611,13 +603,10 @@ describe("Native board save and draft safety", () => {
     expect(checkbox).not.toBeChecked();
     expect(shell).not.toHaveClass("studio-selected");
     expect(screen.queryByRole("button", { name: "Size" })).toBeNull();
-    // The stack saved by itself; Done leaves.
     fireEvent.click(screen.getByRole("button", { name: "Done", exact: true }));
     await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
   });
 
-  // This complete modal workflow has a local jsdom CPU budget; application
-  // timing and the suite's default timeout are unchanged. See VERIFICATION.md.
   it("protects a dirty editor on close, Escape, file switching and page departure without discarding invalid YAML", async () => {
     await mountBoard({ mode: "settings" });
     const dialog = await openSettings();
@@ -646,8 +635,6 @@ describe("Native board save and draft safety", () => {
     expect(editor.getByText("Discard unsaved changes?")).toBeInTheDocument();
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(yaml).toHaveValue("title: [unfinished");
-    // Cyclic YAML cannot cross the JSON save protocol. Keep it as an invalid
-    // local draft, with dismissal still guarded and the original text intact.
     fireEvent.change(yaml, {
       target: { value: "title: My dashboard\nx-extra: &loop\n  self: *loop\n" },
     });
@@ -756,8 +743,6 @@ describe("Native board save and draft safety", () => {
       configurationRevision: CONFIG_B,
     });
     await act(async () => pollBoard());
-    // The retry is mounted through StudioBoard; direct SnapshotEditor tests
-    // cannot prove that this callback exists or bypasses the stale-data lock.
     fireEvent.click(screen.getByRole("button", { name: "Reload current configuration" }));
     const snapshot = await screen.findByRole("button", {
       name: /services\.yaml/,
@@ -843,7 +828,6 @@ describe("Native board save and draft safety", () => {
   it("saves an arrangement made while another change landed, on the newest revision, without a conflict", async () => {
     const fixture = sameTypeChange();
     const refresh = vi.fn().mockResolvedValue(fixture.newNative);
-    // The server answers with its merged board: the content change kept.
     const write = vi.fn(async () => ({ ...fixture.updated, revision: "after" }));
     const { publishNative, pollBoard, setBackend, writer } = await mountBoard({
       ...fixture,
@@ -859,7 +843,6 @@ describe("Native board save and draft safety", () => {
     act(() => publishNative(fixture.newNative));
     expect(screen.queryByText("Another change was saved")).not.toBeInTheDocument();
     await waitFor(() => expect(writer).toHaveBeenCalledTimes(1));
-    // The server merges the content change in; this tab sends its moves.
     expect(writer.mock.calls[0][1].revision).toBe("deleted-first");
     await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
     expect(survivor).toHaveTextContent("SECOND widget");
@@ -905,7 +888,6 @@ describe("Native board save and draft safety", () => {
     });
     const native = screen.getByLabelText("Native state clock");
     const position = native.closest("section").style.cssText;
-    // The other tab moved Search meanwhile.
     const theirs = structuredClone(initialState);
     theirs.revision = "external-layout-change";
     theirs.board.panels[1].rect = { x: 16, y: 0, w: 8, h: 6 };
@@ -986,10 +968,6 @@ describe("Native board save and draft safety", () => {
     },
   );
 
-  // Opens a dialog on Clock (or its stack), saves `change` from another tab,
-  // then applies the dialog. Returns the boards saved. With `stale` this tab
-  // has not heard of that save yet, so its first one meets a conflict. A
-  // `move` of Clock takes the place of a dialog.
   async function applyAfterTheirSave({
     dialog,
     fields = {},
@@ -1005,7 +983,6 @@ describe("Native board save and draft safety", () => {
     panels.push({ ...structuredClone(panels[0]), id: "weather", title: "Weather", rect: { x: 0, y: 6, w: 6, h: 6 } });
     panels.push({ ...structuredClone(panels[0]), id: "notes", title: "Notes", rect: { x: 0, y: 12, w: 8, h: 6 } });
     if (dialog === "Edit stack") initial.board = stackBoard(initial.board, ["clock", ...members], "stack-1");
-    // As the server stores it, with every page spelled out.
     initial.board.pages = [{ id: "home", name: "Home" }];
     for (const unit of [...panels, ...initial.board.stacks]) unit.pageId = "home";
     before(initial.board);
@@ -1047,7 +1024,6 @@ describe("Native board save and draft safety", () => {
     if (move) await move(screen.getByRole("button", { name: /^Move Clock\./ }), hear);
     else fireEvent.click(screen.getByRole("button", { name: "Apply to arrangement" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    // Past the autosave delay, whether or not there was anything to save.
     await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
@@ -1150,7 +1126,6 @@ describe("Native board save and draft safety", () => {
   const toPageTwo = (id) => (saved) => {
     panelIn(saved, id).pageId = "two";
   };
-  // As above, before this tab has heard of the other save.
   it.each([
     ["Size", "Tablet"],
     ["Edit stack", "Tablet"],
@@ -1188,7 +1163,6 @@ describe("Native board save and draft safety", () => {
         fields: { Width: "16", Column: "4" },
         change: (saved) => {
           panelIn(saved, "search").look = { header: "hidden" };
-          // Into the place the dialog asks for.
           panelIn(saved, "notes").rect = { x: 16, y: 2, w: 8, h: 6 };
         },
       });
@@ -1288,7 +1262,6 @@ describe("Native board save and draft safety", () => {
       },
     });
     expect(panelIn(sent, "clock").pageId).toBe("two");
-    // The server puts it at the end.
     expect(Object.keys(sent.layouts.tablet)).toEqual(["search", "weather", "notes"]);
   });
 
@@ -1394,7 +1367,6 @@ describe("Native board save and draft safety", () => {
     }
   });
 
-  // Opens Clock's editor docked beside the board, with a typed change.
   async function dockClock({ write, initial = structuredClone(initialState) } = {}) {
     vi.stubGlobal("innerWidth", 1440);
     vi.stubGlobal("matchMedia", (query) => ({
@@ -1683,10 +1655,8 @@ describe("Native board save and draft safety", () => {
 });
 
 describe("Focus after an action", () => {
-  // Browsers drop focus from a control as it is disabled; jsdom keeps it.
   async function dropFocusWhileDisabled(control) {
     await waitFor(() => expect(control).toBeDisabled());
-    // Nor can it be blurred there, so focus leaves by way of a passing field.
     const passing = document.body.appendChild(document.createElement("input"));
     passing.focus();
     passing.remove();

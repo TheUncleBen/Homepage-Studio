@@ -74,7 +74,6 @@ describe("charts", () => {
     expect(historyRange({ blocks: [{ id: "c", type: "chart", range: "7d" }] })).toBe("7d");
     expect(historyRange({ blocks: [{ id: "b", type: "big", trend: "day" }] })).toBe("7d");
     expect(historyRange({ blocks: [{ id: "b", type: "big", trend: "hour" }] })).toBe("6h");
-    // The longest any block needs, at any size.
     expect(
       historyRange({
         blocks: [{ id: "r", type: "response" }],
@@ -82,7 +81,6 @@ describe("charts", () => {
       }),
     ).toBe("30d");
     expect(trendOf(history, "queries", HOUR)).toEqual({ from: 82000, change: 2000 });
-    // Nothing near a week ago yet.
     expect(trendOf(history, "queries", 7 * 24 * HOUR)).toBe(null);
     expect(trendOf(history, "missing", HOUR)).toBe(null);
   });
@@ -95,7 +93,6 @@ describe("charts", () => {
     );
     expect(screen.getByText(/Collecting numbers/)).toBeTruthy();
     rerender(<CardChart card={{ show: "line", chartRange: "24h", history }} />);
-    // Less history than the range: drawn from its first number, and says so.
     expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/^Since /);
     expect(document.querySelectorAll("path").length).toBe(3);
   });
@@ -127,7 +124,6 @@ describe("status history", () => {
     expect(scaled.right.range).toEqual({ min: 0, max: 100, ticks: [0, 25, 50, 75, 100] });
     expect(scaled.left.format).toBe("number");
     expect(scaled.left.entries.map((entry) => entry.field.field)).toEqual(["queries", "blocked"]);
-    // Queries and Blocked are drawn against the same numbers.
     expect(scaled.ranges.get("queries")).toBe(scaled.ranges.get("blocked"));
     expect(niceTicks(16000, 84000)).toEqual({ min: 0, max: 100000, ticks: [0, 20000, 40000, 60000, 80000, 100000] });
     expect(niceTicks(3, 3).ticks.length).toBeGreaterThan(1);
@@ -165,15 +161,12 @@ describe("status history", () => {
 
   it("donut writes its hero's share in the middle, its legend beside it", () => {
     render(<CardChart card={{ show: "donut", chartRange: "24h", history, values: [{ field: "queries" }] }} />);
-    // 84000 of 102022 is 82 %.
     expect(document.querySelector(".studio-chart-centre").textContent).toBe("82%");
     expect(document.querySelector(".studio-chart-parts .studio-chart-legend")).toBeTruthy();
-    // A long name is cut there, so each has its full text as title.
     for (const name of document.querySelectorAll(".studio-chart-name")) expect(name.title).toBe(name.textContent);
   });
 });
 
-// Board 27: a pie of running and stopped with the total beside it.
 describe("values beside a chart", () => {
   const portainer = {
     fields: [

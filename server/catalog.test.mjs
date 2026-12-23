@@ -7,8 +7,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCatalog, writeCatalog, inspectExamples, fieldType, documentedFields, guideBlocks } from '../scripts/build-catalog.mjs';
 
-// Build from the tracked native fork itself, the same input `npm run catalog`
-// uses, so the shipped catalog cannot silently drift from its source.
 const nativeSource = fileURLToPath(new URL('../homepage/', import.meta.url));
 const catalog = await buildCatalog(nativeSource);
 const shippedText = await readFile(new URL('../public/catalog.json', import.meta.url), 'utf8');
@@ -53,7 +51,6 @@ test('information and service Custom API preserve different native shapes', () =
   assert.deepEqual(field('customapi','mappings').valueTypes,['array','object']);
   assert.deepEqual(field('customapi','mappings','info').valueTypes,['array']);
   assert.equal(field('customapi','display','info'),undefined);
-  // Display is a choice of the three the widget knows, block by default.
   assert.deepEqual(field('customapi','display').choices,['block','list','dynamic-list']);
   assert.equal(field('customapi','display').defaultChoice,'block');
 });
@@ -66,18 +63,14 @@ test('prose field choices are an ordered optional list and never become defaults
   const bounded=documentedFields('Allowed fields (limited to a max of 4): `["first", "last"]`.')[0];assert.equal(bounded.unconditional,true);assert.equal(bounded.maxItems,'4');
 });
 
-// A value the widget never draws matches nothing, and a value left out can't be
-// chosen. Every valued <Block> in a component is one value, named by its field,
-// else its label; one without a value is only the loading placeholder.
 test('every Values it includes choice is a value the widget draws, and every value it draws is a choice', async () => {
   const folders = new Map([...(await readFile(join(nativeSource, 'src/widgets/components.js'), 'utf8')).matchAll(/^\s+(\w+): dynamic\(\(\) => import\("\.\/(\w+)\/component"\)\)/gm)].map(match => [match[1], match[2]]));
-  // Names made at run time, spelled out from each widget's own code.
   const madeAtRunTime = {
-    argocd: ['apps', 'synced', 'outOfSync', 'healthy', 'progressing', 'degraded', 'suspended', 'missing'], // Any Argo CD status.
-    homeassistant: ['people_home', 'lights_on', 'switches_on'], // proxy.js, the default queries.
-    openmediavault: ['running', 'stopped', 'total', 'passed', 'failed', 'downloading'], // methods/*.jsx, items.
-    suwayomi: ['download', 'nondownload', 'read', 'unread', 'downloadedread', 'downloadedunread', 'nondownloadedread', 'nondownloadedunread'], // proxy.js, countsToExtract.
-    unraid: [1, 2, 3, 4].flatMap(pool => ['UsedSpace', 'FreeSpace', 'UsedPercent'].map(param => `pool${pool}${param}`)), // POOLS and POOL_FIELDS.
+    argocd: ['apps', 'synced', 'outOfSync', 'healthy', 'progressing', 'degraded', 'suspended', 'missing'],
+    homeassistant: ['people_home', 'lights_on', 'switches_on'],
+    openmediavault: ['running', 'stopped', 'total', 'passed', 'failed', 'downloading'],
+    suwayomi: ['download', 'nondownload', 'read', 'unread', 'downloadedread', 'downloadedunread', 'nondownloadedread', 'nondownloadedunread'],
+    unraid: [1, 2, 3, 4].flatMap(pool => ['UsedSpace', 'FreeSpace', 'UsedPercent'].map(param => `pool${pool}${param}`)),
   };
   for (const source of [catalog, shipped]) {
     const seen = new Set();
@@ -130,7 +123,6 @@ test('reviewed prose-only authentication, volume, locale, and version options ar
   for(const key of ['key','username','password'])assert.ok(field('ntfy',key));
   assert.equal(field('qnap','volume').type,'string');assert.equal(field('datetime','locale','info').type,'string');
   assert.deepEqual(field('komga','version').choices,[1,2]);assert.equal(field('komga','version').type,'number');
-  // Every widget version field is a labelled choice whose first entry is the native default.
   for (const kind of ['service','info']) for (const item of catalog[kind]) {
     const version = item.fields.find(entry => entry.key === 'version');
     if (!version) continue;
@@ -174,7 +166,6 @@ test('reviewed nonstandard documentation lists expose native field selections', 
       assert.equal(Object.hasOwn(widget(type, 'service', source).defaults, 'fields'), false);
     }
   }
-  // Homepage's four-value limit does not apply in Studio cards (4 Nov 2026).
   for (const item of shipped.service) for (const entry of item.fields) assert.equal(Object.hasOwn(entry, 'maxItems'), false, item.type);
   assert.match(widget('emby').setupNotes.join(' '), /enableBlocks/);
   assert.match(widget('unraid').setupNotes.join(' '), /pool name/);
@@ -221,8 +212,6 @@ test('generated full catalog keeps every pinned registered type exactly once', (
   assert.match(shipped.schemaNotice,/not runtime integration tests/);
 });
 
-// Owner request, 4 Nov 2026 (NetBird was missing): nothing Homepage registers
-// or documents may be missing from what Studio offers.
 test('every widget Homepage registers or documents is in the shipped catalog', async () => {
   const registered = text => [...text.matchAll(/^\s+([a-z0-9_]+):\s*dynamic\(/gm)].map(match => match[1]);
   const registries = { service: 'src/widgets/components.js', info: 'src/components/widgets/widget.jsx' };
@@ -238,16 +227,12 @@ test('every widget Homepage registers or documents is in the shipped catalog', a
   assert.ok(widget('netbird', 'service', shipped));
 });
 
-// Owner request, 4 Nov 2026: each integration says what it is and shows,
-// instead of one shared line.
 test('every widget has its own description of what it is and what it shows', () => {
   for (const kind of ['service', 'info']) for (const item of shipped[kind]) assert.ok(item.description && item.description.length > item.name.length + 2, `${kind} ${item.type}`);
   assert.equal(widget('pfsense', 'service', shipped).description, 'Firewall. Load Avg, Mem Usage, Temp, WAN Status, WAN IP, Disk Usage.');
-  // Its values are named by the statuses NextDNS reports; "Status" only labels the loading text.
   assert.equal(widget('nextdns', 'service', shipped).description, 'DNS filtering. Queries by status.');
   assert.equal(widget('portainer', 'service', shipped).description, 'Docker management. Running, Stopped, Total.');
   assert.match(widget('netbird', 'service', shipped).description, /^Mesh VPN\. Online Peers, Users, Login Expired\.$/);
-  // Every integration says what kind of app it is (a new upstream widget needs an entry in CATEGORIES).
   for (const item of shipped.service) assert.match(item.description, /^[^.]+\. /, `service ${item.type} has no category in scripts/catalog-descriptions.mjs`);
   const services = shipped.service.map(item => item.description);
   assert.ok(new Set(services).size > services.length * 0.9, 'descriptions are mostly distinct');
@@ -304,7 +289,6 @@ test('setup guidance keeps the page prose and leaves out examples, images and li
   const text = JSON.stringify(authentik.guide);
   assert.match(text, /Tokens & App passwords/);
   assert.ok(authentik.guide.some(block => block.type === 'table' && block.rows[0][0] === 'Authentik Version'));
-  // The field picker lists the allowed fields; YAML examples stay in Advanced YAML.
   assert.doesNotMatch(text, /Allowed fields|type: authentik/);
   const markdown = '---\ntitle: X\n---\n\nIntro with a [relative link](../../configs/services.md#block-highlighting).\n\n<img src="x.png">\n\nFor version 2:\n\n```yaml\nwidget:\n  type: x\n```\n\n!!! warning\n\n    Not **proxied**.\n\n```bash\nuhttpd -m "<pass>"\n```\n';
   assert.deepEqual(guideBlocks(markdown, 'https://gethomepage.dev/widgets/services/'), [
@@ -336,8 +320,6 @@ test('product names are written as their makers write them', () => {
   assert.deepEqual(['unifi_console', 'weatherapi'].map(type => widget(type, 'info').name), ['UniFi Controller', 'WeatherAPI']);
 });
 
-// Owner feedback T8 on 65f724c (U6): Studio's own fillers, where Homepage has
-// nothing. They are marked as Studio's and never claim Homepage's documentation.
 test('Studio fillers are in the catalog as Studio-made, with their dialog settings', () => {
   for (const source of [catalog, shipped]) {
     const fillers = source.info.filter(item => item.documentationStatus === 'studio');

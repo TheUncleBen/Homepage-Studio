@@ -14,9 +14,6 @@ import Pfsense from "./pfsense/component";
 import Prometheusmetric from "./prometheusmetric/component";
 import Technitium from "./technitium/component";
 
-// Owner request, 4 Nov 2026: inside a Studio card every value a widget is set
-// to show is shown, with no four-value limit. Chart history reads a widget the
-// same way (CollectContext), so the values it hands over are what a card shows.
 function shownIn(Component, widget, { card = true } = {}) {
   let labels = [];
   const collect = (_error, children) => {

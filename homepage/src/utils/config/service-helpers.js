@@ -21,7 +21,6 @@ function parseServicesToGroups(services) {
     return [];
   }
 
-  // map easy to write YAML objects into easy to consume JS arrays
   return services.map((serviceGroup) => {
     const name = Object.keys(serviceGroup)[0];
     let groups = [];
@@ -38,7 +37,7 @@ function parseServicesToGroups(services) {
         serviceGroupServices.push({
           name: entryName,
           ...entries[entryName],
-          weight: entries[entryName].weight ?? (serviceGroupServices.length + 1) * 100, // default weight
+          weight: entries[entryName].weight ?? (serviceGroupServices.length + 1) * 100,
           type: "service",
         });
       }
@@ -78,14 +77,12 @@ function dockerWidgets(service) {
 export async function containersFromConfig(server) {
   const target = server || "";
   const services = flattenServices(await servicesFromConfig());
-  // services and docker widgets both carry container + server
   const refs = services.flatMap((service) => [service, ...dockerWidgets(service)]);
   const matching = refs.filter((ref) => ref.container && (ref.server || "") === target);
 
   return new Set(matching.map((ref) => ref.container));
 }
 
-// homepage.foo -> foo, homepage.instance.<this instance>.foo -> foo, another instance -> null
 export function homepageLabelValue(label, instanceName) {
   if (!label.startsWith("homepage.")) return null;
 
@@ -126,8 +123,6 @@ export async function servicesFromDocker() {
           ? docker.listServices(listProperties)
           : docker.listContainers(listProperties));
 
-        // bad docker connections can result in a <Buffer ...> object?
-        // in any case, this ensures the result is the expected array
         if (!Array.isArray(containers)) {
           return { server: serverName, services: [] };
         }
@@ -173,7 +168,6 @@ export async function servicesFromDocker() {
       } catch (e) {
         logger.error("Error getting services from Docker server '%s': %s", serverName, e);
 
-        // a server failed, but others may succeed
         return { server: serverName, services: [] };
       }
     }),
@@ -216,7 +210,6 @@ export async function servicesFromKubernetes() {
       return [];
     }
 
-    // resource lists
     const [ingressList, traefikIngressList, httpRouteList] = await Promise.all([
       kubernetes.listIngress(),
       kubernetes.listTraefikIngress(),
@@ -225,7 +218,7 @@ export async function servicesFromKubernetes() {
 
     const resources = [...ingressList, ...traefikIngressList, ...httpRouteList];
 
-    /* c8 ignore next 3 -- resources is always an array once the spreads succeed */
+    /* c8 ignore next 3 */
     if (!resources) {
       return [];
     }
@@ -235,7 +228,6 @@ export async function servicesFromKubernetes() {
         .map(async (resource) => kubernetes.constructedServiceFromResource(resource)),
     );
 
-    // map service groups
     const mappedServiceGroups = services.reduce((groups, serverService) => {
       let serverGroup = groups.find((group) => group.name === serverService.group);
 
@@ -287,26 +279,19 @@ export function cleanServiceGroups(groups) {
         delete cleanedService.widget;
       }
       cleanedService.widgets = cleanedService.widgets.map((widgetData, index) => {
-        // whitelisted set of keys to pass to the frontend
-        // alphabetical, grouped by widget(s)
         const {
-          // all widgets
           fields,
           hideErrors,
           highlight,
           type,
 
-          // arcane
           env,
 
-          // azuredevops
           repositoryId,
           userEmail,
 
-          // beszel
           systemId,
 
-          // calendar
           firstDayInWeek,
           integrations,
           maxEvents,
@@ -315,74 +300,55 @@ export function cleanServiceGroups(groups) {
           view,
           timezone,
 
-          // coinmarketcap
           currency,
           defaultinterval,
           slugs,
           symbols,
 
-          // crowdsec
           limit24h,
 
-          // customapi
           mappings,
           display,
 
-          // deluge, qbittorrent
           enableLeechProgress,
           enableLeechSize,
 
-          // diskstation
           volume,
 
-          // dispatcharr
           enableActiveStreams,
 
-          // docker
           container,
           server,
 
-          // dockhand
           environment,
 
-          // emby, jellyfin
           enableBlocks,
           enableNowPlaying,
           enableMediaControl,
 
-          // emby, jellyfin, tautulli, tracearr
           enableUser,
           expandOneStreamToTwoRows,
           showEpisodeNumber,
 
-          // feed
           layout,
 
-          // frigate
           enableRecentEvents,
 
-          // gamedig
           gameToken,
 
-          // authentik, beszel, glances, immich, komga, mealie, netalertx, pihole, pfsense, speedtest
           version,
 
-          // glances
           chart,
           metric,
           pointsLimit,
           diskUnits,
 
-          // glances, customapi, iframe, prometheusmetric
           refreshInterval,
 
-          // hdhomerun
           tuner,
 
-          // healthchecks
           uuid,
 
-          // iframe
           allowFullscreen,
           allowPolicy,
           allowScrolling,
@@ -391,92 +357,66 @@ export function cleanServiceGroups(groups) {
           referrerPolicy,
           src,
 
-          // jellystat
           days,
 
-          // komodo
           showSummary,
           showStacks,
 
-          // kopia
           snapshotHost,
           snapshotPath,
 
-          // kubernetes
           app,
           namespace,
           podSelector,
 
-          // lubelogger
           vehicleID,
 
-          // mjpeg
           fit,
           stream,
 
-          // openmediavault
           method,
 
-          // openwrt
           interfaceName,
 
-          // opnsense, pfsense
           wan,
 
-          // portainer
           kubernetes,
 
-          // prometheusmetric
           metrics,
 
-          // proxmox
           node,
 
-          // proxmoxbackupserver
           datastore,
 
-          // qui
           instance,
 
-          // speedtest
           bitratePrecision,
 
-          // sonarr, radarr
           enableQueue,
 
-          // stocks
           watchlist,
           showUSMarketStatus,
 
-          // truenas
           enablePools,
           nasType,
 
-          // unifi
           site,
 
-          // unraid
           pool1,
           pool2,
           pool3,
           pool4,
 
-          // vikunja
           enableTaskList,
 
-          // wgeasy
           threshold,
 
-          // yourspotify
           interval,
 
-          // technitium
           range,
 
-          // spoolman
           spoolIds,
 
-          // grafana
           alerts,
         } = widgetData;
 
@@ -758,7 +698,6 @@ export function cleanServiceGroups(groups) {
 }
 
 export function findGroupByName(groups, name) {
-  // Deep search for a group by name. Using for loop allows for early return
   for (let i = 0; i < groups.length; i += 1) {
     const group = groups[i];
     if (group.name === name) {
@@ -775,7 +714,6 @@ export function findGroupByName(groups, name) {
 }
 
 export async function getServiceItem(group, service) {
-  // Test connection: the widget in the dialog, not the saved configuration.
   const testing = connectionTest.getStore();
   if (testing && group === TEST_GROUP) return { name: service, widget: testing.widget };
   const configuredServices = await servicesFromConfig();

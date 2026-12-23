@@ -55,9 +55,6 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
     if (!value) throw new DashboardError('The dashboard registry is not initialized.', 'DASHBOARDS_NOT_READY', 503);
     return value;
   }
-  // Removes the files of every dashboard deleted from the registry and drops
-  // the ones that went from its pending list. One that fails stays pending
-  // for the next sweep and never stops the others.
   async function finishRemovals(manifest) {
     const failed = [];
     if (!manifest.pendingRemoval?.length) return { registry: copy(manifest), failed };
@@ -102,8 +99,6 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
       } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
     };
     if ((await inspect())?.size === 2) return;
-    // Only a validated registry permits repair of an interrupted regular marker.
-    // Missing registries with any marker fail closed before this operation.
     const temp = join(configRoot, '.studio-marker-' + randomUUID() + '.tmp');
     let handle;
     try {
@@ -146,8 +141,6 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
       if (change.revision !== current.revision) conflict();
       const next = copy(current);
       let entry, newEntry;
-      // Archived dashboards past their time, deleted by the server's own
-      // sweep (never from a request: index.mjs refuses this action there).
       if (change.action === 'expire') {
         const retention = archiveRetentionOf(current);
         const now = typeof change.now === 'number' ? change.now : Date.now();
@@ -177,7 +170,6 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
           if (current.dashboards.some(item => item.slug === entry.slug)) throw new DashboardError('That address is already used by an active or archived dashboard.', 'DASHBOARD_SLUG_CONFLICT', 409);
           const source = change.sourceId === undefined ? null : current.dashboards.find(item => item.id === change.sourceId && !item.archived);
           if (change.sourceId !== undefined && !source) missing();
-          // A starter template (server/starters.mjs) is for a new, empty dashboard only.
           if (change.starter !== undefined && (typeof change.starter !== 'string' || source)) throw new DashboardError('Choose a starter template or a dashboard to copy, not both.', 'INVALID_DASHBOARD_ACTION');
           newEntry = entry;
           await prepareDashboard(entry, source, { isNew: true, starter: change.starter });
@@ -187,7 +179,6 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
           if (!entry) missing();
           if (change.action === 'update') {
             entry.name = validateDashboardName(change.name);
-            // An address, once chosen, can change but cannot be removed.
             if (change.slug === '') throw new DashboardError('Give the dashboard an address.', 'INVALID_DASHBOARD_SLUG');
             entry.slug = validateDashboardSlug(change.slug, entry.id);
             if (next.dashboards.some(item => item.id !== entry.id && item.slug === entry.slug)) throw new DashboardError('That address is already used by an active or archived dashboard.', 'DASHBOARD_SLUG_CONFLICT', 409);
@@ -197,8 +188,6 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
             entry.archived = true;
             entry.archivedAt = new Date().toISOString();
           } else if (change.action === 'delete') {
-            // Deleting for good (board 28): only an archived dashboard, and
-            // only when its name is typed to confirm.
             if (!entry.archived) throw new DashboardError('Archive the dashboard before deleting it.', 'DASHBOARD_NOT_ARCHIVED');
             if (change.confirmName !== entry.name) throw new DashboardError('Type the dashboard’s name exactly to delete it for good.', 'DASHBOARD_CONFIRMATION_REQUIRED');
             next.dashboards = next.dashboards.filter(item => item.id !== entry.id);
@@ -210,16 +199,12 @@ export function createDashboardRegistry({ configRoot, prepareDashboard, cleanupD
         next.revision = randomUUID();
         await publish(next, current.revision);
         if (change.action === 'delete') {
-          // It is deleted once the registry says so; files that can't be
-          // removed now are retried by the next sweep, not reported as a failure.
           const { registry: settled, failed } = await finishRemovals(next);
           return { registry: settled, dashboard: copy(entry), cleanupPending: failed.length > 0 };
         }
         return { registry: copy(next), dashboard: copy(entry) };
       } catch (error) {
         if (newEntry && cleanupDashboard) {
-          // Publication can have renamed the registry before a directory sync
-          // failed. Only a valid, re-read manifest can prove this id is unused.
           const observed = await read().catch(() => null);
           if (observed && !observed.dashboards.some(item => item.id === newEntry.id)) {
             try { await cleanupDashboard(copy(newEntry)); }

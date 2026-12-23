@@ -6,9 +6,6 @@ import { CLASS_SENTENCES, classifyError, STATUS_IN_MESSAGE } from "../../utils/s
 import CardValues, { lastValues } from "./card-values";
 import { reportClientError } from "./client-errors.mjs";
 
-// A widget that can't load, inside a Studio card. It says what failed in a
-// sentence; people who can edit the widget get a link to fix it. With errors
-// hidden it shows nothing alarming, only that the value is unavailable.
 function errorDetail(error) {
   let detail = error;
   if (typeof detail === "string") detail = { message: detail };
@@ -19,8 +16,6 @@ function errorDetail(error) {
   return detail;
 }
 
-// The error's class (utils/studio/error-classes.mjs), from a class the API
-// named, the proxy's own transport code, or the words of the message.
 export function errorClassOf(error) {
   const detail = errorDetail(error);
   if (typeof detail?.errorClass === "string" && CLASS_SENTENCES[detail.errorClass]) return detail.errorClass;
@@ -45,27 +40,20 @@ export function errorSummary(error) {
     503: "the service is unavailable",
     504: "it took too long to answer",
   };
-  // A class the API named (such as a certificate problem) is the real cause,
-  // even when the proxy reported it with a status.
   const cls = errorClassOf(error);
   if (cls === detail?.errorClass && cls !== "http-status") return CLASS_SENTENCES[cls];
   if (status && hints[status]) return `${status} · ${hints[status]}`;
-  // The same words as monitors, Check now and the logs (one sentence a class).
   if (cls && cls !== "http-status" && CLASS_SENTENCES[cls]) return CLASS_SENTENCES[cls];
   return message.length > 0 && message.length <= 90 ? message : CLASS_SENTENCES["bad-response"];
 }
 
-// A certificate problem is fixed in the widget's Connection section.
 const isCertificate = (error) => /^tls-/.test(errorClassOf(error) ?? "");
 
-// compact: an information widget's short card (82 px by default), where the
-// heading and sentence share one line, ellipsised, with Fix under it.
 export default function CardError({ card, service, error, title, compact = false }) {
   const { t } = useTranslation();
   const name = service?.name || "this service";
   const summary = error?.code === "WIDGET_NOT_SET_UP" ? null : errorSummary(error);
   const errorClass = errorClassOf(error) ?? undefined;
-  // What failed goes to this dashboard's logs too (sign-in on only).
   useEffect(() => {
     if (summary)
       reportClientError({
@@ -74,9 +62,7 @@ export default function CardError({ card, service, error, title, compact = false
         message: `${name}: ${summary}`,
         errorClass,
       });
-    // The summary already changes with the error; the class follows it.
   }, [summary, errorClass, card.id, service?.widget?.type, service?.name, name]);
-  // A new widget without its address yet points straight at its settings.
   if (error?.code === "WIDGET_NOT_SET_UP") {
     return (
       <div className="studio-card-state studio-card-setup" role="status">

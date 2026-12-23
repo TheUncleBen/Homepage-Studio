@@ -1,8 +1,5 @@
 import http from 'node:http';
 
-// A new deployment's main dashboard has no address until an administrator
-// picks one. HTTP fixtures that run with sign-in off give it /home first,
-// the way the first person to open Studio would.
 export async function addressMainDashboard({ port, host, origin, slug = 'home' }) {
   const call = (method, body) => new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path: '/studio/api/dashboards', method, agent: false, headers: { host, origin, 'content-type': 'application/json', 'x-studio-request': '1' } }, res => {
@@ -21,8 +18,6 @@ export async function addressMainDashboard({ port, host, origin, slug = 'home' }
   return call('POST', { revision, action: 'update', id: 'default', name: 'Main dashboard', slug });
 }
 
-// For fixtures that start with a broken main configuration: the registry is
-// written before Studio starts, with the main dashboard at /home.
 export async function seedMainAddress(configDir, slug = 'home') {
   const { writeFile } = await import('node:fs/promises');
   const { join } = await import('node:path');

@@ -25,8 +25,6 @@ import { SettingsContext } from "utils/contexts/settings";
 
 const iconOf = (resolved) => resolved?.service?.icon || resolved?.bookmark?.icon || null;
 
-// How a card looks: built-in, then the dashboard's defaults, then its own.
-// Shared by the board and the widget dialog's live preview.
 export function useCardPresentation(panel, data, onEdit, onFullView) {
   const settings = useContext(SettingsContext)?.settings;
   const look = useMemo(() => resolvedLook(settings, panel), [settings, panel]);
@@ -36,7 +34,6 @@ export function useCardPresentation(panel, data, onEdit, onFullView) {
   const wantsLogo = (look.fill === "tint" || look.fill === "solid") && look.colour === "logo";
   const logoColour = useLogoColour(iconOf(resolved), wantsLogo);
   const colours = useMemo(() => fillColours(look, logoColour, theme), [look, logoColour, theme]);
-  // Charts, trends and colour rules read the history Studio collects.
   const history = useCardHistory(panel, look);
   const latest = history?.latest?.values;
   const ruleAlert = (look.values || []).some((value) => ruleLevel(value.rules, latest?.[value.field]) === "problem");
@@ -44,8 +41,6 @@ export function useCardPresentation(panel, data, onEdit, onFullView) {
     () => ({
       id: panel.id,
       kind: panel.kind,
-      // The whole look: its blocks and each size's own layout are worked out
-      // at the card's size (card-fit.js).
       look,
       values: look.values,
       header: look.header,
@@ -55,14 +50,11 @@ export function useCardPresentation(panel, data, onEdit, onFullView) {
       errors: behaviour.errors,
       target: behaviour.target,
       refreshMs: REFRESH_MS[behaviour.refresh],
-      // "Fix" can name the editor section that holds the fix (a certificate
-      // problem opens Connection).
       onFix: onEdit ? (section) => onEdit(panel, typeof section === "string" ? { section } : undefined) : undefined,
       title: panel.title,
       reportFields: (fields) => widgetFields.set(panel.id, fields),
       history,
       ruleAlert,
-      // A chart block opens full size with its own values and range.
       onFullView: onFullView ? (chart) => onFullView(panel, chart) : undefined,
     }),
     [panel, look, behaviour, onEdit, onFullView, history, ruleAlert],
@@ -83,17 +75,12 @@ export function useCardPresentation(panel, data, onEdit, onFullView) {
   return { look, behaviour, colours, card, attributes, colourStyle, backdrop };
 }
 
-// A card on its own, outside the board: the widget dialog's live preview.
 export function CardPreview({ panel, data, override, grid = {}, children, renderNative: RenderNative = NativePanel }) {
   const { card, attributes, colourStyle, backdrop } = useCardPresentation(panel, data, undefined);
-  // Drawn at the widget's own size on the board's own grid (board 24): its
-  // width, spacing and columns, or a typical 1200 px wide board.
   const rect = panel.rect || { w: 6, h: 4 };
   const { width = 1200, gap = GAP, columns = COLUMNS } = grid;
   const column = (width - (columns - 1) * gap) / columns;
   const base = Math.min(rect.h * rowHeight(width, columns, gap) + (rect.h - 1) * gap, 520);
-  // Narrower than on the board (a phone), it grows taller instead of
-  // clipping when its settings need the room, as the board does (Board 6).
   const need = useCardFit(`preview:${panel.id}`)?.need || 0;
   const size = {
     width: `min(100%, ${Math.round(rect.w * column + (rect.w - 1) * gap)}px)`,
@@ -122,7 +109,6 @@ export function CardPreview({ panel, data, override, grid = {}, children, render
   );
 }
 
-// Information widgets that scroll or fill their card on purpose.
 const SCROLLS = new Set(["kubernetes", "longhorn", "picture", "spacer"]);
 
 export default function PanelHost({
@@ -151,22 +137,15 @@ export default function PanelHost({
   onUnitKey,
   onLongPress,
   renderNative: RenderNative = NativePanel,
-  // On phones, the widget last tapped while editing shows its controls.
   toolsShown = false,
-  // While editing: this layout leaves the widget out (Show on).
   offLayout = false,
-  // While its editor is docked beside the board: what the editor has typed
-  // so far (name, logo, values), drawn on the real card.
   override = null,
-  // Where the board lets it grow: the height it was laid out at (Board 6).
   baseHeight,
 }) {
   const nativeContent = useRef(null);
   const slide = useRef(null);
   const presentation = useCardPresentation(panel, data, canEdit ? onEdit : undefined, onFullView);
   const { attributes, colourStyle, backdrop } = presentation;
-  // While editing, a block with no values says what to pick; on the live
-  // dashboard it is left out.
   const card = useMemo(
     () =>
       baseHeight || editing
@@ -191,8 +170,6 @@ export default function PanelHost({
       const focused = document.activeElement;
       playback.setBlocked(reason, focused?.tagName === "IFRAME" && nativeContent.current?.contains(focused));
     };
-    // Focus events inside another document do not bubble through the iframe.
-    // Its parent element is still observable without reading cross-origin data.
     const afterFocus = () => queueMicrotask(update);
     window.addEventListener("blur", afterFocus);
     window.addEventListener("focus", afterFocus);
@@ -212,9 +189,6 @@ export default function PanelHost({
     onDrag: onStackDrag,
     onManual,
   });
-  // Touch hold on the panel body selects like the header does (IN-01), unless
-  // the touch starts on interactive or horizontally scrolling native content.
-  // Mouse keeps header-only holds; the header handles its own presses.
   const bodyHeld = useRef(0);
   const bodyPress = useLongPress({
     disabled: busy || overlayOpen || !onLongPress,
@@ -229,24 +203,8 @@ export default function PanelHost({
   });
   const grows = panel.kind === "informationWidget" && !SCROLLS.has(panel.nativeLocator?.type);
   useLayoutEffect(() => {
-    // touch-action is fixed when a touch starts. Body content that overflows
-    // horizontally keeps native panning; otherwise the body allows only
-    // vertical panning so horizontal swipes and holds reach the panel.
-    // Only a body that really scrolls vertically contains its overscroll;
-    // otherwise a vertical swipe on the body must scroll the page.
     const element = nativeContent.current;
     if (!element || typeof ResizeObserver === "undefined") return undefined;
-    // Homepage's own information widgets (Resources, Search, Greeting…) draw
-    // without a Studio card, so nothing else says how tall they need to be.
-    // Rows follow the board's width (Board 5), so on a narrower screen their
-    // content can need more rows than they were given: say how much, and the
-    // board grows them instead of cutting them off (Board 6). Widgets meant
-    // to scroll or fill their card are left as they are.
-    // How tall the content is on its own: measured with the box collapsed for
-    // one synchronous read (no paint), so a widget that stretches to fill its
-    // box (min-height: 100%) reports what it really needs, never the room it
-    // was given. Growth then follows the content both ways: no ratchet, and a
-    // brief overflow while fonts or data load does not stick.
     const naturalHeight = () => {
       const { style } = element;
       const kept = { height: style.height, minHeight: style.minHeight, flex: style.flex };
@@ -278,7 +236,6 @@ export default function PanelHost({
     const observer = new ResizeObserver(update);
     observer.observe(element);
     [...element.children].forEach((child) => observer.observe(child));
-    // Native content can replace its children after mount; observe those too.
     const children =
       typeof MutationObserver === "undefined"
         ? null
@@ -341,9 +298,6 @@ export default function PanelHost({
           : active
             ? `${stack.playback.transition === "vertical" ? "translateY" : "translateX"}(${snapshot.direction * 100}%)`
             : "none");
-      // Explicit direction is necessary at a loop boundary, where numeric member
-      // order would place the entering slide on the opposite side. Animate this
-      // existing host, starting at its finger-following offset after a swipe.
       slideAnimation.current = slide.current?.animate?.(
         [{ transform: from }, { transform: active ? "none" : translation }],
         {
@@ -393,9 +347,7 @@ export default function PanelHost({
         gestures.onPointerCancel(event);
       }}
       onContextMenu={(event) => {
-        // A recognized touch hold must not also open the native context menu.
         if (Date.now() - bodyHeld.current < 1500) return event.preventDefault();
-        // While editing, a right-click anywhere on the widget opens its menu.
         if (event.defaultPrevented || busy || !onLongPress || event.target.closest("input,textarea,select")) return;
         event.preventDefault();
         onLongPress(stack ? stack.id : panel.id, { clientX: event.clientX, clientY: event.clientY });
@@ -411,12 +363,7 @@ export default function PanelHost({
         }}
       >
         {backdrop}
-        {/* The card draws its own logo and name. While editing (board 21),
-            the select box sits in its top-left corner and Move and Edit at
-            the top right, in place of the response time, shown on hover,
-            tap, focus or selection. */}
         {!stack && editing && (
-          // The label enlarges the touch target around the checkbox.
           <label className="studio-select-target studio-select-corner">
             <input
               type="checkbox"

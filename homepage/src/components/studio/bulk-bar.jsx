@@ -8,13 +8,10 @@ import { Group, Row } from "./ui";
 
 import { SettingsContext } from "utils/contexts/settings";
 
-// "1 widget", "3 widgets".
 export const widgetCount = (count) => `${count} widget${count === 1 ? "" : "s"}`;
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// What several widgets have in common: a setting they share shows its value,
-// one where they differ shows MIXED.
 export function commonValues(values) {
   const keys = new Set(values.flatMap((value) => Object.keys(value)));
   const out = {};
@@ -25,7 +22,6 @@ export function commonValues(values) {
   return out;
 }
 
-// The settings a change in the editor touched, as effective values.
 function changedKeys(next, shown, inherited) {
   const out = {};
   for (const key of new Set([...Object.keys(next), ...Object.keys(shown)])) {
@@ -35,7 +31,6 @@ function changedKeys(next, shown, inherited) {
   return out;
 }
 
-// Applies one change to every widget, keeping each override sparse (Rule 2).
 export function applyChanges(panels, { look = {}, behaviour = {} }, inherited) {
   return panels.map((panel) => {
     let nextLook = panel.look || {};
@@ -52,9 +47,6 @@ export function applyChanges(panels, { look = {}, behaviour = {} }, inherited) {
   });
 }
 
-// Look and behaviour for several widgets at once. Only the sections every
-// selected widget has are shown; a row where they differ says "Mixed" until
-// a value is picked, and only what was changed is applied.
 export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
   const settings = useContext(SettingsContext)?.settings;
   const inheritedLook = resolvedLook(settings, null);
@@ -66,7 +58,6 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
   const behaviour = { ...shownBehaviour, ...changes.behaviour };
   const count = Object.keys(changes.look).length + Object.keys(changes.behaviour).length;
   return (
-    // A form, so a colour that can't be read stops it, as in the widget dialog.
     <form
       onSubmit={(event) => {
         event.preventDefault();
@@ -113,8 +104,6 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
   );
 }
 
-// One width and height for several widgets, in grid columns and rows. A
-// size they don't share starts empty ("Mixed") and is left alone.
 export function BulkSizeEditor({ units, columns = COLUMNS, onApply, onCancel }) {
   const common = commonValues(units.map((unit) => ({ w: unit.rect.w, h: unit.rect.h })));
   const [w, setW] = useState(common.w === MIXED ? "" : String(common.w));

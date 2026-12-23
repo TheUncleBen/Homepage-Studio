@@ -35,8 +35,6 @@ describe("Native discovery metadata bridge", () => {
   it("emits only bounded safe identities and correctly separates native render/proxy indices", () => {
     const manifest = buildDiscoveredSources({ docker: group([service()]) });
     expect(manifest.protocolVersion).toBe(1);
-    // A service with widgets is shown only by its widget cards (no
-    // duplicate link card); a service without widgets is its own card.
     expect(manifest.sources).toHaveLength(2);
     const [plural, singular] = manifest.sources;
     expect(manifest.sources.map((entry) => entry.kind)).toEqual([

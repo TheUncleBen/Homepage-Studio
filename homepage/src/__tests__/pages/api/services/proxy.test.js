@@ -20,10 +20,8 @@ vi.mock("utils/config/widget-helpers", () => ({ getPrivateWidgetOptions }));
 const handlerFn = vi.hoisted(() => ({ handler: vi.fn() }));
 vi.mock("utils/proxy/handlers/generic", () => ({ default: handlerFn.handler }));
 
-// Calendar proxy is only used for an exception; keep it stubbed.
 vi.mock("widgets/calendar/proxy", () => ({ default: calendarProxy }));
 
-// Provide a minimal widget registry for mapping tests.
 vi.mock("widgets/widgets", () => ({
   default: {
     linkwarden: {
@@ -171,7 +169,6 @@ describe("pages/api/services/proxy", () => {
     await servicesProxy(req, createMockRes());
     getServiceItem.mockResolvedValueOnce({ name: "s", skipCertificateCheck: true });
     await servicesProxy(req, createMockRes());
-    // Only true counts as opting out.
     getServiceItem.mockResolvedValueOnce({ name: "s", skipCertificateCheck: "yes" });
     await servicesProxy(req, createMockRes());
     expect(seen).toEqual([true, false, true]);
@@ -231,7 +228,6 @@ describe("pages/api/services/proxy", () => {
   it("rejects unsupported mapping methods", async () => {
     getServiceWidget.mockResolvedValue({ url: "http://service.example.org", type: "linkwarden" });
 
-    // Inject a mapping with a method requirement through the mocked registry.
     const widgets = (await import("widgets/widgets")).default;
     const originalMethod = widgets.linkwarden.mappings.collections.method;
     widgets.linkwarden.mappings.collections.method = "POST";

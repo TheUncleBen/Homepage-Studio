@@ -4,16 +4,11 @@ import { BUILT_IN_BEHAVIOUR, STATUS_COLOURS, keepsUpdatingHidden, setOverride, s
 import ShowOn from "./show-on";
 import { Group, Row, Segmented } from "./ui";
 
-// Chart history retention (server/history.mjs keeps the same choices).
 const CHART_DAYS = [7, 30, 90];
 const DEFAULT_CHART_DAYS = 30;
 
 const plain = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-// The behaviour every widget on this dashboard starts with. A widget that
-// changes one keeps its own value; choosing the same value again follows
-// these again. Each value is stored only while it differs from the built-in
-// default (Rule 2). Look defaults live in Appearance, so each has one home.
 export default function WidgetDefaults({ settings, onChange, pageCount = 1, hasCharts = false }) {
   const own = plain(settings.studioDefaults) ? settings.studioDefaults : {};
   const acts = { ...BUILT_IN_BEHAVIOUR, ...dashboardBehaviour(settings) };
@@ -24,8 +19,6 @@ export default function WidgetDefaults({ settings, onChange, pageCount = 1, hasC
     onChange(next);
   };
   const set = (key, value) => write(setOverride(own, key, value, BUILT_IN_BEHAVIOUR));
-  // Links use Homepage's own target, so its native pages agree. New tab is
-  // Homepage's default, so it is stored as nothing.
   const setTarget = (value) => {
     const next = { ...settings };
     if (value === "same") next.target = "_self";

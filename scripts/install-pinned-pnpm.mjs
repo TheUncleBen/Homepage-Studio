@@ -1,6 +1,4 @@
-#!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Verify the recorded package-manager tarball before installing those exact bytes.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

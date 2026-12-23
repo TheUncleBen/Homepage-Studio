@@ -12,7 +12,6 @@ test('chart history keeps every sample for two days, then 15-minute averages unt
   t.after(() => fs.rm(stateDir, { recursive: true, force: true }));
   const store = createHistoryStore({ stateDir });
   const start = Math.floor(Date.now() / COARSE_STEP_MS) * COARSE_STEP_MS - 10 * 86400e3;
-  // Ten days of a sample every five minutes: 0, 5 and 10 in each quarter hour.
   for (let at = start; at <= start + 10 * 86400e3; at += 5 * 60e3) {
     await store.record('panel-a', [{ field: 'cpu', label: 'glances.cpu', format: 'percent', value: (at / 60e3) % 15 }], { at, days: 7 });
   }
@@ -38,8 +37,6 @@ test('chart history reads a range, at most about 300 points, with the latest sam
   assert.ok(day.points.length <= 121);
   await assert.rejects(store.read('p', 'forever'), { status: 400 });
   assert.deepEqual((await store.read('missing', '24h')).points, []);
-  // A history written in the last ten minutes stays (the editor starts one
-  // before Save); an older one goes with the chart.
   await store.keepOnly([]);
   const [file] = await fs.readdir(path.join(stateDir, 'history'));
   assert.ok(file, 'a history just written stays');

@@ -4,8 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import LogoEditor from "./logo-editor";
 
-// The browser's canvas isn't in jsdom; the shrinking itself is the image
-// library's, so here it stands in with a fixed result.
 vi.mock("./image-upload.mjs", async (original) => ({
   ...(await original()),
   prepareImage: vi.fn(async (file) => ({

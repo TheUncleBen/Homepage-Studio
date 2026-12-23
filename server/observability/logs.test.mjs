@@ -38,7 +38,6 @@ test('events are stored, found by words and by coded errors, and limited to the 
   assert.equal(all.events.length, 3);
   assert.equal(env.query.search({ query: 'refused', ...range(env.now), scopes: null }).events.length, 1, 'plain word finds ECONNREFUSED');
   assert.equal(env.query.search({ query: 'unauthorized', ...range(env.now), scopes: null }).events.length, 1, 'plain word finds a 401');
-  // Dashboard isolation: the same integration on two dashboards never mixes.
   const onlyA = env.query.search({ query: 'resource:Sonarr', ...range(env.now), scopes: [dashA] });
   assert.deepEqual(onlyA.events.map(event => event.scope), [dashA]);
   assert.equal(env.query.search({ query: '', ...range(env.now), scopes: [] }).events.length, 0, 'no scopes, nothing');
@@ -53,7 +52,6 @@ test('secrets never reach storage, and audit events stay administrator-only', as
   env.redactor.setSecrets(new Map([['s3cr3t-api-key-value', 'Sonarr key']]));
   env.ingest.add({ message: 'GET https://host.example.org/api?apikey=abcdef123456&x=1 failed with key s3cr3t-api-key-value', severity: 'error' });
   env.ingest.add({ message: 'Authorization: Bearer abcdefghijklmnop', severity: 'warning' });
-  // Fields named like secrets keep no value, however deep (review M2).
   env.ingest.add({ message: 'structured', severity: 'info', fields: { password: 'hunter2hunter2', api_key: 'K3Y-VALUE-998', nested: { token: 'tok-123456789' }, code: 200 } });
   env.ingest.add({ message: 'sign-in-failed', event_type: 'auth.sign-in-failed', category: 'security', source_type: 'audit', fields: { ip: '192.0.2.4', username: 'admni' } });
   env.ingest.flush();
@@ -93,7 +91,6 @@ test('identical repeats within seconds fold into one row with a count; pages con
 
 test('events that differ only in numbers, or are minutes apart, stay separate rows (UI review H2)', async t => {
   const env = await setup(t);
-  // Sent together, one a minute apart by their own time.
   const base = env.now - 40 * 60e3;
   for (let i = 0; i < 40; i++) env.ingest.add({ message: `Snapshot ${1003 + i} created`, resource: 'nas', ts: base + i * 60e3 });
   for (let i = 0; i < 3; i++) env.ingest.add({ message: 'Backup finished', resource: 'nas', ts: base + i * 60e3 });
@@ -103,7 +100,6 @@ test('events that differ only in numbers, or are minutes apart, stay separate ro
   assert.ok(snapshots.events.every(event => event.repeat === 1));
   assert.equal(env.query.search({ query: '"Snapshot 1042"', ...range(env.now), scopes: null }).events.length, 1, 'a later one can be found');
   assert.equal(env.query.search({ query: 'backup', ...range(env.now), scopes: null }).events.length, 3);
-  // Similar together still groups them by shape.
   const groups = env.query.groups({ query: 'snapshot', ...range(env.now), scopes: null });
   assert.equal(groups.groups.length, 1);
   assert.equal(groups.groups[0].count, 40);
@@ -117,7 +113,6 @@ test('retention removes whole segments by age and never the one being written', 
   const removed = env.storage.retain({ logDays: 2, auditDays: 400, budgetBytes: 1e12, now: env.now });
   assert.ok(removed.length >= 2);
   assert.ok(env.storage.main.get("SELECT COUNT(*) AS n FROM segment WHERE stream = 'logs'").n >= 2);
-  // A clock that jumps far back deletes nothing.
   assert.deepEqual(env.storage.retain({ logDays: 2, auditDays: 400, budgetBytes: 1e12, now: start - 365 * 86400e3 }), []);
 });
 
@@ -147,7 +142,6 @@ test('the renderer start-up banner is Studio debug output, not a dashboard event
 
 test('a repeat that keeps coming stays one row for a few minutes, then starts another (UI review M4)', async t => {
   const env = await setup(t);
-  // A failing widget, polled every 10 s for 7 minutes.
   for (let i = 0; i < 42; i++) { env.ingest.add({ message: 'Error calling https://nas: Self-signed certificate', resource: 'glances', severity: 'error', source_type: 'renderer', source_id: 'r' }); env.tick(10000); env.ingest.flush(); }
   const rows = env.query.search({ query: 'certificate', ...range(env.now), scopes: null, limit: 50 }).events;
   assert.equal(rows.length, 2, 'one row for the first five minutes, one after');
@@ -179,11 +173,9 @@ test('a log alert whose search can never match is refused with the reason (audit
   assert.match(queryProblem('severity:eror'), /^Levels are/);
   assert.match(queryProblem('sevrity:error'), /isn’t a filter/);
   assert.match(queryProblem('"backup failed'), /quote is left open/);
-  // Names an object has by inheritance are not filters or levels.
   assert.match(queryProblem('constructor:x'), /isn’t a filter/);
   assert.match(queryProblem('level:constructor'), /^Levels are/);
   assert.equal(parseQuery('constructor:x')[0].kind, 'text');
-  // Searches that work are not refused (UI review, 11 Nov 2026).
   assert.equal(queryProblem('sshd: Failed password'), '');
   assert.equal(queryProblem('severity:"error"'), '');
   assert.equal(queryProblem('"say \\"hi\\" now"'), '');
@@ -203,7 +195,6 @@ test('secrets are masked under prefixed names, after a colon, in quotes and in J
     ['AWS_SECRET_ACCESS_KEY: wJalrXUtnFEMIK7MDENGbPxRfiCY', 'AWS_SECRET_ACCESS_KEY: [redacted]'],
     ['login failed password: hunter2hunter2', 'login failed password: [redacted]'],
     ["config { password: 'hunter2hunter2', token: 'tok_abcdef123456' }", "config { password: '[redacted]', token: '[redacted]' }"],
-    // Without a separator before the name, in any case.
     ['PGPASSWORD=hunter2hunter2 psql', 'PGPASSWORD=[redacted] psql'],
     ['PGPASSWORD: hunter2hunter2', 'PGPASSWORD: [redacted]'],
     ["PGPASSWORD='two words' {\"PGPASSWORD\":\"hunter2hunter2\"}", "PGPASSWORD='[redacted]' {\"PGPASSWORD\":\"[redacted]\"}"],
@@ -217,7 +208,6 @@ test('secrets are masked under prefixed names, after a colon, in quotes and in J
     ['{"db_password":"hunter2hunter2"}', '{"db_password":"[redacted]"}'],
     ['{"password":"abc\\"defSECRETTAIL"}', '{"password":"[redacted]"}'],
     ['{"password":"cut off here', '{"password":"[redacted]'],
-    // Masked before, and still.
     ['password=hunter2hunter2', 'password=[redacted]'],
     ['/api?apikey=abcdef123456&x=1', '/api?apikey=[redacted]&x=1'],
     ['Authorization: Bearer abcdefgh12345678', 'Authorization: [redacted]'],
@@ -290,7 +280,6 @@ test('ordinary text is not masked', () => {
     'duplicate primary key: 42', 'tests pass: 12, fail: 0', 'Enter password:\nConnecting', 'Failed password for root from 192.0.2.4',
     'GET https://host.example.com:8443/path?page=2 200', 'mail sent to jane@example.com', 'the secret is out', '{"name":"Jane","keyboard":"us"}',
   ]) assert.equal(mask(line), line);
-  // The label left for a saved key stays readable, also when masked again.
   const redactor = createRedactor();
   redactor.setSecrets(new Map([['s3cr3t-api-key-value', 'Sonarr key']]));
   const once = redactor.text('token: s3cr3t-api-key-value refused');
@@ -309,7 +298,6 @@ test('a very long field is masked in milliseconds, up to where it is cut', () =>
   const [ms, event] = timed(() => normalizeEvent({ message: 'x', fields: { note: 'a.'.repeat(128 * 1024) } }, { redact }));
   assert.ok(ms < 500, `an event took ${Math.round(ms)} ms`);
   assert.equal(event.fields.note.length, 1024);
-  // A secret that lies across the cut, or after long masked ones, never shows.
   for (const pad of [1000, 1015, 4090]) assert.doesNotMatch(redact(`${'p '.repeat(pad / 2)}https://user:hunter2hunter2@host.example.com`, 1024), /hunter|user/);
   assert.doesNotMatch(redact(`password=${'x'.repeat(4070)} https://user:hunter2hunter2@host.example.com`, 1024), /hunter|user/);
 });
@@ -364,7 +352,6 @@ test('a repeated event that could not be written is forgotten, so the next one i
 
 test('events stored while main.db is full are not counted as dropped, and their details follow once there is space', async t => {
   const refuse = "SELECT RAISE(ABORT, 'database or disk is full')";
-  // A full disk is reported by the statement or, with a write-ahead log, at the commit.
   const atCommit = 'INSERT INTO wanted VALUES (1)';
   for (const [name, trigger] of [['the segment list', `BEFORE UPDATE ON segment BEGIN ${refuse}`], ['personal details', `BEFORE INSERT ON personal BEGIN ${refuse}`], ['repeat counts at the statement', `BEFORE INSERT ON event_repeat BEGIN ${refuse}`], ['repeat counts at the commit', `AFTER INSERT ON event_repeat BEGIN ${atCommit}`]]) {
     await t.test(name, async t => {

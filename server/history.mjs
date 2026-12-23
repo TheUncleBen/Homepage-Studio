@@ -1,8 +1,3 @@
-// Chart history (owner choice, 1 Nov 2026: "Always-on collector"). Studio
-// polls only the widgets shown as charts (or with a trend or colour rules)
-// and keeps their numbers here, one file per widget in the dashboard's state
-// directory. The last two days keep every sample; older samples are kept as
-// 15-minute averages until the dashboard's retention (7, 30 or 90 days) ends.
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -14,8 +9,6 @@ export const RETENTION_DAYS = [7, 30, 90];
 export const DEFAULT_RETENTION_DAYS = 30;
 export const RANGES = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3, '90d': 90 * 86400e3 };
 const MAX_FIELDS = 24;
-// Field names are widget field keys or labels ("Blocked today", "Temp °C");
-// slashes, quotes, angle brackets and control characters are never kept.
 const FIELD = /^[^\u0000-\u001f\u007f"\\/<>`]{1,80}$/u;
 const FORMAT = /^[a-z_]{1,32}$/;
 
@@ -24,8 +17,6 @@ export const retentionDays = settings => {
   return RETENTION_DAYS.includes(days) ? days : DEFAULT_RETENTION_DAYS;
 };
 
-// Only what the collector reports about a value is kept: its field, its label
-// key, the formatter it used and that formatter's unit options.
 function cleanField(entry) {
   if (!entry || typeof entry !== 'object' || typeof entry.field !== 'string' || !FIELD.test(entry.field)) return null;
   if (!Number.isFinite(entry.value)) return null;
@@ -37,7 +28,6 @@ function cleanField(entry) {
 
 const empty = () => ({ version: 1, fields: [], fine: [], coarse: [] });
 
-// An average of whole numbers (counts, such as queries) stays whole.
 function average(points, width) {
   const sums = new Array(width).fill(0);
   const counts = new Array(width).fill(0);
@@ -46,7 +36,6 @@ function average(points, width) {
   return sums.map((sum, i) => (counts[i] ? (whole[i] ? Math.round(sum / counts[i]) : sum / counts[i]) : null));
 }
 
-// Groups points into steps of the given size: one averaged point per step.
 export function downsample(points, step, width) {
   const buckets = new Map();
   for (const point of points) {
@@ -81,7 +70,6 @@ export function createHistoryStore({ stateDir }) {
     await fs.rename(temporary, target);
   }
   return {
-    // values: what the collector found for one widget.
     async record(panelId, values, { at = Date.now(), days = DEFAULT_RETENTION_DAYS } = {}) {
       const clean = (Array.isArray(values) ? values : []).map(cleanField).filter(Boolean);
       if (!clean.length) return;
@@ -94,7 +82,6 @@ export function createHistoryStore({ stateDir }) {
       }
       const point = [at, ...data.fields.map(field => clean.find(entry => entry.field === field.field)?.value ?? null)];
       data.fine.push(point);
-      // Whole 15-minute steps older than two days fold into one average each.
       const cut = Math.floor((at - FINE_MS) / COARSE_STEP_MS) * COARSE_STEP_MS;
       const old = data.fine.filter(p => p[0] < cut);
       if (old.length) {
@@ -105,7 +92,6 @@ export function createHistoryStore({ stateDir }) {
       data.coarse = data.coarse.filter(p => p[0] >= keepFrom);
       await save(panelId, data);
     },
-    // The points within range, at most about 300 of them, and the latest sample.
     async read(panelId, range) {
       const span = RANGES[range];
       if (!span) throw Object.assign(new Error('Choose a chart range.'), { status: 400 });
@@ -118,21 +104,16 @@ export function createHistoryStore({ stateDir }) {
       const last = data.fine.at(-1) ?? data.coarse.at(-1) ?? null;
       return { fields: data.fields, points: shown, latest: last ? { at: last[0], values: Object.fromEntries(data.fields.map((field, i) => [field.field, last[i + 1] ?? null])) } : null };
     },
-    // The widget's newest point: when, and which fields it has a number
-    // for; null with none yet.
     async newest(panelId) {
       const data = await load(panelId);
       const last = data.fine.at(-1) ?? data.coarse.at(-1);
       if (!last) return null;
       return { at: last[0], fields: new Set(data.fields.filter((_, i) => Number.isFinite(last[i + 1])).map(field => field.field)) };
     },
-    // Removes the history of widgets that no longer exist on the dashboard.
     async keepOnly(panelIds) {
       const keep = new Set([...panelIds].map(id => path.basename(file(id))));
       let names = [];
       try { names = await fs.readdir(dir); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
-      // A history written in the last ten minutes stays: the editor starts one
-      // for a widget being switched to a chart before it is saved.
       const recent = Date.now() - KEEP_UNSAVED_MS;
       for (const name of names) {
         if (!name.endsWith('.json') || keep.has(name)) continue;

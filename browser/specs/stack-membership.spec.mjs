@@ -5,14 +5,12 @@ test.describe('empty board touch entry', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('holding unused space on the live dashboard never starts editing; the editor has the widget controls', async ({ page }) => {
     await page.goto('/dashboard');
-    // Past the "Opening your dashboard…" placeholder, which is also a .studio-empty.
     const blank = page.locator('.studio-empty:not(.studio-loading)');
     await expect(blank).toBeVisible();
     const bounds = await blank.boundingBox();
     const touch = await touchSession(page);
     try {
       await touch.start(bounds.x + 24, bounds.y + 24);
-      // Well past the old 420ms hold deadline.
       await page.waitForTimeout(900);
       await touch.end();
     } finally { await touch.detach(); }

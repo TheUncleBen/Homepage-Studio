@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// This replaces the stock composition tests because Studio owns the approved main-page layout.
-// Native SSR/auth/config behavior and the new no-reload/independent-host contract remain tested.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -218,13 +216,11 @@ describe("Studio main-page composition", () => {
     expect(state.boardProps.dashboard).toEqual(dashboard);
     expect(document.querySelector('meta[name="studio-dashboard-id"]').content).toBe(dashboard.id);
     expect(document.querySelector('meta[name="robots"]').content).toBe("noindex, nofollow");
-    // The platform CSS loads first, then the dashboard's own custom.css.
     expect([...document.querySelectorAll('link[rel="stylesheet"]')].map((link) => link.getAttribute("href"))).toEqual([
       "/studio/platform.css",
       "/family/api/config/custom.css?v=0",
     ]);
     expect(state.script.src).toBe("/family/api/config/custom.js");
-    // Without Homepage's own favicon setting the tab shows the dashboard's logo.
     expect(document.querySelector('link[rel="icon"]').getAttribute("href")).toBe("/family/studio/logo");
   });
 
@@ -245,7 +241,6 @@ describe("Studio main-page composition", () => {
     state.data = { settings: { title: "Family" }, services: [], widgets: [], bookmarks: [], platformRevision: "r 2" };
     try {
       await mount({ title: "Family" });
-      // A new revision gives the platform CSS a new address, so it reloads.
       expect(document.querySelector('link[href^="/studio/platform.css"]').getAttribute("href")).toBe(
         "/studio/platform.css?v=r%202",
       );
@@ -336,7 +331,6 @@ describe("Studio main-page composition", () => {
     );
     expect(screen.getByTestId("studio-board")).toBeInTheDocument();
     expect(state.boardProps.nativeData.widgets[0].type).toBe("greeting");
-    // The viewer's own preferences are the only other read.
     expect(new Set(state.requests)).toEqual(new Set(["/api/studio/data", "/studio/api/preferences"]));
     expect(request).not.toHaveBeenCalled();
   });
@@ -391,7 +385,6 @@ describe("Studio main-page composition", () => {
     expect(screen.getByText(/Native widget data is temporarily unavailable/)).toBeInTheDocument();
     expect(screen.getByTestId("studio-board")).toBeInTheDocument();
     expect(setters.setTheme).toHaveBeenCalledWith("dark");
-    // Homepage's palette follows the Studio base; settings.color is not read.
     expect(setters.setColor).toHaveBeenCalledWith("stone");
     expect(i18n.changeLanguage).toHaveBeenCalledWith("zh-Hans");
     expect(document.title).toBe("Private workspace");

@@ -1,26 +1,3 @@
-// Data version 1: widget looks from before the block widgets (candidates up
-// to 53ebc3b) become blocks. The 4575c4c rebuild replaced the look settings
-// layout, heroSize, trend, show, chartRange and columns, and a value's slot,
-// with blocks; data still holding them made a whole dashboard refuse to load
-// (owner report, 10 Nov 2026: CONFIG_NOT_READY on an in-place upgrade).
-//
-// Each old look is turned into the blocks that draw it the same way:
-//   Hero (with its size and trend)      → Big number + Numbers below
-//   Quiet                               → Quiet
-//   Show as table                       → Numbers as a list
-//   Show as line, area or bar chart     → Big number + Chart (+ Numbers for
-//                                          values set to "Number")
-//   Show as donut or pie                → Pie (+ Numbers for "Number" values)
-//   Show as gauge                       → Gauge
-//   Show as status history             → Status history
-// A value set to Hero leads the Big number; values set to Hidden are left out
-// of the blocks. The dashboard's card look can't hold blocks, so its old
-// settings are applied to each widget that followed them, then removed.
-//
-// It runs over every dashboard's arrangement, saved looks, saved widgets
-// (the dashboard's, the shared ones and each person's), the dashboard's
-// pre-save snapshots and settings.yaml. A look it can't convert loses only
-// the old settings, so the dashboard always loads.
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -33,8 +10,6 @@ const plain = (value) => Boolean(value) && typeof value === 'object' && !Array.i
 const isLegacy = (look) => plain(look) && (LEGACY_KEYS.some((key) => key in look) || (Array.isArray(look.values) && look.values.some((value) => plain(value) && 'slot' in value)));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// The blocks an old look drew. `inherited` holds the dashboard card look's
-// old settings, which the widget followed unless it set its own.
 export function blocksFor(look, inherited = {}) {
   const old = { ...LEGACY_DEFAULTS, ...pick(inherited), ...pick(look) };
   const values = Array.isArray(look.values) ? look.values.filter(plain) : [];
@@ -43,14 +18,10 @@ export function blocksFor(look, inherited = {}) {
   const hidden = new Set(slot('hidden'));
   const numbers = slot('number');
   const visible = values.filter((value) => !hidden.has(value.field)).map((value) => value.field);
-  // The value the Big number (or gauge) leads with: the Hero one, else the
-  // first value that wasn't hidden (left alone, the block would pick the
-  // first value, hidden or not).
   const lead = hero ?? (hidden.size ? visible[0] : undefined);
   const only = (list) => (hidden.size ? { values: list } : {});
   const big = { type: 'big', ...(lead ? { values: [lead] } : { first: true }), size: old.heroSize };
   const blocks = [];
-  // Quiet and table listed every value that wasn't hidden, whatever its slot.
   if (old.show === 'numbers' && old.layout === 'quiet') blocks.push({ type: 'quiet', ...only(visible) });
   else if (old.show === 'numbers') blocks.push({ ...big, trend: old.trend }, { type: 'numbers', columns: old.columns, ...only(visible.filter((field) => field !== lead)) });
   else if (old.show === 'table') blocks.push({ type: 'numbers', arrange: 'list', ...only(visible) });
@@ -74,7 +45,6 @@ function stripped(look) {
   return out;
 }
 
-// One look, converted. `blocks: false` for looks that can't hold blocks.
 export function convertLook(look, { inherited = {}, blocks = true } = {}) {
   if (!plain(look)) return look;
   const legacy = isLegacy(look) || Object.keys(pick(inherited)).some((key) => inherited[key] !== LEGACY_DEFAULTS[key]);
@@ -86,27 +56,22 @@ export function convertLook(look, { inherited = {}, blocks = true } = {}) {
       const valid = validateLook({ ...base, blocks: made });
       if (valid && same(valid.blocks, DEFAULT_BLOCKS)) delete valid.blocks;
       return valid ?? {};
-    } catch { /* Fall back to the old settings removed. */ }
+    } catch { }
   }
   try { return validateLook(base) ?? {}; }
   catch { return base; }
 }
-// A saved look can't be empty (board.mjs, library.mjs): one that only held the
-// default look keeps it as blocks.
 function savedLook(look) {
   const out = convertLook(look);
   return Object.keys(out).length ? out : { blocks: structuredClone(DEFAULT_BLOCKS) };
 }
 const tidy = (look) => (plain(look) && Object.keys(look).length ? look : undefined);
 
-// A board (state.json's board): its widgets and its saved looks.
 export function convertBoard(board, inherited) {
   if (!plain(board)) return board;
   let changed = false;
   const panels = Array.isArray(board.panels) ? board.panels.map((panel) => {
     if (!plain(panel)) return panel;
-    // Old card-look settings reach only widgets that draw values: not tiles,
-    // bookmarks or headings, whatever look of their own they have.
     const drawsValues = ['serviceWidget', 'informationWidget'].includes(panel.kind) && panel.nativeLocator?.type !== 'heading';
     const own = drawsValues ? inherited : {};
     if (!panel.look && !Object.keys(own).length) return panel;
@@ -133,8 +98,6 @@ export function convertStateText(text, inherited) {
   return board === state.board ? text : `${JSON.stringify({ ...state, board }, null, 2)}\n`;
 }
 
-// settings.yaml: the card look's old settings, read and removed (comments
-// and everything else are kept).
 export function convertSettingsText(text) {
   if (typeof text !== 'string') return { text, inherited: {} };
   let doc;
@@ -151,7 +114,6 @@ export function convertSettingsText(text) {
   return { text: doc.toString(), inherited };
 }
 
-// A saved-items file (studio-library.json): saved looks and saved widgets.
 export function convertLibraryText(text) {
   let value;
   try { value = JSON.parse(text); } catch { return text; }
@@ -182,8 +144,6 @@ async function write(file, text) {
   await fs.rename(temporary, file);
 }
 export async function update(file, convert) {
-  // Only regular files: a symlinked or hard-linked file isn't replaced by a
-  // copy (config.mjs refuses those too).
   let stat;
   try { stat = await fs.lstat(file); } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   if (!stat.isFile() || stat.nlink > 1) return false;
@@ -197,9 +157,6 @@ export async function update(file, convert) {
 const hash = (text) => createHash('sha256').update(text == null ? '\0missing' : text).digest('hex');
 const location = (configDir, stateDir, name) => join(name === 'state.json' ? stateDir : configDir, name);
 
-// A save interrupted by a crash is finished the way config.mjs would (its
-// snapshot put back), so converted files aren't later replaced by old ones.
-// Returns false when an interrupted save is left for manual recovery.
 export async function settleInterrupted(configDir, stateDir) {
   const journal = await read(join(stateDir, 'transaction.json'));
   if (journal === null) return true;
@@ -209,7 +166,6 @@ export async function settleInterrupted(configDir, stateDir) {
   const names = Object.keys(backup.before);
   for (const name of names) {
     const current = await read(location(configDir, stateDir, name));
-    // Edited by hand since: config.mjs asks for manual recovery; leave it.
     if (hash(current) !== hash(backup.before[name]) && hash(current) !== backup.afterHashes[name]) return false;
   }
   for (const name of names) {
@@ -224,7 +180,6 @@ export async function settleInterrupted(configDir, stateDir) {
   return true;
 }
 
-// Every dashboard with a folder in either volume.
 export async function dashboardDirs(configRoot, stateRoot) {
   const out = [{ configDir: configRoot, stateDir: stateRoot }];
   const ids = new Set();
@@ -240,12 +195,9 @@ export async function migrateLegacyLooks({ configRoot, stateRoot, log = console 
   const count = (changed) => { if (changed) files += 1; };
   for (const { configDir, stateDir } of await dashboardDirs(configRoot, stateRoot)) {
     await settleInterrupted(configDir, stateDir);
-    // The card look's old settings are applied to the widgets first and only
-    // then removed, so an interrupted run can be repeated with the same result.
     const settings = convertSettingsText(await read(join(configDir, 'settings.yaml')));
     count(await update(join(stateDir, 'state.json'), (text) => convertStateText(text, settings.inherited)));
     count(await update(join(stateDir, 'studio-library.json'), convertLibraryText));
-    // Pre-save snapshots, so restoring one doesn't bring the old looks back.
     let names = [];
     try { names = (await fs.readdir(join(stateDir, 'backups'))).filter((name) => /^backup-[A-Za-z0-9-]+\.json$/.test(name)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     for (const name of names) {

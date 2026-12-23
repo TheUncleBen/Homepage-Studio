@@ -20,19 +20,14 @@ export function validateDashboardName(name) {
   return name.trim();
 }
 export function validateDashboardSlug(slug, id) {
-  // The main dashboard has no address until an administrator picks one.
   if (slug === '' && id === 'default') return slug;
   if (typeof slug !== 'string' || slug.length > 64 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(slug) || reserved.has(slug)) throw new DashboardError('Use a unique address of 1 to 64 lowercase letters, numbers or internal hyphens, without a reserved application path.', 'INVALID_DASHBOARD_SLUG');
   return slug;
 }
 const exactKeys = (value, keys) => value && !Array.isArray(value) && typeof value === 'object' && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-// How long an archived dashboard is kept before it is deleted for good
-// (owner request E3, board 28): days, or never. 30 is the default and is
-// never stored.
 export const ARCHIVE_RETENTION = Object.freeze([7, 30, 90, 'never']);
 export const DEFAULT_ARCHIVE_RETENTION = 30;
 export const archiveRetentionOf = manifest => manifest.archiveRetention ?? DEFAULT_ARCHIVE_RETENTION;
-// When an archived dashboard is deleted automatically, or null for never.
 export function archiveDeletesAt(entry, retention) {
   if (!entry.archived || retention === 'never' || !entry.archivedAt) return null;
   return new Date(Date.parse(entry.archivedAt) + retention * 24 * 60 * 60 * 1000).toISOString();
@@ -41,15 +36,12 @@ export function validateDashboardManifest(value) {
   const invalid = () => { throw new DashboardError('The dashboard registry is invalid. Existing dashboard files have not been changed.', 'INVALID_DASHBOARD_REGISTRY', 503); };
   const retention = Object.hasOwn(value ?? {}, 'archiveRetention');
   if (retention && (!ARCHIVE_RETENTION.includes(value.archiveRetention) || value.archiveRetention === DEFAULT_ARCHIVE_RETENTION)) invalid();
-  // Dashboards deleted from the registry whose files could not all be
-  // removed yet; every sweep tries them again.
   const pending = Object.hasOwn(value ?? {}, 'pendingRemoval');
   if (pending && (!Array.isArray(value.pendingRemoval) || !value.pendingRemoval.length || value.pendingRemoval.length > MAX_DASHBOARDS)) invalid();
   if (!exactKeys(value, ['version', 'revision', 'dashboards', ...(retention ? ['archiveRetention'] : []), ...(pending ? ['pendingRemoval'] : [])]) || value.version !== 1 || typeof value.revision !== 'string' || !uuid.test(value.revision) || !Array.isArray(value.dashboards) || !value.dashboards.length || value.dashboards.length > MAX_DASHBOARDS) invalid();
   const ids = new Set(), slugs = new Set();
   try {
     for (const entry of value.dashboards) {
-      // An archived dashboard says when it was archived.
       if (!exactKeys(entry, ['id', 'name', 'slug', 'archived', ...(entry?.archived ? ['archivedAt'] : [])]) || typeof entry.archived !== 'boolean') invalid();
       if (entry.archived && (typeof entry.archivedAt !== 'string' || !Number.isFinite(Date.parse(entry.archivedAt)))) invalid();
       validateDashboardId(entry.id); validateDashboardSlug(entry.slug, entry.id);
@@ -68,8 +60,6 @@ export function validateDashboardManifest(value) {
   } catch { invalid(); }
   return value;
 }
-// The suggested address for a new dashboard: the lowest free of "dashboard",
-// "dashboard-2", "dashboard-3", …, counting archived dashboards as taken.
 export function suggestedDashboardSlug(dashboards) {
   const taken = new Set(dashboards.map(entry => entry.slug));
   let slug = 'dashboard';

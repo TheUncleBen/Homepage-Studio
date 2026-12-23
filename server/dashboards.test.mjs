@@ -42,7 +42,6 @@ test('the main dashboard gets an address once and keeps one; it is not served be
   const initial = await f.registry.initialize();
   assert.throws(() => resolveDashboardRoute(initial, '/'), error => error.code === 'DASHBOARD_NOT_FOUND');
   assert.throws(() => resolveDashboardRoute(initial, '/studio/edit'), error => error.code === 'DASHBOARD_NOT_FOUND');
-  // The offline logo copies are shared by every dashboard, like build assets.
   assert.equal(resolveDashboardRoute(initial, '/studio-icons/webp/sonarr.webp').shared, true);
   assert.throws(() => resolveDashboardRoute(initial, '/studio-icons/index.json'), error => error.code === 'DASHBOARD_NOT_FOUND');
   assert.throws(() => resolveDashboardRoute(initial, '/api/services'), error => error.code === 'DASHBOARD_NOT_FOUND');
@@ -61,7 +60,6 @@ test('the suggested address is the lowest free of dashboard, dashboard-2, …, a
   assert.equal(suggestedDashboardSlug(list([''])), 'dashboard');
   assert.equal(suggestedDashboardSlug(list(['dashboard'])), 'dashboard-2');
   assert.equal(suggestedDashboardSlug(list(['dashboard', 'dashboard-2', 'dashboard-4'])), 'dashboard-3');
-  // A renamed dashboard-2 frees the address for the next one.
   assert.equal(suggestedDashboardSlug(list(['dashboard', 'kitchen', 'dashboard-3'])), 'dashboard-2');
 });
 
@@ -309,7 +307,6 @@ test('a removal that fails stays pending, never stops the others and is retried 
   assert.deepEqual(second.failed, []);
   assert.deepEqual(removed.sort(), [...ids].sort());
   assert.equal((await registry.read()).pendingRemoval, undefined);
-  // A manual delete whose clean-up fails still deletes it, and says so.
   const third = (await create(registry, 'cc')).dashboard;
   await registry.mutate({ action: 'archive', revision: (await registry.read()).revision, id: third.id, confirmed: true });
   failNext = 1;

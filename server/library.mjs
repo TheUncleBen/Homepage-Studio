@@ -5,20 +5,6 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { LookError, validateBehaviour, validateLook } from '../homepage/src/components/studio/look.mjs';
 import { PLACEHOLDER, SECRET_FIELDS } from './connections.mjs';
 
-// Saved widgets and saved looks kept beyond one widget (owner decisions C2,
-// C7 and Q6, 4 Nov 2026). Three places keep them:
-// - Just me: a signed-in person's own (server/personal.mjs), on every
-//   dashboard they edit.
-// - This dashboard: the dashboard's own, for everyone who edits it.
-// - Everyone: the whole Studio, saved by administrators.
-// A saved widget is its configuration only: type, settings, name, link and
-// status check, look and behaviour. Never its size or place, which belong to
-// each dashboard's layout. Its settings may hold keys as typed and the saved
-// connections it uses, secrets included; those stay on this server and only
-// the name and type ever reach a browser. Placing one copies it onto the
-// dashboard as a new, independent widget.
-// Saved looks on This dashboard stay in the board (board.looks) so they
-// travel with its arrangement; this store keeps Just me looks.
 export const LIBRARY_FILE = 'studio-library.json';
 export const SHARED_LIBRARY_FILE = 'studio-shared-library.json';
 export const MAX_SAVED_WIDGETS = 100;
@@ -51,14 +37,12 @@ function validLook(look, behaviour) {
   catch (error) { if (error instanceof LookError) fail(error.message); throw error; }
 }
 
-// The saved connections a widget's settings refer to.
 export function connectionIdsOf(config) {
   const ids = new Set();
   for (const match of JSON.stringify(config ?? {}).matchAll(PLACEHOLDER)) ids.add(match[1]);
   return [...ids];
 }
 
-// Checks what a saved widget keeps; anything else is dropped.
 export function validWidget(value) {
   if (!object(value) || !KINDS.has(value.kind) || typeof value.type !== 'string' || !TYPE.test(value.type)) fail('That widget cannot be saved.');
   if (!object(value.config)) fail('A saved widget\'s settings must be a mapping.');
@@ -90,8 +74,6 @@ export function validWidget(value) {
   return out;
 }
 
-// What a browser sees of an entry: a widget's name and type only, never its
-// settings; a look in full (it holds no secrets).
 export function publicEntry(entry, scope) {
   const base = { id: entry.id, kind: entry.kind, name: entry.name, scope, updatedAt: entry.updatedAt, ...(entry.savedBy ? { savedBy: entry.savedBy } : {}) };
   if (entry.kind === 'look') return { ...base, look: entry.look };
@@ -116,8 +98,6 @@ async function readFile(path) {
 
 async function writeFile(dir, path, entries) {
   const text = JSON.stringify({ version: 1, entries }, null, 2) + '\n';
-  // Never write a file this module would refuse to read back (readFile), or
-  // nobody could list or delete entries to make room again.
   if (Buffer.byteLength(text) > MAX_FILE_BYTES) fail('Saved items here use all their room (2 MB). Delete some, then save again.', 'LIBRARY_FULL', 413);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const temp = join(dir, `.library-${randomUUID()}.tmp`);
@@ -133,8 +113,6 @@ async function writeFile(dir, path, entries) {
   }
 }
 
-// One place's saved widgets and looks. `looks: false` keeps widgets only
-// (a dashboard's looks live in its board).
 export function createLibrary({ dir, file = LIBRARY_FILE, looks = true }) {
   const path = join(dir, file);
   let queue = Promise.resolve();
@@ -158,9 +136,7 @@ export function createLibrary({ dir, file = LIBRARY_FILE, looks = true }) {
   return {
     path,
     list: () => serial(() => readFile(path)),
-    // Full entries, secrets included: only for placing on a dashboard.
     read: (id) => serial(async () => find(await readFile(path), id)),
-    // `by`: who saved it, shown in Administration › Saved items.
     add: (input, { by } = {}) => serial(async () => {
       const list = await readFile(path);
       const kind = input?.kind;
@@ -173,7 +149,6 @@ export function createLibrary({ dir, file = LIBRARY_FILE, looks = true }) {
       await writeFile(dir, path, [...list, entry]);
       return entry;
     }),
-    // A new name, new contents (Update), or both.
     update: (id, input) => serial(async () => {
       const list = await readFile(path);
       const entry = find(list, id);
@@ -189,7 +164,6 @@ export function createLibrary({ dir, file = LIBRARY_FILE, looks = true }) {
       find(list, id);
       await writeFile(dir, path, list.filter((item) => item.id !== id));
     }),
-    // Copies every entry from another place (a dashboard duplicated).
     copyFrom: (entries) => serial(async () => {
       const list = await readFile(path);
       const fresh = entries.filter((entry) => !list.some((item) => item.id === entry.id));

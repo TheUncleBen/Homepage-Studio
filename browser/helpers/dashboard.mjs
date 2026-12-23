@@ -2,8 +2,6 @@ import { expect, test as base } from '@playwright/test';
 
 export { expect };
 export const origin = process.env.STUDIO_BROWSER_ORIGIN;
-// The main dashboard's address. Its live page has no editing controls; the
-// editor and the settings dialog have addresses of their own.
 export const HOME = '/dashboard';
 export const DASHBOARDS = '/studio/dashboards';
 
@@ -55,8 +53,6 @@ export async function resetDashboard(request) {
   expect(saved.board.stacks).toEqual([]);
 }
 
-// Every scenario owns fresh configuration. The existing config requires an
-// explicitly disposable deployment, and workers remain serialized.
 export const test = base.extend({
   emptyDashboard: [async ({ request }, use) => {
     await resetDashboard(request);
@@ -64,10 +60,6 @@ export const test = base.extend({
   }, { auto: true }],
   browserErrors: [async ({ page }, use) => {
     const failures = [];
-    // Leaving the editor or settings page navigates while requests may still
-    // be in flight. WebKit reports each request the departing page cancels as
-    // an error ("... due to access control checks."); only those, and only
-    // while a main-frame navigation is under way, are not failures.
     let departing = false;
     page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) departing = true; });
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) departing = false; });
@@ -114,8 +106,6 @@ export async function addBookmark(page, name = 'Browser bookmark') {
   return page.locator('[data-panel-kind="bookmark"]').filter({ hasText: name });
 }
 
-// The editing bar's save note. Narrow bars hide it from view, so it is read
-// by its text, not as a visible status.
 export async function expectSaved(page) {
   await expect(page.locator('.studio-edit-bar-note')).toHaveText('Saved');
 }
@@ -137,8 +127,6 @@ export async function setPanelSize(page, title, width, height) {
   await selected.uncheck();
 }
 
-// A stack adds room for its own controls, so stacking widgets resizes them
-// and the stack's settings open first to show the new size.
 export async function stackSelected(page) {
   await page.getByRole('button', { name: 'Stack', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit widget stack', exact: true });
@@ -156,9 +144,6 @@ export async function seedServicePanels(request, items) {
   return studioApi(request, '/dashboard/studio/api/board', { revision: state.revision, board });
 }
 
-// One row of the board as drawn now: rows scale with the columns' width
-// (mock-ups v4, board 5), so a row is 48 px (36 + the 12 px gap) only at the
-// reference width of each layout.
 export async function rowStep(page) {
   return page.locator('.studio-canvas').evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--studio-grid-row')));
 }

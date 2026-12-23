@@ -1,12 +1,3 @@
-// How a widget looks and behaves, shared by the controller (validation) and
-// the dashboard (resolution and rendering).
-//
-// Rule 2 (owner direction, 1 Nov 2026): the dashboard sets defaults and a
-// widget wins. A widget stores a key only while it differs from the value it
-// would otherwise get; choosing the default again removes the key, so the
-// widget follows later changes to the dashboard. There is no reset or
-// inherit control anywhere.
-
 import { BASES, hexColor } from "./appearance.mjs";
 import { SPACING } from "./geometry.mjs";
 
@@ -17,31 +8,17 @@ export const LOOK_OPTIONS = Object.freeze({
   corners: ["square", "default", "round"],
   numbers: ["sans", "mono"],
   header: ["logo-name", "logo", "name", "hidden"],
-  // Where the header sits: on top, beside the blocks, or Auto (beside only
-  // when the card is much wider than tall). The logo sits left of the name or
-  // centred above it.
   headerAt: ["auto", "top", "left"],
   logoPos: ["left", "above"],
   description: ["show", "hide"],
   status: ["dot", "updown", "time"],
   align: ["left", "centre"],
-  // Colour fit (board 7): a custom colour is fitted to the theme unless the
-  // widget asks for its exact colour; text contrast is still chosen for it.
   colourFit: ["fitted", "exact"],
-  // How the blocks sit (mock-ups v4): side by side, stacked, a grid (three
-  // or more), or Auto, which picks from the card's shape.
   arrange: ["auto", "row", "col", "grid"],
-  // Text grows and shrinks with the card down to its smallest size, or stays
-  // one size. The smallest size sets how small the card can be made.
   text: ["scale", "fixed"],
   textSize: ["small", "medium", "large"],
 });
 
-// Blocks (mock-ups v4, approved 9 Nov 2026): a widget is a stack of blocks the
-// owner composes. Each block has its own look and its own values; the same
-// value can sit in more than one block. Every old "Show as" is a block, so
-// nothing was lost: numbers (hero, grid, list, row, table), charts over time,
-// donut, pie, gauge and status history.
 export const RANGES = ["1h", "6h", "24h", "7d", "30d"];
 export const BLOCK_OPTIONS = Object.freeze({
   big: { labels: [true, false], size: ["s", "m", "l", "xl"], trend: ["off", "hour", "day", "week"] },
@@ -68,22 +45,14 @@ export const BLOCK_DEFAULTS = Object.freeze({
   status: { range: "24h" },
   logs: {},
 });
-// Blocks that show values the owner picks, and those that draw them from the
-// numbers Studio collects (server/history.mjs), so only numbers can be picked.
 export const VALUE_BLOCKS = Object.freeze(["big", "numbers", "quiet", "pie", "bars", "chart", "gauge"]);
 export const COLLECTED_BLOCKS = Object.freeze(["pie", "bars", "chart", "gauge"]);
-// Blocks that keep "the values no other block shows" when none are picked, so
-// a widget whose fields vary (an integration update) keeps showing them all.
 export const REST_BLOCKS = Object.freeze(["numbers", "quiet"]);
 export const MAX_BLOCKS = 12;
-// The look a widget has before anyone changes it: its first value large and
-// the rest below, as Homepage Studio always drew it.
 export const DEFAULT_BLOCKS = Object.freeze([
   { id: "b1", type: "big", first: true },
   { id: "b2", type: "numbers" },
 ]);
-// The kinds of size a card can be (classOf), each of which can have its own
-// layout; anything a size doesn't set comes from All sizes.
 export const SIZE_CLASSES = Object.freeze(["small", "wide", "tall", "regular", "large"]);
 export const SIZE_KEYS = Object.freeze([
   "blocks",
@@ -103,17 +72,13 @@ export function classOf(width, height) {
   if (Math.min(width, height) >= 300) return "large";
   return "regular";
 }
-// The look in force at one size: the size's own settings win.
 export function lookAt(look, width, height) {
   const own = look?.sizes?.[classOf(width, height)];
   return own && Object.keys(own).length ? { ...look, ...own } : look;
 }
 export const blocksOf = (look) => (Array.isArray(look?.blocks) ? look.blocks : DEFAULT_BLOCKS);
 
-// Status history: a bar for each status check, from the widget's own check.
 export const STATUS_SHOW = "status";
-// The history a widget needs collected: charts, a trend, colour rules (which
-// read the latest collected value), response time or status history, at any size.
 export const allBlocks = (look) => [
   ...blocksOf(look),
   ...SIZE_CLASSES.flatMap((key) => (Array.isArray(look?.sizes?.[key]?.blocks) ? look.sizes[key].blocks : [])),
@@ -131,8 +96,6 @@ export function needsHistory(look) {
   );
 }
 
-// Which layouts show a widget (Show on: Desktop, Tablet, Phone). Stored as
-// the sizes joined by "+", always in this order, never empty.
 export const LAYOUT_SIZES = Object.freeze(["desktop", "tablet", "phone"]);
 const SHOW_ON = LAYOUT_SIZES.reduce((sets, size) => [...sets, ...sets.map((set) => [...set, size])], [[]])
   .filter((set) => set.length)
@@ -149,8 +112,6 @@ export const BEHAVIOUR_OPTIONS = Object.freeze({
   status: ["web", "ping", "off"],
 });
 
-// Dashboard-wide status colours (Dashboard settings › Widget defaults). Only
-// a colour that differs from these is stored, in studioDefaults.statusColours.
 export const STATUS_COLOURS = Object.freeze({ good: "#3fb27f", warn: "#d9a33b", problem: "#e5604f" });
 export function statusColours(settings) {
   const raw = settings?.studioDefaults?.statusColours;
@@ -162,13 +123,10 @@ export function statusColours(settings) {
   }
   return out;
 }
-// Background updates: widgets pause while the tab is hidden unless the
-// dashboard says to keep updating.
 export const keepsUpdatingHidden = (settings) => settings?.studioDefaults?.updates === "keep";
 
 export const REFRESH_MS = Object.freeze({ "10s": 10000, "30s": 30000, "1m": 60000, "5m": 300000 });
 
-// What a widget gets when neither the dashboard nor the default look says otherwise.
 export const BUILT_IN_LOOK = Object.freeze({
   fill: "plain",
   colour: "logo",
@@ -202,9 +160,6 @@ export const NUMBER_STYLES = ["full", "short", "compact"];
 export const MAX_VALUES = 24;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const BLOCK_ID = /^[a-z0-9]{1,16}$/;
-// A value's key: the widget's field name, or its label (customapi labels are
-// the owner's own words, such as "Blocked today"). Kept equal to
-// server/history.mjs so a chart and its arranged values use the same keys.
 const FIELD = /^[^\u0000-\u001f\u007f"\\/<>`]{1,80}$/u;
 
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
@@ -219,7 +174,6 @@ function text(value, max, label) {
   if (typeof value !== "string") fail(`${label} must be text.`);
   const trimmed = value.trim();
   if (trimmed.length > max) fail(`${label} can be at most ${max} characters.`);
-  // Control characters never belong in a label shown on a card.
 
   if (/[\u0000-\u001f\u007f]/.test(trimmed)) fail(`${label} contains characters that cannot be shown.`);
   return trimmed;
@@ -228,7 +182,6 @@ function text(value, max, label) {
 function background(value) {
   if (!plain(value)) fail("A widget background must be an object.");
   const out = {};
-  // "none" lets a page turn off the dashboard's page background.
   if (value.source === "none") {
     if (Object.keys(value).length !== 1) fail("A background set to none takes no other settings.");
     return { source: "none" };
@@ -285,7 +238,6 @@ function rules(value) {
   return out;
 }
 
-// The level a value reaches under its colour rules: problem, warn or null.
 export function ruleLevel(rule, value) {
   if (!rule || !Number.isFinite(value)) return null;
   const past = (limit) => Number.isFinite(limit) && (rule.lower ? value <= limit : value >= limit);
@@ -309,15 +261,11 @@ function values(list) {
       if (!NUMBER_STYLES.includes(entry.format)) fail("A number style must be full, short or compact.");
       out.format = entry.format;
     }
-    // A chart line's own colour.
     if (own(entry, "colour")) {
       const colour = hexColor(entry.colour);
       if (!colour) fail("A value colour must be a hex colour.");
       out.colour = colour;
     }
-    // Colour rules: from warn the value shows the warning colour, from
-    // problem the problem colour (and the card turns to its alert state).
-    // lower turns them round, for values where less is worse.
     if (own(entry, "rules")) out.rules = rules(entry.rules);
     return out;
   });
@@ -344,7 +292,6 @@ function block(entry, ids) {
       if (entry.type === "gauge" && value.length > 1) fail("A gauge shows one value.");
       out.values = [...value];
     } else if (key === "first") {
-      // The default Big number: the widget's first value, whatever it is.
       if (value !== true || entry.type !== "big") fail("Only a Big number can follow the first value.");
       out.first = true;
     } else if (own(options, key)) {
@@ -357,7 +304,6 @@ function block(entry, ids) {
 }
 
 function blockList(value) {
-  // None is allowed: a service tile can show just its header.
   if (!Array.isArray(value) || value.length > MAX_BLOCKS) fail(`A widget shows up to ${MAX_BLOCKS} blocks.`);
   const ids = new Set();
   return value.map((entry) => block(entry, ids));
@@ -383,8 +329,6 @@ function sizeLayouts(value) {
   return Object.keys(out).length ? out : undefined;
 }
 
-// Strict validation for a stored override object. Unknown keys are refused so
-// nothing outside this list can reach the generated card styles.
 export function validateLook(value) {
   if (value === undefined) return undefined;
   if (!plain(value)) fail("A widget look must be an object.");
@@ -407,10 +351,6 @@ export function validateLook(value) {
   return Object.keys(out).length ? out : undefined;
 }
 
-// settings.yaml studioTheme, as people who may arrange a dashboard write it
-// (POST /studio/api/appearance). Only the keys Studio writes, each with its
-// own choices, so no free text can reach settings.yaml (and the renderer's
-// {{...}} substitution) through this route.
 export function validateStudioTheme(value) {
   if (value === null || value === undefined) return value;
   if (!plain(value)) fail("The Studio appearance must be an object.");
@@ -459,7 +399,6 @@ export function validateBehaviour(value) {
   return Object.keys(out).length ? out : undefined;
 }
 
-// Tolerant reading for rendering: anything invalid is ignored, never thrown.
 export function readLook(value) {
   if (!plain(value)) return {};
   const out = {};
@@ -467,9 +406,7 @@ export function readLook(value) {
     try {
       const one = validateLook({ [key]: value[key] });
       if (one) Object.assign(out, one);
-    } catch {
-      // Ignore a value this build does not understand.
-    }
+    } catch {}
   }
   return out;
 }
@@ -481,15 +418,11 @@ export function readBehaviour(value) {
     try {
       const one = validateBehaviour({ [key]: value[key] });
       if (one) Object.assign(out, one);
-    } catch {
-      // Ignore a value this build does not understand.
-    }
+    } catch {}
   }
   return out;
 }
 
-// The value a widget gets from everything above it: built-in default, then
-// the platform default look, then the dashboard.
 export function inheritedLook(...layers) {
   return Object.assign({}, BUILT_IN_LOOK, ...layers.map(readLook));
 }
@@ -498,8 +431,6 @@ export function inheritedBehaviour(...layers) {
   return Object.assign({}, BUILT_IN_BEHAVIOUR, ...layers.map(readBehaviour));
 }
 
-// Rule 2 in one place: set a key on a sparse override. A value equal to what
-// the widget would inherit removes the key instead of storing it.
 export function setOverride(override = {}, key, value, inherited = {}) {
   const next = { ...(plain(override) ? override : {}) };
   const same = JSON.stringify(value) === JSON.stringify(inherited[key]);
@@ -508,7 +439,6 @@ export function setOverride(override = {}, key, value, inherited = {}) {
   return Object.keys(next).length ? next : undefined;
 }
 
-// ---------- Colour fit (RESEARCH §7): any colour, fitted to the theme ----------
 const hexRgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const delin = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -562,30 +492,22 @@ export function contrast(a, b) {
   return (y + 0.05) / (x + 0.05);
 }
 
-// (lightness min, lightness max, chroma cap) per display mode and strength.
 const BANDS = {
   dark: { soft: [0.26, 0.32, 0.05], medium: [0.36, 0.48, 0.09], strong: [0.7, 0.86, 0.15] },
   light: { soft: [0.94, 0.97, 0.035], medium: [0.85, 0.92, 0.07], strong: [0.45, 0.58, 0.14] },
 };
 
-// Material's harmonize moves a hue up to 15° toward the source; Studio moves
-// half the distance, capped at 5°, so a brand colour stays recognisable.
 function harmonize(hue, anchor) {
   const d = ((((anchor - hue + 180) % 360) + 360) % 360) - 180;
   return (hue + Math.sign(d) * Math.min(Math.abs(d) * 0.5, 5) + 360) % 360;
 }
 
-// Returns {fill, ink, contrast}. Ink is the theme text when it reaches 4.5:1,
-// otherwise the better of near-black and white; the fill's lightness is
-// nudged until some ink reaches 4.5:1.
-// A colour used as it is: only the text colour is picked for it.
 export function exactColour(hex, { text = "#ececea", inkDark = "#141414" } = {}) {
   const fill = hexColor(hex);
   if (!fill) return null;
   const ink = [text, inkDark, "#ffffff"].reduce((best, candidate) =>
     contrast(candidate, fill) > contrast(best, fill) ? candidate : best,
   );
-  // Rounded down, so a colour just under 4.5:1 never reads as passing.
   return { fill, ink, contrast: Math.floor(contrast(ink, fill) * 10) / 10 };
 }
 

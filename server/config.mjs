@@ -20,29 +20,19 @@ const FILES = {
   customCss: 'custom.css',
   customJs: 'custom.js',
 };
-// Keep this byte-level order identical to the native /api/studio/data bridge.
-// Layout/identity state is deliberately excluded from native-source pairing.
 const NATIVE_REVISION_FILES = ['services.yaml', 'bookmarks.yaml', 'widgets.yaml', 'settings.yaml', 'docker.yaml', 'kubernetes.yaml', 'proxmox.yaml', 'custom.css', 'custom.js'];
 const DEFAULTS = { 'services.yaml': '[]\n', 'widgets.yaml': '[]\n', 'bookmarks.yaml': '[]\n', 'settings.yaml': '{}\n', 'docker.yaml': '{}\n', 'kubernetes.yaml': '{}\n', 'proxmox.yaml': '{}\n', 'custom.css': '', 'custom.js': '' };
 const ALL_FILES = [...Object.values(FILES), 'state.json'];
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_STATE_BYTES = 2 * 1024 * 1024;
 const MAX_BACKUP_BYTES = 20 * MAX_FILE_BYTES;
-// A dashboard export carries its image library (at most 60 MiB, base64 in
-// JSON) beside its files.
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_BACKUP_RETENTION = 25;
-// Bounds on undo history kept in memory per editing session.
 export const MAX_EDIT_STEPS = 100;
 export const MAX_EDIT_SESSIONS = 16;
 export const MAX_EDIT_SESSION_BYTES = 48 * 1024 * 1024;
-// All of one dashboard's editing sessions together, and how many one sign-in
-// may hold, so nobody can fill memory or push other people's history out.
 export const MAX_EDIT_STORE_BYTES = 96 * 1024 * 1024;
 export const MAX_EDIT_SESSIONS_PER_SIGN_IN = 3;
-// Fixed codes naming the API operation that created a pre-change snapshot.
-// They are chosen by the server per endpoint and never contain request text.
-// Every snapshot names one.
 const CONTENT_ACTIONS = { add: 'added', update: 'edited', delete: 'deleted' };
 export const SNAPSHOT_ACTIONS = Object.freeze([
   'arrangement-saved', 'settings-saved', 'files-saved', 'snapshot-restored', 'dashboard-imported',
@@ -54,14 +44,12 @@ const snapshotAction = (value) => (SNAPSHOT_ACTIONS.includes(value) ? value : nu
 const MAX_DEPTH = 20;
 const PLACEHOLDER = /\{\{\s*HOMEPAGE_(?:VAR|FILE)_[^{}\r\n]*\}\}/g;
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
-// The editor's arrangement, when a content edit sends one along.
 const withBoard = (change) => (own(change, 'board') ? { arrangement: change.board } : {});
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const fileHash = (value) => hash(JSON.stringify(value));
 
 function nativeRevisionOf(raw) {
-  // A fallback shown by the editor is not a physical file the renderer read.
   if (NATIVE_REVISION_FILES.some((name) => typeof raw[name] !== 'string')) return null;
   const digest = createHash('sha256');
   for (const name of NATIVE_REVISION_FILES) {
@@ -110,8 +98,6 @@ function maskPlaceholders(source, filename) {
   let prefix;
   do { prefix = `HOMEPAGESTUDIOPLACEHOLDER${randomUUID().replaceAll('-', '')}X`; } while (source.includes(prefix));
   const replacements = [];
-  // Masked-text offsets of each token, so parser positions map back to the
-  // owner's original source.
   const shifts = [];
   let growth = 0;
   const text = source.replace(PLACEHOLDER, (original, offset) => {
@@ -125,7 +111,6 @@ function maskPlaceholders(source, filename) {
     let delta = 0;
     for (const shift of shifts) {
       if (masked < shift.masked) break;
-      // A position inside a token points at the start of its placeholder.
       if (masked < shift.masked + shift.token) return shift.masked - delta;
       delta += shift.token - shift.original;
     }
@@ -133,8 +118,6 @@ function maskPlaceholders(source, filename) {
   };
   const restoreText = (value) => replacements.reduce((result, [token, original]) => result.replaceAll(token, () => original), value);
   const restore = (value) => {
-    // YAML can represent Infinity/NaN, but the editor's JSON protocol would
-    // silently replace them with null after committing the original file.
     if (typeof value === 'number' && !Number.isFinite(value)) {
       fail(`${filename} contains a non-finite number. Use a finite number, or quote the value to preserve it as text.`, 'INVALID_YAML');
     }
@@ -146,9 +129,6 @@ function maskPlaceholders(source, filename) {
   return { text, restoreText, restore, sourceOffset };
 }
 
-// One-based line and column of a UTF-16 offset, matching the yaml package's
-// LineCounter convention. Computed here because prettyErrors: false leaves
-// error.linePos unset.
 function linePosition(source, offset) {
   const bounded = Math.max(0, Math.min(source.length, Number.isInteger(offset) ? offset : 0));
   let line = 1;
@@ -167,8 +147,6 @@ function yamlDocument(source, filename) {
   const masked = maskPlaceholders(source, filename);
   const doc = parseDocument(masked.text, { keepSourceTokens: true, uniqueKeys: true, merge: true, prettyErrors: false });
   if (doc.errors.length) {
-    // Do not echo YAML snippets: they may contain inline service credentials.
-    // Positions and error codes are safe and let the owner find the problem.
     const errors = doc.errors.map((error) => ({
       code: error.code,
       ...linePosition(source, masked.sourceOffset(error.pos?.[0])),
@@ -185,10 +163,6 @@ function yamlDocument(source, filename) {
     if (error instanceof ConfigError) throw error;
     fail(`${filename} contains unsupported or excessive YAML aliases.`, 'INVALID_YAML');
   }
-  // A new deployment's files start as `{}` or `[]`. Writing into that empty
-  // flow collection would keep everything on one line, which nobody can read
-  // or edit by hand, so an empty root becomes block style. A root someone
-  // wrote in flow style with content keeps its style.
   const emptyFlowRoot = (isMap(doc.contents) || isSeq(doc.contents)) && doc.contents.flow && !doc.contents.items.length;
   const text = () => {
     if (emptyFlowRoot && doc.contents?.items?.length) doc.contents.flow = false;
@@ -268,8 +242,6 @@ function bookmarkEntries(data) {
       if (!Array.isArray(bookmark[title]) || bookmark[title].some((entry) => !object(entry))) {
         fail(`Bookmark "${title}" must contain a list of option mappings.`);
       }
-      // Homepage renders the first mapping only. Preserve any additional entries
-      // on structured edits, rather than flattening away unfamiliar YAML.
       const config = bookmark[title][0] ?? {};
       entries.push({ group: name, name: title, groupIndex, index, config,
         path: [groupIndex, name, index, title], scope: name, type: 'bookmark', key: title,
@@ -281,9 +253,6 @@ function bookmarkEntries(data) {
 
 function validateBookmarkDestination(config) {
   if (typeof config.href !== 'string' || !config.href.trim()) fail('Enter a destination for this bookmark.', 'INVALID_BOOKMARK');
-  // Native BookmarkItem derives its description with new URL(href) only when
-  // no explicit description exists. Relative destinations therefore need a
-  // description; native secret/environment references remain unresolved here.
   if (config.description != null || new RegExp(PLACEHOLDER.source).test(config.href)) return;
   try { new URL(config.href); }
   catch { fail('Use an absolute bookmark URL, or add a description for a relative destination.', 'INVALID_BOOKMARK'); }
@@ -328,8 +297,6 @@ function reconcileInfo(entries, previous = []) {
   const used = new Set();
   const seenTypes = new Map();
   const takenIds = new Set();
-  // Reserve exact matches before fallbacks so a newly inserted same-type widget
-  // cannot take the identity of an unchanged widget later in the document.
   const exactMatches = entries.map((entry) => {
     const match = previous.findIndex((candidate, i) => !used.has(i) && candidate.type === entry.type && candidate.fingerprint === entry.fingerprint);
     if (match >= 0) used.add(match);
@@ -353,7 +320,6 @@ function reconcileInfo(entries, previous = []) {
 }
 
 function parseSnapshot(raw, forced = {}, discovery = {}, placement = {}) {
-  // Only native YAML files are parsed; custom CSS/JavaScript are opaque text.
   const parsed = Object.fromEntries(Object.entries(FILES).filter(([, file]) => file.endsWith('.yaml')).map(([field, file]) => [field, yamlDocument(raw[file] ?? DEFAULTS[file], file)]));
   const { services, groups } = serviceEntries(parsed.servicesYaml.data);
   const info = validateInfo(parsed.widgetsYaml.data);
@@ -390,7 +356,6 @@ function importFiles(archive) {
   const snapshot = own(archive, 'before');
   const allowed = snapshot ? ['version', 'createdAt', 'revision', 'changedFiles', 'action', 'before', 'afterHashes'] : ['version', 'createdAt', 'files'];
   if (Object.keys(archive).some((key) => !allowed.includes(key))) fail('The imported archive contains unsupported metadata.', 'INVALID_IMPORT');
-  // The action is informational and is not imported; it only has to be a short code.
   if (own(archive, 'action') && !(typeof archive.action === 'string' && /^[a-z][a-z-]{0,47}$/.test(archive.action))) fail('The imported archive contains unsupported metadata.', 'INVALID_IMPORT');
   const files = snapshot ? archive.before : archive.files;
   if (!object(files) || Object.keys(files).length !== ALL_FILES.length || ALL_FILES.some((name) => !own(files, name)) || Object.keys(files).some((name) => !ALL_FILES.includes(name))) {
@@ -402,8 +367,6 @@ function importFiles(archive) {
     if (typeof value !== 'string' && !(snapshot && value === null)) fail('Imported configuration files must be text.', 'INVALID_IMPORT');
     raw[name] = value === null && name !== 'state.json' ? DEFAULTS[name] : value;
   }
-  // An export or snapshot from before the block widgets: its old widget looks
-  // are converted the way an upgrade converts them (data version 1).
   const settings = convertSettingsText(raw['settings.yaml']);
   if (typeof raw['state.json'] === 'string') raw['state.json'] = convertStateText(raw['state.json'], settings.inherited);
   raw['settings.yaml'] = settings.text;
@@ -549,12 +512,6 @@ function ensureGroup(doc, groupPath) {
   return sequence;
 }
 
-/**
- * A single-process configuration writer. Run one Studio replica per config/state
- * directory pair. Writes are atomic per file, not atomically visible across
- * multiple files to Homepage. A durable journal restores interrupted transactions
- * on the next operation/startup; it refuses to overwrite unrelated external edits.
- */
 export function createConfigStore({ configDir, stateDir, backupRetention = DEFAULT_BACKUP_RETENTION, discoveryReader }) {
   if (!configDir || !stateDir) fail('Both configDir and stateDir are required.', 'INVALID_STORE_OPTIONS', 500);
   if (!Number.isSafeInteger(backupRetention) || backupRetention < 1) fail('backupRetention must be a positive whole number.', 'INVALID_STORE_OPTIONS', 500);
@@ -581,24 +538,12 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return next;
   };
 
-  // Editing sessions (owner decision, 4 Nov 2026: autosave with Undo and
-  // Redo). Every change the editor makes carries its session's key, which the
-  // controller builds from the signed-in session and the editor's own id, so
-  // one person's undo can only reach their own steps. Each committed change
-  // records the files before it; undo puts them back while nothing else has
-  // changed the dashboard since. Only a session's first change keeps its
-  // snapshot, so the snapshot history holds one entry per editing session.
-  // Steps live in memory: a restart or another writer ends undo.
   const editSessions = new Map();
   let activeEdit = null;
   const editEntry = (key, create) => {
     if (typeof key !== 'string' || !key || key.length > 256) return null;
     let entry = editSessions.get(key);
     if (!entry && create) {
-      // The controller keys a session "<sign-in>:<editor id>". One sign-in
-      // keeps its few latest editors; the oldest idle sessions go first.
-      // With sign-in off ("local:") everyone shares one owner, so only the
-      // overall limits apply there.
       const owner = key.slice(0, key.lastIndexOf(':') + 1);
       const own = owner && owner !== 'local:' ? [...editSessions.keys()].filter((other) => other.startsWith(owner) && other.lastIndexOf(':') + 1 === owner.length) : [];
       while (own.length >= MAX_EDIT_SESSIONS_PER_SIGN_IN) editSessions.delete(own.shift());
@@ -621,8 +566,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       const from = entry.steps.length ? entry.steps : entry.redo;
       entry.bytes -= from.shift().bytes;
     }
-    // Over the dashboard's budget: the least recently used sessions lose
-    // their oldest steps first, this one last.
     let total = 0;
     for (const other of editSessions.values()) total += other.bytes;
     for (const other of [...editSessions.values()].filter((item) => item !== entry).concat(entry)) {
@@ -635,8 +578,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       if (total <= MAX_EDIT_STORE_BYTES) break;
     }
   };
-  // Runs one editor change inside its editing session (if it names one).
-  // Undo and redo only use a session that exists (`create: false`).
   const editing = (change, operation, { create = true } = {}) => serialized(async () => {
     const key = object(change) ? change.editSession : undefined;
     activeEdit = key === undefined ? null : { key, entry: editEntry(key, create), action: null };
@@ -686,8 +627,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
   }
 
   async function pruneBackups() {
-    // A journal's backup is recovery data, not an expired history entry. The
-    // caller normally already recovered it; recheck before deleting anything.
     if (await safeRead(journalFile) !== null) return;
     const names = await orderedBackupNames();
     for (const name of names.slice(backupRetention)) {
@@ -702,9 +641,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
   }
 
   async function nextBackupId() {
-    // The filename is a logical ordering key, not the wall-clock display date.
-    // Read the retained maximum so ties, clock rollback and process restarts
-    // cannot cause the newest pre-save recovery point to be pruned first.
     const names = await orderedBackupNames();
     const milliseconds = Math.max(Date.now(), (names.length ? backupTimestamp(names[0]) : 0) + 1);
     return `backup-${new Date(milliseconds).toISOString().replace(/[-:.]/g, '')}-${randomUUID()}`;
@@ -715,8 +651,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       await pruneBackups();
       retentionWarning = null;
     } catch {
-      // The configuration commit has already finished. A history-cleanup error
-      // must not make the client retry an otherwise successful save.
       retentionWarning = { code: 'BACKUP_RETENTION_FAILED', message: 'Configuration remains available, but older snapshots could not be removed. Check backup storage permissions and available space.' };
     }
   }
@@ -738,9 +672,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
   async function discoverySnapshot(current) {
     await ready();
     const revision = current?.configurationRevision ?? nativeRevisionOf(await rawSnapshot());
-    // Byte revisions alone cannot detect a configuration replacement followed
-    // by a rollback to the same bytes while a native provider is still reading.
-    // These filesystem identities stay private and are never sent to clients.
     const identities = await Promise.all(Object.values(FILES).map(async name => {
       try {
         const stat = await fs.lstat(location(name), { bigint: true });
@@ -752,8 +683,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     }));
     return revision + '\0' + identities.join('\0');
   }
-  // Discovered widgets that arrived since the arrangement was last saved, so
-  // the editor can offer to put them on a page. None before the first save.
   function newDiscoveredIds(current) {
     const stored = current.state.board?.panels;
     if (!Array.isArray(stored)) return [];
@@ -772,7 +701,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       serviceWidgets: current.serviceWidgets.map(({ scope, key, fingerprint, ...entry }) => entry),
       bookmarks: current.bookmarks.map(({ scope, key, fingerprint, type, path, ...entry }) => entry),
       settingsConfig: current.parsed.settingsYaml.data ?? {},
-      // docker.yaml's server names, offered as choices for a widget's Docker server.
       dockerServers: Object.keys(current.parsed.dockerYaml.data ?? {}).slice(0, 200),
       board: current.board,
       discoveredSources: current.discoveredSources,
@@ -787,8 +715,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     }
   }
   async function commit(current, desired, action) {
-    // Validate the exact bytes that will be persisted, including generated
-    // identity/layout state, before creating a backup or transaction journal.
     if (!snapshotAction(action)) throw new Error(`Unknown snapshot action: ${action}`);
     validateSnapshotBytes(desired);
     parseSnapshot(desired);
@@ -826,7 +752,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     }
     const edit = activeEdit?.entry;
     if (edit) {
-      // The save is complete, so its backup is no longer needed for recovery.
       if (edit.started) await safeRemove(backupLocation(backupId));
       edit.started = true;
       const step = { before: current.raw, afterRevision: revisionOf(await rawSnapshot()), bytes: rawBytes(current.raw) };
@@ -839,7 +764,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     await maintainBackups();
   }
 
-  // Undo (or redo) the editing session's latest step.
   async function stepEditInner(change, direction) {
     const entry = editEntry(change.editSession, false);
     const list = direction === 'undo' ? entry?.steps : entry?.redo;
@@ -855,8 +779,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     entry.bytes -= step.bytes;
     activeEdit.action = direction;
     await commit(current, { ...step.before }, direction === 'undo' ? 'change-undone' : 'change-redone');
-    // The board only, like an arrangement save: people who may arrange (but
-    // not read settings) can undo their own moves.
     const result = response(await readCurrent());
     return { revision: result.revision, configurationRevision: result.configurationRevision, board: result.board, discoveredSources: result.discoveredSources, hiddenDiscoveredIds: result.hiddenDiscoveredIds, warnings: result.warnings, canUndo: entry.steps.length > 0, canRedo: entry.redo.length > 0 };
   }
@@ -867,12 +789,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       if (typeof change[field] !== 'string') fail(`${file} must be supplied as text.`);
       desired[file] = change[field];
     }
-    // Exact restore uses the snapshot's source identities and board, while the
-    // optimistic revision continues to guard the current configuration.
     if (restoredState) desired['state.json'] = JSON.stringify(restoredState);
-    // A content edit can carry the editor's arrangement (its look, page and
-    // the rest of the draft). It becomes the layout the new content is
-    // reconciled into, so both commit together.
     if (own(change, 'arrangement')) {
       const state = decodeState(desired['state.json']);
       state.board = validateStoredBoard(change.arrangement);
@@ -885,7 +802,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       if (state.hiddenDiscoveredIds.some((id) => !known.has(id))) fail('That discovered panel is not known to this dashboard.', 'TILE_NOT_FOUND', 404);
       desired['state.json'] = JSON.stringify(state);
     }
-    // New content lands on the page the editor was looking at.
     const candidate = parseSnapshot(desired, forced, discoveryContext(), { pageId: typeof change.pageId === 'string' ? change.pageId : undefined });
     const state = {
       version: 2,
@@ -896,7 +812,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       hiddenDiscoveredIds: candidate.hiddenDiscoveredIds,
       board: own(change, 'board') ? (action === 'arrangement-saved' ? mergeBoardChange(change.board, candidate.sources, current.board) : validateBoardChange(change.board, candidate.sources)) : candidate.board,
     };
-    // A saved widget placed on the dashboard brings its look and behaviour.
     if (forced.placed?.id && (forced.placed.look || forced.placed.behaviour)) {
       const { id, look, behaviour } = forced.placed;
       state.board = validateStoredBoard({ ...state.board, panels: state.board.panels.map((panel) => (panel.id === id ? { ...panel, ...(look ? { look } : {}), ...(behaviour ? { behaviour } : {}) } : panel)) });
@@ -906,8 +821,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return response(await readCurrent());
   }
 
-  // skipCertificateCheck: the per-service exception to certificate checking
-  // (owner decision D1, 7 Nov 2026); true, or null to check again.
   const WIDGET_SERVICE_KEYS = new Set(['name', 'href', 'icon', 'description', 'siteMonitor', 'ping', 'server', 'container', 'skipCertificateCheck']);
   async function mutateServiceInner(change) {
     const current = await readCurrent();
@@ -968,7 +881,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       const type = named(change.type ?? existing?.type, 'Information widget type');
       const config = change.config ?? {};
       if (!object(config)) fail('Information widget config must be a mapping.');
-      // The certificate exception (owner decision D1) is on (true) or removed.
       if (config.skipCertificateCheck !== undefined && config.skipCertificateCheck !== null && config.skipCertificateCheck !== true) fail('A widget\'s certificate exception is on or off.');
       if (change.action === 'add') {
         doc.contents.add(doc.createNode({ [type]: Object.fromEntries(Object.entries(config).filter(([, value]) => value !== null)) }));
@@ -1037,9 +949,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const parsed = current.parsed.servicesYaml, { doc } = parsed;
     const byService = new Map(current.services.map((entry) => [entry.id, current.serviceWidgets.filter((widget) => widget.serviceId === entry.id).map(({ id }) => ({ id }))]));
     if (change.action === 'add' && !service && object(change.newService)) {
-      // Every widget is self-contained (owner rule, 4 Nov 2026): it gets its
-      // own entry in the one group Studio keeps (Q2: no group to choose). The
-      // same integration can be added again; a repeated name gets a number.
       const groupPath = resolveGroup(change.newService.group, current.groups, ['Services']);
       const taken = new Set(current.services.filter((entry) => stable(entry.groupPath) === stable(groupPath)).map((entry) => entry.name));
       const wanted = named(change.newService.name, 'Widget name');
@@ -1055,10 +964,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     if (!isSeq(parent) || !isMap(entry)) fail('This service uses an unsupported YAML alias. Edit its YAML directly.');
     let options = entry.get(service.name, true);
     if (!isMap(options)) fail('This service uses an unsupported YAML alias. Edit its YAML directly.');
-    // Pin a formerly name-derived service ID before changing its widget context.
     options.set('id', service.id);
-    // The widget's name, link and status check are its service's (the card
-    // shows them), so the widget dialog changes them in the same save.
     if (change.action !== 'delete' && change.service !== undefined) {
       if (!object(change.service) || Object.keys(change.service).some((key) => !WIDGET_SERVICE_KEYS.has(key))) fail('Only the widget\'s name, link, icon, description, status check, certificate check and Docker container can change with it.');
       const { name: rename, ...servicePatch } = change.service;
@@ -1085,9 +991,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         if (!list.items.length) options.delete('widgets');
       }
       identities.splice(existing.index, 1);
-      // The widget card was the service's only card (its link and status
-      // belong to it), so removing the service's last widget removes the
-      // whole entry rather than leaving a link card behind.
       if (!options.has('widget') && !options.has('widgets')) { parent.items.splice(service.index, 1); byService.delete(service.id); }
     } else {
       const type = named(change.type ?? change.config?.type ?? existing?.type, 'Service widget type');
@@ -1116,16 +1019,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
   }
 
 
-  // Deletes a page and everything on it in one save: services, their
-  // widgets, information widgets and bookmarks are removed from their files,
-  // and discovered panels are hidden. The snapshot taken before the save is
-  // the way back.
-  // Removes these sources from their files: services (with their widgets),
-  // lone widgets, information widgets and bookmarks. Discovered panels are
-  // hidden instead. Returns the new file texts and source identities.
   function removeSources(current, ids) {
     const descending = (a, b) => b.index - a.index;
-    // Services and the service widgets of services that stay.
     const services = current.parsed.servicesYaml;
     const removedServices = new Set(current.services.filter((entry) => ids.has(entry.id)).map((entry) => entry.id));
     const byService = new Map(current.services.map((entry) => [entry.id, current.serviceWidgets.filter((widget) => widget.serviceId === entry.id).map(({ id }) => ({ id }))]));
@@ -1148,20 +1043,16 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       byService.set(service.id, byService.get(service.id).filter((identity) => !mine.some((widget) => widget.id === identity.id)));
       if (!options.has('widget') && !options.has('widgets')) removedServices.add(service.id);
     }
-    // Every node is found before any is removed, then removed by identity,
-    // so removing a service never shifts the path of one in a nested group.
     const doomed = current.services.filter((entry) => removedServices.has(entry.id)).map((service) => {
       const parent = services.doc.getIn(service.path.slice(0, -2), true);
       if (!isSeq(parent) || !parent.items[service.index]) fail('A service here uses an unsupported YAML alias. Edit its YAML directly.');
       return { parent, node: parent.items[service.index] };
     });
     for (const { parent, node } of doomed) parent.items.splice(parent.items.indexOf(node), 1);
-    // Information widgets.
     const info = current.parsed.widgetsYaml;
     const infoGone = current.infoWidgets.filter((entry) => ids.has(entry.id)).sort(descending);
     if (infoGone.length && !isSeq(info.doc.contents)) fail('widgets.yaml must be a mutable YAML list.');
     for (const entry of infoGone) info.doc.contents.items.splice(entry.index, 1);
-    // Bookmarks.
     const marks = current.parsed.bookmarksYaml;
     const markIdentities = new Map(current.bookmarks.map((entry) => [JSON.stringify([entry.group, entry.name]), entry.id]));
     const markGroups = new Map();
@@ -1194,7 +1085,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     if (board.pages.length < 2) fail('A dashboard keeps at least one page.');
     const ids = new Set(board.panels.filter((panel) => panel.pageId === change.pageId).map((panel) => panel.id));
     const { servicesText, widgetsText, bookmarksText, forced, hidden } = removeSources(current, ids);
-    // The page goes from the layout; anything left on it moves to the first page.
     const state = decodeState(current.raw['state.json']);
     const pages = board.pages.filter((page) => page.id !== change.pageId);
     const keep = (unit) => (unit.pageId === change.pageId ? { ...unit, pageId: pages[0].id } : unit);
@@ -1207,8 +1097,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return saveCurrent(current, { revision: change.revision, servicesYaml: servicesText, widgetsYaml: widgetsText, bookmarksYaml: bookmarksText, hiddenDiscoveredIds: hidden }, 'page-deleted', forced, state);
   }
 
-  // Deletes several widgets in one save (the bulk bar). The board follows
-  // the files, and a stack left with one member releases it.
   async function deletePanelsInner(change) {
     const current = await readCurrent();
     checkRevision(change.revision, current);
@@ -1224,9 +1112,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return new Set(value);
   }
 
-  // Copies these sources in their files, each named "… copy": a service
-  // with every widget it carries, a lone widget, an information widget or a
-  // bookmark. Returns the new texts, identities and old → new ids.
   function copySources(current, ids) {
     const idMap = new Map();
     const copyName = (base, taken) => {
@@ -1235,10 +1120,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       taken.add(candidate);
       return candidate;
     };
-    // Services. Every widget is self-contained (owner rule, 4 Nov 2026): a
-    // copied widget gets its own copy of its service (link, icon, status),
-    // holding only the widgets chosen, so the copy never shares an entry
-    // with its original. A chosen service is copied with all its widgets.
     const services = current.parsed.servicesYaml;
     const byService = new Map(current.services.map((entry) => [entry.id, current.serviceWidgets.filter((widget) => widget.serviceId === entry.id).map(({ id }) => ({ id }))]));
     for (const service of current.services) {
@@ -1265,11 +1146,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       }
       const newId = `${service.id.startsWith('studio-widget-parent-') ? 'studio-widget-parent' : 'studio'}-${randomUUID()}`;
       options.set('id', newId);
-      // Appended, so the positions of entries read earlier stay valid.
       parent.add(copy);
       if (whole) idMap.set(service.id, newId);
-      // Identities follow the copy's widget order: the list first, then a
-      // single `widget` key, as serviceEntries reads them.
       const ordered = [...chosen].sort((a, b) => a.index - b.index);
       byService.set(newId, ordered.map((widget) => {
         const fresh = `widget-${randomUUID()}`;
@@ -1277,7 +1155,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         return { id: fresh };
       }));
     }
-    // Information widgets.
     const info = current.parsed.widgetsYaml;
     const infoIdentities = current.infoWidgets.map(({ id }) => ({ id }));
     for (const widget of current.infoWidgets.filter((item) => ids.has(item.id))) {
@@ -1287,7 +1164,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       infoIdentities.push({ id: fresh });
       idMap.set(widget.id, fresh);
     }
-    // Bookmarks.
     const marks = current.parsed.bookmarksYaml;
     const markIdentities = new Map(current.bookmarks.map((entry) => [JSON.stringify([entry.group, entry.name]), entry.id]));
     for (const bookmark of current.bookmarks.filter((item) => ids.has(item.id))) {
@@ -1312,9 +1188,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return { servicesText, widgetsText: info.text(), bookmarksText, forced, idMap };
   }
 
-  // Duplicates several widgets in one save (the bulk bar). Each copy keeps
-  // its original's look, behaviour and size, on the same page in the next
-  // free space; a stack copied whole stays a stack.
   async function duplicatePanelsInner(change) {
     const current = await readCurrent();
     checkRevision(change.revision, current);
@@ -1352,10 +1225,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return { ...result, ids: clones.map((panel) => panel.id), skipped: ids.size - clones.length };
   }
 
-  // Duplicates a page and everything on it in one save: each service (with
-  // its widgets), lone widget, information widget and bookmark gets a copy
-  // named "… copy", placed and styled like the original on a new page.
-  // Discovered panels belong to their provider and are not copied.
   async function duplicatePageInner(change) {
     const current = await readCurrent();
     checkRevision(change.revision, current);
@@ -1372,7 +1241,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const onPage = board.panels.filter((panel) => panel.pageId === page.id);
     const ids = new Set(onPage.map((panel) => panel.id));
     const { servicesText, widgetsText, bookmarksText, forced, idMap } = copySources(current, ids);
-    // The new page, with each copy where its original sits.
     const state = decodeState(current.raw['state.json']);
     const clones = onPage.filter((panel) => idMap.has(panel.id)).map((panel) => ({ ...panel, id: idMap.get(panel.id), pageId: newPageId }));
     const stacks = board.stacks.filter((stack) => stack.pageId === page.id && stack.panelIds.every((id) => idMap.has(id)))
@@ -1394,24 +1262,20 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
   }
 
   return {
-    // The caller refreshes discovery only for explicit dashboard API operations.
-    // Startup, recovery, native proxy traffic and readiness must never wait on it.
     refreshDiscovery: (host, dashboard) => {
       if (!discoveryReader) return Promise.resolve();
       if (discoveryRefresh) return discoveryRefresh;
       discoveryRefresh = (async () => {
-        // Recover and validate before allowing the native read, then release
-        // the writer queue while providers or a cold renderer are responding.
         const before = await serialized(async () => discoverySnapshot(await readCurrent()));
         let manifest;
         try { manifest = validateDiscoveryManifest(await discoveryReader(host, dashboard)); }
-        catch { /* Preserve safe retained sources on provider failure. */ }
+        catch { }
         await serialized(async () => {
           const unchanged = before === await discoverySnapshot();
           let sources;
           if (unchanged && manifest) {
             try { sources = mergeDiscoveredSources({ cached: cachedDiscoveredSources, incoming: manifest.sources }); }
-            catch { /* The retained/fresh union must also stay bounded. */ }
+            catch { }
           }
           if (!sources) {
             incomingDiscoveredSources = null;
@@ -1435,16 +1299,12 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       return discoveryRefresh;
     },
     initialize: () => serialized(async () => {
-      // Recover before creating defaults: a missing file may be part of an
-      // interrupted transaction whose original absence must be restored first.
       await ready();
       for (const [file, content] of Object.entries(DEFAULTS)) if (await safeRead(location(file)) === null) await atomicWrite(location(file), content);
       const current = await readCurrent();
       await maintainBackups();
       return response(current);
     }),
-    // Called before native HTTP and WebSocket traffic. It shares the writer's
-    // queue so an interrupted transaction cannot be exposed by a native worker.
     prepareForNative: () => serialized(() => ready()),
     readIndexingPolicy: (environment) => serialized(async () => {
       await ready();
@@ -1452,8 +1312,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       const text = await safeRead(location('settings.yaml'));
       return readNativeIndexingPolicy(text, environment);
     }),
-    // When this dashboard's files last changed, for the Dashboards page. It
-    // reads file times only, so edits made outside Studio count too.
     lastChanged: async () => {
       let latest = 0;
       for (const name of ALL_FILES) {
@@ -1494,7 +1352,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       if (change.hidden) hidden.add(change.id); else hidden.delete(change.id);
       return saveCurrent(current, { revision: change.revision, pageId: change.pageId, hiddenDiscoveredIds: [...hidden] }, change.hidden ? 'discovered-panel-hidden' : 'discovered-panel-shown');
     }),
-    // Raw file saves never carry an editor arrangement; a board they send is checked strictly.
     save: ({ arrangement: ignored, ...change }) => serialized(async () => saveCurrent(await readCurrent(), change, 'files-saved')),
     undo: (change) => editing(change, () => stepEditInner(change, 'undo'), { create: false }),
     redo: (change) => editing(change, () => stepEditInner(change, 'redo'), { create: false }),
@@ -1507,8 +1364,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     duplicatePage: (change) => editing(change, () => duplicatePageInner(change)),
     deletePanels: (change) => editing(change, () => deletePanelsInner(change)),
     duplicatePanels: (change) => editing(change, () => duplicatePanelsInner(change)),
-    // Places a saved widget (server/library.mjs) as a new, independent
-    // widget on the page being edited, with its look and behaviour.
     placeWidget: (change, widget) => editing(change, () => {
       const placed = { look: widget.look, behaviour: widget.behaviour };
       const base = { revision: change.revision, pageId: change.pageId, action: 'add', type: widget.type, config: widget.config };
@@ -1519,8 +1374,6 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       await ready();
       const names = await orderedBackupNames();
       const metadata = [];
-      // Read one bounded snapshot at a time instead of materializing the whole
-      // private backup history concurrently just to return its metadata.
       for (const name of names) {
         const id = name.slice(0, -5);
         const backup = await readBackup(id);
@@ -1557,12 +1410,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         hiddenDiscoveredIds: candidate.hiddenDiscoveredIds,
         board: validateBoardChange(candidate.state.board ?? candidate.board, candidate.sources),
       };
-      // An initial snapshot has no stored placement; other imported boards
-      // must match their complete native sources without silently dropping panels.
       desired['state.json'] = `${JSON.stringify(state, null, 2)}\n`;
       await commit(current, desired, 'dashboard-imported');
-      // Replaced configuration must not inherit cached descriptors from the
-      // previous dashboard. Native discovery repopulates on its next refresh.
       cachedDiscoveredSources = [];
       incomingDiscoveredSources = null;
       discoveryWarnings = [];

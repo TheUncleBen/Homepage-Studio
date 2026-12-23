@@ -1,13 +1,3 @@
-#!/usr/bin/env node
-// Command-line recovery for Studio sign-in. It needs shell access to the
-// container, which already implies full control of the state volume.
-//
-//   docker exec -it <container> node server/auth/cli.mjs list
-//   docker exec -it <container> node server/auth/cli.mjs recover <username> [--promote]
-//
-// `recover` writes a one-time link that signs in as that person for one
-// browser session, even when local sign-in is turned off. --promote also
-// makes them an administrator. The link expires after 15 minutes.
 import fs from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -77,10 +77,7 @@ import { ImagesEditor } from "./uploaded-images";
 
 const HOME_PAGES = [{ id: "home", name: "Home" }];
 const EMPTY = { version: 3, columns: 24, pages: HOME_PAGES, panels: [], stacks: [] };
-// A moment after the last change, so a burst of keys saves once.
 const AUTOSAVE_DELAY = 400;
-// The page on show lives in the address (#media). pushState doesn't fire an
-// event, so changes made here notify the subscribers themselves.
 const hashListeners = new Set();
 const subscribeHash = (listener) => {
   hashListeners.add(listener);
@@ -100,8 +97,6 @@ function writeHash(hash, replace) {
   else window.history.pushState(window.history.state, "", url);
   hashListeners.forEach((listener) => listener());
 }
-// Keep the address on the page in view: a rename changes its name, a merge can
-// give it another, and undo can bring back or take away pages.
 function keepAddress(board, shown) {
   if (pageFromHash(board, window.location.hash) !== shown && (window.location.hash || shown !== firstPageId(board)))
     writeHash(pageHash(board, shown), true);
@@ -114,9 +109,6 @@ function readLastPage(id) {
     return null;
   }
 }
-// Typing in a field never changes page or undoes an arrangement.
-// A copied look is plain colours and choices, never secrets, so it is kept in
-// this browser and can be pasted on any dashboard.
 const LOOK_CLIPBOARD = "studio-look-clipboard";
 function readLookClipboard() {
   try {
@@ -133,11 +125,6 @@ const EMPTY_NATIVE = {};
 const isConfigurationRevision = (revision) => typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const uuid = () => globalThis.crypto?.randomUUID?.() || `stack-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-// One stable React parent owns every native host for its entire board lifetime.
-// Stack shells are siblings; a membership change never reparents native content.
-// Wide enough to dock the widget editor beside the board and still leave the
-// board about 900px (480px panel + 20px gap); narrower screens keep the
-// full-height sheet. Matches the media query in studio.css.
 const DOCK_QUERY = "(min-width: 1400px)";
 function useWideScreen() {
   const [wide, setWide] = useState(false);
@@ -184,14 +171,10 @@ export function PanelLayer({
   baseHeights = null,
 }) {
   const stackByPanel = new Map(board.stacks.flatMap((stack) => stack.panelIds.map((id) => [id, stack])));
-  // Keep DOM sibling order independent of geometry. Moving an existing iframe
-  // with insertBefore can reload its document even when its React key survives.
-  // Keyboard order follows the layout through useBoardFocusOrder instead.
   const panels = board.panels;
   return (
     <div className="studio-panel-layer">
       {panels.map((shown) => {
-        // The widget being edited in the docked editor shows its draft.
         const live = liveDraft?.panel?.id === shown.id ? liveDraft : null;
         const panel = live
           ? { ...shown, look: live.panel.look, behaviour: live.panel.behaviour, title: live.panel.title }
@@ -241,14 +224,11 @@ export function PanelLayer({
   );
 }
 
-// A chart widget full size, with its own look (names, colours, format).
-// The first chart over time a widget shows, at any size, for Open full view.
 function firstChart(look) {
   const block = allBlocks(look).find((item) => item.type === "chart");
   return block ? { fields: block.values, show: block.style || "line", range: block.range || "24h" } : null;
 }
 
-// chart: the chart block opened (its values, style and range).
 function FullViewHost({ panel, chart, data, settings, onClose }) {
   const { card } = useCardPresentation(panel, data);
   const shown = { ...card, fields: chart?.fields, show: chart?.show || "line", chartRange: chart?.range || "24h" };
@@ -263,7 +243,6 @@ function FullViewHost({ panel, chart, data, settings, onClose }) {
   );
 }
 
-// Only shortcuts that work where the sheet is opened.
 function ShortcutsSheet({ editing, pages }) {
   const rows = [
     pages && ["1 – 9", "Go to that page"],
@@ -303,8 +282,6 @@ function ShortcutsSheet({ editing, pages }) {
   );
 }
 
-// Widgets a layout leaves out (behaviour "Show on"), dropped from the board
-// before it is projected. A stack keeps its other members.
 export function withoutHiddenOn(board, settings, size) {
   const hidden = new Set(
     board.panels.filter((panel) => !showsOn(resolvedBehaviour(settings, panel).showOn, size)).map((panel) => panel.id),
@@ -319,7 +296,6 @@ export function withoutHiddenOn(board, settings, size) {
   };
 }
 
-// What the editing bar says about saving (board 21): quiet when saved.
 function SaveStatus({ state, pending }) {
   const text =
     state === "retrying"
@@ -350,13 +326,9 @@ export default function StudioBoard({
   settings,
   onNativeChange,
   onSearch,
-  // Search over every page (search.jsx), owned by the dashboard page.
   search = null,
   onInteractionBlocked,
   overlayOpen = false,
-  // "live" shows the dashboard only. "edit" is the editor page opened from the
-  // Dashboards page; "settings" opens this dashboard's settings over it. Both
-  // return to the Dashboards page when finished.
   mode = "live",
   onLeave = () => window.location.assign(DASHBOARDS_PAGE),
 }) {
@@ -370,8 +342,6 @@ export default function StudioBoard({
     refreshInterval: 30000,
     revalidateOnFocus: true,
   });
-  // Studio sign-in decides what this person may change here. The controller
-  // enforces the same levels; this only hides controls that would be refused.
   const {
     data: access,
     error: accessError,
@@ -379,51 +349,35 @@ export default function StudioBoard({
   } = useSWR("/studio/api/access", studioRequest, {
     revalidateOnFocus: true,
   });
-  // Until the answer arrives every control shows but stays disabled; a failed
-  // or unexpected answer leaves only viewing. With sign-in off Studio answers admin.
   const accessLoading = !access && !accessError;
-  // Widget failures go to this dashboard's logs, with sign-in on.
   useEffect(() => enableClientErrors(access?.authEnabled), [access?.authEnabled]);
   const level = ["view", "arrange", "admin"].includes(access?.level) ? access.level : accessLoading ? "admin" : "view";
   const isAdmin = level === "admin";
   const canArrange = isAdmin || level === "arrange";
   const [draft, setDraft] = useState(null);
-  // The widget whose Investigate sheet is open.
   const [investigating, setInvestigating] = useState(null);
   const [draftSource, setDraftSource] = useState(null);
-  // The editor page is always in editing; it is left by navigating away.
   const editing = editorPage && canArrange;
   const [selected, setSelection] = useState([]);
-  // Phones (owner choice, 1 Nov): while editing, a widget's Move, Edit and
-  // resize controls show only on the widget last tapped, so they never cover
-  // what the other widgets show. A mouse shows them on hover instead.
   const [toolsShown, setToolsShown] = useState(null);
   const lastPointer = useRef("mouse");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState("");
-  // Which widget a stack shows after a swipe: for screen readers only (it
-  // showed on the page as "Name, 1 of 2": owner feedback on 53ebc3b).
   const [stackAnnouncement, setStackAnnouncement] = useState("");
   const [reloadRequired, setReloadRequired] = useState(false);
-  // Editing saves as you go (owner decision, 4 Nov 2026). Undo and Redo step
-  // through this editing session on the server, content changes included.
   const [saveState, setSaveState] = useState("saved");
   const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
   const [toast, setToast] = useState(null);
   const [dropPage, setDropPage] = useState(null);
   const [pageMenu, setPageMenu] = useState(null);
   const [unitMenu, setUnitMenu] = useState(null);
-  // Full view of a chart widget (board 15).
   const [fullView, setFullView] = useState(null);
   const [marquee, setMarquee] = useState(null);
 
   const [lookClipboard, setLookClipboard] = useState(readLookClipboard);
   const [modal, setModal] = useState(null);
   const [editorData, setEditorData] = useState(null);
-  // The native catalog is large and fixed for a deployed build. Fetch it only
-  // for the editors that use it and reuse it for the rest of the page session;
-  // a failed request is forgotten so "Try again" fetches it afresh.
   const catalogRequest = useRef(null);
   const [editorError, setEditorError] = useState(null);
   const [editorGuard, setEditorGuard] = useState({
@@ -437,17 +391,9 @@ export default function StudioBoard({
   const [lastMatchedNative, setLastMatchedNative] = useState(null);
   const [active, setActive] = useState({});
   const [width, setWidth] = useState(1200);
-  // The width rows are worked out from (Board 5). It ignores a change that is
-  // only the page's scrollbar coming or going (the window itself the same
-  // width), since taller or shorter rows would bring it back or take it away
-  // again (UI review L1, instead of always keeping room for a scrollbar).
   const [rowWidth, setRowWidth] = useState(1200);
   const scrollbarSeen = useRef({ window: 0, bar: 0 });
-  // The editor's size switch (board 22): null shows the screen's own size.
   const [editSize, setEditSize] = useState(null);
-  // Whether the screen is wide enough to show the switch (a desktop screen).
-  // Measured after the first render, so the server's page and the browser's
-  // first render agree (React hydration).
   const [screenWidth, setScreenWidth] = useState(1280);
   useEffect(() => {
     const measure = () => setScreenWidth(window.innerWidth);
@@ -457,28 +403,20 @@ export default function StudioBoard({
   }, []);
   const sizeSwitchShown = sizeForWidth(screenWidth) === "desktop";
   const [moving, setMoving] = useState(null);
-  // The widget whose corner is being dragged: drawn at the size being asked
-  // for, never grown, so the corner stops where its settings stop fitting.
   const [resizing, setResizing] = useState(null);
   const [stackTarget, setStackTarget] = useState(null);
   const [stackDrags, setStackDrags] = useState({});
   const canvas = useRef(null);
   const boardRef = useRef(null);
   const wholeRef = useRef(null);
-  // Undo and redo cover every change of this editing session, kept by the
-  // server. Here only whether each is available: the server answers that
-  // after an undo or redo, and any other saved change makes undo available.
   const history = useRef({ past: [], future: [] });
   const setHistory = useCallback((next) => {
     history.current = next;
     setHistoryCounts({ past: next.past.length, future: next.future.length });
   }, []);
   const changeSaved = useCallback(() => setHistory({ past: [true], future: [] }), [setHistory]);
-  // Set once the person has finished on the editor or settings page, so the
-  // unsaved-changes guard doesn't stop the way back to the Dashboards page.
   const leaving = useRef(false);
   const leave = useCallback(() => {
-    // One way back: a second navigation would abort the first.
     if (leaving.current) return;
     leaving.current = true;
     onLeave();
@@ -487,16 +425,13 @@ export default function StudioBoard({
   const operation = useRef(null);
   const generation = useRef(0);
   const controllers = useRef(new Map());
-  // How many content requests are out.
   const saveInFlight = useRef(0);
-  // Set the moment an arrangement change is made, cleared once it is saved.
   const draftPending = useRef(false);
   const nativeRefreshLock = useRef(true);
   const editorGuardRef = useRef(editorGuard);
   const discardFocus = useRef(null);
   const keepEditing = useRef(null);
   const reducedMotion = useReducedMotion();
-  // Read by saves that outlive a render.
   const latestEnvelope = useRef(envelope);
   const draftSourceRef = useRef(draftSource);
   useLayoutEffect(() => {
@@ -505,8 +440,6 @@ export default function StudioBoard({
   useLayoutEffect(() => {
     draftSourceRef.current = draftSource;
   }, [draftSource]);
-  // One editing session per visit to the editor page: Undo reaches back to
-  // where this visit started, never further.
   useEffect(() => {
     if (!editing) return undefined;
     const id = newEditSession();
@@ -522,8 +455,6 @@ export default function StudioBoard({
     draftSource?.configurationRevision !== envelope.configurationRevision,
   );
   const nativeContentStale = Boolean(nativeSnapshot || (envelope && (!nativePairMatches || draftSourceChanged)));
-  // This pair is render state, not a mutable ref: React may start and abandon
-  // renders, and only a coherent pair may become the next visible snapshot.
   if (nativePairMatches && !nativeSnapshot && !draftSourceChanged) {
     if (
       lastMatchedNative?.board !== sourceBoard ||
@@ -537,9 +468,6 @@ export default function StudioBoard({
       });
     if (refreshWarning) setRefreshWarning(false);
   }
-  // Independently polled native data and board locators may describe different
-  // file revisions. Preserve the last matched pair; a draft also keeps the
-  // native source it started with instead of adopting the latest envelope.
   const renderSnapshot =
     nativeSnapshot ||
     (nativeContentStale
@@ -549,15 +477,12 @@ export default function StudioBoard({
       : null);
   const wholeBoard = renderSnapshot?.board || sourceBoard;
   const pages = wholeBoard.pages?.length ? wholeBoard.pages : HOME_PAGES;
-  // What was selected and is still on the board: another tab may have deleted
-  // or unstacked it. A dialog for the selection closes once nothing is left.
   const selection = useMemo(
     () => selected.filter((id) => [...wholeBoard.panels, ...wholeBoard.stacks].some((unit) => unit.id === id)),
     [selected, wholeBoard],
   );
   if (!selection.length && modal?.type.startsWith("bulk")) setModal(null);
   const hash = useSyncExternalStore(subscribeHash, readHash, noHash);
-  // "Opens on: last page viewed" is remembered per device.
   const opensOnLast = settings?.studioDefaults?.opensOn === "last";
   const remembered = useSyncExternalStore(
     subscribeHash,
@@ -567,25 +492,13 @@ export default function StudioBoard({
   const currentPage =
     pageFromHash(wholeBoard, hash) ||
     (remembered && pages.some((page) => page.id === remembered) ? remembered : firstPageId(wholeBoard));
-  // Everything below works on the current page; only its widgets mount, so
-  // widgets on other pages don't poll their services.
-  // The size being shown: the screen's own, or in the editor the one picked
-  // in its size switch. A tablet or phone view carries that size's layout.
-  // The editor docked beside the board narrows it; the layout being edited
-  // stays the one chosen before it opened.
   const wideScreen = useWideScreen();
   const docked = Boolean(wideScreen && modal?.type === "content" && modal.panel);
-  // The board keeps the width it had before the editor docked (UI review
-  // H1): the widget is edited at its real size and size class, and the page
-  // scrolls sideways under the panel instead of squeezing every card.
   const [dockedWidth, setDockedWidth] = useState(0);
   const fullWidth = docked && !(editing && SIZE_WIDTH[editSize]);
   if (!docked && dockedWidth) setDockedWidth(0);
   else if (fullWidth && !dockedWidth) setDockedWidth(width);
   const layoutSize = editing && editSize ? editSize : sizeForWidth(width);
-  // The live dashboard lays a size out without the widgets it leaves out
-  // (Show on), so a generated tablet or phone layout closes up around them
-  // rather than keeping their gap (review M6).
   const board = useMemo(
     () =>
       sizeView(
@@ -596,7 +509,6 @@ export default function StudioBoard({
       ),
     [wholeBoard, currentPage, layoutSize, editing, settings],
   );
-  // The page's own background, or the dashboard's (Appearance).
   const cardTheme = useCardTheme();
   const dashboardPageBackground = readLook({ background: settings?.studioTheme?.pageBackground }).background;
   const pageBackground = pages.find((page) => page.id === currentPage)?.background ?? dashboardPageBackground;
@@ -604,9 +516,6 @@ export default function StudioBoard({
   const nativeUnavailable = !envelope || nativeContentStale;
   const controlsDisabled = saving || nativeUnavailable || accessLoading;
   const interactionBlocked = Boolean(modal) || controlsDisabled;
-  // Content that changed under an arrangement is merged when it saves
-  // (owner report, 4 Nov 2026: Save must never dead-end), so it is no
-  // conflict to report.
   const dirty = Boolean(draft && !equal(draft, envelope?.board));
   useLayoutEffect(() => {
     boardRef.current = board;
@@ -620,8 +529,6 @@ export default function StudioBoard({
   }, [onInteractionBlocked, interactionBlocked]);
   useEffect(() => {
     const element = canvas.current;
-    // Register before a touch begins so the browser waits for this decision.
-    // Ordinary swipes still scroll; only an active held drag/resize owns motion.
     const preserveManipulation = (event) => {
       if (operation.current && event.touches.length === 1 && event.cancelable) event.preventDefault();
     };
@@ -630,26 +537,17 @@ export default function StudioBoard({
     });
     return () => element.removeEventListener("touchmove", preserveManipulation);
   }, []);
-  // The live dashboard leaves out widgets not shown on this layout. The
-  // editor keeps them, faded, so they can still be found and turned back on.
   const laidOut = useMemo(
     () => sizeProjection(editing ? board : withoutHiddenOn(board, settings, layoutSize), layoutSize),
     [board, layoutSize, editing, settings],
   );
   const gap = gapOf(settings);
-  // A widget is never drawn clipped (Board 6): when its settings need more
-  // room than its size gives (a narrower screen, a phone layout, a size set
-  // before its settings changed), it grows taller and what is below moves
-  // down. Only the widget being resized is drawn at the size asked for, and
-  // its corner stops at the smallest size its settings allow.
   const [needs, setNeeds] = useState(() => new Map());
   useEffect(() => {
     const onFit = (event) => {
       const id = event.detail?.id;
       const fit = id && !id.startsWith("preview:") ? cardFits.get(id) : null;
       if (!fit) return;
-      // Kept in pixels: how many rows that is depends on the row height,
-      // which follows the board's width (Board 5).
       const need = fit.need || 0;
       setNeeds((old) => ((old.get(id) || 0) === need ? old : new Map(old).set(id, need)));
     };
@@ -659,9 +557,6 @@ export default function StudioBoard({
   const projection = useMemo(() => {
     if (!needs.size) return laidOut;
     const step = rowStep(rowWidth, laidOut.columns, gap);
-    // Grown by exactly what it needs, not to the next whole row, so a need
-    // a few pixels past its height doesn't leave a row of empty card (UI
-    // review R2). Rounded to a hundredth of a row so it settles.
     const rowsFor = (need) => (need ? Math.ceil(((need + gap) / step) * 100) / 100 : 0);
     const rows = new Map();
     for (const unit of laidOut.units) {
@@ -679,7 +574,6 @@ export default function StudioBoard({
   useLayoutEffect(() => {
     shown.current = projection;
   }, [projection]);
-  // The height each widget was laid out at, which it measures its needs at.
   const baseHeights = useMemo(
     () =>
       new Map(
@@ -687,7 +581,6 @@ export default function StudioBoard({
       ),
     [laidOut, width, rowWidth, gap],
   );
-  // While editing: the widgets this layout leaves out (shown faded).
   const offLayout = useMemo(
     () =>
       editing
@@ -706,14 +599,11 @@ export default function StudioBoard({
       ),
     [projection, width, rowWidth, gap],
   );
-  // Tab follows the projected layout (row, then column) without reordering
-  // native hosts in the DOM.
   const readingOrder = useMemo(
     () => [...projection.units].sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x).map((unit) => unit.id),
     [projection],
   );
   useBoardFocusOrder(canvas, readingOrder);
-  // Names for the small pictures of the other sizes.
   const unitTitles = useMemo(
     () =>
       new Map([
@@ -786,25 +676,16 @@ export default function StudioBoard({
   const onStackDrag = useCallback((id, offset) => {
     setStackDrags((current) => (current[id] === offset ? current : { ...current, [id]: offset }));
   }, []);
-  // Commits a whole board (all pages) as the arrangement draft. `record`
-  // false is for the many steps of one drag; the drag records once.
   const commitWhole = useCallback(
     (next, source, { pageId } = {}) => {
-      // An autosave in flight never blocks the next change: it saves next.
-      // A content request's answer replaces the board, so nothing changes until then.
-      // The widget editor docked beside the board sends its own (pending).
       if (nativeRefreshLock.current || saveInFlight.current || editorGuardRef.current.pending) return false;
       const previous = wholeRef.current;
       if (next === previous) return true;
-      // Pointer cancellation may arrive before React commits the queued draft.
-      // Keep the next gesture event aligned with the last submitted board.
       wholeRef.current = next;
       let shown = pageId ?? boardRef.current?.pageId;
       if (!next.pages?.some((page) => page.id === shown)) shown = firstPageId(next);
       boardRef.current = pageBoard(next, shown);
       keepAddress(next, shown);
-      // The base is the saved board this draft started from: a save that
-      // meets someone else's change keeps theirs where this draft didn't move.
       setDraftSource(
         (current) =>
           current ||
@@ -823,7 +704,6 @@ export default function StudioBoard({
     },
     [envelope?.revision, envelope?.configurationRevision, envelope?.board, nativeData],
   );
-  // Changes made on the current page's view merge back into the whole board.
   const changeBoard = useCallback(
     (nextView, source, options) => {
       if (nextView === boardRef.current) return !nativeRefreshLock.current;
@@ -831,14 +711,10 @@ export default function StudioBoard({
     },
     [commitWhole],
   );
-  // Size and the stack dialogs work on the board as it is now, on the page and
-  // layout they were opened for, so an arrangement someone else saved in
-  // between stays.
   const dialogBoard = () => {
     const { pageId, layoutSize: size = "desktop" } = modal.board;
     return pageId === currentPage && size === layoutSize ? board : sizeView(pageBoard(wholeBoard, pageId), size);
   };
-  // A stack can't keep a member deleted, moved or stacked elsewhere meanwhile.
   const withoutLostMembers = (view, id) => {
     const taken = new Set(view.stacks.flatMap((stack) => (stack.id === id ? [] : stack.panelIds)));
     const free = new Set(view.panels.map((panel) => panel.id).filter((panelId) => !taken.has(panelId)));
@@ -868,17 +744,11 @@ export default function StudioBoard({
       setDiscardAction(() => action);
     } else action();
   };
-  // For a control that replaces or closes the dialog that is open: the board
-  // stays usable beside a docked one.
   const overEditor = (action) => (modal ? requestEditorAction(action) : action());
-  // A widget's editor docks beside the board on wide screens (T26): the real
-  // card shows the draft as it changes.
   const [liveDraft, setLiveDraft] = useState(null);
   const editedId = docked ? modal.panel.id : null;
   useEffect(() => {
     if (!editedId) return;
-    // Bring the card being edited into view beside the panel: the panel
-    // covers the window's right side (min(480px, 42vw) and a 20px gap).
     requestAnimationFrame(() => {
       const card = document.querySelector(`[data-panel-id="${CSS.escape(editedId)}"]`);
       if (!card) return;
@@ -889,7 +759,6 @@ export default function StudioBoard({
       else if (box.left < 0) window.scrollBy({ left: box.left - 24 });
     });
   }, [editedId]);
-  // Back to the start once the editor closes.
   useEffect(() => {
     if (!docked && typeof window !== "undefined" && window.scrollX) window.scrollTo({ left: 0, top: window.scrollY });
   }, [docked]);
@@ -898,10 +767,6 @@ export default function StudioBoard({
     else requestEditorAction(dismissEditor);
   };
 
-  // Saving disables the editor's controls for a moment, and applying can
-  // remove the one that opened the dialog; either drops focus to the page
-  // body. Once the controls are back, focus returns to where it came from
-  // (`from`), else the affected stack (`stack`), else the first toolbar control.
   const focusBack = useRef({});
   const returnFocus = useCallback((from) => {
     focusBack.current.from = from;
@@ -914,7 +779,6 @@ export default function StudioBoard({
     const handle = (attribute, id) => `[${attribute}="${CSS.escape(id)}"] .studio-move-handle`;
     const targets = [
       from,
-      // Unstacked, its first widget stands in for it.
       stack &&
         document.querySelector(
           `${handle("data-stack-shell-id", stack.id)}, ${handle("data-panel-id", stack.panelIds[0])}`,
@@ -927,9 +791,6 @@ export default function StudioBoard({
     }
   });
 
-  // Saves the arrangement as it stands (every page). Changes made while it
-  // saves are kept and saved next. Someone else's save in between is merged:
-  // what this draft moved stays moved, the rest follows theirs.
   const pendingSave = useRef(null);
   const retryTimer = useRef(null);
   const retryDelay = useRef(2000);
@@ -947,11 +808,8 @@ export default function StudioBoard({
     };
     const run = async () => {
       for (let attempt = 0; ; attempt += 1) {
-        // A drag works on the board it started from; merge once it ends.
         while (operation.current) await new Promise((resolve) => setTimeout(resolve, 100));
         const base = latestEnvelope.current;
-        // Someone else saved since this draft started: take theirs, make this
-        // draft's changes on it.
         if (draftPending.current && draftSourceRef.current && draftSourceRef.current.revision !== base?.revision) {
           const merged = rebaseBoard(draftSourceRef.current.board, wholeRef.current, base?.board);
           wholeRef.current = merged;
@@ -982,7 +840,6 @@ export default function StudioBoard({
             setSaveState("saved");
             return true;
           }
-          // Changed while saving: the newer board saves next, on this base.
           startFrom(saved);
         } catch (err) {
           if (err?.status === 409 && err.details?.code === "REVISION_CONFLICT" && attempt < 3) {
@@ -992,7 +849,6 @@ export default function StudioBoard({
               continue;
             }
           }
-          // Unreachable or busy: the changes stay in this tab and save when it can.
           if (!err?.status || err.status >= 500 || err.status === 408 || err.status === 429) {
             setSaveState("retrying");
             clearTimeout(retryTimer.current);
@@ -1019,14 +875,12 @@ export default function StudioBoard({
     retrySave.current = saveArrangement;
   }, [saveArrangement]);
   const savePending = () => Boolean(pendingSave.current || draftPending.current || retryTimer.current);
-  // Everything pending saved, before anything that saves content or leaves.
   const flushArrangement = useCallback(async () => {
     clearTimeout(autosaveTimer.current);
     autosaveTimer.current = null;
     if (pendingSave.current) await pendingSave.current;
     return saveArrangement();
   }, [saveArrangement]);
-  // Autosave: a moment after the last change, never in the middle of a drag.
   const autosaveTimer = useRef(null);
   useEffect(() => {
     if (!editing || !draft) return undefined;
@@ -1056,8 +910,6 @@ export default function StudioBoard({
   const loadEditorData = async (type) => {
     if (type === "picker" || type === "content") loadCatalog();
     if (type === "appearance") return { appearance: await studioRequest("/studio/api/appearance") };
-    // Arrangers place saved widgets from the board alone; the files stay
-    // with administrators.
     if (type === "saved") {
       loadCatalog();
       const [state, catalog] = await Promise.all([studioRequest("/studio/api/board"), catalogRequest.current]);
@@ -1067,29 +919,23 @@ export default function StudioBoard({
       studioRequest("/studio/api/state"),
       type === "picker" || type === "content" ? catalogRequest.current : Promise.resolve(null),
       type === "backups" ? studioRequest("/studio/api/backups") : Promise.resolve([]),
-      // The platform defaults, for each "use platform default" in settings.
       type === "settings" ? studioRequest("/studio/api/appearance").catch(() => null) : Promise.resolve(null),
     ]);
     return { state, catalog, backups, platform: appearance?.platform ?? null };
   };
   const busy = (reload = false) =>
     saveInFlight.current || (!reload && (nativeRefreshLock.current || editorGuardRef.current.pending));
-  // Waits for a save that is still landing.
   const settle = async (reload) => {
     for (let waited = 0; waited < 10000 && busy(reload); waited += 100)
       await new Promise((resolve) => setTimeout(resolve, 100));
   };
   const openEditor = async (type, detail = {}, reload = false) => {
-    // A click while a save is still landing (the docked editor shows the
-    // change before it is stored) opens once it has, instead of doing
-    // nothing or being closed by that save (browser suite, 9 Nov 2026).
     if (busy(reload)) await settle(reload);
     if (busy(reload)) return;
     if (!reload && editorGuardRef.current.dirty) {
       requestEditorAction(() => openEditor(type, detail));
       return;
     }
-    // Anything still saving lands first, so the editor starts from it.
     if (savePending() && !(await flushArrangement())) return;
     const token = ++generation.current;
     setModal({ type, ...detail });
@@ -1098,7 +944,6 @@ export default function StudioBoard({
     try {
       const loaded = await loadEditorData(type);
       if (token !== generation.current) return;
-      // The widget menu's Duplicate opens the add editor, filled from the saved item.
       if (detail.duplicate) {
         const entry = duplicateEntry(detail.panel, loaded.state, loaded.catalog);
         if (!entry) throw new Error("That widget is no longer in the configuration.");
@@ -1134,7 +979,6 @@ export default function StudioBoard({
       saveInFlight.current -= 1;
     });
   };
-  // A committed change from anywhere (a dialog, a bulk action, undo).
   const savedContent = async (state, details = {}) => {
     if (!details.stepped) changeSaved();
     nativeRefreshLock.current = true;
@@ -1144,9 +988,6 @@ export default function StudioBoard({
       data: renderedNativeData,
       configurationRevision: sourceRevision,
     });
-    // A 200 response already committed the writer transaction. Adopt its exact
-    // revision before refreshing native data; a refresh outage must not present
-    // the committed change as an unsaved draft or invite a duplicate write.
     try {
       if (state?.board && state?.revision)
         await mutate(
@@ -1160,18 +1001,12 @@ export default function StudioBoard({
           { revalidate: false },
         );
       else await mutate();
-    } catch {
-      // The transaction is committed. The paired refresh below retries reads.
-    }
-    // The arrangement now is exactly what was committed.
+    } catch {}
     draftPending.current = false;
     setDraft(null);
     setDraftSource(null);
-    // Successful commits explicitly bypass the unsaved-draft dismissal guard.
     if (!details.stepped) dismissEditor();
     setSelection([]);
-    // In the editor the bar's Saved says a plain save happened; only what
-    // needs more is noted there.
     if (!details.stepped && !details.quiet)
       setNotice(
         [
@@ -1200,8 +1035,6 @@ export default function StudioBoard({
         setEditorData(null);
       });
     } else if (isAdmin) {
-      // With the editor docked the board stays usable: editing another widget
-      // switches the panel to it, asking first about unsaved changes.
       if (modal?.type === "content" && modal.panel?.id === panel.id) return;
       const detail = { panel, ...(section ? { section } : {}) };
       overEditor(() => openEditor("content", detail));
@@ -1232,7 +1065,6 @@ export default function StudioBoard({
   };
   const createStack = () => {
     if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
-    // A stack is made on the desktop layout; tablet and phone place it.
     const desktop = pageBoard(wholeRef.current, currentPage);
     const next = stackBoard(desktop, selection, uuid());
     if (next !== desktop) {
@@ -1269,8 +1101,6 @@ export default function StudioBoard({
     element?.setPointerCapture?.(event.pointerId);
     let initialProjection = sizeProjection(initial, layoutSize);
     let column = (width + gap) / initialProjection.columns;
-    // Dragging onto another page's tab: drop to send the widget to the end of
-    // that page, or hold for a moment to open the page and place it exactly.
     let pageTarget = null;
     let pageDwell;
     let pageMoved = false;
@@ -1285,8 +1115,6 @@ export default function StudioBoard({
     let targetTime = 0;
     let stackReady = false;
     let dwell;
-    // A widget drawn taller than its size (it grew to fit) is resized from
-    // the size it is drawn at.
     const drawn = shown.current.units.find((item) => item.id === id)?.rect;
     if (mode === "resize" && drawn && drawn.h > unit.rect.h) {
       initial = resizeUnit(initial, id, { ...unit.rect, h: Math.ceil(drawn.h) });
@@ -1295,17 +1123,9 @@ export default function StudioBoard({
     setMoving(id);
     if (mode === "resize") setResizing(id);
     setSelection([id]);
-    // Mock-ups v4: a widget shrinks down to the smallest size its settings
-    // allow and stops there. Its card says, each time it fits itself, when
-    // its settings no longer fit (fit.mjs); the corner then goes back to the
-    // last size that did, in whichever direction it was made smaller.
     let lastGood = unit.rect;
     let limited = false;
-    // Dragged smaller both ways past the limit, it first tries keeping each
-    // way in turn, so the corner slides along the limit instead of sticking.
     let trials = null;
-    // The card's fit at this size: true (fits), false (does not) or null
-    // (not measured yet: only a fit of the size now on the board counts).
     const fitAt = (now) => {
       const fit = cardFits.get(id);
       if (!now || !fit?.box) return null;
@@ -1332,11 +1152,7 @@ export default function StudioBoard({
       const size = trials.shift() || { w: Math.max(now.w, lastGood.w), h: Math.max(now.h, lastGood.h) };
       latest = resizeUnit(initial, id, { ...now, ...size });
       changeBoard(latest, undefined, { record: false });
-      // The widget's settings, when open beside the board, say what would
-      // let it go smaller (show-editor.jsx LimitNote).
       const stopped = unitsForBoard(latest).find((item) => item.id === id)?.rect;
-      // An open editor for it takes the event (preventDefault) and says so
-      // itself; otherwise a toast does.
       const told = !window.dispatchEvent(
         new CustomEvent("studio-card-limit", { cancelable: true, detail: { id, w: stopped?.w, h: stopped?.h } }),
       );
@@ -1357,7 +1173,6 @@ export default function StudioBoard({
       setDropPage(next);
       if (!next) return;
       pageDwell = setTimeout(() => {
-        // Open the page under the pointer and carry the widget onto it.
         const moved = moveToPage(wholeRef.current, id, next);
         initial = sizeView(pageBoard(moved, next), layoutSize);
         initialProjection = sizeProjection(initial, layoutSize);
@@ -1402,7 +1217,6 @@ export default function StudioBoard({
           : { ...unit.rect, x: unit.rect.x + dx, y: unit.rect.y + dy },
         initialProjection.columns,
       );
-      // On a centred grid a widget near the middle snaps onto the centre line.
       const columns = initialProjection.columns;
       if (mode === "move" && columns % 2 === 1 && (columns - rect.w) % 2 === 0) {
         const middle = (columns - rect.w) / 2;
@@ -1496,8 +1310,6 @@ export default function StudioBoard({
           changeBoard(stackBoard(pageBoard(initialWhole, initial.pageId), [target.id, id], uuid()), undefined, quiet);
         setSelection([]);
       } else {
-        // Let go before the card measured a smaller size (or on one that does
-        // not fit): it keeps the last size known to fit.
         const now = unitsForBoard(latest).find((item) => item.id === id)?.rect;
         if (
           mode === "resize" &&
@@ -1509,7 +1321,6 @@ export default function StudioBoard({
           latest = resizeUnit(initial, id, { ...now, w: Math.max(now.w, lastGood.w), h: Math.max(now.h, lastGood.h) });
         changeBoard(latest, undefined, quiet);
       }
-      // One drag is one step to undo: it autosaves once, when it ends.
       operation.current = null;
       setMoving(null);
       setResizing(null);
@@ -1518,8 +1329,6 @@ export default function StudioBoard({
     const onUp = (upEvent) => finish(upEvent);
     const onCancel = (cancelEvent) => finish(cancelEvent, true);
     const onLostCapture = (lostEvent) => {
-      // A held child transfers implicit touch capture to this arrangement
-      // owner. Cancel only if the owner no longer holds the active pointer.
       if (!element?.hasPointerCapture?.(start.pointerId)) onCancel(lostEvent);
     };
     const onOtherPointer = (pointerEvent) => {
@@ -1572,9 +1381,6 @@ export default function StudioBoard({
     const next = { ...unit.rect, [key]: unit.rect[key] + amount };
     changeBoard(key === "w" || key === "h" ? resizeUnit(board, id, next) : moveUnit(board, id, next));
   };
-  // People who can't arrange this dashboard are sent back from the editor and
-  // settings pages. The settings page opens this dashboard's settings once
-  // the access level and board are known.
   useEffect(() => {
     if (opened.current || accessLoading || (!editorPage && !settingsPage)) return;
     if (!canArrange) {
@@ -1599,15 +1405,12 @@ export default function StudioBoard({
       },
     );
   });
-  // Closing the settings dialog returns to Dashboards, but only once the
-  // dialog has actually been shown: it loads asynchronously.
   const settingsShown = useRef(false);
   useEffect(() => {
     if (!settingsPage) return;
     if (modal) settingsShown.current = true;
     else if (settingsShown.current) leave();
   }, [settingsPage, modal, leave]);
-  // Done waits for anything still saving, then leaves.
   const finishEditing = async () => {
     if (busy()) await settle();
     if (busy()) return;
@@ -1623,9 +1426,6 @@ export default function StudioBoard({
       leave();
     }
   };
-  // ---- Pages ----------------------------------------------------------
-  // The current page follows the address (#media), so links open a page and
-  // back and forward move between pages.
   const showPage = useCallback(
     (id, { replace = false, keepGesture = false } = {}) => {
       if (!keepGesture) operation.current?.();
@@ -1634,13 +1434,10 @@ export default function StudioBoard({
       if (next && window.location.hash !== next) writeHash(next, replace);
       try {
         localStorage.setItem(lastPageKey(dashboard.id), id);
-      } catch {
-        // Remembering the page is a convenience only.
-      }
+      } catch {}
     },
     [dashboard.id, wholeBoard],
   );
-  // Back and forward change page like a tab click: drop any drag and selection.
   useEffect(() => {
     const follow = () => {
       operation.current?.();
@@ -1661,18 +1458,12 @@ export default function StudioBoard({
     const timer = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(timer);
   }, [toast]);
-  // Plain functions: the key handler below re-subscribes each render.
-  // Undo and redo go through the server: first anything pending saves (so it
-  // is a step), then the step goes back and the board shows the result.
   const stepping = useRef(false);
   const stepHistory = async (direction) => {
     if (stepping.current || nativeRefreshLock.current) return;
-    // Nothing to step (the button is greyed): a shortcut does nothing either.
-    // A change still waiting to save becomes a step once it saves.
     const steps = direction === "undo" ? history.current.past : history.current.future;
     if (!steps.length && !(direction === "undo" && draftPending.current)) return;
     stepping.current = true;
-    // Before the toast's own Undo button goes away.
     const from = document.activeElement;
     try {
       if (!(await flushArrangement())) return;
@@ -1682,8 +1473,6 @@ export default function StudioBoard({
       await savedContent(state, { stepped: true, from });
       showToast(direction === "undo" ? "Undone" : "Redone");
     } catch (err) {
-      // No step to take is not a conflict: say so quietly, never with the
-      // red "another change was saved" banner.
       if (err?.details?.code === "NOTHING_TO_UNDO" || err?.details?.code === "UNDO_UNAVAILABLE") {
         setHistory({ past: [], future: [] });
         if (err.details.code === "UNDO_UNAVAILABLE") showToast(err.message);
@@ -1712,8 +1501,6 @@ export default function StudioBoard({
       if (commitWhole(setPageGrid(wholeRef.current, page.id, grid)))
         showToast(grid === "centred" ? "Centred grid: 25 columns" : "Even grid: 24 columns", true);
     },
-    // Copies every widget on the page as real widgets (administrators only),
-    // saved at once like any content change.
     duplicate: isAdmin
       ? (page) =>
           overEditor(async () => {
@@ -1737,7 +1524,6 @@ export default function StudioBoard({
           })
       : undefined,
     copyLink: async (page) => {
-      // The page's address on the dashboard itself, not on the editor.
       const url = `${window.location.origin}${dashboardPath("/", dashboard.basePath)}${pageHash(wholeRef.current, page.id)}`;
       try {
         await navigator.clipboard.writeText(url);
@@ -1746,7 +1532,6 @@ export default function StudioBoard({
         overEditor(() => setModal({ type: "pageLink", url }));
       }
     },
-    // Esc while naming a page just added takes it back (board 14), quietly.
     cancelAdd: (id, previous) => {
       if (pageBoard(wholeRef.current, id).panels.length) return;
       const target = pages.some((item) => item.id === previous) ? previous : pages.find((item) => item.id !== id)?.id;
@@ -1774,9 +1559,6 @@ export default function StudioBoard({
       );
     }
   };
-  // Discovered widgets that arrived since the arrangement was last saved
-  // land on the first page; the editor asks once which page they belong on,
-  // with the page being edited preselected.
   const [discoveredTarget, setDiscoveredTarget] = useState(null);
   const [discoveredHandled, setDiscoveredHandled] = useState(null);
   const newDiscovered =
@@ -1792,7 +1574,6 @@ export default function StudioBoard({
       const pageId = stack ? stack.pageId : next.panels.find((panel) => panel.id === id)?.pageId;
       if (pageId !== target) next = moveToPage(next, unitId, target);
     }
-    // Saved like any other move.
     if (commitWhole(next)) setDiscoveredHandled(envelope.revision);
   };
   const moveUnitsToPage = (ids, target) => {
@@ -1810,7 +1591,6 @@ export default function StudioBoard({
     const panel = target?.closest("[data-panel-id]");
     setToolsShown(panel && !panel.dataset.stackId ? panel.dataset.panelId : null);
   };
-  // Shift-click or Ctrl-click a widget to add it to the selection or take it out.
   const selectByClick = (event) => {
     if (!(event.shiftKey || event.ctrlKey || event.metaKey) || controlsDisabled) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -1823,12 +1603,10 @@ export default function StudioBoard({
     event.stopPropagation();
     select(id);
   };
-  // Drag a box on empty space to select every widget it touches.
   const startMarquee = (event) => {
     if (event.pointerType !== "mouse" || event.button !== 0 || controlsDisabled || modal) return;
     if (!(event.target instanceof Element) || event.target.closest(".studio-panel,.studio-stack-shell,button,a,input"))
       return;
-    // Dragging a box must not select page text on the way.
     event.preventDefault();
     window.getSelection?.()?.removeAllRanges();
     const box = canvas.current.getBoundingClientRect();
@@ -1866,8 +1644,6 @@ export default function StudioBoard({
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
   };
-  // Several widgets selected: the bulk bar. Stacks count as their members
-  // for look and behaviour, duplicate and delete.
   const selectedPanels = () => {
     const ids = selection.flatMap((id) => wholeBoard.stacks.find((stack) => stack.id === id)?.panelIds || [id]);
     return wholeBoard.panels.filter((panel) => ids.includes(panel.id));
@@ -1894,7 +1670,6 @@ export default function StudioBoard({
       showToast(`Resized ${widgetCount(selection.length)}`, true);
     }
   };
-  // Duplicate and delete change the configuration files, so they save at once.
   const bulkContent = {
     save: async (path) => {
       if (!(await flushArrangement())) return null;
@@ -1958,7 +1733,6 @@ export default function StudioBoard({
     ];
   };
 
-  // The widget menu (right-click or hold while editing).
   const panelHref = (panel) => {
     const resolved = resolveNativePanel(panel, renderedNativeData);
     const href = resolved?.service?.href || resolved?.bookmark?.href;
@@ -1979,9 +1753,7 @@ export default function StudioBoard({
     setLookClipboard(look);
     try {
       localStorage.setItem(LOOK_CLIPBOARD, JSON.stringify(look));
-    } catch {
-      // Without storage the copy still lasts while this page is open.
-    }
+    } catch {}
     showToast(Object.keys(look).length ? "Look copied" : "Look copied (the default look)");
   };
   const applyLook = (ids, look, message) => {
@@ -1996,8 +1768,6 @@ export default function StudioBoard({
     };
     if (commitWhole(next)) showToast(message, true);
   };
-  // One widget is deleted at once, with Undo right there (board 21); the
-  // whole entry goes, since its card was its only card. Several still ask.
   const deletePanel = async (panel) => {
     if (!isAdmin || nativeRefreshLock.current) return;
     if (savePending() && !(await flushArrangement())) return;
@@ -2012,7 +1782,6 @@ export default function StudioBoard({
       setError(err);
     }
   };
-  // Asks the integrations behind these widgets for fresh numbers now.
   const refreshNow = (ids, page = false) => {
     const count = refreshCards(ids);
     showToast(
@@ -2024,7 +1793,6 @@ export default function StudioBoard({
     );
   };
   const openUnitMenu = async (id, pointer, from) => {
-    // Docked, the board beside the editor keeps its widget menu (review R2).
     if (controlsDisabled || (modal && !docked) || saveInFlight.current || nativeRefreshLock.current) return;
     const element = canvas.current?.querySelector(
       `[data-panel-id="${CSS.escape(id)}"]:not([aria-hidden]), [data-stack-shell-id="${CSS.escape(id)}"]`,
@@ -2033,15 +1801,10 @@ export default function StudioBoard({
     const x = pointer?.clientX ?? (box ? box.left + 16 : 16);
     const y = pointer?.clientY ?? (box ? box.top + 16 : 16);
     const menu = { id, x, y, from: from || document.activeElement };
-    // Only for naming the widget type in "Use this look on every … widget".
     const catalog = await loadCatalog().catch(() => null);
     const items = unitMenuItems(id, menu, catalog);
     if (items.length) setUnitMenu({ ...menu, items });
   };
-  // Investigate (observability plan 9.4): people with Monitoring or Logs on
-  // this dashboard, administrators included, open a sheet about the widget.
-  // While viewing it is the widget menu's only item, so the menu is offered
-  // only to them. Operations checks access again on the server.
   const canInvestigate = Boolean(access?.dashboard?.id && (access?.operations?.monitoring || access?.operations?.logs));
   const investigateItem = (panel) =>
     canInvestigate && {
@@ -2051,9 +1814,6 @@ export default function StudioBoard({
       onSelect: () => setInvestigating(panel),
     };
   const unitMenuItems = (id, menu, catalog) => {
-    // With the editor docked, an action that opens another editor asks
-    // about its unsaved changes first; the widget being edited keeps its
-    // look and its Delete in the editor, so they aren't offered twice.
     const guarded = (action) => () => overEditor(action);
     const beingEdited = docked && modal?.panel?.id === id;
     const panel = wholeBoard.panels.find((item) => item.id === id);
@@ -2066,7 +1826,6 @@ export default function StudioBoard({
       keepFocus: true,
       onSelect: () => setUnitMenu({ ...menu, pages: true }),
     };
-    // Centred grid (board 23): the middle of its row, on desktop.
     const centreItem = layoutSize === "desktop" &&
       gridColumns(boardRef.current) % 2 === 1 && {
         id: "centre",
@@ -2078,7 +1837,6 @@ export default function StudioBoard({
           else if (next !== boardRef.current) changeBoard(next);
         },
       };
-    // While viewing, a stack offers Investigate for the widget it shows.
     if (stack && !editing) {
       const shownId =
         controllers.current.get(stack.id)?.getSnapshot().activeId || active[stack.id] || stack.panelIds[0];
@@ -2176,8 +1934,6 @@ export default function StudioBoard({
       )
       .filter((item, index, list) => item !== "-" || (index > 0 && index < list.length - 1 && list[index - 1] !== "-"));
   };
-  // While viewing, the menu key (or Shift F10) on a focused widget opens
-  // its menu for people who can investigate it.
   useEffect(() => {
     if (editing || !canInvestigate) return undefined;
     const key = (event) => {
@@ -2191,14 +1947,10 @@ export default function StudioBoard({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  // Widget keys while editing act on the one selected widget, or the
-  // focused one: E edits, Delete deletes, Ctrl D duplicates, Ctrl Alt C and
-  // V copy and paste its look, and the menu key opens its menu.
   useEffect(() => {
     if (!editing) return undefined;
     const key = (event) => {
       if (event.defaultPrevented || typing(event.target) || modal || overlayOpen || unitMenu) return;
-      // Ctrl A selects everything on the page; Esc lets go of the selection.
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "a") {
         event.preventDefault();
         setSelection(unitsForBoard(board).map((unit) => unit.id));
@@ -2238,7 +1990,6 @@ export default function StudioBoard({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  // Page keys: 1-9 jump to a page, [ and ] step. Editing adds undo and redo.
   useEffect(() => {
     const key = (event) => {
       if (event.defaultPrevented || typing(event.target) || modal || overlayOpen) return;
@@ -2249,7 +2000,6 @@ export default function StudioBoard({
         else undo();
         return;
       }
-      // Save and keep editing.
       if (editing && command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (!controlsDisabled) flushArrangement();
@@ -2280,15 +2030,12 @@ export default function StudioBoard({
       else if (event.key === "[") target = pages[index - 1];
       else if (event.key === "]") target = pages[index + 1];
       else return;
-      // Claimed even without a target, so typing "9" on a three-page
-      // dashboard doesn't open search instead.
       event.preventDefault();
       if (target) showPage(target.id);
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   });
-  // On phones, a sideways swipe on the dashboard's empty space changes page.
   useEffect(() => {
     const element = canvas.current;
     if (!element || pages.length < 2 || editing) return undefined;
@@ -2361,8 +2108,6 @@ export default function StudioBoard({
       aria-busy={saving || refreshing || undefined}
     >
       {pageBackground && <CardBackground className="studio-page-bg" background={pageBackground} tokens={cardTheme} />}
-      {/* Without a title of its own in settings.yaml, the browser tab shows the
-          dashboard's name, as the top bar does. */}
       {!settings?.title && access?.dashboard?.name && (
         <Head>
           <title>{access.dashboard.name}</title>
@@ -2402,8 +2147,6 @@ export default function StudioBoard({
               }
         }
       />
-      {/* Editing (board 14): one light row. The dashboard's name is already in
-          the top bar; every tool stays, the ones a phone can't use step aside. */}
       {editing && (
         <div className="studio-board-toolbar studio-edit-bar" role="toolbar" aria-label="Editing">
           <span className="studio-editing-pill">Editing</span>
@@ -2472,7 +2215,6 @@ export default function StudioBoard({
           >
             <StudioIcon name="keyboard" size={17} />
           </button>
-          {/* Everything saves as you go; Done waits for the last save and leaves. */}
           <span className="studio-edit-bar-actions">
             <button className="studio-button studio-primary" disabled={controlsDisabled} onClick={finishEditing}>
               <StudioIcon name="check" size={16} />
@@ -2516,7 +2258,6 @@ export default function StudioBoard({
           )}
         </div>
       )}
-      {/* Hidden while a widget is being resized, so it never sits over it. */}
       {editing && selection.length > 0 && !resizing && (
         <div className="studio-bulk-bar" role="toolbar" aria-label={`${selection.length} selected`}>
           <span className="studio-bulk-count">{selection.length} selected</span>
@@ -2645,8 +2386,6 @@ export default function StudioBoard({
           "--studio-grid-row": `${rowStep(rowWidth, projection.columns, gap)}px`,
         }}
       >
-        {/* Room to scroll the board out from under the docked editor, so
-            every card can be brought beside it (UI review H1). */}
         {fullWidth && dockedWidth ? <div className="studio-dock-room" aria-hidden="true" /> : null}
         {moving && projection.columns % 2 === 1 && (
           <div className="studio-centre-guide" aria-hidden="true" style={{ left: width / 2 }} />
@@ -2708,7 +2447,6 @@ export default function StudioBoard({
             )}
           </div>
         )}
-        {/* Until the board arrives there is nothing to say about it being empty. */}
         {!envelope && !loadError && (
           <div className="studio-empty studio-loading" role="status">
             <h2>Opening your dashboard…</h2>
@@ -2827,7 +2565,6 @@ export default function StudioBoard({
           </div>
         )}
       </div>
-      {/* While viewing, the widget menu holds only Investigate. */}
       {unitMenu && !editing && !unitMenu.pages && (
         <Menu
           anchor={unitMenu}
@@ -2863,13 +2600,11 @@ export default function StudioBoard({
           onClose={search.onClose}
           onShowPanel={(item) => {
             showPage(item.pageId);
-            // Once the page shows, bring the widget into view and point it out.
             requestAnimationFrame(() =>
               requestAnimationFrame(() => {
                 const element = document.querySelector(`[data-panel-id="${CSS.escape(item.id)}"]`);
                 if (!element) return;
                 element.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
-                // A data attribute, so a re-render of the card's classes keeps it.
                 delete element.dataset.found;
                 void element.offsetWidth;
                 element.dataset.found = "true";
@@ -3102,8 +2837,6 @@ export default function StudioBoard({
                     }
                   }}
                   initial={modal.initial}
-                  // Choosing one opens its dialog with Back to this list, the
-                  // search kept (board 26).
                   onChoose={(entry, back) => setModal({ type: "content", entry, back })}
                   onPlace={async (entry) =>
                     savedContent(
@@ -3131,8 +2864,6 @@ export default function StudioBoard({
                       panel={panel}
                       data={renderedNativeData}
                       override={override}
-                      // The desktop grid the widget sits on, as wide as it is
-                      // shown when editing on a desktop screen.
                       grid={{
                         width: layoutSize === "desktop" ? width : 1200,
                         gap,

@@ -15,15 +15,10 @@ const KIND_LABEL = {
   informationWidget: "Information widget",
 };
 const LIMIT = 8;
-// Leaving the dashboard in this tab, kept apart so tests can watch it.
 export const navigation = { assign: (href) => window.location.assign(href) };
 
-// A card's link never runs a javascript: address (React refuses it), so
-// search doesn't either. Read as the card's own link would be.
 const runsScript = (href) => Object.assign(document.createElement("a"), { href }).protocol === "javascript:";
 
-// Everything on the dashboard that can be found: every widget, service and
-// bookmark on every page, with its page.
 export function searchableItems(board, data) {
   const pages = new Map((board?.pages || []).map((page) => [page.id, page.name]));
   const items = (board?.panels || []).map((panel) => {
@@ -41,16 +36,12 @@ export function searchableItems(board, data) {
       service: resolved?.service ? `${resolved.groupName}\u0000${resolved.service.name}` : null,
     };
   });
-  // A service and its integration widget are one result: the service tile
-  // when it is on the dashboard, otherwise the widget.
   const tiles = new Set(items.filter((item) => item.kind === "service" && item.service).map((item) => item.service));
   return items
     .filter((item) => item.kind !== "serviceWidget" || !tiles.has(item.service))
     .map(({ service, ...item }) => item);
 }
 
-// Best first: names that start with the search, then names that contain
-// it, then descriptions (when the person searches them).
 export function matchItems(items, query, { descriptions = true } = {}) {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
@@ -69,7 +60,6 @@ export function matchItems(items, query, { descriptions = true } = {}) {
   return scored.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, item]) => item);
 }
 
-// A typed web address, such as example.org or https://example.org/path.
 export function typedAddress(query) {
   const text = query.trim();
   if (!text || /\s/.test(text)) return null;
@@ -104,12 +94,9 @@ function useSuggestions(engine, query, enabled) {
       clearTimeout(timer);
     };
   }, [engine, text, wanted]);
-  // Only suggestions for what is typed now.
   return wanted && answer.text === text ? answer.list : [];
 }
 
-// Search across every page, plus the web with the viewer's own engine.
-// Opens with / or Ctrl K, or by typing on the dashboard.
 export default function StudioSearch({ board, data, query, onQuery, onClose, onShowPanel }) {
   const preferences = usePreferences();
   const engine = searchEngine(preferences);
@@ -117,7 +104,6 @@ export default function StudioSearch({ board, data, query, onQuery, onClose, onS
   const dialog = useRef(null);
   const listId = useId();
   const [pointer, setPointer] = useState({ query, index: 0 });
-  // A new search starts at the top.
   const active = pointer.query === query ? pointer.index : 0;
   const setActive = (index) => setPointer({ query, index });
   const items = useMemo(() => searchableItems(board, data), [board, data]);
@@ -161,7 +147,6 @@ export default function StudioSearch({ board, data, query, onQuery, onClose, onS
     if (!result) return;
     onClose();
     if (result.type !== "item") return open(result.href);
-    // A link opens; anything else takes you to its page.
     if (result.item.href && !runsScript(result.item.href)) return open(result.item.href);
     return onShowPanel(result.item);
   };
@@ -205,7 +190,6 @@ export default function StudioSearch({ board, data, query, onQuery, onClose, onS
             }
           }}
         />
-        {/* A keyboard closes it with Esc; a touch screen with Cancel (review L6). */}
         <kbd className="studio-find-esc">Esc</kbd>
         <button type="button" className="studio-text-button studio-find-cancel" onClick={onClose}>
           Cancel

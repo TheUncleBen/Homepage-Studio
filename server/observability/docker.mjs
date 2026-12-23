@@ -1,10 +1,7 @@
-// A minimal, read-only Docker Engine API client (plan 10.1, owner decision D2:
-// through a read-only socket proxy). It only ever sends GET requests.
 import http from 'node:http';
 import https from 'node:https';
 import { plural } from './model.mjs';
 
-// Which socket-proxy section each API path needs, for plain-words errors.
 const SECTIONS = [[/^\/containers\/[^/]+\/logs/, 'CONTAINERS'], [/^\/containers/, 'CONTAINERS'], [/^\/events/, 'EVENTS'], [/^\/services/, 'SERVICES'], [/^\/tasks/, 'TASKS'], [/^\/info/, 'INFO'], [/^\/version/, 'VERSION'], [/^\/_ping/, 'PING']];
 export const sectionFor = path => SECTIONS.find(([pattern]) => pattern.test(path))?.[1] ?? 'the API';
 
@@ -12,7 +9,6 @@ export class DockerError extends Error {
   constructor(message, code, status) { super(message); this.code = code; this.status = status; }
 }
 
-// server: { socket } or { host, port, protocol, ca, cert, key, headers }.
 export function createDockerClient(server, { timeoutMs = 10000 } = {}) {
   const tlsOn = server.protocol === 'https' || Boolean(server.cert);
   const transport = tlsOn ? https : http;
@@ -47,7 +43,6 @@ export function createDockerClient(server, { timeoutMs = 10000 } = {}) {
     stats: id => getJson(`/containers/${encodeURIComponent(id)}/stats`, { stream: 'false', 'one-shot': 'true' }),
     services: name => getJson('/services', { filters: { name: [name] } }),
     tasks: service => getJson('/tasks', { filters: { service: [service] } }),
-    // A live stream of container events; onEvent gets each parsed event.
     async events(onEvent, { since } = {}) {
       const res = await open('/events', { stream: true, query: { filters: { type: ['container'] }, ...(since ? { since: Math.floor(since / 1000) } : {}) } });
       let buffer = '';
@@ -63,8 +58,6 @@ export function createDockerClient(server, { timeoutMs = 10000 } = {}) {
       });
       return res;
     },
-    // Container log lines (timestamps on). Non-TTY streams carry an 8-byte
-    // header per frame (stream type, size), which is removed here.
     async logs(id, onLine, { since, follow = true, tty = false } = {}) {
       const res = await open(`/containers/${encodeURIComponent(id)}/logs`, { stream: follow, query: { stdout: 1, stderr: 1, timestamps: 1, follow: follow ? 1 : 0, ...(since ? { since: (since / 1000).toFixed(3) } : { tail: 200 }) } });
       let pending = Buffer.alloc(0);
@@ -75,7 +68,7 @@ export function createDockerClient(server, { timeoutMs = 10000 } = {}) {
         while ((index = text[stream].indexOf('\n')) >= 0) {
           const line = text[stream].slice(0, index); text[stream] = text[stream].slice(index + 1);
           const match = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) ?(.*)$/.exec(line);
-          onLine({ stream: stream === 2 ? 'stderr' : 'stdout', ts: match ? Date.parse(match[1]) : Date.now(), line: match ? match[2] : line }); // cut once it is masked (model.mjs)
+          onLine({ stream: stream === 2 ? 'stderr' : 'stdout', ts: match ? Date.parse(match[1]) : Date.now(), line: match ? match[2] : line });
         }
         if (text[stream].length > 64 * 1024) text[stream] = '';
       };
@@ -96,7 +89,6 @@ export function createDockerClient(server, { timeoutMs = 10000 } = {}) {
   };
 }
 
-// CPU and memory from one stats sample, as Docker's CLI computes them.
 export function statsSummary(stats) {
   const cpuDelta = (stats?.cpu_stats?.cpu_usage?.total_usage ?? 0) - (stats?.precpu_stats?.cpu_usage?.total_usage ?? 0);
   const systemDelta = (stats?.cpu_stats?.system_cpu_usage ?? 0) - (stats?.precpu_stats?.system_cpu_usage ?? 0);
@@ -110,13 +102,11 @@ export function statsSummary(stats) {
   return { cpu: cpu === null ? null : Math.round(cpu * 10) / 10, memory: used, memoryLimit: limit, memoryPercent: used !== null && limit ? Math.round((used / limit) * 1000) / 10 : null, rx, tx };
 }
 
-// The state of a container or a Swarm service, as a monitor result.
 export async function checkContainer(client, { container }) {
   try {
     const found = await client.containers({ name: [container] });
     const exact = found.find(item => item.Names?.some(name => name.replace(/^\//, '') === container)) ?? found.find(item => item.Labels?.['com.docker.swarm.service.name'] === container);
     if (!exact) {
-      // A Swarm service by name: up when its running tasks match the wanted count.
       try {
         const services = await client.services(container);
         const service = services.find(item => item.Spec?.Name === container);

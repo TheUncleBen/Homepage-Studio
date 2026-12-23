@@ -1,6 +1,3 @@
-#!/usr/bin/env node
-// Runs only in a disposable hosted VM after the direct Docker qualification.
-// The Docker socket and loopback registry exist only in this test harness.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -24,18 +21,9 @@ const identity = `studio-portainer-${process.pid}`;
 const origin = 'http://localhost:17779';
 const portainer = new PortainerClient('http://127.0.0.1:19000');
 const fixture = createDashboardFixture({ origin, expectedRevision: process.env.STUDIO_EXPECTED_REVISION });
-// Template qualification exercises editing with sign-in off; container
-// acceptance qualifies sign-in on with the same image.
 const env = { ...process.env, STUDIO_AUTH: 'off', STUDIO_PUBLIC_ORIGIN: origin, STUDIO_BACKUP_RETENTION: '25', STUDIO_RENDERER_MAX_WORKERS: '8', STUDIO_RENDERER_IDLE_SECONDS: '600', STUDIO_RENDERER_STARTUP_SECONDS: '30' };
-// Synthetic secrets: a random encryption key, and off for the unused single
-// sign-on and email secrets, as a deployment without them has.
 const secretValues = { studio_auth_key: randomBytes(48).toString('base64'), studio_oidc_client_secret: 'off', studio_smtp_password: 'off', studio_admin_password: 'off' };
 let secretsDirectory;
-// The templates publish no port. A disposable relay on the stack's proxy
-// network stands in for the reverse proxy: it forwards the loopback fixture
-// port to Studio's address on that network, bytes unchanged (Host included).
-// On Swarm it dials the task address (tasks.<service>), so the relay doesn't
-// depend on the runner kernel's virtual-IP load balancing.
 const RELAY = "const net = require('node:net'); net.createServer(client => { const upstream = net.connect(3000, process.env.RELAY_TARGET); client.pipe(upstream).pipe(client); client.on('error', () => upstream.destroy()); upstream.on('error', () => client.destroy()); }).listen(17779);";
 const infra = [];
 const stacks = [];
@@ -100,8 +88,6 @@ async function verifySwarm(stack, completedUpdate = false) {
 const removeStackResources = stack => cleanupPortainerStack(stack, { portainer, endpointId, docker, eventually });
 
 async function prepareStack(name, swarm) {
-  // What docs/DEPLOY.md (steps 2 and 5) and docs/DEPLOY-COMPOSE.md have a
-  // person create before the first deploy: the proxy network and the secrets.
   const network = `${name}-proxy`;
   if (swarm) {
     await docker(['network', 'create', '--driver', 'overlay', '--attachable', '--label', `org.homepage-studio.fixture=${identity}`, network]);
@@ -144,9 +130,6 @@ async function runStack(swarm) {
   }
   stack.environment = { ...stack.environment, STUDIO_IMAGE: references.studio.replacement };
   const replacement = stackPayload({ name, template, environment: stack.environment, swarmId });
-  // A different local repository with identical manifest/config bytes forces a
-  // real replacement even when Swarm sees the same content-addressed image.
-  // Repull is permitted only from this disposable loopback registry.
   await portainer.updateStack(stack.id, endpointId, replacement, { repull: true });
   if (swarm) await verifySwarm(stack, true);
   const after = await healthyContainers(stack);
@@ -160,8 +143,6 @@ async function runStack(swarm) {
 
 try {
   assert.equal(await docker(['info', '--format', '{{.Swarm.LocalNodeState}}']), 'inactive', 'Refuse to alter an existing Swarm');
-  // The UID 1000 application reads the Compose secret files from a folder the
-  // runner user owns, so this disposable folder is world-readable.
   secretsDirectory = await mkdtemp(path.join(tmpdir(), `${identity}-secrets-`));
   for (const [name, value] of Object.entries(secretValues)) await writeFile(path.join(secretsDirectory, name), value, { mode: 0o444 });
   await chmod(secretsDirectory, 0o755);
@@ -184,7 +165,7 @@ try {
       const tag = `127.0.0.1:15000/${repository}:source`;
       localTags.push(tag);
       await docker(['tag', sourceImage, tag]);
-      await docker(['push', tag]); // Hard-coded loopback destination; never a public registry.
+      await docker(['push', tag]);
       const image = await inspectFixtureManifest({ repository, architecture, expectedConfig: imageIdentities[service] });
       references[service][variant] = image.reference;
       console.log(JSON.stringify({ event: 'Portainer fixture image identity', service, variant, sourceRevision: env.STUDIO_EXPECTED_REVISION, ...image }));

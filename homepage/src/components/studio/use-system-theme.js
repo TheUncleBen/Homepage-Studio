@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 
-// The SSR shell has its own media query; this keeps native React widgets and
-// the settings preview in sync with subsequent device scheme changes.
 export default function useSystemTheme() {
   const [dark, setDark] = useState(true);
   useEffect(() => {

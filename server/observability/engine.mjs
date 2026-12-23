@@ -1,7 +1,3 @@
-// The observability engine: a worker thread inside the controller (plan 5.1).
-// It owns history storage and every loop (checks, ingestion, notifications,
-// Docker, syslog, metrics, retention). The controller talks to it through
-// rpc.mjs; it never handles HTTP requests from browsers itself.
 import { parentPort, workerData } from 'node:worker_threads';
 import { join } from 'node:path';
 import { createPort } from './rpc.mjs';
@@ -25,12 +21,11 @@ const dir = config.dir;
 const health = { status: 'starting', storage: 'unknown', reason: null, journal: null, fts: null, sqlite: null };
 let defs = { settings: structuredClone(DEFAULT_SETTINGS), monitors: [], maintenance: [], channels: [], views: [], sources: [], alerts: [], overrides: {} };
 let definitionsLoaded = false;
-let dashboards = new Map(); // id → { name, slug, path }
-let dockerServers = {}; // monitor id → resolved server config
-const boundRaw = new Map(); // dashboard id → card monitors as the controller sent them
+let dashboards = new Map();
+let dockerServers = {};
+const boundRaw = new Map();
 let ca;
 
-// ---- Storage, with monitoring kept alive when history can't be written ----
 let storage = null, db;
 const REMOVED_PERSON = 'removed person';
 try {
@@ -60,7 +55,6 @@ function log(event) {
 }
 const queries = storage ? createQueryRunner({ dir }) : null;
 
-// ---- Monitoring ----
 const metrics = createMetrics({ db, onEvent: log });
 const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
 
@@ -100,7 +94,6 @@ const monitoring = createMonitoring({
   db,
   definitions: () => ({ ...defs, monitors: defs.monitors.map(effective) }),
   loaded: () => definitionsLoaded,
-  // An answer can repeat a saved key: masked before it is stored or sent.
   runCheck: async monitor => {
     const result = await runCheck(monitor);
     for (const part of [result, result.warning]) if (part?.message) part.message = clean(part.message);
@@ -112,11 +105,9 @@ const monitoring = createMonitoring({
     const { monitor, state, previous, result, keep } = change;
     notifyTransition(effective(monitor), previous, state, result, keep);
   },
-  // Every check: response time series for charts, Docker details, certificate warnings.
   onResult: (monitor, result) => {
     if (result?.docker) docker.track(monitor, result.docker);
     certificateWarning(effective(monitor), result);
-    // Last: a full disk refuses it.
     if (Number.isFinite(result?.ms) && result.ok) metrics.record(monitor.scope, `monitor:${monitor.id}`, 'response_ms', result.ms, { label: 'Response time', unit: 'ms', format: 'duration' });
   },
 });
@@ -162,8 +153,6 @@ function certificateWarning(monitor, result) {
   log({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, category: 'monitoring', severity: 4, event_type: 'monitor.certificate', error_class: 'tls-expired', message: `${monitor.name}: ${result.warning.message}` });
   for (const channel of channelsFor(monitor)) notifier.deliver(channel, message(monitor, 'certificate', result));
 }
-// Reminders while down and not acknowledged (plan 5.10). The time is also kept
-// here, so a full disk doesn't repeat them every minute.
 const reminded = new Map();
 function reminders() {
   for (const incident of db.all('SELECT * FROM incident WHERE closed IS NULL AND ack_at IS NULL')) {
@@ -181,11 +170,10 @@ function reminders() {
   }
 }
 
-// ---- Docker: events and opted-in container logs (plan 7.2) ----
 const docker = (() => {
-  const followers = new Map(); // key → { res, monitorId }
-  const eventStreams = new Map(); // server key → res
-  const known = new Map(); // container id → monitor ids
+  const followers = new Map();
+  const eventStreams = new Map();
+  const known = new Map();
   const serverKey = server => JSON.stringify([server.socket ?? null, server.host ?? null, server.port ?? null]);
   function saveCursor(entry) {
     if (!entry.cursor) return;
@@ -226,8 +214,6 @@ const docker = (() => {
       entry.res = await client.logs(container.Id, line => {
         if (since && line.ts <= since) return;
         log({ source_type: 'docker', source_id: container.Id.slice(0, 12), scope: monitor.scope, resource: monitor.name, category: 'infrastructure', severity: line.stream === 'stderr' ? (/\b(error|fatal|panic|exception)\b/i.test(line.line) ? 3 : 5) : (/\b(error|fatal|panic)\b/i.test(line.line) ? 3 : /\bwarn(ing)?\b/i.test(line.line) ? 4 : 6), event_type: 'container.log', ts: line.ts, message: line.line, fields: { container: monitor.docker.container, stream: line.stream } });
-        // Where to resume after a restart: saved every few seconds, not per
-        // line, so a chatty container doesn't cost a database write a line.
         entry.cursor = [cursorKey, container.Id, line.ts];
         if (Date.now() - (entry.saved ?? 0) > 5000) saveCursor(entry);
       }, { since, follow: true, tty: Boolean(container.Labels?.tty) });
@@ -250,7 +236,6 @@ const docker = (() => {
         const severity = action === 'oom' || (action === 'die' && event.Actor?.Attributes?.exitCode && event.Actor.Attributes.exitCode !== '0') ? 3 : action === 'health_status' && /unhealthy/.test(event.Action) ? 4 : 5;
         const text = `${name}: ${action === 'health_status' ? event.Action.replace('health_status: ', 'health ') : action}${event.Actor?.Attributes?.exitCode ? ` (exit code ${event.Actor.Attributes.exitCode})` : ''}`;
         const ts = event.timeNano ? Math.floor(Number(event.timeNano) / 1e6) : Date.now();
-        // Studio-wide always; also on each dashboard whose monitor watches it.
         log({ source_type: 'docker', source_id: 'events', category: 'infrastructure', severity, event_type: `container.${action}`, resource: name, message: text, ts, fields: { container: name } });
         for (const monitor of monitors) {
           log({ source_type: 'docker', source_id: id?.slice(0, 12) ?? 'events', scope: monitor.scope, resource: monitor.name, category: 'infrastructure', severity, event_type: `container.${action}`, message: text, ts, fields: { container: name } });
@@ -267,7 +252,6 @@ const docker = (() => {
   return { sync, track, close() { for (const f of followers.values()) { saveCursor(f); f.res?.destroy(); } for (const r of eventStreams.values()) r?.destroy(); followers.clear(); eventStreams.clear(); } };
 })();
 
-// ---- Syslog (D4) ----
 let syslog = null, syslogConfig = null;
 async function syncSyslog() {
   const wanted = config.signIn && defs.settings.syslog?.enabled && defs.sources.some(source => source.kind === 'syslog') ? defs.settings.syslog : null;
@@ -277,7 +261,6 @@ async function syncSyslog() {
   syslogConfig = key;
   if (!wanted) return;
   try {
-    // Read the sender list on each check, so senders added later are allowed.
     const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && canonicalAddress(item.address) === address);
     syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
       const source = senderOf(address);
@@ -289,9 +272,6 @@ async function syncSyslog() {
 }
 let unknownSenders = 0;
 
-// ---- Log alerts (B6) ----
-// The time is also kept here, so a full disk neither stops an alert nor
-// repeats it every minute.
 const alerted = new Map();
 function evaluateAlerts() {
   if (!queries) return;
@@ -309,7 +289,6 @@ function evaluateAlerts() {
   }
 }
 
-// ---- Housekeeping ----
 const hostSample = createHostSampler({ stateRoot: config.stateRoot ?? dir });
 let mainMetrics = {};
 function selfMetrics() {
@@ -331,7 +310,6 @@ function retention() {
     const removed = storage.retain({ logDays: s.logDays, auditDays: s.auditDays, budgetBytes: s.budgetMB * 1024 * 1024 });
     if (removed.length) log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 5, event_type: 'logs.retention', message: `Removed ${removed.length} old log file${removed.length === 1 ? '' : 's'} (${[...new Set(removed.map(item => item.reason === 'age' ? 'past the keep time' : 'over the disk budget'))].join(', ')})` });
     metrics.prune(s.metricDays);
-    // Personal details of sign-in events are masked after 30 days (plan 7.10).
     db.run('DELETE FROM personal WHERE ts < ?', Date.now() - 30 * 86400e3);
     db.run('DELETE FROM delivery WHERE ts < ?', Date.now() - 30 * 86400e3);
     const usage = storage.usage();
@@ -339,7 +317,6 @@ function retention() {
       storageWarnedAt = Date.now();
       log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.budget', message: `Monitoring and logs use ${Math.round(usage.total / 1048576)} MB of the ${s.budgetMB} MB budget.` });
     }
-    // A little full-text index merging on closed segments, in quiet times.
     const closed = db.all("SELECT stream, seq FROM segment WHERE closed = 1 ORDER BY seq DESC LIMIT 3");
     for (const segment of closed) storage.streams[segment.stream].mergeStep(segment.seq);
   } catch (error) {
@@ -347,7 +324,6 @@ function retention() {
   }
 }
 
-// ---- Views for the controller's API ----
 function monitorSummary(monitor, { withBars = false } = {}) {
   const state = monitoring.state(monitor.id);
   const out = { id: monitor.id, name: monitor.name, scope: monitor.scope, type: monitor.type, card: Boolean(monitor.card), panel: monitor.panel ?? null, tags: monitor.tags ?? [], paused: Boolean(effective(monitor).paused), interval: monitor.interval, target: targetText(monitor), state: state?.state ?? 'unknown', since: state?.since ?? null, lastCheck: state?.last_check ?? null, ms: state?.last_ms ?? null, code: state?.last_code ?? null, errorClass: state?.last_class ?? null, message: clean(state?.last_message ?? null), certExpires: state?.cert_expires ?? null, incident: state?.incident_id ?? null, warning: state?.details?.warning ?? null };
@@ -359,11 +335,8 @@ function monitorSummary(monitor, { withBars = false } = {}) {
   }
   return out;
 }
-// Stored check text passes the redactor on the way out too, so a secret
-// saved after the check ran is masked as well (security review M1).
 const clean = text => (text === null || text === undefined ? text : redactor.text(String(text)));
 const cleanIncident = incident => ({ ...incident, cause: clean(incident.cause) });
-// A web address without its user info and query (which can carry keys).
 function safeUrl(value) {
   try { const url = new URL(value); return `${url.protocol}//${url.host}${url.pathname}`; }
   catch { return clean(value); }
@@ -387,20 +360,15 @@ const handlers = {
   definitions({ definitions, dashboards: list, docker: servers }) {
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
     definitionsLoaded = true;
-    // No list: the dashboards couldn't be read, so none counts as deleted.
     if (list) dashboards = new Map(list.map(item => [item.id, item]));
     dockerServers = servers ?? {};
-    // Bound monitors of dashboards that no longer exist go.
     if (list) for (const id of [...boundRaw.keys()]) if (!dashboards.has(id)) { boundRaw.delete(id); monitoring.dropDashboard(id); }
-    // Overrides (paused, notifications) of card monitors may have changed.
     for (const [id, list] of boundRaw) monitoring.setBound(id, list.map(effective));
     docker.sync().catch(() => {});
     syncSyslog().catch(() => {});
     return { ok: true };
   },
   secrets({ list }) { redactor.setSecrets(new Map(list)); return { count: redactor.secretCount }; },
-  // A new trusted list replaces the array, which also drops intermediates
-  // learned through the old one (checks.mjs, security review M2).
   ca({ pem }) { ca = Array.isArray(pem) && pem.length ? [...pem] : undefined; return { ok: true }; },
   log(events) { for (const event of Array.isArray(events) ? events : [events]) log(event); },
   mainMetrics(values) { mainMetrics = values ?? {}; },
@@ -445,8 +413,6 @@ const handlers = {
     return { counts, total: list.length, incidents: open.map(incident => ({ ...cleanIncident(incident), monitorState: monitoring.state(incident.monitor_id)?.state ?? null })), attention: attention.slice(0, 20), health: admin ? studioHealth() : undefined };
   },
   incidents({ scopes, open = false, limit = 100 }) {
-    // The person's dashboards are filtered in the query, so a busy dashboard
-    // they can't see never pushes their own incidents out of the list.
     const where = [...(open ? ['closed IS NULL'] : []), ...(Array.isArray(scopes) ? [scopes.length ? `scope IN (${scopes.map(() => '?').join(', ')})` : '0'] : [])];
     const rows = db.all(`SELECT * FROM incident ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY opened DESC LIMIT ?`, ...(Array.isArray(scopes) ? scopes : []), Math.min(500, Math.max(1, limit)));
     return { incidents: rows.map(cleanIncident) };
@@ -506,7 +472,7 @@ const handlers = {
     return { monitor: monitorSummary(monitor), available: !result.cls || result.cls !== 'permission', result, series: metrics.list([monitor.scope]).filter(series => series.resource === `container:${id}`) };
   },
   forgetUser({ userId, names = [] }) {
-    ingest?.flush(); // events still queued are written first, then rewritten
+    ingest?.flush();
     db.run('UPDATE personal SET ip = NULL, username = NULL WHERE user_id = ?', userId);
     const wanted = [...new Set(names.filter(name => typeof name === 'string' && name.trim()).map(name => name.trim()))];
     if (!wanted.length) return { ok: true, changed: 0 };
@@ -519,7 +485,6 @@ const handlers = {
     return { ok: true, changed };
   },
   health: () => studioHealth(),
-  // The engine ends once it has answered; the host restarts it unless stopping.
   async stop() { await shutdown(); setTimeout(() => process.exit(0), 50); return { ok: true }; },
 };
 function studioHealth() {
@@ -527,7 +492,6 @@ function studioHealth() {
 }
 const port = createPort(parentPort, handlers);
 
-// ---- Loops ----
 const loops = [];
 const every = (ms, fn) => { const t = setInterval(() => { try { fn(); } catch {} }, ms); loops.push(t); };
 monitoring.start();

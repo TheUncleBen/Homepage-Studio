@@ -7,7 +7,6 @@ import StudioIcon from "./icons";
 import { formatBytes, prepareImage, UPLOAD_TYPES } from "./image-upload.mjs";
 import { Group, Segmented } from "./ui";
 
-// Where an uploaded image is served, and how configuration names it.
 export const IMAGE_REFERENCE = /^\/studio\/api\/images\/([a-f0-9]{24})$/;
 export const imageReference = (id) => `/studio/api/images/${id}`;
 export const imagePath = (id) => dashboardPath(imageReference(encodeURIComponent(id)));
@@ -56,8 +55,6 @@ function ImageGrid({ label, images, place, kind, value, busy, onPick, onRemove }
       <span className="studio-background-name">{image.name}</span>
     </>
   );
-  // Without onPick this is the library to manage (Dashboard settings ›
-  // Images): pictures to look at and remove, nothing to choose.
   return (
     <div className="studio-background-grid" role={onPick ? "radiogroup" : "list"} aria-label={label}>
       {images.map((image) => (
@@ -91,12 +88,6 @@ function ImageGrid({ label, images, place, kind, value, busy, onPick, onRemove }
   );
 }
 
-// Uploads of one kind (logos or backgrounds), in up to two places:
-// - This dashboard: anyone who can edit it can reuse them.
-// - Just me (with Studio sign-in): only you see them, on any dashboard you
-//   can edit. Using one copies it into this dashboard.
-// Pictures are shrunk (backgrounds to 2560 px, logos to 512 px) and saved as
-// WebP before they are sent; SVG goes as it is.
 export function UploadedImages({ kind, value, onPick }) {
   const { data: access } = useSWR("/studio/api/access", studioRequest);
   const personal = Boolean(access?.authEnabled && access.user);
@@ -107,8 +98,6 @@ export function UploadedImages({ kind, value, onPick }) {
   const [confirm, setConfirm] = useState(null);
   const [pending, setPending] = useState(null);
   const input = useRef(null);
-  // A task disables the control that started it, which drops focus. Once done,
-  // focus returns there, else to the first control still in use.
   const root = useRef(null);
   const focusBack = useRef(null);
   useLayoutEffect(() => {
@@ -127,7 +116,6 @@ export function UploadedImages({ kind, value, onPick }) {
     try {
       await task();
     } catch (error) {
-      // The request error carries the server's reply: { error, code, details }.
       if (error.details?.code === "IMAGE_IN_USE")
         setConfirm({ image: error.image, usedIn: error.details.details?.usedIn || [] });
       else setStatus({ error: error.message });
@@ -135,7 +123,6 @@ export function UploadedImages({ kind, value, onPick }) {
       setBusy(false);
     }
   };
-  // A personal image is copied into the dashboard before it is used.
   const use = (image, place) =>
     run(async () => {
       if (place === "dashboard") return onPick(image.id);
@@ -169,7 +156,6 @@ export function UploadedImages({ kind, value, onPick }) {
             ? `${file.name}: ${formatBytes(prepared.before)}, shrunk to ${formatBytes(prepared.after)}`
             : `${file.name}: ${formatBytes(prepared.after)}`;
         const ready = { ...prepared, name: file.name, note };
-        // With only one place there is nothing to ask.
         if (personal) setPending({ ...ready, place: "dashboard" });
         else await store(ready, "dashboard");
       } finally {
@@ -320,7 +306,6 @@ export function UploadedImages({ kind, value, onPick }) {
   );
 }
 
-// Dashboard settings › Images: both libraries, to add to and tidy up.
 export function ImagesEditor({ onClose }) {
   return (
     <>

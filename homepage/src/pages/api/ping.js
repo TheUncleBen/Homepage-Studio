@@ -7,7 +7,6 @@ import { statusFallback } from "utils/studio/status-address";
 
 const logger = createLogger("ping");
 
-// Studio's status history (pages/api/studio/collect.js) runs the same check.
 export async function pingCheck(req, res) {
   const { groupName, serviceName } = req.query;
   const serviceItem = await getServiceItem(groupName, serviceName);
@@ -18,8 +17,6 @@ export async function pingCheck(req, res) {
     });
   }
 
-  // Studio pings the host of the widget's Connection address, else the
-  // service's link, when it has no ping of its own (fallback=1).
   let pingHostOrURL = serviceItem.ping;
   if (!pingHostOrURL && req.query.fallback === "1") pingHostOrURL = statusFallback(serviceItem);
 
@@ -32,7 +29,6 @@ export async function pingCheck(req, res) {
 
   let hostname = pingHostOrURL;
   try {
-    // maintain backwards compatibility with old ping where may be http://...
     hostname = new URL(pingHostOrURL).hostname;
   } catch (e) {}
 

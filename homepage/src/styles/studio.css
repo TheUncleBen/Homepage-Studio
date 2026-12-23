@@ -1,5 +1,3 @@
-/* Homepage Studio. Native integration/status classes remain owned by Homepage. */
-/* Appearance tokens are server rendered by appearance.mjs. */
 html,
 body,
 #__next {
@@ -34,9 +32,6 @@ body {
   opacity: 0.42;
   cursor: not-allowed;
 }
-/* Studio's own controls share one focus style. Native Homepage content on the
-   board (.studio-native-content) keeps Homepage's styling, including the
-   Tailwind forms ring that Studio removes from its own fields. */
 .studio-app button:focus-visible,
 .studio-dialog :is(button, a, input, textarea, select):focus-visible,
 :is(.studio-app, .studio-dialog) :is(a, input, textarea, select, summary):not(.studio-native-content *):focus-visible,
@@ -54,10 +49,6 @@ body {
 .studio-dialog textarea {
   -webkit-tap-highlight-color: transparent;
 }
-/* The one top bar on every Studio page; the Studio pages draw the same bar
-   (server/auth/ui/app.css, .top-bar). Keep the two in step. It spans the
-   full window width even inside the centred board. It uses the Studio pages'
-   font rather than the dashboard's, so both bars look alike. */
 .studio-topbar {
   font-family:
     system-ui,
@@ -195,14 +186,10 @@ body {
   align-items: center;
   gap: 12px;
 }
-/* With search: start and actions share what the centred bar leaves. */
 .studio-topbar-search .studio-top-actions {
   flex: 1 1 0;
   justify-content: flex-end;
 }
-/* Wide rather than short when there is room (F2), but it gives way to the
-   page tabs before they fold into "more": the start needs
-   --studio-start-need (pages.jsx) on each side of the centred bar. */
 .studio-search-bar {
   flex: 0 1 clamp(240px, calc(100% - 2 * var(--studio-start-need, 0px) - 24px), min(44%, 560px));
   min-width: 200px;
@@ -440,7 +427,6 @@ body {
   color: var(--studio-muted);
   font-size: 13px;
 }
-/* The canvas's dashed outline sits 9px outside it; keep the status clear of it. */
 .studio-edit-mode .studio-status-message {
   margin-bottom: 14px;
 }
@@ -551,18 +537,12 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--studio-line-strong) transparent;
 }
-/* Contain overscroll only in a body that really scrolls vertically (set by
-   the panel host). A body that fits must let a vertical swipe scroll the
-   page: browsers apply overscroll-behavior to any scroll container. */
 .studio-native-content[data-studio-scroll-y] {
   overscroll-behavior: contain;
 }
 .studio-native-content > div {
   max-width: 100%;
 }
-/* Homepage's own information widgets (Resources, Search, weather…) sit in
-   the middle of their card's height, as Studio's own cards do; auto
-   margins keep an overflowing widget scrollable from its top. */
 .studio-native-content:has(> .widget-container) {
   display: flex;
   flex-direction: column;
@@ -570,21 +550,15 @@ body {
 .studio-native-content > .widget-container {
   margin-block: auto;
 }
-/* Touch on a panel body: vertical page and content scrolling stay native,
-   while horizontal movement reaches the stack swipe and body hold. Content
-   that overflows horizontally keeps native panning (data-studio-scroll-x is
-   set by the panel host), and nested scrollers keep their own panning. */
 .studio-native-content:not([data-studio-scroll-x]) {
   touch-action: pan-y;
 }
 @media (pointer: coarse) {
-  /* A body hold selects the panel rather than starting text selection. */
   .studio-native-content {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
   }
-  /* Links never start a body hold, so they keep the iOS link preview menu. */
   .studio-native-content a[href] {
     -webkit-touch-callout: default;
   }
@@ -593,15 +567,10 @@ body {
     user-select: text;
   }
 }
-/* The default slate secondary shade needs more contrast over the light panel
-   gradient, including card hover. Keep other native palettes and ordinary
-   custom CSS in control; semantic status colors are outside these selectors. */
 :where(.light.theme-slate .studio-native-content .service-description),
 :where(.light.theme-slate .studio-native-content .bookmark-description) {
   color: rgb(var(--color-600));
 }
-/* Glances process/container lists use absolute chart overlays upstream. Lists
-   need normal flow and growing rows so enlarged text never overlaps values. */
 .studio-native-content .service-container:has(.opacity-25.w-14.text-right) {
   display: flex;
   flex-direction: column;
@@ -660,7 +629,6 @@ body {
 .studio-native-content .information-widget-search {
   width: 100%;
 }
-/* A word longer than the card breaks rather than running past its edge. */
 .studio-native-content .information-widget-greeting {
   overflow-wrap: anywhere;
 }
@@ -690,7 +658,6 @@ body {
 .studio-edit-mode .studio-panel {
   border-color: var(--studio-accent-line);
 }
-/* Selected (board 21): an accent edge on the card and a filled box. */
 .studio-panel.studio-selected {
   outline: 2px solid var(--studio-accent);
   outline-offset: -1px;
@@ -717,8 +684,6 @@ body {
   margin: 0;
   cursor: pointer;
 }
-/* WCAG 2.5.8: at least a 24 px target, 44 px for coarse pointers. Negative
-   margins keep the header's title position close to the visible checkbox. */
 .studio-select-target {
   display: inline-grid;
   place-items: center;
@@ -780,7 +745,6 @@ body {
   max-width: calc(100% - 64px);
   overflow: hidden;
 }
-/* Each dot is a 20 px target around a 5 px mark. */
 .studio-stack-dots button {
   display: grid;
   place-items: center;
@@ -844,7 +808,6 @@ body {
 .studio-stack-control {
   pointer-events: auto;
 }
-/* While editing, a stack's Move and Edit sit where a widget's do. */
 .studio-stack-tools {
   position: absolute;
   top: 10px;
@@ -865,7 +828,6 @@ body {
   outline: 1px solid var(--studio-accent-line);
   outline-offset: 3px;
 }
-/* A selected stack looks like a selected panel; keyboard focus still wins. */
 .studio-stack-shell.studio-selected {
   outline: 2px solid var(--studio-accent);
   outline-offset: 3px;
@@ -975,7 +937,6 @@ body {
   border: 0;
 }
 
-/* The modal is an in-place edit surface; the dashboard and all native hosts stay mounted. */
 .studio-dialog {
   position: fixed;
   margin: auto;
@@ -1000,8 +961,6 @@ body {
 .studio-dialog-wide {
   width: min(1040px, calc(100vw - 32px));
 }
-/* Dialog titles and actions are centred, with the close button balanced by
-   an empty column on the left. */
 .studio-dialog-header {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 36px;
@@ -1044,7 +1003,6 @@ body {
   letter-spacing: -0.7px;
   margin: 0;
   overflow-wrap: anywhere;
-  /* The header stays in view, so a very long name may not fill the dialog. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -1071,8 +1029,6 @@ body {
   backdrop-filter: blur(12px);
   z-index: 5;
 }
-/* Main buttons sit side by side at an even width; a secondary text action
-   or a note takes its own centred row below them. */
 .studio-dialog-footer > .studio-footer-spacer {
   display: none;
 }
@@ -1091,7 +1047,6 @@ body {
   font-size: 14px;
   font-weight: 650;
 }
-/* A staged backup's file name can be long and unbroken. */
 .studio-discard-prompt :is(h3, p) {
   overflow-wrap: anywhere;
 }
@@ -1527,7 +1482,6 @@ body {
   gap: 20px;
   align-items: start;
 }
-/* Accent swatches: Default (the platform accent), the presets, then Custom. */
 .studio-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -1594,7 +1548,6 @@ body {
   font-size: 14px;
 }
 .studio-appearance-preview {
-  /* Stays in view while the settings beside it scroll. */
   position: sticky;
   top: 12px;
   display: flex;
@@ -1607,8 +1560,6 @@ body {
   background: var(--studio-bg);
   color: var(--studio-text);
 }
-/* Too narrow for the preview beside rows of five choices: the rows keep
-   the width, so no choice is cut off. */
 @container (max-width: 820px) {
   .studio-appearance-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -1782,8 +1733,6 @@ body {
     gap: 12px;
   }
 }
-/* Reduced motion: the viewer's own choice (Account › Preferences), else
-   their device's setting. */
 :root[data-motion="reduced"] .studio-app *,
 :root[data-motion="reduced"] .studio-dialog * {
   scroll-behavior: auto !important;
@@ -1799,7 +1748,6 @@ body {
   }
 }
 
-/* A dashboard's own logo, in its appearance settings. */
 .studio-logo-row {
   display: flex;
   flex-wrap: wrap;
@@ -1820,7 +1768,6 @@ body {
   min-width: 0;
   white-space: nowrap;
 }
-/* On a narrow phone the buttons wrap under the preview, kept to the right. */
 .studio-logo-row .studio-pill-button:first-of-type {
   margin-left: auto;
 }
@@ -1856,10 +1803,6 @@ body {
   font-size: 13px;
 }
 
-/* Grouped lists (components/studio/ui.jsx), modelled on iOS settings: a
-   section title, then a rounded group of rows divided by hairlines. Help sits
-   behind a small info button. The Studio pages share the same look
-   (server/auth/ui/app.css, .group). */
 .studio-dialog {
   font-size: 15px;
 }
@@ -2068,15 +2011,12 @@ body {
 .studio-row-stacked .studio-row-control > .studio-segmented {
   justify-self: start;
 }
-/* The widget dialog's sections (board 24): one open at a time, each closed
-   one a row with what it covers and a summary of what it is set to. */
 .studio-sections {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin: 0 0 22px;
 }
-/* Beats the dialog's own h3 margins. */
 .studio-dialog .studio-section-heading,
 .studio-section-heading {
   margin: 0;
@@ -2217,15 +2157,12 @@ body {
 .studio-item-actions {
   margin-top: 30px;
 }
-/* First in its own section (Management), it needs no gap above it (B6). */
 .studio-section-body > .studio-item-actions:first-child {
   margin-top: 0;
 }
-/* .studio-action-row resets its border, so a row after another keeps its separator here. */
 .studio-group-body > * + .studio-action-row {
   border-top: 1px solid var(--studio-line);
 }
-/* Visible fields: a switch per field; chosen fields carry their order. */
 .studio-choice {
   display: flex;
   align-items: center;
@@ -2284,7 +2221,6 @@ body {
   background: var(--studio-surface);
   color: var(--studio-text);
 }
-/* Stack members reuse the Visible fields row: number, name, controls. */
 .studio-member-title {
   display: grid;
   gap: 2px;
@@ -2301,7 +2237,6 @@ body {
   padding: 14px 16px;
   color: var(--studio-muted);
 }
-/* Name/value pairs and simple lists. */
 .studio-pairs {
   display: grid;
   gap: 8px;
@@ -2376,7 +2311,6 @@ body {
   background: var(--studio-danger-bg);
   color: var(--studio-danger-text);
 }
-/* Setup guidance from the widget's documentation. */
 .studio-guide {
   color: var(--studio-text);
   font-size: 14px;
@@ -2472,7 +2406,6 @@ body {
     justify-self: start;
     margin-bottom: 8px;
   }
-  /* A switch stays beside its label, as in iOS Settings. */
   .studio-row-main:has(> .studio-row-control > .studio-switch:only-child) {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
@@ -2498,7 +2431,6 @@ body {
     grid-column: 2;
     grid-row: 1 / span 2;
   }
-  /* A stack member's controls go under its name, so the name keeps the width. */
   .studio-stack-member {
     flex-wrap: wrap;
     row-gap: 2px;
@@ -2511,7 +2443,6 @@ body {
     margin-left: auto;
   }
 }
-/* The widget picker: an iOS-style search field, category pills and list. */
 .studio-search {
   border: 0;
   border-radius: 12px;
@@ -2561,7 +2492,6 @@ body {
   box-shadow: inset 3px 0 0 var(--studio-focus);
 }
 
-/* ---- Pages: tabs in the top bar ------------------------------------------ */
 .studio-topbar:has(.studio-pages) .studio-switcher {
   flex: 0 1 auto;
   max-width: 32%;
@@ -2752,8 +2682,6 @@ body {
   margin: 0 0 12px;
 }
 @media (max-width: 680px) {
-  /* The page tabs wrap to their own row under the top bar, so the start
-     group's items join the top bar's own row. */
   .studio-top-start {
     display: contents;
   }
@@ -2768,7 +2696,6 @@ body {
     flex: 1;
     max-width: none;
   }
-  /* Edge to edge under the top bar: its own 12 px padding, no wider. */
   .studio-topbar .studio-pages {
     order: 3;
     flex: 1 0 calc(100% + 24px);
@@ -2779,7 +2706,6 @@ body {
   }
 }
 
-/* ---- Menus -------------------------------------------------------------- */
 .studio-menu {
   z-index: 70;
   min-width: 13rem;
@@ -2855,7 +2781,6 @@ body {
   border-top: 1px solid var(--studio-line);
 }
 
-/* ---- Toast -------------------------------------------------------------- */
 .studio-toast {
   position: fixed;
   left: 50%;
@@ -2875,7 +2800,6 @@ body {
   font-size: 13.5px;
 }
 
-/* ---- Shortcuts, page dialogs ------------------------------------------- */
 .studio-shortcuts {
   display: grid;
   gap: 2px;
@@ -2926,8 +2850,6 @@ body {
 .studio-page-choice select {
   width: fit-content;
 }
-/* Selects outside a form row (delete page, move here, new widgets found)
-   look like the form's own, not a white native control. */
 :is(.studio-page-choice, .studio-move-here, .studio-discovered-page) select {
   background: var(--studio-input);
   border: 1px solid var(--studio-line-strong);
@@ -2962,7 +2884,6 @@ body {
   margin-bottom: 14px;
 }
 
-/* ---- Cards (approved board 6): one header, Hero or Quiet, fills ---------- */
 .studio-panel {
   --card-radius: 12px;
   --card-bg: var(--studio-surface);
@@ -3011,7 +2932,6 @@ body {
   overflow: hidden;
   container: studio-card / inline-size;
 }
-/* Header beside the blocks (Header sits: Beside, or Auto on a wide card). */
 .studio-card[data-inline] {
   flex-direction: row;
   align-items: stretch;
@@ -3024,7 +2944,6 @@ body {
 .studio-card[data-inline] > .studio-card-body {
   min-width: 0;
 }
-/* Logo centred above the name. */
 .studio-card-head[data-logo="above"] .studio-card-identity {
   flex-direction: column;
   align-items: center;
@@ -3043,19 +2962,14 @@ body {
 .studio-card-body:empty {
   display: none;
 }
-/* A narrow card (a half-width tile on a phone): the name may take two lines,
-   the status keeps its dot (its words stay in the label and tooltip), and a
-   donut or pie puts its legend under the shape. */
 @container studio-card (max-width: 200px) {
   .studio-card .studio-card-name strong {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     white-space: normal;
-    /* Break between words; only a word longer than the line breaks inside. */
     overflow-wrap: break-word;
   }
-  /* The description gives its line to the values on a narrow card. */
   .studio-card .studio-card-name small {
     display: none;
   }
@@ -3075,8 +2989,6 @@ body {
     justify-self: stretch;
   }
 }
-/* A very narrow card (a folded phone) gives the name the logo's room. A
-   logo shown on its own (Header: Logo) always stays. */
 @container studio-card (max-width: 120px) {
   .studio-card .studio-card-identity:has(.studio-card-name) .studio-card-logo {
     display: none;
@@ -3098,15 +3010,12 @@ body {
   color: inherit;
   text-decoration: none;
 }
-/* Only a real pointer hovers; a tap must not leave the title underlined. */
 @media (hover: hover) {
   a.studio-card-identity:hover .studio-card-name strong {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 }
-/* The header grows and shrinks with the card's text, within limits, so a
-   card with little in it never gets a shouting title. */
 .studio-card {
   --sh: clamp(0.7, var(--s, 1), 1.25);
 }
@@ -3172,18 +3081,15 @@ body {
 .studio-status-pending .studio-status-dot {
   opacity: 0.4;
 }
-/* Maintenance and paused checks: a grey square, so it isn't read as up or down. */
 .studio-status-maintenance .studio-status-dot,
 .studio-status-paused .studio-status-dot {
   border-radius: 2px;
   background: var(--studio-muted);
 }
-/* A card whose check fails turns to the alert look by itself. */
 .studio-panel:has(.studio-card[data-alert]) {
   border-color: var(--studio-status-problem, #c4554d);
   --card-bg: color-mix(in srgb, var(--studio-status-problem, #c4554d) 12%, var(--studio-surface));
 }
-/* Why a card is red may wrap to a second line rather than be cut short. */
 .studio-card-name .studio-card-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -3202,10 +3108,6 @@ body {
   min-height: 0;
 }
 
-/* Blocks (widget redesign, mock-ups v4): a card is a stack of blocks, each
-   drawn in full. card-fit.js picks how they sit and the text scale (--s) for
-   the card's size; every size here is a multiple of --s so text grows and
-   shrinks with the card. Nothing folds and nothing scrolls. */
 .studio-blocks {
   display: flex;
   flex-direction: column;
@@ -3238,7 +3140,6 @@ body {
 .studio-block > * {
   flex-shrink: 0;
 }
-/* Charts take the block's room and give way first. */
 .studio-block:is([data-type="pie"], [data-type="chart"], [data-type="gauge"], [data-type="response"]) > * {
   flex: 1 1 auto;
 }
@@ -3284,8 +3185,6 @@ body {
   font-weight: 500;
   letter-spacing: 0;
 }
-/* Big number: as large as its room allows (by its length), between a floor
-   and its size's ceiling, both scaled with the card. */
 .studio-block[data-type="big"] .studio-block-values {
   flex-wrap: wrap;
   justify-content: center;
@@ -3322,7 +3221,6 @@ body {
   margin-top: calc(3px * var(--s, 1));
   font-size: calc(12.5px * var(--s, 1));
 }
-/* Numbers: grid, list or row (fit.mjs sets data-arrange and --columns). */
 .studio-value-number,
 .studio-value-quiet .studio-value-number {
   overflow: hidden;
@@ -3364,7 +3262,6 @@ body {
   border-bottom: 1px solid color-mix(in srgb, var(--card-text) 8%, transparent);
   text-align: left;
 }
-/* The number never gives way; a name too long shows the card is too narrow. */
 .studio-block[data-type="numbers"][data-arrange="list"] .studio-value-number {
   flex: none;
 }
@@ -3389,7 +3286,6 @@ body {
 .studio-block[data-type="numbers"][data-arrange="row"] .studio-value {
   flex: 1 1 0;
 }
-/* Quiet numbers: small and muted, wrapped onto lines. */
 .studio-block[data-type="quiet"] .studio-block-values {
   flex-wrap: wrap;
   justify-content: center;
@@ -3411,7 +3307,6 @@ body {
 .studio-value-quiet .studio-value-label {
   font-size: calc(12px * var(--s, 1));
 }
-/* Bars: each value's latest number against the largest. */
 .studio-bars-now {
   display: grid;
   grid-template-columns: auto minmax(calc(28px * var(--s, 1)), 1fr) auto;
@@ -3447,7 +3342,6 @@ body {
   text-align: right;
   white-space: nowrap;
 }
-/* Recent logs: as many lines as fit, at least two (fit.mjs). */
 .studio-card-logs {
   display: flex;
   flex-direction: column;
@@ -3469,11 +3363,9 @@ body {
   text-decoration: none;
   border-radius: 4px;
 }
-/* Each line opens Operations' logs for this widget. */
 .studio-log-line:hover .studio-log-message {
   text-decoration: underline;
 }
-/* No hover on touch: a quiet chevron says a line opens (UI review L3). */
 @media (hover: none) {
   a.studio-log-line::after {
     content: "›";
@@ -3514,7 +3406,6 @@ body {
 .studio-block[data-type="logs"] {
   justify-content: flex-start;
 }
-/* Pie and donut: the legend beside or below the shape (fit.mjs). */
 .studio-block[data-type="pie"][data-legend="below"] .studio-chart-parts {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
@@ -3533,14 +3424,12 @@ body {
   justify-content: center;
   column-gap: calc(12px * var(--s, 1));
 }
-/* Colour rules: the number takes the dashboard's warning or problem colour. */
 .studio-value[data-rule="warn"] .studio-value-number {
   color: var(--studio-status-warn, #d9a33b);
 }
 .studio-value[data-rule="problem"] .studio-value-number {
   color: var(--studio-status-problem, #e5604f);
 }
-/* Trend under the large value. */
 .studio-trend {
   font-size: 12px;
   color: var(--card-muted-text);
@@ -3549,7 +3438,6 @@ body {
 .studio-trend-down span {
   color: var(--card-text);
 }
-/* Charts: drawn from the history Studio keeps. */
 .studio-chart-open,
 .studio-chart-wrap {
   display: flex;
@@ -3578,8 +3466,6 @@ body {
   flex: 1;
   min-height: calc(40px * var(--s, 1));
 }
-/* A card of blocks fits itself, so it never scrolls; a widget's own content
-   (calendar, list, embedded page) keeps its scrolling. */
 .studio-native-content:has(> .studio-card .studio-blocks):not(:has(.studio-card-content)) {
   overflow: clip;
 }
@@ -3595,7 +3481,6 @@ body {
   height: 100%;
   overflow: visible;
 }
-/* Donut and pie: the shape beside its legend (board 10). */
 .studio-chart-donut,
 .studio-chart-pie,
 .studio-chart-gauge {
@@ -3632,7 +3517,6 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Gauge: the arc fills the space it has, value and name inside it. */
 svg.studio-chart-gauge {
   position: absolute;
   inset: 0;
@@ -3665,9 +3549,6 @@ svg.studio-chart-gauge {
   gap: 12px;
   min-width: 0;
 }
-/* The legend wraps onto more lines rather than running out of the card: a
-   one-line legend cut short can never fit, so a chart of many values fell
-   to the smallest text (UI review H3, 10 Nov 2026). */
 .studio-chart-foot .studio-chart-legend {
   flex: 1 1 auto;
   flex-wrap: wrap;
@@ -3685,8 +3566,6 @@ svg.studio-chart-gauge {
 .studio-chart-note {
   margin: 0;
 }
-/* Status history: one bar per check, up or down. */
-/* One line, so it fits even a compact two-row tile. */
 .studio-status-history {
   display: flex;
   align-items: center;
@@ -3759,7 +3638,6 @@ svg.studio-chart-gauge {
   --card-text: var(--studio-text);
   --card-muted-text: var(--studio-muted);
 }
-/* Full view axes: values left (and right for a second unit), time below. */
 .studio-full-plot {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -3847,7 +3725,6 @@ svg.studio-chart-gauge {
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
-/* Colour rules in the widget dialog. */
 .studio-value-rules {
   display: flex;
   flex-wrap: wrap;
@@ -3889,8 +3766,6 @@ svg.studio-chart-gauge {
     animation: none;
   }
 }
-/* Outside a grid a highlighted value sits on its level's own tint
-   (utils/highlights.js), so its text is darker than on the bare card. */
 .studio-value[data-highlight-level] :is(.studio-value-label, .studio-value-unit) {
   color: var(--card-text);
 }
@@ -3931,10 +3806,6 @@ svg.studio-chart-gauge {
   font-size: 12px;
 }
 
-/* While editing (board 21), the card keeps its own header. Its controls sit
-   inside it: the select box in the top-left corner, Move and Edit at the
-   top right in place of the response time, shown on hover, tap, keyboard
-   focus or selection, so a resting card looks exactly like the live one. */
 .studio-edit-mode .studio-panel:not(.studio-stacked-panel) > .studio-panel-slide > .studio-panel-header {
   position: absolute;
   top: var(--studio-card-tool-edge);
@@ -3944,9 +3815,6 @@ svg.studio-chart-gauge {
   padding: 0;
   gap: 4px;
 }
-/* One size for a card's Move and Edit, which the select box beside them
-   (below) is placed from. 36px wide, as .studio-icon-button's min-width
-   makes them; 44px square on touch. */
 .studio-edit-mode {
   --studio-card-tool: 36px;
   --studio-card-tool-edge: 10px;
@@ -3956,7 +3824,6 @@ svg.studio-chart-gauge {
   min-width: var(--studio-card-tool);
   height: 30px;
   border-radius: 8px;
-  /* Solid, as on a stack: what they sit over never shows through. */
   background: color-mix(in srgb, var(--studio-text) 12%, var(--studio-surface));
   color: var(--studio-text);
 }
@@ -3972,9 +3839,6 @@ svg.studio-chart-gauge {
   height: 30px;
   margin: 0;
 }
-/* With no logo in the top-left corner, the box would cover the name's first
-   letters (or whatever the card draws there), so it joins Move and Edit at
-   the top right instead, one gap to the left of them. */
 .studio-edit-mode
   .studio-panel:not(.studio-stacked-panel):not(:has(.studio-card-head:not([data-logo="above"]) .studio-card-logo))
   > .studio-panel-slide
@@ -4021,9 +3885,6 @@ svg.studio-chart-gauge {
   outline: 2px solid var(--studio-accent);
   outline-offset: 2px;
 }
-/* The controls take the place of the response time, and the select box
-   the logo's, while they show: nothing else moves, so a name that fits at
-   rest is never cut by them (UI review R1). */
 .studio-edit-mode .studio-panel:is(:focus-within, .studio-selected, .studio-tools-shown) .studio-card-tags {
   visibility: hidden;
 }
@@ -4058,8 +3919,6 @@ svg.studio-chart-gauge {
     > :is(.studio-panel-header, .studio-select-corner) {
     transition: opacity 120ms ease;
   }
-  /* The resize corner sits in the card's very corner, small, so it covers as
-     little of the widget (a search box's button, say) as it can. */
   .studio-edit-mode .studio-resize-handle {
     bottom: 0;
     right: 0;
@@ -4069,9 +3928,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* On touch screens (owner choice, 1 Nov), only the widget last tapped, a
-   selected one or the one with keyboard focus shows its controls; the rest
-   show their content with nothing on top. A hold still opens the menu. */
 @media (hover: none) {
   .studio-edit-mode
     .studio-panel:not(.studio-stacked-panel):not(.studio-tools-shown):not(:focus-within):not(.studio-selected)
@@ -4087,7 +3943,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* ---------- Widget dialog: preview, look, arranged values ---------- */
 .studio-look-editor {
   display: contents;
 }
@@ -4120,16 +3975,12 @@ svg.studio-chart-gauge {
   border-radius: 8px;
   background: none;
 }
-/* The widget dialog shows a live preview beside its settings on wide
-   screens (sticky under the dialog's header) and above them on narrow ones. */
-/* Board 24: the widget at its real size on top, its sections below. */
 .studio-dialog:has(.studio-widget-layout) {
   width: min(820px, calc(100vw - 32px));
 }
 .studio-widget-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  /* The tab bar's negative margin reaches this far up. */
   gap: 24px;
 }
 .studio-widget-settings {
@@ -4225,7 +4076,6 @@ svg.studio-chart-gauge {
   flex: 1 1 8rem;
   min-width: 0;
 }
-/* The value's own name reads as its name, not as a hint; typing renames it. */
 .studio-value-list input::placeholder {
   color: var(--studio-text);
   opacity: 1;
@@ -4244,8 +4094,6 @@ svg.studio-chart-gauge {
     right 8px center / 12px no-repeat;
   cursor: pointer;
 }
-/* On a dialog wide enough, a row is one line of columns that line up from
-   row to row; the name gives way first, and nothing passes the edge. */
 @media (min-width: 640px) {
   .studio-value-list > li {
     display: grid;
@@ -4259,7 +4107,6 @@ svg.studio-chart-gauge {
     grid-column: 1 / -1;
   }
 }
-/* A chart line's colour sits in the row: a small swatch and its hex. */
 .studio-value-list .studio-colour-field {
   flex: 0 0 auto;
   flex-wrap: nowrap;
@@ -4285,7 +4132,6 @@ svg.studio-chart-gauge {
   padding: 0 6px;
 }
 
-/* ---------- Appearance: bases and card defaults ---------- */
 .studio-appearance-groups {
   display: grid;
   gap: 20px;
@@ -4320,7 +4166,6 @@ svg.studio-chart-gauge {
   font-weight: 600;
 }
 
-/* ---------- Card and page backgrounds ---------- */
 .studio-panel-slide {
   position: relative;
 }
@@ -4401,7 +4246,6 @@ svg.studio-chart-gauge {
 .studio-background-uploaded .studio-background-option {
   width: 100%;
 }
-/* Remove sits on the picture's corner, clear of the name. */
 .studio-background-remove {
   position: absolute;
   top: 4px;
@@ -4447,7 +4291,6 @@ svg.studio-chart-gauge {
   margin-top: 12px;
 }
 
-/* Icon chooser: built-in logos, uploads, or a name or address. */
 .studio-icon-chooser {
   display: grid;
   gap: 10px;
@@ -4531,8 +4374,6 @@ svg.studio-chart-gauge {
   display: flex;
   align-items: center;
   gap: 10px;
-  /* Lets a long name shorten on a narrow phone instead of pushing Choose
-     past the panel (UI review, 11 Nov 2026). */
   min-width: 0;
 }
 .studio-icon-preview {
@@ -4549,7 +4390,6 @@ svg.studio-chart-gauge {
 .studio-icon-value {
   flex: 1;
   min-width: 0;
-  /* Up to two lines, so "Same as the logo" stays readable on a phone. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -4557,7 +4397,6 @@ svg.studio-chart-gauge {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* Uploaded logos sit whole on the tile; backgrounds fill it. */
 .studio-uploaded-logo {
   background-size: 60% auto;
   background-repeat: no-repeat;
@@ -4596,8 +4435,6 @@ svg.studio-chart-gauge {
   box-shadow: inset 0 0 0 1px var(--studio-line);
 }
 
-/* Search over every page and the web (search.jsx). */
-/* Opens where the top bar's search sits, as if the bar grew. */
 .studio-find {
   position: fixed;
   inset: 0;
@@ -4728,7 +4565,6 @@ svg.studio-chart-gauge {
     max-height: calc(100dvh - 24px);
   }
 }
-/* A widget found by search is pointed out for a moment. */
 .studio-panel[data-found] {
   outline: 3px solid transparent;
   outline-offset: 3px;
@@ -4755,7 +4591,6 @@ svg.studio-chart-gauge {
   background: none;
 }
 
-/* ---- Several widgets selected: bulk bar, box select, Mixed ------------- */
 .studio-bulk-bar {
   position: fixed;
   left: 50%;
@@ -4807,7 +4642,6 @@ svg.studio-chart-gauge {
   font-style: italic;
 }
 
-/* ---- How fresh a card's numbers are ------------------------------------- */
 .studio-freshness {
   position: absolute;
   right: 8px;
@@ -4834,10 +4668,6 @@ svg.studio-chart-gauge {
   opacity: 1;
   pointer-events: auto;
 }
-/* On a chart or status history, and in a stack (its page dots and play
-   button sit along the bottom), the note sits in the header row, so it never
-   covers what is drawn. Stacked cards are the shell's siblings, not its
-   children. */
 .studio-stacked-panel .studio-freshness,
 .studio-panel:has(.studio-chart, .studio-status-history) .studio-freshness {
   top: 8px;
@@ -4864,7 +4694,6 @@ svg.studio-chart-gauge {
   color: var(--studio-text);
 }
 @media (hover: none) {
-  /* No hover on touch screens: only the stale note shows. */
   .studio-panel:hover .studio-freshness:not([data-stale]) {
     opacity: 0;
     pointer-events: none;
@@ -4878,7 +4707,6 @@ svg.studio-chart-gauge {
   pointer-events: none;
 }
 
-/* ---- Saved looks (board 24): a list to pick from, one place to manage. -- */
 .studio-saved-looks {
   display: grid;
   gap: 8px;
@@ -5009,8 +4837,6 @@ svg.studio-chart-gauge {
   font: inherit;
   font-size: 14px;
 }
-/* The name takes the whole line, who can use it the next one across the full
-   width as the dialog's other choices, then the buttons (review M8). */
 .studio-saved-look-name input {
   flex-basis: 100%;
 }
@@ -5035,7 +4861,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* Saved connections (connections.jsx). */
 .studio-connection-detail {
   margin: -6px 0 0;
   padding: 0 16px 12px;
@@ -5074,8 +4899,6 @@ svg.studio-chart-gauge {
 .studio-connection-result.studio-failed {
   color: var(--studio-danger-text);
 }
-/* Brought into view when opened (ui.jsx revealForm): clear of the dialog's
-   sticky header and footer. */
 .studio-save-as,
 .studio-connection-form {
   scroll-margin: 96px 0 96px;
@@ -5111,7 +4934,6 @@ svg.studio-chart-gauge {
   width: auto;
 }
 
-/* Newly discovered widgets, named once in the editor (board.jsx). */
 .studio-discovered-note {
   display: flex;
   flex-wrap: wrap;
@@ -5135,8 +4957,6 @@ svg.studio-chart-gauge {
   margin-left: auto;
 }
 
-/* Dashboard settings › Status colours. */
-/* One colour per line, aligned, rather than two and a stray third. */
 .studio-status-colours {
   display: grid;
   justify-items: end;
@@ -5199,8 +5019,6 @@ svg.studio-chart-gauge {
   text-align: right;
 }
 
-/* Connection: Test and Save as a connection on one row, the test's result
-   and the save form below them. */
 .studio-connection-actions {
   display: flex;
   flex-wrap: wrap;
@@ -5229,7 +5047,6 @@ svg.studio-chart-gauge {
   flex-basis: 100%;
 }
 
-/* ---- Editing bar (board 14): one light row --------------------------- */
 .studio-edit-bar {
   flex-wrap: nowrap;
   gap: 6px;
@@ -5256,8 +5073,6 @@ svg.studio-chart-gauge {
   align-items: center;
   gap: inherit;
 }
-/* Narrow phones: the bar wraps, and Save, Cancel and Done move down
-   together, kept to the right, rather than past the screen's edge. */
 @media (max-width: 480px) {
   .studio-edit-bar {
     flex-wrap: wrap;
@@ -5274,7 +5089,6 @@ svg.studio-chart-gauge {
   min-width: 0;
 }
 @media (hover: none) {
-  /* No keyboard to speak of: its shortcuts sheet steps aside. */
   .studio-shortcuts-button {
     display: none;
   }
@@ -5284,8 +5098,6 @@ svg.studio-chart-gauge {
     gap: 4px;
     padding: 10px 0;
   }
-  /* Tidy up keeps its icon and its name for screen readers; Widgets, the
-     way to add anything, keeps its word too (board 21). */
   .studio-edit-bar .studio-edit-bar-label:not(.studio-edit-bar-label-kept),
   .studio-edit-bar-note {
     position: absolute;
@@ -5310,8 +5122,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* Phone: the selection bar wraps to fit the screen instead of scrolling
-   its last actions out of reach. */
 @media (max-width: 680px) {
   .studio-bulk-bar {
     left: 12px;
@@ -5339,8 +5149,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* Editing: selecting widgets (Shift-click, a box) never selects their text.
-   Fields inside a widget, such as a search box, still take text. */
 .studio-edit-mode .studio-panel {
   -webkit-user-select: none;
   user-select: none;
@@ -5350,8 +5158,6 @@ svg.studio-chart-gauge {
   user-select: text;
 }
 
-/* Touch: edit controls are large targets (44 px; the resize corner 44 by
-   36 so it never meets the controls above it on a two-row tile). */
 @media (pointer: coarse) {
   .studio-edit-mode {
     --studio-card-tool: 44px;
@@ -5374,8 +5180,6 @@ svg.studio-chart-gauge {
     height: 36px;
   }
 }
-/* While editing, a status history's text and a widget's own field (a search
-   box) stay clear of the controls that float over the card. */
 .studio-edit-mode .studio-status-history {
   padding-right: 28px;
 }
@@ -5391,8 +5195,6 @@ svg.studio-chart-gauge {
     padding-right: 150px;
   }
 }
-/* Date & Time in a card: the time large, the date under it. Text size picks
-   the time's size; the largest still fits a one-row card. */
 .studio-datetime {
   display: flex;
   min-height: 100%;
@@ -5435,7 +5237,6 @@ svg.studio-chart-gauge {
 .studio-datetime-4xl {
   font-size: 44px;
 }
-/* Studio's fillers (fillers.jsx). */
 .studio-filler {
   min-height: 100%;
   display: flex;
@@ -5449,7 +5250,6 @@ svg.studio-chart-gauge {
 .studio-panel[data-align="centre"] .studio-filler-text {
   text-align: center;
 }
-/* A heading shrinks to fit a one-row card rather than being cut off. */
 .studio-filler-heading {
   height: 100%;
   container-type: size;
@@ -5512,7 +5312,6 @@ svg.studio-chart-gauge {
   resize: vertical;
   line-height: 1.45;
 }
-/* A picture fills its card, edge to edge. */
 .studio-native-content:has(> .studio-filler-picture) {
   padding: 0;
   overflow: hidden;
@@ -5535,12 +5334,9 @@ svg.studio-chart-gauge {
 .studio-filler-picture-empty p {
   margin: 0;
 }
-/* An empty note or picture says what to do only while editing; viewers of
-   the dashboard see nothing there (review M4, R1). */
 .studio-app:not(.studio-edit-mode) .studio-panel:has(.studio-filler-hint) {
   visibility: hidden;
 }
-/* A heading with no edge and the plain fill stands on the page itself. */
 .studio-panel[data-edge="none"][data-fill="plain"]:has(.studio-filler-heading) {
   border-color: transparent;
   background: none;
@@ -5549,7 +5345,6 @@ svg.studio-chart-gauge {
 .studio-edit-mode .studio-panel[data-edge="none"][data-fill="plain"]:has(.studio-filler-heading) {
   border: 1px dashed var(--studio-line);
 }
-/* A spacer is empty space on the page; while editing it shows where it is. */
 .studio-filler-spacer > span {
   color: var(--card-muted-text);
   font-size: 12px;
@@ -5572,12 +5367,6 @@ svg.studio-chart-gauge {
   background: transparent;
   box-shadow: none;
 }
-/* Phone: a widget-dialog or Appearance choice keeps its options on one line,
-   sharing the width; a long option wraps inside its own button rather than
-   pushing the last one to a line of its own (or, in Appearance, past the
-   panel: UI review M5, 10 Nov 2026). Every Studio dialog does the same, so
-   Dashboard settings › Refresh no longer runs past its panel (audit, 11 Nov
-   2026). */
 @media (max-width: 560px) {
   :is(.studio-look-editor, .studio-appearance, .studio-dialog) .studio-row-control > .studio-segmented {
     flex-wrap: nowrap;
@@ -5592,16 +5381,12 @@ svg.studio-chart-gauge {
     line-height: 1.15;
   }
 }
-/* The narrowest phones (320 px): one-word options can't wrap, so the
-   buttons give up side padding instead (UI review, 11 Nov 2026). */
 @media (max-width: 380px) {
   .studio-look-editor .studio-segmented > button,
   :is(.studio-appearance, .studio-dialog) .studio-row-control > .studio-segmented > button {
     padding-inline: 2px;
   }
 }
-/* Full view: the time ranges share the dialog's width, so all five fit a
-   phone. */
 .studio-full-view > .studio-segmented {
   display: flex;
   width: 100%;
@@ -5612,7 +5397,6 @@ svg.studio-chart-gauge {
   padding: 4px 6px;
 }
 
-/* ---- A layout for each size (board 22) --------------------------------- */
 .studio-segmented > button[aria-pressed="true"] {
   background: var(--studio-surface);
   box-shadow: 0 1px 4px #0003;
@@ -5626,8 +5410,6 @@ svg.studio-chart-gauge {
   color: var(--studio-muted);
   font-size: 13px;
 }
-/* On a phone or tablet the layout being edited reads at a glance, as a pill
-   like the Editing one. */
 @media (max-width: 1279px) {
   .studio-size-status {
     display: inline-block;
@@ -5687,7 +5469,6 @@ svg.studio-chart-gauge {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* Centred grid (board 23): the middle line while a widget moves. */
 .studio-centre-guide {
   position: absolute;
   top: 0;
@@ -5697,7 +5478,6 @@ svg.studio-chart-gauge {
   pointer-events: none;
   z-index: 5;
 }
-/* Setup guide: exact secret names to copy (board 25). */
 .studio-guide-secret {
   display: grid;
   gap: 6px;
@@ -5724,7 +5504,6 @@ svg.studio-chart-gauge {
     grid-column: 1 / -1;
   }
 }
-/* Board 27: values set to Number (and a pie's total) beside the chart. */
 .studio-chart-with-numbers {
   display: flex;
   gap: 12px;
@@ -5750,7 +5529,6 @@ svg.studio-chart-gauge {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-/* Save as a saved widget, under Management. */
 .studio-save-as {
   display: grid;
   gap: 10px;
@@ -5761,8 +5539,6 @@ svg.studio-chart-gauge {
   border-radius: 12px;
   background: var(--studio-raised);
 }
-/* A widget's own content (embedded page, calendar, list) keeps Homepage's
-   flow and scrolls inside the card. */
 .studio-card-content {
   display: flex;
   flex-direction: column;
@@ -5770,7 +5546,6 @@ svg.studio-chart-gauge {
   min-width: 0;
 }
 
-/* ---- Show on: a widget this layout leaves out, while editing ------------- */
 .studio-edit-mode .studio-panel.studio-off-layout > .studio-panel-slide {
   opacity: 0.4;
   filter: grayscale(0.6);
@@ -5790,7 +5565,6 @@ svg.studio-chart-gauge {
   z-index: 2;
 }
 
-/* ---- Status address: derived or own, with Check now ---------------------- */
 .studio-status-address {
   display: grid;
   gap: 2px;
@@ -5815,11 +5589,6 @@ svg.studio-chart-gauge {
   display: none;
 }
 
-/* ---- Widget editor docked beside the board (T26) ------------------------ */
-/* Wide screens: a panel down the right; the board stays visible and its own
-   card shows the draft. Narrower screens keep the centred, full-height sheet.
-   Docked only where the board keeps about 900px beside the panel (the
-   board's DOCK_QUERY), so desktop cards never reflow into broken words. */
 @media (min-width: 1400px) {
   .studio-dialog.studio-dialog-docked {
     inset: 0 0 0 auto;
@@ -5838,13 +5607,10 @@ svg.studio-chart-gauge {
   .studio-app.studio-docked-editing {
     padding-right: calc(min(480px, 42vw) + 20px);
   }
-  /* The top bar spans the window: undo the right padding's shift. */
   .studio-app.studio-docked-editing .studio-topbar {
     margin-left: calc(50% + (min(480px, 42vw) - 20px) / 2 - 50vw);
   }
 }
-/* Past the board's right edge, as wide as the panel and a margin: the window
-   can scroll the board's last column out from under the panel. */
 .studio-dock-room {
   position: absolute;
   top: 0;
@@ -5853,8 +5619,6 @@ svg.studio-chart-gauge {
   height: 1px;
   pointer-events: none;
 }
-/* The docked panel is phone-narrow, so its rows are laid out as on a phone:
-   the label above, a choice across the full width on one line (B6). */
 .studio-dialog-docked .studio-row-main {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
@@ -5890,8 +5654,6 @@ svg.studio-chart-gauge {
   color: inherit;
   font-size: inherit;
 }
-/* In the docked panel a value's name gets its own line; its controls wrap
-   below it instead of squeezing the name. */
 .studio-dialog-docked .studio-value-list input {
   flex-basis: calc(100% - 44px);
 }
@@ -5903,7 +5665,6 @@ svg.studio-chart-gauge {
   padding: 8px 12px;
 }
 
-/* Investigate (components/studio/investigate.jsx). Words as well as colour. */
 .studio-investigate {
   display: grid;
   gap: 16px;
@@ -5935,7 +5696,6 @@ svg.studio-chart-gauge {
   font-size: 0.8125rem;
 }
 
-/* Under "Check its certificate" when it is off: inset like the row above it. */
 .studio-certificate-note {
   margin: 0;
   padding: 0 16px 12px;
@@ -5944,16 +5704,12 @@ svg.studio-chart-gauge {
   color: var(--studio-muted);
 }
 
-/* An information widget's error fits its short card: heading and sentence on
-   one line, Fix under it; the card takes the alert look like a failing check
-   (UI review M5). */
 .studio-card-error-compact {
   gap: 2px;
   min-width: 0;
   width: 100%;
   container-type: inline-size;
 }
-/* On a narrow card the sentence matters more than "Can't reach …". */
 @container (max-width: 300px) {
   .studio-card-error-compact .studio-card-error-heading {
     display: none;
@@ -5981,7 +5737,6 @@ svg.studio-chart-gauge {
   --card-bg: color-mix(in srgb, var(--studio-status-problem, #c4554d) 12%, var(--studio-surface));
 }
 
-/* ---- Widget editor tabs and Show (mock-ups v4, approved 9 Nov 2026) ---- */
 .studio-editor-tabbar {
   position: sticky;
   top: -24px;
@@ -6031,8 +5786,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* The themed dropdown: the list floats over the dialog (fixed), so a group's
-   rounded clipping never cuts it off. */
 .studio-select {
   position: relative;
   display: inline-flex;
@@ -6116,7 +5869,6 @@ svg.studio-chart-gauge {
   flex: 1 1 auto;
 }
 
-/* "Settings for": All sizes or one kind of size. */
 .studio-sizebar {
   margin: 0 0 18px;
 }
@@ -6198,7 +5950,6 @@ svg.studio-chart-gauge {
   border-top: 0;
 }
 
-/* Show: one card per block. */
 .studio-block-card {
   padding: 10px 0 4px;
 }
@@ -6314,7 +6065,6 @@ svg.studio-chart-gauge {
   color: var(--studio-accent);
   font-weight: 600;
 }
-/* Each value's name, number style, colour and rules: one line per value. */
 @media (min-width: 640px) {
   .studio-value-list.studio-value-styles > li {
     grid-template-columns: minmax(3rem, 1fr) repeat(3, auto);
@@ -6323,7 +6073,6 @@ svg.studio-chart-gauge {
 .studio-dialog-docked .studio-value-list.studio-value-styles > li {
   display: flex;
 }
-/* Tapping a part of the card flashes the setting it opened. */
 @keyframes studio-flash {
   0%,
   40% {
@@ -6341,8 +6090,6 @@ svg.studio-chart-gauge {
     animation: none;
   }
 }
-/* The docked editor fills the window's height, so its footer stays at the
-   bottom however short the open tab is. */
 .studio-dialog.studio-dialog-docked[open] {
   display: flex;
   flex-direction: column;
@@ -6356,10 +6103,6 @@ svg.studio-chart-gauge {
   flex: 1 0 auto;
 }
 
-/* A stack's select box and Move and Edit always show while editing (they
-   stand for the stack, not one widget): its widgets make room for them. */
-/* A stack's select box sits at the left of its page dots, clear of the
-   widget's name and logo (UI review R3). */
 .studio-stack-shell > .studio-select-target.studio-select-corner {
   top: auto;
   bottom: 0;
@@ -6381,17 +6124,13 @@ svg.studio-chart-gauge {
 }
 .studio-edit-mode .studio-stacked-panel .studio-card-tags {
   visibility: hidden;
-  /* Move and Edit (two buttons, 10px in from the edge) always show on a
-     stack, so its widgets' names stop short of them (UI review R3). */
   min-width: calc(var(--studio-stack-tool, 30px) * 2 + 4px);
 }
-/* With the header beside the values, the values start below them. */
 .studio-edit-mode .studio-stacked-panel .studio-card[data-inline] > .studio-card-body,
 .studio-edit-mode .studio-stacked-panel .studio-card:not(:has(> .studio-card-head)) > .studio-card-body {
   padding-top: calc(var(--studio-stack-tool, 30px) + 4px);
 }
 
-/* Why a widget stopped shrinking, with one-tap changes (mock-ups v4, Board 1). */
 .studio-limit-note {
   margin: 10px 0 4px;
   padding: 10px 12px;
@@ -6434,8 +6173,6 @@ svg.studio-chart-gauge {
   outline-offset: 2px;
 }
 
-/* Inside a card, chart legends, keys and notes scale with the card's text
-   (--s) like every other block, so a narrow card can always fit them. */
 .studio-card .studio-chart-legend {
   font-size: calc(12px * var(--s, 1));
   gap: calc(2px * var(--s, 1)) calc(12px * var(--s, 1));
@@ -6471,9 +6208,6 @@ svg.studio-chart-gauge {
 .studio-card .studio-chart-range {
   font-size: calc(11.5px * var(--s, 1));
 }
-/* The status history's uptime line scales too, and on a card too narrow for
-   it beside the bars it moves under them, then wraps, rather than spilling
-   past the edge. */
 .studio-card .studio-status-history {
   flex-wrap: wrap;
   gap: calc(4px * var(--s, 1)) calc(8px * var(--s, 1));
@@ -6488,8 +6222,6 @@ svg.studio-chart-gauge {
   overflow-wrap: anywhere;
   font-size: calc(11.5px * var(--s, 1));
 }
-/* Phone editor: a block card's choices (Largest size S, M, L, XL) keep the
-   card's right padding instead of running to its edge (UI review L3). */
 @media (max-width: 560px) {
   .studio-block-card .studio-row-control {
     min-width: 0;
@@ -6499,8 +6231,6 @@ svg.studio-chart-gauge {
     max-width: 100%;
   }
 }
-/* While a widget is being resized its name stays readable: select, move and
-   edit step aside until the corner is let go (UI review M2). */
 .studio-edit-mode.studio-resizing
   .studio-panel
   > .studio-panel-slide
@@ -6512,9 +6242,6 @@ svg.studio-chart-gauge {
   opacity: 1;
 }
 
-/* iOS zooms the page into any field whose text is smaller than 16px when it
-   gets focus, and doesn't zoom back. On touch screens every field's text is
-   at least 16px; the compact sizes above stay for mouse and keyboard. */
 @media (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
   select,
@@ -6523,7 +6250,6 @@ svg.studio-chart-gauge {
   }
 }
 
-/* Selected text uses the dashboard's accent, not the browser's bright blue. */
 ::selection {
   background: color-mix(in srgb, var(--studio-accent, #7e6b8f) 38%, transparent);
 }

@@ -306,14 +306,12 @@ test('idle and capacity eviction of a slow worker do not block other dashboards 
   const sampler = setInterval(() => { maximum = Math.max(maximum, f.pool.workerCount); }, 5);
   t.after(() => clearInterval(sampler));
   first.release();
-  // The idle timer starts the slow stop; the queue must stay free meanwhile.
   await new Promise(resolve => setTimeout(resolve, 120));
   assert.equal(alive(pid), true);
   const { value: again, ms } = await elapsed(f.pool.acquire(active, host));
   assert.ok(ms < 500, `an active dashboard waited ${ms} ms behind an idle stop`);
   assert.equal((await request(again.origin)).id, active.id);
   again.release();
-  // At capacity, a new dashboard waits only for the stopping worker's slot.
   const { value: replacement, ms: waited } = await elapsed(f.pool.acquire(third, host));
   assert.ok(waited >= 2500, `the new worker started after ${waited} ms, before the stopping worker released its slot`);
   assert.equal(alive(pid), false);

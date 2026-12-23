@@ -16,13 +16,11 @@ async function getProps({ res }) {
   checkAndCopyConfig("settings.yaml");
   const settings = getSettings();
 
-  // The page colour of the dashboard's Studio base, in its own mode.
   const color = appearanceTokens(settings, true).tokens.bg;
   const dashboard = dashboardContext();
   const scope = `${dashboard.basePath}/`;
   const requestedStart = withinScope(settings.startUrl || "/", dashboard.basePath);
 
-  // Dashboard settings › Install as app: off means no manifest at all.
   if (settings.pwa === false) {
     res.statusCode = 404;
     res.setHeader("Cache-Control", "no-store");

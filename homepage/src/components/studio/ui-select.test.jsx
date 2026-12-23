@@ -58,7 +58,6 @@ describe("Select (the themed list every Studio dropdown uses)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     fireEvent.keyDown(box, { key: "f" });
     expect(onChange).toHaveBeenLastCalledWith("fr");
-    // A pause starts a new search.
     vi.advanceTimersByTime(1000);
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "d" });

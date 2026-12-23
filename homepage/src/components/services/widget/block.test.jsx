@@ -12,7 +12,6 @@ describe("components/services/widget/block", () => {
   it("renders a placeholder when value is undefined", () => {
     const { container } = renderWithProviders(<Block label="some.label" />, { settings: {} });
 
-    // Value slot is rendered as "-" while loading.
     expect(container.textContent).toContain("-");
     expect(container.textContent).toContain("some.label");
   });

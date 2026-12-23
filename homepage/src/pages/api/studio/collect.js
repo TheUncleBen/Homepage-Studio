@@ -9,19 +9,14 @@ import { captureResponse, fromController } from "utils/studio/internal";
 import { statusFrom, statusKind } from "utils/studio/status-check";
 import loaders from "widgets/loaders";
 
-// Chart history: the controller's collector asks for the current values of
-// the widgets shown as charts. Only the controller can call it (token), and it
-// answers with numbers and their formats only.
 export const config = { api: { bodyParser: { sizeLimit: "256kb" } } };
 
 const MAX_PANELS = 200;
 const PANEL_TIMEOUT_MS = 20_000;
 const PROXY = "/api/services/proxy";
 
-// One of the widget's own requests, through the normal proxy.
 export async function proxied(key) {
   const url = new URL(key, "http://studio.invalid");
-  // Widget requests carry the dashboard's path prefix (/<slug>/api/…).
   if (!url.pathname.endsWith(PROXY)) throw new Error("Only proxied requests are collected.");
   const { res, result } = captureResponse();
   await serviceProxy({ method: "GET", headers: {}, query: Object.fromEntries(url.searchParams) }, res);
@@ -31,9 +26,7 @@ export async function proxied(key) {
   if (typeof body === "string") {
     try {
       body = JSON.parse(body);
-    } catch {
-      // Text answers stay text, as SWR would hand them over.
-    }
+    } catch {}
   }
   return body;
 }
@@ -44,8 +37,6 @@ function timeout(ms) {
   });
 }
 
-// Status history: the same check the card makes (web address or ping, with
-// the address as fallback), kept as up (1 or 0) and its time in ms.
 const CHECKS = { siteMonitor, ping: pingCheck };
 export async function checkStatus(service, groupName, check, run = CHECKS) {
   const kind = statusKind(check);
@@ -81,7 +72,6 @@ export async function collectPanels(panels, data, load = proxied, run = CHECKS) 
         checked = { error: "service" };
       }
       results[panel.id] = checked;
-      // A widget with status history and charted values (blocks) needs both.
       if (panel.values !== true || panel.kind !== "serviceWidget") continue;
     }
     const resolved = panel?.kind === "serviceWidget" ? resolveNativePanel(panel, data) : null;
@@ -96,8 +86,6 @@ export async function collectPanels(panels, data, load = proxied, run = CHECKS) 
       } catch {
         own = { error: "render" };
       }
-    // Both: the status check's fields join the widget's own, and a failure of
-    // either still keeps what the other found.
     if (checked && Array.isArray(checked.values))
       own = Array.isArray(own?.values)
         ? { ...own, values: [...checked.values, ...own.values.filter((value) => !["up", "ms"].includes(value?.field))] }

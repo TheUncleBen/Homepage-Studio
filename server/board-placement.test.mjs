@@ -5,8 +5,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { BOARD_COLUMNS, DEFAULT_PLAYBACK, intersects, newPanelSize, nextPosition, reconcileBoard, validateStoredBoard } from './board.mjs';
 
-// The original row-major scan is deliberately retained as an independent
-// behavioral oracle for the optimized allocator, only on bounded fixtures.
 function referencePosition(size, occupied) {
   const w = Math.min(BOARD_COLUMNS, Math.max(1, size.w)), h = Math.max(1, size.h);
   const bottom = occupied.reduce((value, position) => Math.max(value, position.y + position.h), 0);
@@ -99,8 +97,6 @@ test('deterministic mixed reconciliation fixtures match the original first-free 
     const oldPanels = Array.from({ length: 24 }, (_, index) => ({ ...source(index, kinds[pick(kinds.length)]), rect: position() }));
     const stacks = Array.from({ length: 6 }, (_, index) => ({ id: `stack-${index}`, panelIds: oldPanels.slice(index * 3, index * 3 + 3).map(panel => panel.id), rect: position(), playback: DEFAULT_PLAYBACK }));
     const sources = [...oldPanels.filter(() => pick(4) !== 0).map(({ rect: _rect, ...entry }) => entry), ...Array.from({ length: 50 }, (_, index) => source(index + 24, kinds[pick(kinds.length)]))];
-    // Interleave new and persisted entries; persisted reservations cannot depend
-    // on whether their source happens to appear before a newly placed panel.
     for (let index = sources.length - 1; index > 0; index--) { const other = pick(index + 1); [sources[index], sources[other]] = [sources[other], sources[index]]; }
     const previous = board(oldPanels, stacks);
     assert.deepEqual(reconcileBoard(sources, previous), referenceBoard(sources, previous), `fixture ${fixture}`);
@@ -108,8 +104,6 @@ test('deterministic mixed reconciliation fixtures match the original first-free 
 });
 
 test('initial placement stays bounded through the supported panel limit and a sparse ceiling coordinate', async () => {
-  // A subprocess timeout makes a regression to the cubic initial scan fail
-  // without blocking the test runner's event loop for minutes.
   const result = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { MAX_PANELS, reconcileBoard } from ${JSON.stringify(new URL('./board.mjs', import.meta.url).href)};
@@ -143,9 +137,6 @@ test('new content starts compact: links and info 6x2, integrations 6x4, never un
   assert.deepEqual(newPanelSize({ kind: 'serviceWidget', nativeLocator: { type: 'calendar' } }), { w: 12, h: 9 });
 });
 
-// UI review of the 65f724c feedback build (M5): a new heading reads as a
-// section title, one row, no fill and no edge; a heading already placed keeps
-// whatever look it was given.
 test('a new heading starts as one plain row with no edge', () => {
   const heading = { id: 'heading-1', kind: 'informationWidget', nativeLocator: { type: 'heading', index: 0 } };
   const board = reconcileBoard([heading], null);

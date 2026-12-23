@@ -4,7 +4,6 @@ import { collectWidget, readMarker } from "./collect";
 
 import Pihole from "widgets/pihole/component";
 
-// The real translation hook, so the collector's own translator is used.
 vi.unmock("next-i18next/pages");
 
 const service = {

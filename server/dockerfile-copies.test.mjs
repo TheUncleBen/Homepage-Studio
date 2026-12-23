@@ -6,9 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-// The image copies the server whole but only named files from homepage/src.
-// Every homepage module the server imports, directly or through another
-// copied module, must be one of them, or the container fails at start.
 test('the image copies every homepage module the server imports', async () => {
   const dockerfile = await readFile(join(root, 'Dockerfile'), 'utf8');
   const copied = new Set([...dockerfile.matchAll(/^COPY (homepage\/src\/\S+\.mjs) /gm)].map(match => match[1]));

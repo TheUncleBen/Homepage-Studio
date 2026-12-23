@@ -52,7 +52,6 @@ describe("pages/site.webmanifest", () => {
     expect(manifest.start_url).toBe("/start");
     expect(manifest.icons).toEqual([{ src: "/i.png", sizes: "1x1", type: "image/png" }]);
     expect(manifest.shortcuts).toEqual([{ name: "One", url: "/one" }]);
-    // The colour follows the Studio base, not Homepage's own palette.
     const sand = appearanceTokens({ studioTheme: { base: "sand" } }, true).tokens.bg;
     expect(manifest.theme_color).toBe(sand);
     expect(manifest.background_color).toBe(sand);
@@ -85,7 +84,6 @@ describe("pages/site.webmanifest", () => {
     expect(manifest.theme_color).toBe(appearanceTokens({}, true).tokens.bg);
     expect(manifest.background_color).toBe(appearanceTokens({}, true).tokens.bg);
 
-    // Default icon set is used when pwa.icons is not set.
     expect(manifest.icons).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ src: expect.stringContaining("/studio/brand/icon-192.png") }),

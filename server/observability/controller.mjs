@@ -1,8 +1,3 @@
-// Monitoring, metrics and logs on the controller's side (observability plan,
-// build addendum of 6 Nov 2026). It owns the engine and log-search workers,
-// keeps the engine's definitions, secrets and certificates current, and
-// answers /studio/api/ops/* for signed-in people, each seeing only the
-// dashboards an administrator gave them Monitoring or Logs on.
 import fs from 'node:fs/promises';
 import { constants, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +20,6 @@ export class OpsError extends Error {
 }
 const notFound = () => new OpsError('That isn\'t available.', 'NOT_FOUND', 404);
 
-// A bounded read of a HOMEPAGE_FILE_* secret, as the native loader does.
 function readEnvironmentFile(file) {
   const descriptor = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
@@ -38,8 +32,6 @@ function readEnvironmentFile(file) {
   } finally { closeSync(descriptor); }
 }
 
-// One Docker server from a dashboard's own docker.yaml (owner decision D2:
-// normally a read-only socket proxy). Read the way Homepage reads it.
 export async function dockerServer(configDir, name) {
   let text;
   try { text = await fs.readFile(join(configDir, 'docker.yaml'), 'utf8'); } catch { return null; }
@@ -60,12 +52,6 @@ export async function dockerServer(configDir, name) {
   return server;
 }
 
-// Secrets that must never appear in a stored log line, with the words that
-// replace them (plan 7.4).
-// Keys typed into a dashboard's widget settings (services.yaml, widgets.yaml),
-// after HOMEPAGE_VAR/FILE substitution, so a widget's key is masked even
-// when an error message repeats it (security review M2). False when a file
-// couldn't be read; a missing one has no keys.
 async function widgetSecrets(configDir, add) {
   let complete = true;
   for (const file of ['services.yaml', 'widgets.yaml']) {
@@ -99,26 +85,19 @@ function secretValues(authConfig) {
   walk(authConfig ?? {}, 'sign-in ');
   for (const [key, value] of Object.entries(process.env)) {
     if (key.startsWith('HOMEPAGE_VAR_') || /^(STUDIO|HOMEPAGE)_.*(SECRET|PASSWORD|TOKEN|KEY)$/.test(key)) add(value, key);
-    // A Docker secret read through HOMEPAGE_FILE_*: its contents. Marked
-    // incomplete when one couldn't be read.
     if (key.startsWith('HOMEPAGE_FILE_') && value) { try { add(readEnvironmentFile(value).trim(), key); } catch { out.incomplete = true; } }
   }
   return out;
 }
 
-// What a card's status dot shows, from its monitor: never the address or a
-// raw error, only the plain sentence for its kind of failure.
 function panelView(panel) {
   return { state: panel.state, ms: panel.ms, code: panel.code, since: panel.since, checked: panel.checked, text: panel.errorClass ? CLASS_SENTENCES[panel.errorClass] ?? null : null, warning: panel.warning ? 'Warning' : null };
 }
 
-// Worker log lines: "[time] level: <label> message", maybe coloured.
 const LEVELS = { error: 3, warn: 4, warning: 4, info: 6, http: 6, verbose: 7, debug: 7, silly: 7 };
 export function parseWorkerLine(raw, stream) {
   const line = String(raw).replace(/\u001b\[[0-9;]*m/g, '');
   if (/^\s+at\s/.test(line)) return null;
-  // The renderer's start-up banner (Next.js version, internal addresses,
-  // "Ready"): Studio's own business, not a dashboard's (UI review M4).
   if (/^\s*(?:▲ Next\.js\b|- (?:Local|Network|Environments?|Experiments?):|✓ (?:Ready|Starting)\b)/u.test(line)) return { severity: 7, label: null, message: line.trim(), startup: true };
   const match = /^\[([^\]]+)\] (\w+): (?:<([^>]{1,64})> )?([\s\S]*)$/.exec(line);
   if (match) {
@@ -128,9 +107,6 @@ export function parseWorkerLine(raw, stream) {
   return { severity: stream === 'stderr' ? 4 : 6, label: null, message: line };
 }
 
-// One renderer output line as a log event, or null. Errors and warnings get
-// their class, so class: filters, facets and plain words find them (UI
-// review M4).
 export function workerEvent(dashboardId, stream, line) {
   const parsed = parseWorkerLine(line, stream);
   if (!parsed) return null;
@@ -145,10 +121,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   const engine = createEngineHost({ dir, stateRoot, smtp, siteName: siteName(), publicOrigin, signIn, onLog: engineLog });
   const queries = createQueryHost({ dir, onLog: engineLog });
   let started = false;
-  const cardTargets = new Map(); // dashboard id → monitors sent
+  const cardTargets = new Map();
 
-  // ---- Keeping the engine current ----
-  // null when the list can't be read: unknown, not "no dashboards".
   async function dashboardsList() {
     try { return (await listDashboards()).map(entry => ({ id: entry.id, name: entry.name, slug: entry.slug, archived: Boolean(entry.archived) })); } catch { return null; }
   }
@@ -178,12 +152,9 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       for (const connection of await connectionsOf(entry).catch(unread)) addConnection(connection);
       if (!await widgetSecrets(dashboardConfigDir(configRoot, entry.id), add).catch(() => false)) complete = false;
     }
-    // Each person's own saved connections too.
     for (const connection of await personalConnections().catch(unread)) addConnection(connection);
-    // Something couldn't be read: the keys sent before stay masked.
     if (!complete) for (const [value, label] of secretsSent) if (!list.has(value)) list.set(value, label);
     const entries = [...list.entries()].filter(([value]) => typeof value === 'string' && value.length >= 6);
-    // Sent again only when something changed (this runs every minute).
     const digest = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
     if (digest === secretsDigest && engine.running) return;
     secretsDigest = digest;
@@ -197,8 +168,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   }
   async function refresh() { await Promise.all([pushDefinitions(), pushSecrets(), pushCa()]).catch(error => console.error('Monitoring and logs could not be updated:', error.code || error.message)); }
 
-  // ---- Who sees what ----
-  // Scopes for one person: null means all (administrators).
   function accessOf(current, dashboards) {
     if (!signIn || !current) return null;
     const admin = current.user.role === 'admin';
@@ -211,7 +180,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     }
     return out;
   }
-  // A dashboard filter narrows the person's scopes, never widens them.
   function narrowed(scopes, wanted) {
     if (!wanted) return scopes;
     if (!SCOPE.test(wanted)) throw new OpsError('Choose a dashboard.', 'INVALID_SCOPE');
@@ -221,7 +189,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   }
   const canSee = (scopes, scope) => scopes === null || scopes.includes(scope);
 
-  // ---- Routes ----
   function rangeOf(query) {
     const to = Number(query.get('to')) || now();
     const span = RANGES[query.get('range')] ?? null;
@@ -252,18 +219,13 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     };
     const answer = value => (value === null || value === undefined ? json(res, 404, { error: 'That isn\'t available.', code: 'NOT_FOUND' }) : json(res, 200, value));
     try {
-      // What this person may see, for the page's menus and filters.
       if (route === 'access' && method === 'GET') {
         return json(res, 200, { admin, dashboards: access.dashboards, monitoring: admin || access.monitoring.length > 0, logs: admin || access.logs.length > 0, siteName: siteName() });
       }
-      // People with Monitoring see where a web check goes (host and port),
-      // not its path; administrators see the address without user info or
-      // query (security review M1).
       const forViewer = summary => {
         if (admin || !summary || summary.type !== 'http' || !summary.target) return summary;
         try { return { ...summary, target: new URL(summary.target).host }; } catch { return { ...summary, target: null }; }
       };
-      // ---- Monitoring ----
       if (route === 'overview' && method === 'GET') {
         needMonitoring();
         return json(res, 200, await engine.call('overview', { scopes: narrowed(access.monitoring, query.get('dashboard')), admin }));
@@ -320,12 +282,10 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       match = /^containers\/([^/]+)$/.exec(route);
       if (match && method === 'GET') { needMonitoring(); const result = await engine.call('container', { id: decodeURIComponent(match[1]), scopes: access.monitoring }, 20000); if (result?.monitor) result.monitor = forViewer(result.monitor); return answer(result); }
 
-      // ---- Logs ----
       if (route.startsWith('logs/') && method === 'GET') {
         needLogs();
         const kind = route.slice(5);
         if (kind === 'export') {
-          // Export is for administrators only, with a recent sign-in.
           needAdmin({ fresh: true });
           return await exportLogs(res, logParams(query, null, true), query.get('format') === 'csv' ? 'csv' : 'ndjson');
         }
@@ -346,10 +306,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
           return answer(await queries.call('context', { id: String(query.get('id') ?? '').slice(0, 40), stream, seq, scopes: access.logs, restricted: admin }, 15000));
         }
       }
-      // Saved searches can name any dashboard or resource: administrators only.
       if (route === 'views' && method === 'GET') { needAdmin(); return json(res, 200, { views: (await definitions.read()).views }); }
 
-      // ---- Settings (Administration › Monitoring and logs) ----
       if (route === 'config' && method === 'GET') {
         needAdmin();
         const defs = await definitions.read();
@@ -359,7 +317,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
           monitors: defs.monitors.map(publicMonitor), maintenance: defs.maintenance, channels: defs.channels.map(publicChannel), views: defs.views,
           sources: defs.sources.map(({ tokenHash, ...source }) => ({ ...source, tokenSet: Boolean(tokenHash) })), alerts: defs.alerts, settings: defs.settings, overrides: defs.overrides,
           storage, dashboards: access.dashboards.map(({ id, name }) => ({ id, name })),
-          // Daily and weekly maintenance times are in this zone (the stack's TZ).
           timeZone: serverTimeZone(),
         });
       }
@@ -414,7 +371,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       await refresh();
       return { settings };
     }
-    // A card monitor's notifications or pause (the card itself sets its check).
     if (kind === 'override') {
       const id = String(body.id ?? '');
       if (!/^card:/.test(id)) throw new OpsError('Choose a card monitor.');
@@ -425,8 +381,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         if (!value.paused && !value.notify.channels.length) delete draft.overrides[id]; else draft.overrides[id] = value;
         return draft.overrides[id] ?? null;
       });
-      // Pausing a card's check or changing who hears about it is recorded like
-      // any other monitor change.
       const named = await engine.call('monitor', { id, scopes: null }).catch(() => null);
       await audit(current, 'card-monitor', 'changed', named?.monitor?.name ?? id);
       await refresh();
@@ -465,19 +419,15 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         return { item: spec.publish(existing) };
       }
       if (action === 'token') {
-        // A new push or intake token; shown once.
         if (!existing || !((kind === 'monitor' && existing.type === 'push') || (kind === 'source' && existing.kind === 'https'))) throw new OpsError('Only push monitors and HTTPS log sources have a token.');
         token = newToken();
         if (kind === 'monitor') existing.push.tokenHash = hashToken(token); else existing.tokenHash = hashToken(token);
         return { item: spec.publish(existing) };
       }
       if (action !== 'save') throw new OpsError('Choose save, delete, pause, resume or token.');
-      // Cards' monitors as last sent to the engine: a maintenance window can
-      // cover them (owner choice pending, 11 Nov 2026).
       const cards = [...cardTargets.values()].flatMap(key => JSON.parse(key).map(({ id, scope }) => ({ id, scope })));
       const item = spec.clean(body.item, { existing, channels: draft.channels, monitors: draft.monitors, cards });
       if (item.scope && !known.has(item.scope)) throw new OpsError('Choose a dashboard that exists, or Studio only.', 'INVALID_SCOPE');
-      // A new push monitor or intake source gets its token now.
       if (!existing && ((kind === 'monitor' && item.type === 'push') || (kind === 'source' && item.kind === 'https'))) {
         token = newToken();
         if (kind === 'monitor') item.push.tokenHash = hashToken(token); else item.tokenHash = hashToken(token);
@@ -509,15 +459,12 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         sent += page.events.length;
         if (!page.next) break;
         before = page.next;
-        // A slow download: the next page waits until this one is on its way.
         if (res.writableNeedDrain) await new Promise(resolve => {
           const go = () => { res.off('drain', go); res.off('close', go); resolve(); };
           res.on('drain', go); res.on('close', go);
         });
       }
     } catch (error) {
-      // The download has started, so no error answer can follow: cut it off,
-      // so the browser shows a failed download rather than a short file.
       console.error('A log export stopped:', error.code || error.message);
       res.destroy();
       return;
@@ -525,7 +472,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     res.end();
   }
 
-  // ---- Public endpoints: push heartbeats and HTTPS log intake ----
   const intakeHits = new Map();
   async function handlePublic(req, res, path, { json, readBody, clientIp }) {
     const push = /^\/studio\/push\/([A-Za-z0-9_-]{16,64})$/.exec(path);
@@ -537,7 +483,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       if (req.method === 'POST') { try { const value = await readBody(req, 16 * 1024); if (typeof value?.msg === 'string') body = value.msg; } catch {} }
       let result = null;
       try { result = await engine.call('push', { tokenHash: hashToken(push[1]), signal, body }, 5000); } catch { return json(res, 503, { ok: false, error: 'Studio is starting. Try again.' }); }
-      // An unknown token looks the same as a wrong address.
       if (!result) return json(res, 404, { ok: false, error: 'Not found.' });
       return json(res, 200, { ok: true });
     }
@@ -548,7 +493,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       const token = /^Bearer ([A-Za-z0-9_-]{16,64})$/.exec(header)?.[1];
       if (!token) return json(res, 401, { error: 'Send the source\'s token as a Bearer token.', code: 'TOKEN_REQUIRED' });
       const address = clientIp(req);
-      // About 60 requests a minute per sender (plan 7.3).
       const t = now();
       const hits = (intakeHits.get(address) ?? []).filter(at => t - at < 60000);
       if (hits.length >= 60) { res.setHeader('retry-after', '30'); return json(res, 429, { error: 'Too many requests. Send in batches.', code: 'RATE_LIMITED' }); }
@@ -568,7 +512,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   function cleanIntakeRecord(record) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
     const out = {};
-    // The message and the resource are cut by the engine, once they are masked.
     if (typeof record.message === 'string') out.message = record.message; else if (typeof record.msg === 'string') out.message = record.msg;
     if (!out.message) return null;
     const severity = typeof record.severity === 'number' ? record.severity : typeof record.level === 'string' ? { critical: 2, error: 3, warn: 4, warning: 4, notice: 5, info: 6, debug: 7 }[record.level.toLowerCase()] : undefined;
@@ -581,15 +524,11 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     return out;
   }
 
-  // ---- Card monitors (D6) ----
-  // targets: [{ panel, check: 'web'|'ping', url|host, name }] from the
-  // dashboard's renderer. Their status is checked by the engine.
   async function syncCards(dashboard, targets) {
     const monitors = targets.map(target => ({
       id: `card:${dashboard.id}:${target.panel}`, name: target.name || 'Card', scope: dashboard.id, card: true, panel: target.panel,
       type: target.check === 'ping' ? 'ping' : 'http', interval: CARD_INTERVAL, timeout: 10, failures: 1, retryInterval: CARD_INTERVAL, successes: 1, paused: false, tags: [], family: 'auto', parent: null,
       notify: { channels: [], down: true, up: true, certificate: true, resendMinutes: 0 },
-      // A card checks the certificate too, unless its service opts out (D1).
       ...(target.check === 'ping' ? { ping: { host: target.host, count: 1 } } : { http: { url: target.url, card: true, ...(target.checkCertificate === false ? { verifyTls: false } : {}) } }),
     }));
     const key = JSON.stringify(monitors);
@@ -604,7 +543,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     } catch { return null; }
   }
 
-  // ---- Studio's own events ----
   function log(event) { if (started) engine.cast('log', event); }
   const consoleOriginals = {};
   function captureConsole() {
@@ -613,7 +551,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       consoleOriginals[name] = original;
       console[name] = (...args) => {
         original(...args);
-        // Sign-in audit lines reach the logs as their own restricted events.
         if (args[0] === 'studio-auth') return;
         const message = args.map(arg => (arg instanceof Error ? arg.message : typeof arg === 'string' ? arg : (() => { try { return JSON.stringify(arg); } catch { return String(arg); } })())).join(' ');
         log({ source_type: 'studio', source_id: 'controller', category: 'application', severity, event_type: 'studio.log', message });
@@ -633,7 +570,6 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   return {
     async start() {
       started = true;
-      // The saved keys first: every line logged from here on is masked.
       await pushSecrets().catch(() => {});
       engine.start();
       queries.start();
@@ -648,13 +584,10 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     accessOf,
     log,
     captureConsole,
-    // After a connection or widget key changes, and from the collector.
     async refreshSecrets() { await pushSecrets().catch(error => console.error('Monitoring and logs could not update its secret list:', error.code || error.message)); },
     workerOutput,
     auditEvent,
     async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} await pushDefinitions().catch(() => {}); },
-    // A removed person's name and address leave the logs' personal details.
-    // names: the person's username and display name, as events stored them.
     async forgetUser(userId, names = []) { try { await engine.call('forgetUser', { userId, names }, 60000); } catch (error) { console.error('Monitoring and logs could not remove a person from the logs:', error.code || error.message); } },
     async health() { try { return await engine.call('health', null, 2000); } catch { return { status: 'unavailable' }; } },
     async stop() {

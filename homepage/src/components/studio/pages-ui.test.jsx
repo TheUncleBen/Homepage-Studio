@@ -32,8 +32,6 @@ const twoPages = {
 async function mount({ board = twoPages, mode = "live", undoGate } = {}) {
   let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board) };
   const writes = [];
-  // A small stand-in for the server's editing session: undo and redo step
-  // back through the saved states.
   const past = [];
   const future = [];
   const fetch = vi.fn(async (path, options) => {
@@ -131,7 +129,6 @@ describe("Pages on a dashboard", () => {
     const nav = screen.getByRole("navigation", { name: "Pages" });
     await within(nav).findByRole("button", { name: "Network" });
     expect(screen.getByText("Nothing here yet")).toBeInTheDocument();
-    // Saved by itself, every page with it.
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe("/studio/api/board");
     expect(writes[0].body.board.pages.map((page) => page.name)).toEqual(["Overview", "Network", "Media"]);
@@ -173,7 +170,6 @@ describe("Pages on a dashboard", () => {
     const nav = screen.getByRole("navigation", { name: "Pages" });
     const tab = (name) => within(nav).getByRole("button", { name, exact: true });
     const field = () => screen.findByRole("textbox", { name: "Page name" });
-    // Each key ends naming; an unchanged name and Esc rename nothing.
     fireEvent.click(screen.getByRole("button", { name: "Add page" }));
     fireEvent.keyDown(await field(), { key: "Escape" });
     expect(tab("Overview")).toHaveFocus();

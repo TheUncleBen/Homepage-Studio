@@ -1,6 +1,3 @@
-// Run separately under a real display (xvfb-run in CI). Playwright's Chromium
-// driver enables focus emulation, so this case intentionally never attaches it.
-// The Playwright package supplies only its pinned executable and HTTP client.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';

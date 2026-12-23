@@ -1,7 +1,5 @@
 import { SIZE_LABEL, sizeProjection, SIZES } from "./layouts.mjs";
 
-// The editor's size switch (owner-approved board 22): Desktop, Tablet and
-// Phone, each shown at its real width.
 export function SizeSwitch({ size, onChange, disabled }) {
   return (
     <div className="studio-segmented studio-size-switch" role="group" aria-label="Layout size">
@@ -20,8 +18,6 @@ export function SizeSwitch({ size, onChange, disabled }) {
   );
 }
 
-// Under the bar on tablet or phone: whether the size follows desktop, and
-// the one way back to it (board 22: Undo brings the arrangement back).
 export function SizeStatus({ size, follows, onFollow, disabled }) {
   if (size === "desktop") return null;
   return (
@@ -41,8 +37,6 @@ export function SizeStatus({ size, follows, onFollow, disabled }) {
   );
 }
 
-// A small picture of one size's layout of the page, beside the one being
-// edited, so the other sizes stay in view. Choosing it switches to it.
 export function SizePreview({ view, size, titles, onChoose, width = 180 }) {
   const projection = sizeProjection(view, size);
   const column = width / projection.columns;

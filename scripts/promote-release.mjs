@@ -1,13 +1,3 @@
-#!/usr/bin/env node
-// Official release publisher. Requires authenticated approval in the manual workflow.
-// Never builds, changes visibility, replaces an asset, or overwrites a version tag.
-// After publication it moves only the `latest` image tag and fast-forwards main
-// (GS-006): main always holds the latest accepted stable release.
-// GitHub refuses the workflow token any tag or branch move that changes
-// .github/workflows (HTTP 403, observed 16 Dec 2026), and that token cannot be
-// granted the workflows permission. The version tag, the release (whose
-// endpoints GitHub also lists under Workflows) and main are therefore written
-// with the owner's release credential (STUDIO_RELEASE_REF_TOKEN).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +9,6 @@ import { verifyPublicCandidate } from './candidate-pipeline.mjs';
 import { RELEASE_REPOSITORY, RELEASE_OWNER, RELEASE_BRANCH, verifyTrustedApproval, verifyQualifiedCandidateRun, githubApi, boundedResponse } from './release-guard.mjs';
 import { publicRegistry } from './ghcr-read.mjs';
 
-// Docker never needs the release credential; it is not passed on.
 export const dockerEnvironment = (environment = process.env) => Object.fromEntries(Object.entries(environment).filter(([name]) => name !== 'STUDIO_RELEASE_REF_TOKEN'));
 
 async function runDocker(args, input) {
@@ -67,7 +56,6 @@ export async function promoteRelease(candidate, release, assets, {
   environment = process.env, request, registry, docker = runDocker, upload,
   now, fetcher = fetch, templateSources, qualifiedBundle, refRequest,
 } = {}) {
-  // The guard performs all its own authenticated reads; no guard receipt input is trusted.
   const api = request || githubApi(environment.GITHUB_TOKEN, fetcher);
   const authorization = await verifyTrustedApproval(candidate, release, { environment, request: api, now: now || new Date() });
   if (!environment.GITHUB_TOKEN) throw new Error('The approved workflow token is required.');
@@ -75,9 +63,6 @@ export async function promoteRelease(candidate, release, assets, {
   const refApi = refRequest || githubApi(environment.STUDIO_RELEASE_REF_TOKEN, fetcher);
   const expectedAssetNames = ['candidate-manifest.json', 'release-manifest.json', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example', ...CANDIDATE_FILES, 'SHA256SUMS'].sort();
   if (!assets || Object.keys(assets).sort().join(',') !== expectedAssetNames.join(',') || Object.values(assets).some(bytes => !Buffer.isBuffer(bytes))) throw new Error('Publish only the complete, prepared official asset allowlist.');
-  // The reviewed workflow downloads this exact named artifact from the successful
-  // candidate run using a pinned action with digest-mismatch=error. A matching run
-  // alone is insufficient: its immutable bundle must contain these accepted bytes.
   if (!qualifiedBundle || Object.keys(qualifiedBundle).sort().join(',') !== [...QUALIFIED_BUNDLE_FILES].sort().join(',') || QUALIFIED_BUNDLE_FILES.some(name => !Buffer.isBuffer(qualifiedBundle[name]) || !qualifiedBundle[name].equals(assets[name]))) throw new Error('Accepted manifests, evidence, source and deployment templates must match the immutable bundle downloaded from the exact candidate run.');
   if (!isDeepStrictEqual(JSON.parse(assets['candidate-manifest.json']), candidate) || !isDeepStrictEqual(JSON.parse(assets['release-manifest.json']), release)) throw new Error('Prepared manifest assets do not identify this promotion.');
   for (const name of CANDIDATE_FILES) if (sha256(assets[name]) !== candidate.files[name]) throw new Error('Prepared corresponding-source or evidence bytes changed.');
@@ -98,21 +83,15 @@ export async function promoteRelease(candidate, release, assets, {
   const sums = expectedAssetNames.filter(name => name !== 'SHA256SUMS').map(name => `${sha256(assets[name])}  ${name}\n`).join('');
   if (assets.SHA256SUMS.toString('utf8') !== sums) throw new Error('The official asset checksum list differs from the prepared bytes.');
   const readers = Object.fromEntries(Object.keys(IMAGE_REPOSITORIES).map(name => [name, registry ? registry(name) : publicRegistry(name, fetcher)]));
-  // Recheck complete public deployability even if the original delivery receipt
-  // predates a package visibility change. Metadata alone cannot prove that its
-  // runtime layers are readable; use the same streamed verifier as delivery.
   const publicAccess = await verifyPublicCandidate(candidate, { registry: name => readers[name] });
   if (publicAccess.anonymousAccess !== 'passed') throw new Error('The accepted application image and every runtime layer must be publicly readable before official publication.');
-  // All preconditions, including anonymous readback, precede the first write.
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
     const read = readers[name];
     if (await read('manifests', release.version, { absent: true }) !== null) throw new Error(`The official image tag already exists in ${repository}.`);
   }
   if (await api(`/git/ref/tags/${release.version}`, { absent: true }) !== null || await api(`/releases/tags/${release.version}`, { absent: true }) !== null) throw new Error('The official Git tag or release already exists.');
-  // GS-007: YYYY.MM.DD.N follows the previous official release of the same UTC day.
   const previous = previousSameDayVersion(release.version);
   if (previous !== null && await api(`/git/ref/tags/${previous}`, { absent: true }) === null) throw new Error(`Release ${release.version} needs ${previous} published first; same-day numbers have no gaps.`);
-  // Main may only fast-forward to the accepted source. Prove it before the first write.
   const mainRef = await api(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
   const mainSha = mainRef?.object?.sha;
   if (mainRef !== null && (mainRef.object?.type !== 'commit' || !/^[a-f0-9]{40}$/.test(mainSha || ''))) throw new Error('Cannot verify the current main commit.');
@@ -120,34 +99,24 @@ export async function promoteRelease(candidate, release, assets, {
     const comparison = await api(`/compare/${mainSha}...${candidate.sourceCommit}`);
     if (comparison.status !== 'ahead') throw new Error('main has commits that are not in the accepted source; it can only fast-forward to a new release. Nothing was published.');
   }
-  // Check the source tree through GitHub, not a hand-written sourceCommit field alone.
   const acceptedCommit = await api(`/git/commits/${candidate.sourceCommit}`);
   if (acceptedCommit.sha !== candidate.sourceCommit || acceptedCommit.tree?.sha !== candidate.sourceTree) throw new Error('GitHub source commit/tree differs from the accepted candidate.');
-  // The release credential must reach this repository and see the same main before the first write.
   let credentialRepository, credentialMain;
   try {
     credentialRepository = await refApi('');
     credentialMain = await refApi(`/git/ref/heads/${RELEASE_BRANCH}`, { absent: true });
   } catch (error) { throw new Error(`The release credential cannot read this repository; renew or correct it (docs/RELEASES.md). Nothing was published. (${error.message})`); }
   if (credentialRepository?.full_name !== RELEASE_REPOSITORY || (credentialMain?.object?.sha ?? null) !== (mainSha ?? null)) throw new Error('The release credential does not reach this repository or sees a different main. Nothing was published.');
-  // GitHub refused the workflow token (no Workflows write) an unreferenced tree
-  // holding a workflow path; GitHub's permission list does not document this, so
-  // it is an early check, not the only one. The tree is never referenced.
-  // Without it, a missing permission still shows first at the tag, before the
-  // release is published.
   let workflowCheck;
   try {
     workflowCheck = await refApi('/git/trees', { method: 'POST', body: { tree: [{ path: '.github/workflows/release-credential-check.yml', mode: '100644', type: 'blob', content: 'name: Release credential check\n' }] } });
   } catch (error) { throw new Error(`The release credential cannot write workflow files; it needs Contents and Workflows write (docs/RELEASES.md). Nothing was published. (${error.message})`); }
   if (!/^[a-f0-9]{40}$/.test(workflowCheck?.sha || '')) throw new Error('The release credential check returned no tree. Nothing was published.');
 
-  // Creating the new ref is an atomic reservation. A partial failure is left for
-  // explicit operator recovery; this code never deletes or overwrites anything.
   const createdRef = await refApi('/git/refs', { method: 'POST', body: { ref: `refs/tags/${release.version}`, sha: candidate.sourceCommit } });
   if (createdRef.object?.sha !== candidate.sourceCommit || createdRef.ref !== `refs/tags/${release.version}`) throw new Error('Created tag readback differs from the accepted source.');
   await docker(['login', 'ghcr.io', '--username', RELEASE_OWNER, '--password-stdin'], environment.GITHUB_TOKEN + '\n');
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
-    // One existing index input, without annotations/platform filtering, is a carbon copy.
     await docker(['buildx', 'imagetools', 'create', '--tag', `${repository}:${release.version}`, candidate.images[name].reference]);
     const published = await readers[name]('manifests', release.version);
     if (`${repository}@sha256:${sha256(published)}` !== candidate.images[name].reference) throw new Error('Promoted image bytes differ; stop and inspect the partial publication.');
@@ -170,20 +139,15 @@ export async function promoteRelease(candidate, release, assets, {
     const asset = await uploadAsset(name, assets[name], draft.id);
     if (asset.name !== name || asset.state !== 'uploaded' || asset.size !== assets[name].length || asset.digest !== `sha256:${sha256(assets[name])}`) throw new Error('Uploaded asset identity differs; the release remains a draft.');
   }
-  // A slow upload may cross the UTC date boundary. Recheck live approval,
-  // publication date and the reserved source ref before making the draft public.
   await verifyTrustedApproval(candidate, release, { environment, request: api, now: now || new Date() });
   const reservedRef = await api(`/git/ref/tags/${release.version}`);
   if (reservedRef.object?.sha !== candidate.sourceCommit) throw new Error('Reserved tag changed before publication; leave the release draft.');
   const published = await refApi(`/releases/${draft.id}`, { method: 'PATCH', body: { draft: false, make_latest: 'true' } });
-  // GitHub ignores target_commitish when the tag already exists. The actual Git
-  // ref, checked before and after publication, is the authoritative source binding.
   if (published.draft !== false || published.tag_name !== release.version) throw new Error('Published release readback differs from the approved date tag.');
   const finalAssets = await api(`/releases/${draft.id}/assets?per_page=100`);
   if (!Array.isArray(finalAssets) || finalAssets.length !== expectedAssetNames.length || expectedAssetNames.some(name => finalAssets.filter(asset => asset.name === name && asset.digest === `sha256:${sha256(assets[name])}` && asset.size === assets[name].length).length !== 1)) throw new Error('Published asset readback differs from the approved artifact set.');
   const finalRef = await api(`/git/ref/tags/${release.version}`);
   if (finalRef.object?.sha !== candidate.sourceCommit) throw new Error('Final tag readback differs from the accepted source.');
-  // The release is complete and verified. Point the stable channels at it (GS-006/GS-007).
   for (const [name, repository] of Object.entries(IMAGE_REPOSITORIES)) {
     let latest;
     try {
@@ -212,7 +176,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!outputDirectory || extra.length) throw new Error('Usage: node scripts/promote-release.mjs <candidate-manifest.json> <release-manifest.json> <candidate-input-directory> <accepted-source-directory> <new-release-output-directory>');
     const candidate = JSON.parse(await regularFile(candidateFile));
     const release = JSON.parse(await regularFile(releaseFile));
-    // A direct CLI invocation outside the approved workflow fails before even materializing assets.
     await verifyTrustedApproval(candidate, release);
     const qualifiedBundle = await loadQualifiedCandidateBundle(candidateDirectory);
     const assets = await prepareOfficialAssets(candidate, release, candidateDirectory, acceptedSource, outputDirectory);

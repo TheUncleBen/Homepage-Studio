@@ -3,8 +3,6 @@ import { useSyncExternalStore } from "react";
 import { cardLive, refreshCards } from "./card-look";
 import StudioIcon from "./icons";
 
-// One shared one-second clock for every card's freshness note. It stops
-// while the tab is hidden, like the widgets' own updates.
 const listeners = new Set();
 let timer = null;
 let now = Date.now();
@@ -39,7 +37,6 @@ const useNow = () =>
     () => 0,
   );
 
-// "12 s", "5 min", "2 h": short, for a small note.
 export function age(ms) {
   const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds} s`;
@@ -48,9 +45,6 @@ export function age(ms) {
   return `${Math.round(minutes / 60)} h`;
 }
 
-// How old a card's numbers are. Old numbers stay on the card (the widget
-// keeps its last data), so when updates stop the note says how old they
-// are; otherwise it shows on hover, with a way to refresh now.
 export function freshness(live, at) {
   if (!live?.updatedAt || !at) return null;
   const since = at - live.updatedAt;

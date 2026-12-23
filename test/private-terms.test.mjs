@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { checkRepository, parseTerms } from '../scripts/check-private-terms.mjs';
 
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/check-private-terms.mjs');
-// Synthetic terms only. They stand for nothing real.
 const TERMS = '# comment\nexample-private-host\nnode-[0-9]+\\.internal\n';
 
 async function repository(t) {
@@ -89,7 +88,6 @@ test('a large tree is checked quickly enough to run before every push', async t 
   r.git('add', '.'); r.git('commit', '-q', '-m', 'Many files');
   const started = Date.now();
   assert.deepEqual(checkRepository({ cwd: r.repo, termsFile: r.terms }), []);
-  // One git process per file took about 30 ms each in CI-like containers (about 60 s for 2,000 files).
   assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
 });
 

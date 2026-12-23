@@ -1,17 +1,3 @@
-// Trusted certificates (owner decision, 6 Nov 2026): certificate authorities
-// an administrator adds so widgets, Test connection and status checks can
-// reach services whose certificates come from the owner's own CA (for
-// example behind a local reverse proxy). Studio never trusts a certificate
-// just because a service presents it.
-//
-// Two sources, used together:
-// - certificates added in Administration → Trusted certificates, kept in the
-//   state volume (so backups carry them);
-// - a PEM file named by STUDIO_TRUSTED_CERTIFICATES_FILE (for example a
-//   Docker secret), read-only in the app.
-// Both are written to one bundle the dashboard workers load through Node's
-// NODE_EXTRA_CA_CERTS, alongside the usual public authorities. Workers start
-// again after a change, because Node reads that file once at start.
 import { X509Certificate, createHash } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 import { promises as fs } from 'node:fs';
@@ -31,7 +17,6 @@ export class TrustError extends Error {
 
 const field = (dn, key) => (String(dn || '').split('\n').find(line => line.startsWith(`${key}=`)) || '').slice(key.length + 1);
 
-// What the page shows about a certificate; never the PEM itself.
 export function describe(pem) {
   const cert = new X509Certificate(pem);
   return {
@@ -44,8 +29,6 @@ export function describe(pem) {
   };
 }
 
-// The certificates in a pasted or uploaded PEM. Anything else in the text
-// (a private key above all) is refused rather than ignored.
 export function parsePem(text) {
   if (typeof text !== 'string' || !text.trim()) throw new TrustError('Paste or choose a certificate in PEM format.');
   if (Buffer.byteLength(text, 'utf8') > MAX_PEM_BYTES) throw new TrustError('That file is too large for a certificate.');
@@ -104,9 +87,6 @@ export function createTrustedCertificates({ stateRoot, deploymentFile = process.
     const temp = `${file}.${process.pid}.tmp`;
     await fs.writeFile(temp, `${JSON.stringify({ certificates: added }, null, 2)}\n`, { mode: 0o600 });
     await fs.rename(temp, file);
-    // onChange runs inside the add or remove task, so it is told whether the
-    // bundle has anything in it rather than asking prepare(), which would
-    // wait on this same queue for ever.
     const hasBundle = await writeBundle(added, await readDeployment());
     await onChange?.({ hasBundle });
   }
@@ -114,17 +94,11 @@ export function createTrustedCertificates({ stateRoot, deploymentFile = process.
   return {
     bundlePath: bundle,
     list,
-    // Writes the bundle from what is stored, at start (the deployment file
-    // can change between starts). Returns whether there is anything in it.
     async prepare() {
       return serial(async () => {
         return writeBundle(await readAdded(), await readDeployment());
       });
     },
-    // For controller-side code that makes its own TLS connections (for
-    // example the monitoring workstream): the public authorities plus every
-    // trusted certificate, as Node's `ca` option, e.g. new https.Agent(await
-    // trusted.caOptions()).
     async caOptions() {
       const [added, deployment] = await Promise.all([readAdded(), readDeployment()]);
       return { ca: [...rootCertificates, ...added.map(entry => entry.pem), ...deployment.certificates.map(entry => entry.pem)] };

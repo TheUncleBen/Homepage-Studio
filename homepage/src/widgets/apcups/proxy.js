@@ -117,7 +117,6 @@ export default async function apcupsProxyHandler(req, res) {
     data.bcharge = jsonData.BCHARGE;
     data.timeleft = jsonData.TIMELEFT;
   } catch (e) {
-    // Studio: report a fixed diagnostic; raw socket errors name hosts and ports.
     const code = Object.hasOwn(SAFE_ERRORS, e?.code) ? e.code : "UPSTREAM_REQUEST_FAILED";
     logger.error("APC UPS status request failed: %s", code);
     return res

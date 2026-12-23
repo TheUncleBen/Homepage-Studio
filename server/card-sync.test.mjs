@@ -1,5 +1,3 @@
-// A save gives newly charted widgets their first numbers at once, but does
-// not poll every integration on the dashboard again (security review M1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -41,7 +39,6 @@ async function setup(t, sources) {
     res.end('{}');
   });
   const upstreamPort = await listen(upstream);
-  // collectMs 0: no minute round, so every collection here comes from saves.
   const app = createStudioServer({ configDir, stateDir: path.join(dir, 'state'), upstream: `http://127.0.0.1:${upstreamPort}`, allowedHosts: HOST, publicOrigin: ORIGIN, auth: 'off', collectMs: 0 });
   const port = await listen(app.server);
   t.after(async () => { await close(app.server); await close(upstream); await app.shutdown({ graceMs: 0 }).catch(() => {}); await fs.rm(dir, { recursive: true, force: true }); });
@@ -69,12 +66,10 @@ test('saves collect only widgets without recent numbers, one collection at a tim
   const state = (await request('/studio/api/state')).json;
   const [first, second] = state.board.panels.map(panel => panel.id);
   const charted = panel => ({ ...panel, look: { blocks: [{ id: 'b1', type: 'response' }] }, behaviour: { status: 'web' } });
-  // The first widget becomes a response-time chart: collected at once.
   let saved = await request('/studio/api/board', { revision: state.revision, board: { ...state.board, panels: state.board.panels.map(panel => (panel.id === first ? charted(panel) : panel)) } });
   assert.equal(saved.status, 200, saved.text);
   await wait(1500);
   assert.deepEqual(collects, [[first]]);
-  // Moving it around many times polls nothing more.
   for (let i = 0; i < 6; i += 1) {
     const board = { ...saved.json.board, panels: saved.json.board.panels.map(panel => (panel.id === first ? { ...panel, rect: { ...panel.rect, x: 0, y: 30 + (i % 2) } } : panel)) };
     saved = await request('/studio/api/board', { revision: saved.json.revision, board });
@@ -83,7 +78,6 @@ test('saves collect only widgets without recent numbers, one collection at a tim
   }
   await wait(1200);
   assert.deepEqual(collects, [[first]]);
-  // A second widget charted later: only that one is asked for.
   saved = await request('/studio/api/board', { revision: saved.json.revision, board: { ...saved.json.board, panels: saved.json.board.panels.map(panel => (panel.id === second ? charted(panel) : panel)) } });
   assert.equal(saved.status, 200, saved.text);
   await wait(1500);

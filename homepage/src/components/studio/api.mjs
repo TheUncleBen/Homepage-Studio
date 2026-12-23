@@ -8,9 +8,6 @@ export class StudioRequestError extends Error {
 
 const CATALOG_PATH = "/studio/catalog.json";
 
-// The editing session (owner decision, 4 Nov 2026: autosave with Undo and
-// Redo). While the editor is open every change it sends names the session,
-// so the server can step back through exactly these changes.
 const EDIT_PATHS = new Set([
   "/studio/api/board",
   "/studio/api/save",
@@ -42,8 +39,6 @@ export function currentEditSession() {
   return editSession;
 }
 
-// Uploads carry a picture, so the server gives them their own request limits
-// (the images, my-images and logo handlers in server/index.mjs).
 const IMAGE_LIMITS = {
   "/studio/api/images": 5 * 1024 * 1024,
   "/studio/api/my-images": 5 * 1024 * 1024,
@@ -86,8 +81,6 @@ async function request(path, body, scoped) {
   }
   const response = await fetch(scoped ? dashboardPath(path) : path, {
     credentials: "same-origin",
-    // The fixed native catalog carries a validator, so revalidate it with
-    // If-None-Match; state and configuration are never served from cache.
     cache: body === undefined && path === CATALOG_PATH ? "no-cache" : "no-store",
     ...(body === undefined
       ? {}

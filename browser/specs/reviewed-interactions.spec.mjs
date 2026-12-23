@@ -36,7 +36,6 @@ test('a short press on the stack released outside it neither edits nor leaves pl
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width + 4, bounds.y + 40);
   await page.mouse.up();
-  // Cross the 420ms hold deadline after the release, not merely the next frame.
   await page.waitForTimeout(600);
   await expect(page.locator('.studio-app')).not.toHaveClass(/studio-edit-mode/);
   await expect(stack.locator('.studio-playback-status')).toHaveText('Playing');
@@ -97,8 +96,6 @@ for (const transition of ['horizontal', 'vertical']) {
       await expect(activePanel(page)).toHaveAttribute('data-panel-id', ids.at(-1));
       expect(await page.locator(`[data-panel-id="${ids[0]}"] .studio-panel-slide`).evaluate(node => node.style.transform)).toBe(`translate${axis}(100%)`);
       await page.waitForTimeout(550);
-      // Capture the first committed forward-wrap frame in the browser, avoiding
-      // a transport delay that could let the transition finish before inspection.
       await armWrapCapture(page, ids[0]);
       await page.keyboard.press('ArrowRight');
       const frames = await page.evaluate(() => window.__reviewedWrap);
@@ -124,12 +121,9 @@ test('automatic wrap uses the forward transition after a complete playback cycle
   expect(await page.locator(`[data-panel-id="${ids.at(-1)}"] .studio-panel-slide`).evaluate(node => node.style.transform)).toBe('translateX(-100%)');
 });
 
-// Wide enough that a phone shows one per row, stacked as on desktop.
 const wideSlots = () => ['Alpha', 'Beta', 'Gamma'].map((name, index) => ({ name, rect: { x: 0, y: index * 3, w: 12, h: 3 } }));
 const desktopRects = { Alpha: { x: 0, y: 0, w: 12, h: 3 }, Beta: { x: 0, y: 3, w: 12, h: 3 }, Gamma: { x: 0, y: 6, w: 12, h: 3 } };
 
-// Each size keeps its own layout (board 22): arranging on a phone or tablet
-// changes that size only, and saves as you go.
 for (const input of ['pointer', 'keyboard']) {
   test(`a phone row can move upward by ${input} and persist in the phone layout only`, async ({ page, request }) => {
     await seedServicePanels(request, wideSlots());
@@ -137,13 +131,11 @@ for (const input of ['pointer', 'keyboard']) {
     await openEditor(page);
     const beta = page.locator('[data-panel-id][aria-label="Beta"]');
     await expect(beta).toBeVisible();
-    // Phones show one widget per row: Beta is in the second row.
     const below = (await panelPixels(beta)).top;
     expect(below).toBeGreaterThan((await panelPixels(page.locator('[data-panel-id][aria-label="Alpha"]'))).top);
     await page.evaluate(() => { window.__reviewedHost = document.querySelector('[data-panel-id][aria-label="Beta"]'); });
     const handle = page.getByRole('button', { name: 'Move Beta. Use arrow keys; Shift and arrow keys resize.' });
     if (input === 'pointer') await mouseDrag(page, handle, 0, -below);
-    // One row per press.
     else {
       const step = await rowStep(page);
       for (let row = 0; row < Math.round(below / step); row += 1) await handle.press('ArrowUp');
@@ -160,7 +152,6 @@ for (const input of ['pointer', 'keyboard']) {
     for (const [name, rect] of Object.entries(desktopRects)) expect(saved.panels.find(panel => panel.title === name).rect).toEqual(rect);
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.waitForURL(`**${DASHBOARDS}`);
-    // Desktop keeps its own order; the phone keeps the new one.
     await page.setViewportSize({ width: 1440, height: 1080 });
     await page.goto('/dashboard');
     await expect(beta).toBeVisible();
@@ -179,7 +170,6 @@ test('on a tablet a move changes the tablet layout only and survives reload', as
   await openEditor(page);
   const panel = name => page.locator(`[data-panel-id][aria-label="${name}"]`);
   await expect(panel('Gamma')).toBeVisible();
-  // A tablet shows halves, so a row of three wraps: Gamma goes below Alpha.
   const before = await panelPixels(panel('Gamma'));
   expect(before.top).toBeGreaterThan((await panelPixels(panel('Alpha'))).top);
   const handle = page.getByRole('button', { name: 'Move Gamma. Use arrow keys; Shift and arrow keys resize.' });
@@ -194,7 +184,6 @@ test('on a tablet a move changes the tablet layout only and survives reload', as
   expect(rect('Beta')).toEqual({ x: 6, y: 0, w: 6, h: 3 });
   expect(rect('Gamma')).toEqual({ x: 12, y: 0, w: 6, h: 3 });
   expect(saved.layouts.phone).toBeUndefined();
-  // Undo puts it back, and that saves too.
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(async () => (await panelPixels(panel('Gamma'))).top).toBe(before.top);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
@@ -211,7 +200,6 @@ test.describe('interrupted touch arrangement', () => {
     await seedServicePanels(request, wideSlots());
     await openEditor(page);
     const handle = page.getByRole('button', { name: 'Move Beta. Use arrow keys; Shift and arrow keys resize.' });
-    // On a touch screen a widget shows its controls once tapped.
     await page.locator('[data-panel-id][aria-label="Beta"]').tap();
     await handle.scrollIntoViewIfNeeded();
     const bounds = await handle.boundingBox();
@@ -231,7 +219,6 @@ test.describe('interrupted touch arrangement', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await cdp.detach();
     }
-    // The cancelled move saved nothing and left nothing to undo.
     await page.waitForTimeout(1000);
     expect((await studioApi(request, '/dashboard/studio/api/board')).revision).toBe(before);
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();

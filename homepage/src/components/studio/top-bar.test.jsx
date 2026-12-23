@@ -35,7 +35,6 @@ describe("top bar", () => {
     expect(fetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Home. Open the menu" }));
     expect(screen.getByRole("menuitem", { name: "All dashboards" })).toHaveAttribute("href", "/studio/dashboards");
-    // Sign-in off: everyone is an administrator, so Administration is in the menu.
     expect(screen.getByRole("menuitem", { name: "Administration" })).toHaveAttribute("href", "/studio/admin");
     expect(await screen.findByRole("menuitem", { name: "Kitchen" })).toHaveAttribute("href", "/kitchen");
     expect(screen.getByRole("menuitem", { name: "Home" })).toHaveAttribute("aria-current", "page");
@@ -43,7 +42,6 @@ describe("top bar", () => {
     expect(screen.queryByRole("menuitem", { name: "Unaddressed" })).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    // There is no account menu without sign-in, and no other top links.
     expect(screen.queryByRole("button", { name: /^Account:/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Menu" })).not.toBeInTheDocument();

@@ -97,7 +97,6 @@ test('a widget card is its service\'s only card, so removing the last widget rem
   const id = current.services[0].id;
   assert.deepEqual(current.board.panels.map((panel) => panel.id), [id]);
   current = await store.mutateServiceWidget({ revision: current.revision, action: 'add', serviceId: id, type: 'portainer', config: { url: 'http://portainer.example.test', env: 1 } });
-  // The link card becomes the widget's card: one card, never two.
   assert.deepEqual(current.board.panels.map((panel) => panel.kind), ['serviceWidget']);
   current = await createConfigStore(options).mutateServiceWidget({ revision: current.revision, action: 'delete', id: current.serviceWidgets[0].id });
   assert.deepEqual(current.services, []);
@@ -113,7 +112,6 @@ test('a service with a link, icon and status check and a widget shows one card, 
   let current = await store.save({ revision: (await store.load()).revision, servicesYaml: '- Lab:\n    - Media:\n        description: Local media\n        icon: jellyfin.svg\n        href: https://media.example.test\n        widget:\n          type: jellyfin\n          url: http://media.example.test\n' });
   assert.deepEqual(current.board.panels.map((panel) => panel.kind), ['serviceWidget']);
   const card = current.board.panels[0].id;
-  // Turning on a status check (owner report, 3 Nov 2026) adds nothing to the board.
   current = await store.mutateService({ revision: current.revision, action: 'update', id: current.services[0].id, config: { siteMonitor: 'https://media.example.test' } });
   assert.deepEqual(current.board.panels.map((panel) => panel.id), [card]);
   current = await store.mutateService({ revision: current.revision, action: 'update', id: current.services[0].id, config: { siteMonitor: null, ping: 'media.example.test' } });
@@ -233,7 +231,6 @@ test('invalid board graphs, collisions, missing native panels and playback bound
   for (const value of invalid) await assert.rejects(store.saveBoard({ revision: current.revision, board: value }));
   assert.equal((await store.listBackups()).length, count);
   assert.equal((await store.load()).revision, current.revision);
-  // An arrangement that leaves a panel out keeps that panel where it is.
   board = clone(base); const left = board.panels.pop();
   const saved = await store.saveBoard({ revision: current.revision, board });
   assert.deepEqual(saved.board.panels.find((p) => p.id === left.id).rect, left.rect);
@@ -291,8 +288,6 @@ test('deeply nested YAML fails validation without changing files or creating a s
   assert.deepEqual(await store.listBackups(), []);
 });
 
-// Owner decision D1 (7 Nov 2026): an information widget's certificate
-// exception is on (true) or absent, nothing else.
 test('an information widget certificate exception is true or nothing', async (t) => {
   const { store } = await fixture(t);
   let current = await store.mutateInfoWidget({ revision: (await store.load()).revision, action: 'add', type: 'glances', config: { url: 'https://nas.example.test', skipCertificateCheck: true } });

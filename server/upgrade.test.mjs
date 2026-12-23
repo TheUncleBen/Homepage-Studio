@@ -47,7 +47,6 @@ test('data from before versioning is backed up, migrated in order and stamped', 
   assert.equal(backups.length, 1);
   assert.equal(backups[0].kind, 'before-upgrade');
   assert.equal(await fs.readFile(join(r.configRoot, 'services.yaml'), 'utf8'), 'migrated\n');
-  // Run again: already current, nothing more happens.
   await upgradeData({ ...r, buildRevision: 'new', log: quiet, migrations, target: 2 });
   assert.deepEqual(ran, [1, 2]);
   assert.equal((await createBackupStore(r).list()).length, 1);
@@ -78,7 +77,6 @@ test('only the newest three upgrade backups are kept', async () => {
   const r = await legacy();
   const store = createBackupStore(r);
   for (let target = 1; target <= 5; target++) {
-    // A distinct name per run: backups are named by the second.
     await upgradeData({ ...r, log: quiet, migrations: [{ to: target, name: 'step', run: async () => {} }], target });
     await new Promise(resolve => setTimeout(resolve, 1050));
   }
@@ -100,7 +98,6 @@ test('a rollback cut off half-way is finished at the next start, never taken for
   const r = await legacy();
   const store = createBackupStore(r);
   const { name } = await store.create('before-upgrade');
-  // Cut off after the volumes were emptied: only the note remains.
   await fs.writeFile(join(store.directory, 'replacing.json'), JSON.stringify({ name }));
   for (const file of ['studio-dashboards.json', 'services.yaml']) await fs.rm(join(r.configRoot, file));
   await fs.rm(join(r.stateRoot, 'state.json'));
@@ -115,14 +112,11 @@ test('an unconfirmed upgrade rolled back by Swarm is put back by the older image
   const r = await legacy();
   await upgradeData({ ...r, log: quiet, migrations: [{ to: 1, name: 'one', run: async () => {} }], target: 1 });
   await confirmDataVersion(r.stateRoot);
-  // The newer image converts to version 2 …
   await upgradeData({ ...r, log: quiet, migrations: [{ to: 2, name: 'two', run: async ({ configRoot }) => fs.writeFile(join(configRoot, 'services.yaml'), 'v2\n') }], target: 2 });
   assert.equal((await readDataVersion(r.stateRoot)).confirmed, false);
-  // … and Swarm rolls back to the version-1 image before it is confirmed.
   const back = await upgradeData({ ...r, log: quiet, migrations: [{ to: 1, name: 'one', run: async () => {} }], target: 1 });
   assert.equal(back.to, 1);
   assert.equal(await fs.readFile(join(r.configRoot, 'services.yaml'), 'utf8'), '- Group: []\n');
-  // Confirmed data from a newer version is refused instead.
   await upgradeData({ ...r, log: quiet, migrations: [{ to: 2, name: 'two', run: async () => {} }], target: 2 });
   assert.equal(await confirmDataVersion(r.stateRoot), true);
   await assert.rejects(upgradeData({ ...r, log: quiet, target: 1 }), e => e.code === 'DATA_TOO_NEW');
@@ -143,7 +137,6 @@ test('a backup of newer data is refused when uploaded, staged or applied, and no
   const { name } = await store.create();
   await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: DATA_VERSION }));
   await fs.writeFile(join(r.configRoot, 'services.yaml'), 'current\n');
-  // Staged by the newer version, before this one was deployed.
   await fs.writeFile(join(r.stateRoot, RESTORE_MARKER), JSON.stringify({ name }));
   const errors = [];
   assert.equal(await applyPendingRestore({ ...r, log: { log() {}, error: message => errors.push(message) } }), null);

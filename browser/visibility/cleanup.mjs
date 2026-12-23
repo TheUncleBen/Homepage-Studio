@@ -1,8 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// Attach immediately after spawn: 'exit' alone does not mean inherited stdio
-// has closed or Chromium's descendants have finished their shutdown writes.
 export function observeChildClose(child, { processGroup = false } = {}) {
   let result;
   const complete = new Promise(resolve => child.once('close', (code, signal) => {
@@ -28,10 +26,8 @@ async function closesWithin(observed, milliseconds) {
 function signalOwnedProcess(observed, signal) {
   if (observed.result) return;
   const { child, processGroup } = observed;
-  if (!child.pid) return; // A failed spawn still emits 'close'.
+  if (!child.pid) return;
   if (processGroup) {
-    // The caller must have spawned this child with detached:true on POSIX.
-    // Its own group lets fallback cleanup also stop inherited-pipe descendants.
     try { process.kill(-child.pid, signal); }
     catch (error) { if (error.code !== 'ESRCH') throw error; }
   } else if (child.exitCode === null && child.signalCode === null) {
@@ -44,8 +40,6 @@ export async function stopBrowserProcess(observed, { requestClose, graceMs = 300
   if (![graceMs, terminateMs, killMs].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 60000)) throw new Error('Browser shutdown requires bounded timeouts.');
   if (observed.result) return { method: 'already-closed', ...observed.result };
   let closeRequestError;
-  // Browser.close can terminate the transport before its reply arrives. Observe
-  // process closure independently; a failed/unanswered request uses fallback.
   if (requestClose) Promise.resolve().then(requestClose).catch(error => { closeRequestError = error; });
   if (await closesWithin(observed, graceMs)) return { method: 'graceful', ...observed.result };
   signalOwnedProcess(observed, 'SIGTERM');
@@ -61,8 +55,6 @@ export async function removeBrowserProfile(profile, { remove = rm, attempts = 6,
   if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 10 || !Number.isSafeInteger(retryDelayMs) || retryDelayMs < 0 || retryDelayMs > 1000) throw new Error('Browser profile removal requires bounded retries.');
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      // This single bounded loop owns retries, including a late directory entry
-      // created by a descendant finishing its asynchronous profile writes.
       await remove(profile, { recursive: true, force: true, maxRetries: 0 });
       return { attempts: attempt };
     } catch (error) {

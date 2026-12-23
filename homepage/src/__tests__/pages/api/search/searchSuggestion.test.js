@@ -34,7 +34,6 @@ describe("pages/api/search/searchSuggestion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    // Reset provider objects since handler mutates the Custom provider.
     providers.custom.url = false;
     providers.custom.suggestionUrl = null;
   });

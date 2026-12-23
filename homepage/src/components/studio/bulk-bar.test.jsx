@@ -35,7 +35,6 @@ describe("look for several widgets", () => {
       <BulkLookEditor panels={[panel("a"), panel("b")]} savedLooks={savedLooks} onApply={vi.fn()} onCancel={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "None picked" }));
-    // The browser sends a form on Enter unless the key is answered.
     expect(fireEvent.keyDown(screen.getByRole("searchbox", { name: "Search saved looks" }), { key: "Enter" })).toBe(
       false,
     );

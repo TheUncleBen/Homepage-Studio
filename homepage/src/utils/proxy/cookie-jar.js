@@ -3,7 +3,6 @@ import { Cookie, CookieJar } from "tough-cookie";
 const cookieJar = new CookieJar();
 
 export function setCookieHeader(url, params, { overwrite = false } = {}) {
-  // add cookie header, if we have one in the jar
   const existingCookie = cookieJar.getCookieStringSync(url.toString());
   if (existingCookie) {
     params.headers = params.headers ?? {};
@@ -30,7 +29,6 @@ export function addCookieToJar(url, headers) {
   for (const value of Array.isArray(cookieHeader) ? cookieHeader : [cookieHeader]) {
     const cookie = Cookie.parse(value);
     if (!cookie) continue;
-    // Bound session retention without reviving expired or explicitly deleted cookies.
     if (cookie.TTL() > 60 * 60 * 1000) cookie.setMaxAge(60 * 60);
     cookieJar.setCookieSync(cookie, url.toString(), { ignoreError: true });
   }

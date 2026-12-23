@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Writes the widget reference (docs/widgets/) from public/catalog.json: one
-// page per widget with what it needs, every setting Studio knows, the
-// documented examples and the source. Run after `npm run catalog`:
-//   node scripts/build-widget-docs.mjs
-// The test in server/widget-docs.test.mjs fails when the pages are stale.
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,7 +103,6 @@ export async function writeWidgetDocs(root = process.cwd()) {
   const directory = join(root, 'docs/widgets');
   const files = widgetDocs(catalog);
   await mkdir(directory, { recursive: true });
-  // Pages for widgets that left the catalog go too.
   for (const name of await readdir(directory)) if (name.endsWith('.md') && !files.has(name)) await rm(join(directory, name));
   for (const [name, text] of files) await writeFile(join(directory, name), text);
   return files;

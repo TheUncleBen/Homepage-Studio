@@ -22,24 +22,17 @@ test('each old look becomes the blocks that drew it', () => {
   assert.deepEqual(convertLook({ show: 'pie' }).blocks, [{ id: 'b1', type: 'pie', style: 'pie' }]);
   assert.deepEqual(convertLook({ show: 'gauge', values: [{ field: 'x', slot: 'hero' }] }).blocks, [{ id: 'b1', type: 'gauge', values: ['x'] }]);
   assert.deepEqual(convertLook({ show: 'status', chartRange: '7d' }).blocks, [{ id: 'b1', type: 'status', range: '7d' }]);
-  // The default old look is the default block look: nothing extra is stored.
   assert.deepEqual(convertLook({ layout: 'hero', show: 'numbers', fill: 'tint' }), { fill: 'tint' });
-  // Inherited from the dashboard's card look.
   assert.deepEqual(convertLook({}, { inherited: { layout: 'quiet' } }), { blocks: [{ id: 'b1', type: 'quiet' }] });
-  // A current look is left as it is.
   const current = { fill: 'tint', blocks: [{ id: 'b1', type: 'pie' }] };
   assert.equal(convertLook(current), current);
-  // Saved looks with old settings stay valid either way.
   for (const look of [{ layout: 'quiet', columns: '3' }, { show: 'donut', heroSize: 'xl' }]) assert.ok(validateLook(convertLook(look)) !== null);
 });
 
 test('hidden values stay hidden and every shown value stays shown (UI review H1, H2)', () => {
   const blocks = (look) => convertLook(look).blocks;
-  // No Hero: the Big number leads with the first value that wasn't hidden;
-  // values set to Number still show below it.
   assert.deepEqual(blocks({ values: [{ field: 'a', slot: 'hidden' }, { field: 'b' }, { field: 'c', slot: 'number' }] }),
     [{ id: 'b1', type: 'big', values: ['b'] }, { id: 'b2', type: 'numbers', values: ['c'] }]);
-  // Quiet and table list every value that wasn't hidden, whatever its slot.
   assert.deepEqual(blocks({ layout: 'quiet', values: [{ field: 'a', slot: 'hidden' }, { field: 'b', slot: 'hero' }, { field: 'c', slot: 'number' }] }),
     [{ id: 'b1', type: 'quiet', values: ['b', 'c'] }]);
   assert.deepEqual(blocks({ show: 'table', values: [{ field: 'a', slot: 'hidden' }, { field: 'b', slot: 'number' }] }),
@@ -61,7 +54,6 @@ test('a saved look that only held the default look is kept as the default blocks
 });
 
 test('every old look converts to one the board accepts', () => {
-  // Every combination of the old settings, each also left out.
   const options = {
     layout: ['hero', 'quiet'], heroSize: ['s', 'm', 'l', 'xl'], trend: ['off', 'hour', 'day', 'week'],
     show: ['numbers', 'line', 'area', 'bar', 'donut', 'pie', 'gauge', 'table', 'status'],
@@ -69,7 +61,6 @@ test('every old look converts to one the board accepts', () => {
   };
   let looks = [{}];
   for (const [key, choices] of Object.entries(options)) looks = looks.flatMap((look) => [look, ...choices.map((choice) => ({ ...look, [key]: choice }))]);
-  // Three values in every mix of slots (at most one Hero), and no values.
   let mixes = [[]];
   for (const field of ['a', 'b', 'c']) mixes = mixes.flatMap((list) => [undefined, 'hero', 'number', 'hidden'].map((slot) => [...list, { field, ...(slot ? { slot } : {}) }]));
   mixes = [undefined, ...mixes.filter((list) => list.filter((value) => value.slot === 'hero').length < 2)];
@@ -84,10 +75,8 @@ test('every old look converts to one the board accepts', () => {
   looks.forEach((look, index) => {
     const values = mixes[index % mixes.length];
     accepts({ ...look, ...(values ? { values } : {}) }, Object.keys(look).length ? look : undefined, {});
-    // The same settings on the dashboard's card look, with the widget's own values.
     accepts(values ? { values } : { fill: 'tint' }, undefined, look);
   });
-  // Every mix of slots with every way of showing them.
   for (const values of mixes) for (const show of options.show) for (const layout of options.layout) accepts({ show, layout, ...(values ? { values } : {}) }, { show, layout }, {});
 });
 
@@ -125,7 +114,6 @@ test('a dashboard holding an old look loads after the migration (owner report, 1
   const loaded = await createConfigStore({ configDir: configRoot, stateDir: stateRoot }).initialize();
   assert.deepEqual(loaded.board.panels.find((item) => item.kind === 'serviceWidget').look.blocks,
     [{ id: 'b1', type: 'big', values: ['load'], trend: 'week' }, { id: 'b2', type: 'numbers' }]);
-  // Running it again changes nothing.
   const before = await fs.readFile(join(stateRoot, 'state.json'), 'utf8');
   await migrateLegacyLooks({ configRoot, stateRoot, log: quiet });
   assert.equal(await fs.readFile(join(stateRoot, 'state.json'), 'utf8'), before);

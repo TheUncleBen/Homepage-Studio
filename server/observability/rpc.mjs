@@ -1,6 +1,3 @@
-// Request/response messages between the controller and its worker threads.
-// Each side answers the other side's calls by method name.
-
 export function createPort(port, handlers = {}) {
   let next = 1;
   const pending = new Map();
@@ -35,9 +32,7 @@ export function createPort(port, handlers = {}) {
         port.postMessage({ call: method, id, params });
       });
     },
-    // Fire and forget.
     cast(method, params) { port.postMessage({ cast: method, params }); },
-    // Rejects everything still waiting (the other side went away).
     abort(code = 'OBSERVABILITY_UNAVAILABLE') {
       for (const [id, waiting] of pending) { clearTimeout(waiting.timer); waiting.reject(Object.assign(new Error('Monitoring and logs are restarting. Try again in a moment.'), { code, status: 503 })); pending.delete(id); }
     },

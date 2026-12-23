@@ -27,22 +27,18 @@ async function retrieveFromGlancesAPI(privateWidgetOptions, endpoint) {
   }
   const params = { method: "GET", headers };
 
-  // The widget's certificate exception (owner decision D1).
   const [status, , data] = await httpProxy(apiUrl, {
     ...params,
     ...(privateWidgetOptions.skipCertificateCheck ? { checkCertificate: false } : {}),
   });
 
   if (status === 401) {
-    // The status leads, so the card names the refused login (UI review M3).
     errorMessage = "HTTP 401: Authorization failure getting data from glances API";
     logger.error("%s. Data: %s", errorMessage, data.toString().slice(0, 200));
     throw new Error(errorMessage);
   }
 
   if (status !== 200) {
-    // httpProxy's own failure is an object: its plain message, and the
-    // certificate class when that was the cause (UI review M3/M4).
     const answered = Buffer.isBuffer(data) || typeof data === "string";
     const said = answered ? String(data).slice(0, 200) : (data?.error?.message ?? "");
     errorMessage = answered
@@ -71,7 +67,6 @@ async function handler(req, res) {
       mem: memoryData,
     };
 
-    // Disabled by default, dont call unless needed
     if (includeUptime) {
       data.uptime = await retrieveFromGlancesAPI(privateWidgetOptions, "uptime");
     }

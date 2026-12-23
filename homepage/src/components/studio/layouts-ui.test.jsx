@@ -22,8 +22,6 @@ vi.mock("./native-panel", () => ({
 }));
 vi.mock("components/resolvedicon", () => ({ default: ({ icon }) => <i data-icon={icon} /> }));
 
-// Owner decision, 4 Nov 2026 (boards 22 and 23): a layout for each size, and
-// an even or centred grid per page.
 const CONFIG = "a".repeat(64);
 const panel = (id, x, w = 6) => ({
   id,
@@ -98,8 +96,6 @@ describe("a layout for each size", () => {
     fireEvent.click(within(sizes).getByRole("button", { name: "Phone" }));
     expect(within(sizes).getByRole("button", { name: "Phone" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/Follows desktop until you move or resize a widget here/)).toBeInTheDocument();
-    // Small clock and weather pair up; the wide search goes below them.
-    // Four rows down (rows follow the board's width, Board 5).
     expect(section("search").style.top).toBe(`${4 * rowStep(1200, PHONE_COLUMNS)}px`);
     fireEvent.keyDown(
       screen.getByRole("button", { name: "Move search. Use arrow keys; Shift and arrow keys resize." }),
@@ -121,7 +117,6 @@ describe("a layout for each size", () => {
   it.each(["tablet", "phone"])("unstacking on the %s layout leaves no widgets overlapping on desktop", (size) => {
     const home = (whole) => pageBoard(whole, "home");
     let whole = mergePage(BOARD, stackBoard(home(BOARD), ["clock", "weather"], "stack"));
-    // Search takes the desktop place Weather had before it was stacked.
     whole = mergePage(whole, moveUnit(home(whole), "search", { x: 6, y: 0, w: 12, h: 4 }));
     const next = mergeSizeView(whole, unstackBoard(sizeView(home(whole), size), "stack"));
     const units = unitsForBoard(home(next));

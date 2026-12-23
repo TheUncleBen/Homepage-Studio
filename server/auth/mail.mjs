@@ -1,21 +1,12 @@
-// Optional email through SMTP (owner decision D2, 23 Oct 2026): invitations,
-// account recovery, security alerts and, when an administrator turns it on,
-// a one-time sign-in code. Each message is an HTML email in Studio's look
-// with a plain-text copy, and never contains secrets other than the
-// single-use link or code it exists to deliver.
 import { readFileSync } from "node:fs";
 import nodemailer from "nodemailer";
 import { DEFAULT_PLATFORM } from "../platform.mjs";
 
-// The Studio logo travels inside the email (an inline attachment), so it
-// shows without the mail app loading anything from the deployment.
 const LOGO = readFileSync(
   new URL("../brand/apple-touch-icon.png", import.meta.url),
 );
 const LOGO_CID = "studio-logo@homepage-studio";
 
-// Names people type appear in subjects and sentences. Invisible direction
-// controls in one would reorder the words around it, so they are left out.
 const withoutBidiControls = (text) =>
   text?.replace(/[\u202a-\u202e\u2066-\u2069]/g, "");
 
@@ -31,7 +22,6 @@ export function createMailer(
       host: smtp.host,
       port: smtp.port,
       secure: smtp.secure,
-      // Require TLS for STARTTLS ports as well; credentials never cross in clear text.
       requireTLS: !smtp.secure,
       auth: smtp.user
         ? { user: smtp.user, pass: smtp.password ?? "" }
@@ -68,9 +58,6 @@ export function createMailer(
   };
 }
 
-// What went wrong, in words an administrator can act on: the error code and
-// the mail server's own answer (for example a refused, unverified sender).
-// Never includes credentials; trimmed and kept to one line.
 export function describeMailError(error) {
   const parts = [
     error?.code,
@@ -94,15 +81,12 @@ const escape = (value) =>
         char
       ],
   );
-// Text on the button: dark on a light accent, white on a dark one.
 function onAccent(hex) {
   const [r, g, b] = [1, 3, 5]
     .map((index) => parseInt(hex.slice(index, index + 2), 16) / 255)
     .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? "#16151a" : "#ffffff";
 }
-// Title case for subjects: every word capitalised except short joining
-// words; words that already have capitals (names) stay as written.
 const SMALL_WORDS = new Set([
   "a",
   "an",
@@ -137,13 +121,6 @@ export const titleCase = (text) =>
 const FONT =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
-// One layout for every message (approved board 20): one centred card with
-// the logo and deployment name, a title, the message, at most one button
-// (with the link written out underneath for mail apps that block buttons) or
-// a code, and a short footer. The logo, name, title, button, code, link and
-// footer are centred; the greeting and explanation stay left-aligned so they
-// read like a letter. Tables and inline styles, because that is what mail
-// apps reliably draw.
 function layout({
   site,
   preview,
@@ -196,8 +173,6 @@ ${after.map(small).join("\n")}${fallback}
   };
 }
 
-// Messages name the deployment (STUDIO_DEPLOYMENT_NAME). Subjects are in
-// title case; the deployment's name is used as written.
 export const mailMessages = (site) => {
   const footer = `You received this email because you have an account on ${escape(site)}.`;
   return {
@@ -254,7 +229,6 @@ export const mailMessages = (site) => {
         ],
       }),
     }),
-    // Monitoring notifications (Operations): what changed, in one card.
     monitor: ({ title, lines, link }) => ({
       subject: titleCase(title),
       text: `${title}\n\n${lines.join("\n")}\n\n${link ? `Open in Operations: ${link}\n\n` : ""}${site}\n`,

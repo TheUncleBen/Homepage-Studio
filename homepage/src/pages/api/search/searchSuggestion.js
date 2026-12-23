@@ -12,7 +12,6 @@ async function handler(req, res) {
     return res.json([query, []]);
   }
 
-  // A copy, so a custom address never sticks to the shared provider list.
   const provider = { ...known };
   if (provider.name === "Custom") {
     const widgets = await widgetsFromConfig();
@@ -21,7 +20,7 @@ async function handler(req, res) {
   }
 
   if (!provider.suggestionUrl) {
-    return res.json([query, []]); // Responde with the same array format but with no suggestions.
+    return res.json([query, []]);
   }
 
   return res.send(await cachedRequest(`${provider.suggestionUrl}${encodeURIComponent(query)}`, 5, "Mozilla/5.0"));

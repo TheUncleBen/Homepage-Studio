@@ -72,8 +72,6 @@ describe("Stable slide transitions at a loop boundary", () => {
       panel: "a",
       frames: [{ transform: `translate${axis}(100%)` }, { transform: "none" }],
     });
-    // Rapid opposite navigation cancels the previous entry animation while all
-    // native hosts and form state retain their identity.
     controller.previous();
     rerender(view());
     controller.next();

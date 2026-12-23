@@ -123,7 +123,6 @@ describe("placeholders", () => {
       fields: "a",
     });
     expect(withoutConnection(value)).toEqual({ type: "x", fields: "a" });
-    // A secret the connection doesn't have is left out.
     expect(withConnection({}, { ...router, has: {} }, ["url", "key"])).toEqual({
       url: connectionPlaceholder(ID, "url"),
     });
@@ -156,7 +155,6 @@ describe("widget dialog connection", () => {
     const onChange = mount({ type: "x", url: connectionPlaceholder(ID, "url") });
     const select = await screen.findByRole("combobox", { name: "Connection" });
     fireEvent.click(select);
-    // A personal connection is marked "Just me" in the list.
     fireEvent.click(await screen.findByRole("option", { name: /^Media.*Just me/ }));
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith({

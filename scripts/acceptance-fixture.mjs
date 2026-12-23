@@ -17,9 +17,6 @@ export async function eventually(check, label, timeout = 180000) {
   throw new Error(`${label} did not succeed: ${last?.message || 'deadline exceeded'}`);
 }
 
-// A fresh deployment's main dashboard has no address until the first person
-// in Studio picks one; this fixture takes the suggested one. The bare address
-// is the Dashboards page while sign-in is off.
 export const HOME = '/dashboard';
 
 export function createDashboardFixture({ origin, expectedRevision }) {

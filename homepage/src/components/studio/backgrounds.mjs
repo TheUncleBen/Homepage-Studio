@@ -1,9 +1,3 @@
-// Studio's built-in backgrounds, all its own artwork:
-// - scenes: painted landscapes shipped as WebP (scripts/backgrounds);
-// - abstract designs and patterns: SVG drawn here from the theme's own
-//   colours, so they match any base and accent, dark or light.
-// Only fixed markup and validated hex colours reach the SVG.
-
 import { hexColor } from "./appearance.mjs";
 
 export const SCENES = Object.freeze([
@@ -42,7 +36,6 @@ function mix(first, second, amount) {
     .join("")}`;
 }
 
-// Colours an SVG may use, all validated hex values from the theme.
 function palette(tokens = {}) {
   const pick = (value, fallback) => hexColor(value) || fallback;
   const surface = pick(tokens.surface, "#1a1b1d");
@@ -61,7 +54,6 @@ function palette(tokens = {}) {
   };
 }
 
-// Bold, full-bleed designs from the accent and the base.
 const ABSTRACT_DRAW = {
   bands: (c) =>
     svg(
@@ -109,7 +101,6 @@ const ABSTRACT_DRAW = {
   "two-tone": (c) => svg(rect(c.soft) + `<path d="M0 250 L400 40 L400 250Z" fill="${c.mid}"/>`),
 };
 
-// Quiet tiles that sit behind numbers.
 const PATTERN_DRAW = {
   topography: (c) =>
     svg(
@@ -239,7 +230,6 @@ export const PATTERNS = Object.freeze([
 
 export const BACKGROUND_FAMILIES = Object.freeze({ scene: SCENES, abstract: ABSTRACT, pattern: PATTERNS });
 
-// Which family a built-in id belongs to, or null when it is unknown.
 export function builtInFamily(id) {
   if (SCENES.some((scene) => scene.id === id)) return "scene";
   if (ABSTRACT.some((item) => item.id === id)) return "abstract";
@@ -249,12 +239,10 @@ export function builtInFamily(id) {
 
 export const scenePath = (id, thumb = false) => `/studio-backgrounds/${id}${thumb ? "-thumb" : ""}.webp`;
 
-// An SVG drawn in the theme's colours, as a data URL.
 export function themedSvg(id, tokens) {
   const draw = ABSTRACT_DRAW[id] || PATTERN_DRAW[id];
   if (!draw) return null;
   return `data:image/svg+xml,${encodeURIComponent(draw(palette(tokens)))}`;
 }
 
-// Whether a design repeats (patterns) or covers the area (everything else).
 export const tiles = (id) => Boolean(PATTERN_DRAW[id]);

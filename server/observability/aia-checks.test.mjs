@@ -1,6 +1,3 @@
-// Status checks fetch a missing intermediate certificate the same way the
-// dashboards do (owner decision, 10 Nov 2026), and only ever trust it when
-// it chains to a certificate the deployment already trusts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -77,9 +74,7 @@ test('a certificate check completes the chain the same way, and refuses the rogu
 test('removing the root also stops what was learned through it (security review M2)', async () => {
   const withRoot = trusted();
   assert.equal((await runTls({ host: '127.0.0.1', port: ports.srv }, { timeoutMs: 5000, ca: withRoot })).ok, true);
-  // Same list again: what was learned is still used.
   assert.equal((await runTls({ host: '127.0.0.1', port: ports.srv }, { timeoutMs: 5000, ca: withRoot })).ok, true);
-  // The administrator removes the root: a new list without it.
   const without = [...rootCertificates];
   const after = await runTls({ host: '127.0.0.1', port: ports.srv }, { timeoutMs: 5000, ca: without });
   assert.equal(after.ok, false);

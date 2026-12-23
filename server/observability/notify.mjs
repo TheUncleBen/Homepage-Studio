@@ -1,6 +1,3 @@
-// Notification channels (plan 5.10): email through Studio's SMTP settings and
-// web requests for a generic signed webhook and the common push services.
-// No new dependency; Apprise is reached as a server, not embedded.
 import http from 'node:http';
 import https from 'node:https';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -9,7 +6,6 @@ import { createMailer, mailMessages } from '../auth/mail.mjs';
 const TIMEOUT_MS = 10000;
 const RETRIES = [5000, 30000, 120000];
 
-// One JSON or text request; no redirects followed (plan 5.10).
 export function send(url, { method = 'POST', headers = {}, body = '', ca, timeoutMs = TIMEOUT_MS, mask = text => text } = {}) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
@@ -22,7 +18,6 @@ export function send(url, { method = 'POST', headers = {}, body = '', ca, timeou
       res.on('data', chunk => { if (size < 4096) { chunks.push(chunk); size += chunk.length; } });
       res.on('end', () => {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.statusCode);
-        // Masked before it is cut, so no part of a key is left at the end.
         const reason = mask(Buffer.concat(chunks).toString('utf8').replace(/\s+/g, ' ')).slice(0, 160);
         reject(Object.assign(new Error(`HTTP ${res.statusCode}${reason ? ` · ${reason}` : ''}`), { code: 'HTTP_' + res.statusCode }));
       });
@@ -36,7 +31,6 @@ export function send(url, { method = 'POST', headers = {}, body = '', ca, timeou
 const json = value => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
 const join = (base, path) => base.replace(/\/+$/, '') + path;
 
-// The request each channel type sends for one message.
 export function requestFor(channel, message) {
   const text = `${message.title}\n${message.text}`;
   switch (channel.type) {
@@ -61,11 +55,10 @@ export function requestFor(channel, message) {
   }
 }
 
-// Delivery with retries, recorded in the database and the log.
 export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, ca = () => undefined, onEvent = () => {}, now = () => Date.now(), sendRequest = send, mailer: injectedMailer, mask = text => text }) {
   const mailer = injectedMailer ?? (smtp ? createMailer(smtp, siteName) : null);
   const streaks = new Map();
-  const latest = new Map(); // channel and topic → the newest notice's id
+  const latest = new Map();
   const link = path => (publicOrigin ? new URL(path, publicOrigin).href : null);
 
   async function deliverOnce(channel, message) {
@@ -83,9 +76,6 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
     try { db.run('INSERT OR REPLACE INTO delivery (id, channel_id, ts, subject, status, attempts, error) VALUES (?, ?, ?, ?, ?, ?, ?)', id, channel.id, now(), message.title.slice(0, 200), status, attempts, error ?? null); } catch {}
   }
 
-  // Sends now and retries in the background. Resolves after the first try.
-  // A newer notice on the same topic (message.topic) ends the retries of an
-  // older one, so a late "down" does not follow "up again".
   async function deliver(channel, message, { retry = true } = {}) {
     const id = randomUUID();
     const topic = message.topic ? `${channel.id} ${message.topic}` : null;

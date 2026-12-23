@@ -10,12 +10,8 @@ import widgets from "widgets/widgets";
 
 const logger = createLogger("truenasProxyHandler");
 
-// Studio: keep the WebSocket inside the shared HTTP helper's 32 MiB response
-// limit (utils/proxy/http.js) instead of the ws default of 100 MiB.
 const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 
-// Only these diagnostics reach the browser. Raw errors can carry the
-// configured URL, credentials or arbitrary upstream text.
 const SAFE_ERRORS = {
   TRUENAS_TIMEOUT: "TrueNAS websocket wait timed out",
   TRUENAS_CLOSED: "TrueNAS websocket closed the connection",
@@ -158,7 +154,6 @@ export default async function truenasProxyHandler(req, res, map) {
 
   const version = Number(widget.version ?? 1);
   if (Number.isNaN(version) || version < 2) {
-    // Use legacy REST proxy for version 1
     return credentialedProxyHandler(req, res, map);
   }
 
@@ -175,16 +170,13 @@ export default async function truenasProxyHandler(req, res, map) {
     let ws;
     try {
       const wsUrl = new URL(formatApiCall(widgets[widget.type].wsAPI, { ...widget }));
-      const useSecure = wsUrl.protocol === "https:" || Boolean(widget.key); // API key requires secure connection
+      const useSecure = wsUrl.protocol === "https:" || Boolean(widget.key);
       wsUrl.protocol = useSecure ? "wss:" : "ws:";
-      // Checked as every other request is (Studio D1), unless the service opts out.
       ws = new WebSocket(wsUrl, { rejectUnauthorized: checksCertificate(), maxPayload: MAX_MESSAGE_BYTES });
-      await waitForEvent(ws, () => true, { event: "open", parseJson: false }); // wait for open
+      await waitForEvent(ws, () => true, { event: "open", parseJson: false });
       await authenticate(ws, widget);
       data = await sendMethod(ws, wsMethod);
     } finally {
-      // Release the socket on every path, including an open-handshake timeout,
-      // and keep late socket errors from becoming unhandled 'error' events.
       if (ws) {
         ws.on("error", () => {});
         if (ws.readyState === WebSocket.OPEN) ws.close();
@@ -208,9 +200,7 @@ export default async function truenasProxyHandler(req, res, map) {
     let url;
     try {
       url = sanitizeErrorURL(widget.url);
-    } catch {
-      // An unparseable configured URL is reported without echoing it.
-    }
+    } catch {}
     return res.status(500).json({ error: { message: error.message, ...(url ? { url } : {}), rawError: error } });
   }
 }

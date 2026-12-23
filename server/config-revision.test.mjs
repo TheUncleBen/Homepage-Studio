@@ -6,8 +6,6 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createConfigStore } from './config.mjs';
 
-// This is the existing native bridge's byte-level contract. state.json must
-// never participate: moving a panel does not change its native source options.
 const nativeFiles = [
   ['services.yaml', 'servicesYaml'], ['bookmarks.yaml', 'bookmarksYaml'],
   ['widgets.yaml', 'widgetsYaml'], ['settings.yaml', 'settingsYaml'],

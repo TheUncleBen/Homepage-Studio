@@ -15,10 +15,8 @@ test('startup controls wait for the first board response and the settings page o
     await boardRequested;
     const search = page.getByRole('button', { name: 'Search', exact: true });
     await expect(search).toBeDisabled();
-    // The live dashboard has no editing or settings controls at all.
     for (const name of ['Dashboard settings', 'Edit dashboard', 'Widgets'])
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
-    // Search stays shut until the board has answered, from its shortcut too.
     const find = page.getByRole('combobox', { name: 'Search this dashboard and the web', exact: true });
     await page.keyboard.press('Control+k');
     await expect(find).not.toBeVisible();
@@ -30,7 +28,6 @@ test('startup controls wait for the first board response and the settings page o
     await page.keyboard.press('Escape');
     await expect(find).not.toBeVisible();
 
-    // The settings page holds its dialog until the board has answered.
     let releaseAgain;
     const gateAgain = new Promise(resolve => { releaseAgain = resolve; });
     const requestedAgain = page.waitForRequest(req => new URL(req.url()).pathname === `${HOME}/studio/api/board` && req.method() === 'GET');

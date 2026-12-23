@@ -137,7 +137,6 @@ export default async function credentialedProxyHandler(req, res, map) {
         }
       } else if (widget.type === "speedtest") {
         if (widget.key) {
-          // v1 does not require a key
           headers.Authorization = `Bearer ${widget.key}`;
         }
       } else {

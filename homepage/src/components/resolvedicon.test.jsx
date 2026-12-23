@@ -54,7 +54,6 @@ describe("components/resolvedicon", () => {
     });
 
     const div = container.querySelector("div");
-    // Browser normalizes hex colors to rgb() strings on assignment.
     expect(div.style.background).toMatch(/(#ff00ff|rgb\(255, 0, 255\))/);
     expect(div.getAttribute("style")).toContain("home.svg");
   });
@@ -70,7 +69,6 @@ describe("components/resolvedicon", () => {
     expect(div.style.background).toContain("linear-gradient");
   });
 
-  // Built-in logos are served from the offline copies bundled with Studio.
   it("shows the offline copy of a built-in logo", () => {
     renderWithContexts(<ResolvedIcon icon="foo.svg" />);
     expect(screen.getByTestId("next-image").getAttribute("data-src")).toContain("/studio-icons/webp/foo.webp");

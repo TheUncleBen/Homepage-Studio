@@ -19,7 +19,6 @@ test('the image library stores logos and backgrounds apart, by content, and read
   assert.equal(logo.kind, 'logo');
   assert.equal(logo.name, 'passwd.png');
   assert.match(logo.id, /^[a-f0-9]{24}$/);
-  // The same picture again is the same entry; as a background it is another.
   assert.equal((await library.add({ kind: 'logo', name: 'again.png', image: dataUrl(png) })).id, logo.id);
   const background = await library.add({ kind: 'background', name: 'sky.png', image: dataUrl(png) });
   assert.notEqual(background.id, logo.id);
@@ -28,7 +27,6 @@ test('the image library stores logos and backgrounds apart, by content, and read
   assert.equal(read.type, 'image/png');
   assert.ok(read.bytes.equals(png));
   assert.equal(await library.read('not-an-id'), null);
-  // A file swapped for something else on disk is not served.
   await fs.writeFile(path.join(root, 'images', logo.id + '.png'), '<html>');
   assert.equal(await library.read(logo.id), null);
   await library.remove(background.id);
@@ -74,7 +72,6 @@ test('a library keeps at most MAX_LIBRARY_BYTES of images in all', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-images-'));
   const library = createImageLibrary({ stateDir: root });
   const first = await library.add({ kind: 'logo', name: 'one.png', image: dataUrl(png) });
-  // Stand in for a nearly full library without writing 60 MiB.
   const index = path.join(root, 'images', (await fs.readdir(path.join(root, 'images'))).find((name) => name.endsWith('.json')));
   await fs.writeFile(index, JSON.stringify([{ ...first, size: MAX_LIBRARY_BYTES }]));
   const other = Buffer.concat([png, Buffer.from([0])]);

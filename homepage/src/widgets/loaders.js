@@ -1,6 +1,3 @@
-// The same widget components as components.js, as plain loaders for the
-// chart history collector (utils/studio/collect.js), which renders them on
-// the server. A test keeps the two lists equal.
 const loaders = {
   adguard: () => import("./adguard/component"),
   apcups: () => import("./apcups/component"),

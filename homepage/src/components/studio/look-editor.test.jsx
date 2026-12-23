@@ -70,7 +70,6 @@ describe("widget dialog look (Rule 1: only what can apply)", () => {
     expect(screen.queryByRole("radiogroup", { name: "Strength" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Colour" })).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Refresh" })).toBeTruthy();
-    // One page: no page picker.
     expect(screen.queryByRole("combobox", { name: "Page" })).toBeNull();
   });
 
@@ -205,7 +204,6 @@ describe("uploaded backgrounds", () => {
     stub(() => [200, { images: [image, { ...image, id: "b".repeat(24), kind: "logo", name: "logo.png" }] }]);
     const { onLook } = renderEditor({ look: { fill: "picture" } });
     fireEvent.click(radio("Kind of background", "Uploaded"));
-    // Logos are kept apart from backgrounds.
     expect(await screen.findByRole("radio", { name: "beach.webp" })).toBeTruthy();
     expect(screen.queryByRole("radio", { name: "logo.png" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "beach.webp" }));
@@ -320,7 +318,6 @@ describe("saved looks", () => {
         expect.arrayContaining([expect.objectContaining({ id: "l0", name: "Midnight" })]),
       ),
     );
-    // Update makes it this widget's look, and asks about the widgets using it.
     fireEvent.click(within(manage).getAllByRole("button", { name: "Update" })[1]);
     await waitFor(() =>
       expect(onSavedLooks).toHaveBeenLastCalledWith(
@@ -332,7 +329,6 @@ describe("saved looks", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Update them" }));
     expect(onUpdateLookUsers).toHaveBeenCalledWith({ edge: "line" }, { fill: "tint" });
-    // A Just me look is changed on the account at once.
     fireEvent.click(screen.getByRole("button", { name: "Delete saved look Mine" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(change).toHaveBeenCalledWith({ action: "delete", kind: "look", scope: "me", id: "m1" }));
@@ -462,11 +458,9 @@ describe("chart colours and colour rules", () => {
     const colour = screen.getByRole("textbox", { name: "Chart colour for Users" });
     expect(colour.value).toBe("#5aa9e6");
     expect(screen.getByRole("textbox", { name: "Chart colour for Failed" }).value).toBe("#e0a03b");
-    // A value Studio can't collect as a number has no chart colour.
     expect(screen.queryByRole("textbox", { name: "Chart colour for Logins" })).toBeNull();
     fireEvent.change(colour, { target: { value: "#112233" } });
     expect(onLook.mock.calls.at(-1)[0].values[0]).toEqual({ field: "users", colour: "#112233" });
-    // Picking the colour it already draws in stores nothing.
     fireEvent.change(screen.getByRole("textbox", { name: "Chart colour for Failed" }), {
       target: { value: "#e0a03b" },
     });
@@ -510,7 +504,6 @@ describe("status check and the blocks that use it", () => {
     });
     fireEvent.click(radio("Check by", "Off"));
     expect(onBehaviour).toHaveBeenLastCalledWith({ status: "off" });
-    // The block stays: turning the check back on fills it again.
     expect(onLook).not.toHaveBeenCalled();
   });
 });
@@ -532,7 +525,6 @@ describe("header, text and sizes", () => {
     expect(screen.getAllByText("this size").length).toBe(1);
     expect(radio("Header", "Name")).toHaveAttribute("aria-checked", "true");
     fireEvent.click(radio("Header", "Logo and name"));
-    // Back to what All sizes has: the size's own setting goes.
     expect(onLook).toHaveBeenLastCalledWith(undefined);
     fireEvent.click(screen.getByRole("button", { name: "Use All sizes here" }));
     expect(onLook).toHaveBeenLastCalledWith(undefined);

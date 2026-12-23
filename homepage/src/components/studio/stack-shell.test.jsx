@@ -165,13 +165,11 @@ describe("Native board stack controls", () => {
         }}
       />,
     );
-    // Board 4: page dots and Play/Pause, no header bar or title picker.
     expect(screen.getAllByRole("button")).toHaveLength(4);
     expect(screen.queryByText("Widget stack")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show Clock, 1 of 3" })).toHaveAttribute("aria-current", "true");
     expect(screen.queryByRole("button", { name: /previous|next/i })).not.toBeInTheDocument();
     const carousel = screen.getByRole("region", { name: /Clock/ });
-    // The label alone carries state; aria-pressed would announce it twice.
     expect(screen.getByRole("button", { name: "Play slideshow" })).not.toHaveAttribute("aria-pressed");
     fireEvent.click(screen.getByRole("button", { name: "Play slideshow" }));
     expect(controller.getSnapshot().playing).toBe(true);

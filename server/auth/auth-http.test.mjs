@@ -1,6 +1,3 @@
-// End-to-end checks of Studio sign-in through the real controller: first
-// administrator setup, invitations, the dashboard access levels, sign-in
-// with a second factor, and the request-origin rules.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -10,8 +7,6 @@ import path from 'node:path';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
 import { checkHealth } from '../../scripts/healthcheck.mjs';
-// The main dashboard lives at /home. Its own addresses (native API, editor
-// API, native data) move with it; Studio-wide addresses stay at the root.
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|ops\/|preview|platform|backups|saved-items|trusted-certificates)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 
@@ -95,8 +90,6 @@ async function createAdmin({ request, post }) {
   assert.equal(finished.status, 200, finished.text);
   assert.equal(finished.json.backupCodes.length, 10);
   const cookie = sessionCookie(finished);
-  // A new deployment's main dashboard has no address: the first
-  // administrator is asked for one, suggested as "dashboard".
   const overview = await request('/studio/api/overview', { cookie });
   assert.equal(overview.json.mainNeedsAddress, true);
   assert.equal(overview.json.suggestedSlug, 'dashboard');
@@ -120,7 +113,6 @@ async function inviteMember({ post }, adminCookie, username = 'member') {
   await post('/studio/auth/enroll/totp/confirm', { token: started.json.token, code: currentCode(totp.json.secret) });
   const finished = await post('/studio/auth/enroll/finish', { token: started.json.token });
   assert.equal(finished.status, 200, finished.text);
-  // The invitation works once.
   assert.equal((await post('/studio/auth/invite/details', { invite })).status, 410);
   return { cookie: sessionCookie(finished), backupCodes: finished.json.backupCodes, invited: invited.json.user };
 }
@@ -141,15 +133,12 @@ test('a fresh install sends everyone to first-administrator setup and locks ever
   const page = await request('/studio/auth/setup', { headers: html });
   assert.equal(page.status, 200);
   assert.match(String(page.headers['content-security-policy']), /script-src 'self'/);
-  // A weak password is refused before anything is stored.
   const weak = await post('/studio/auth/setup/start', { username: 'admin', password: 'short' });
   assert.equal(weak.status, 400);
   assert.equal(weak.json.code, 'WEAK_PASSWORD');
-  // Setup can't finish without a second factor.
   const started = await post('/studio/auth/setup/start', { username: 'admin', password: PASSWORD });
   const early = await post('/studio/auth/enroll/finish', { token: started.json.token });
   assert.equal(early.json.code, 'FACTOR_REQUIRED');
-  // A second browser cannot start setup at the same time.
   const second = await post('/studio/auth/setup/start', { username: 'intruder', password: PASSWORD });
   assert.equal(second.status, 409);
   assert.equal(second.json.code, 'SETUP_IN_PROGRESS');
@@ -169,7 +158,6 @@ test('the first administrator signs in, sees everything, and setup closes for go
   assert.equal(again.json.code, 'SETUP_DONE');
   const signIn = await request('/studio/auth/sign-in', { headers: html });
   assert.equal(signIn.status, 200, 'sign-in is available once setup is done');
-  // The session cookie never reaches the dashboard renderer.
   await request('/api/native-call', { cookie: admin.cookie + '; studio_flow=x; studio_setup=y; other=1' });
   const forwarded = context.upstreamCalls.find(call => call.url === '/api/native-call');
   assert.ok(forwarded);
@@ -183,13 +171,10 @@ test('members only reach dashboards shared with them, at the shared level', asyn
   const admin = await createAdmin(context);
   const member = await inviteMember(context, admin.cookie);
 
-  // Nothing shared yet: the bare address opens an empty Dashboards page, and
-  // dashboards look missing.
   const home = await request('/', { cookie: member.cookie, headers: html });
   assert.equal(home.status, 307);
   assert.equal(home.headers.location, '/studio/dashboards');
   for (const target of ['/studio', '/studio/']) {
-    // Signed out, both ask for sign-in the same way.
     const signedOut = await request(target, { headers: html });
     assert.equal(signedOut.status, 302, target);
     assert.match(signedOut.headers.location, /^\/studio\/auth\/sign-in\?next=/, target);
@@ -204,7 +189,6 @@ test('members only reach dashboards shared with them, at the shared level', asyn
   const list = await request('/studio/api/dashboards', { cookie: member.cookie });
   assert.deepEqual(list.json.dashboards, []);
 
-  // Share the main dashboard to view.
   const shared = await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view' }] }, { cookie: admin.cookie });
   assert.equal(shared.status, 200, shared.text);
   const access = await request('/studio/api/access', { cookie: member.cookie });
@@ -218,14 +202,11 @@ test('members only reach dashboards shared with them, at the shared level', asyn
     assert.equal((await request(target, { cookie: member.cookie })).status, 403, target);
   }
   assert.equal((await post('/studio/api/save', { revision: board.json.revision }, { cookie: member.cookie })).status, 403);
-  // Chart history is read by anyone who can view; working out a widget's
-  // chart formats is for people who can arrange it.
   assert.equal((await request('/studio/api/history?panel=missing&range=24h', { cookie: member.cookie })).status, 404, 'viewers reach chart history');
   assert.equal((await post('/studio/api/history/probe', { panel: 'missing' }, { cookie: member.cookie })).status, 403);
   assert.equal((await request('/studio/auth/admin/overview', { cookie: member.cookie })).status, 403);
   assert.equal((await request('/api/mcp', { cookie: member.cookie })).status, 403, 'the native MCP endpoint stays off with sign-in on');
 
-  // Arrange allows the board and appearance, but still no raw configuration.
   await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'arrange' }] }, { cookie: admin.cookie });
   const arranged = await post('/studio/api/board', { revision: board.json.revision, board: board.json.board }, { cookie: member.cookie });
   assert.equal(arranged.status, 200, arranged.text);
@@ -236,8 +217,6 @@ test('members only reach dashboards shared with them, at the shared level', asyn
   const appearance = await request('/studio/api/appearance', { cookie: member.cookie });
   assert.equal(appearance.status, 200, appearance.text);
   assert.equal((await request('/studio/api/state', { cookie: member.cookie })).status, 403);
-  // Appearance takes only Studio's own choices: no free text that the
-  // renderer could fill in as a saved connection key or a HOMEPAGE_VAR secret.
   for (const studioTheme of [
     { note: '{{STUDIO_CONNECTION_0123456789ABCDEF_KEY}}' },
     { env: '{{HOMEPAGE_VAR_REVIEW_SECRET}}' },
@@ -251,7 +230,6 @@ test('members only reach dashboards shared with them, at the shared level', asyn
   const fine = await post('/studio/api/appearance', { revision: appearance.json.revision, config: { studioTheme: { mode: 'light', accent: '#81A8C8', spacing: 'roomy', card: { edge: 'line' } } } }, { cookie: member.cookie });
   assert.equal(fine.status, 200, fine.text);
 
-  // Disabling the account ends its sessions at once.
   const disabled = await post('/studio/auth/admin/update', { id: member.invited.id, disabled: true }, { cookie: admin.cookie });
   assert.equal(disabled.status, 200, disabled.text);
   assert.equal((await request('/studio/api/board', { cookie: member.cookie })).status, 401);
@@ -264,7 +242,6 @@ test('the bare address, the Dashboards page and the editor pages follow each per
   const member = await inviteMember(context, admin.cookie);
   const landing = async cookie => (await request('/', { cookie, headers: html })).headers.location;
 
-  // Administrators land on the Dashboards page until they choose a default.
   assert.equal(await landing(admin.cookie), '/studio/dashboards');
   const page = await request('/studio/dashboards', { cookie: admin.cookie, headers: html });
   assert.equal(page.status, 200);
@@ -274,7 +251,6 @@ test('the bare address, the Dashboards page and the editor pages follow each per
   await post('/studio/auth/account/default-dashboard', { dashboardId: null }, { cookie: admin.cookie });
   assert.equal(await landing(admin.cookie), '/studio/dashboards');
 
-  // A second dashboard, and two groups with different defaults.
   const registry = await request('/studio/api/dashboards', { cookie: admin.cookie });
   const media = (await post('/studio/api/dashboards', { revision: registry.json.revision, action: 'create', name: 'Media', slug: 'media' }, { cookie: admin.cookie })).json.dashboard;
   await post('/studio/auth/admin/group', { action: 'create', name: 'Family' }, { cookie: admin.cookie });
@@ -286,22 +262,18 @@ test('the bare address, the Dashboards page and the editor pages follow each per
   assert.equal((await post('/studio/auth/admin/group', { action: 'update', id: movies.id, defaultDashboardId: 'missing' }, { cookie: admin.cookie })).status, 400);
   await post('/studio/auth/admin/update', { id: member.invited.id, groupIds: [family.id, movies.id] }, { cookie: admin.cookie });
 
-  // A group default the member can't open doesn't count.
   assert.equal(await landing(member.cookie), '/studio/dashboards');
   await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'group:' + family.id, level: 'view' }] }, { cookie: admin.cookie });
   await post('/studio/auth/admin/grants', { dashboardId: media.id, grants: [{ subject: 'group:' + movies.id, level: 'view' }] }, { cookie: admin.cookie });
-  // The first of their groups, in the administrator's order, wins.
   assert.equal(await landing(member.cookie), '/home');
   assert.equal((await post('/studio/auth/admin/group', { action: 'move', id: movies.id, direction: 'up' }, { cookie: admin.cookie })).status, 200);
   assert.equal(await landing(member.cookie), '/media');
-  // Dragging sends the whole order; a stale or partial order is refused.
   assert.equal((await post('/studio/auth/admin/group', { action: 'reorder', ids: [family.id, movies.id] }, { cookie: admin.cookie })).status, 200);
   assert.equal(await landing(member.cookie), '/home');
   assert.equal((await post('/studio/auth/admin/group', { action: 'reorder', ids: [movies.id] }, { cookie: admin.cookie })).status, 409);
   assert.equal((await post('/studio/auth/admin/group', { action: 'reorder', ids: [movies.id, movies.id] }, { cookie: admin.cookie })).status, 409);
   assert.equal((await post('/studio/auth/admin/group', { action: 'reorder', ids: [movies.id, family.id] }, { cookie: admin.cookie })).status, 200);
   assert.equal(await landing(member.cookie), '/media');
-  // Their own choice wins over their groups', and must be a dashboard they can open.
   assert.equal((await post('/studio/auth/account/default-dashboard', { dashboardId: 'default' }, { cookie: member.cookie })).status, 200);
   assert.equal(await landing(member.cookie), '/home');
   const other = (await post('/studio/api/dashboards', { revision: (await request('/studio/api/dashboards', { cookie: admin.cookie })).json.revision, action: 'create', name: 'Private', slug: 'private' }, { cookie: admin.cookie })).json.dashboard;
@@ -310,8 +282,6 @@ test('the bare address, the Dashboards page and the editor pages follow each per
   assert.deepEqual(overview.dashboards.map(entry => [entry.name, entry.path, entry.level]), [['Main dashboard', '/home', 'view'], ['Media', '/media', 'view']]);
   assert.equal(overview.landingId, 'default');
   assert.equal(overview.revision, undefined, 'members do not get the registry revision');
-  // Previews are drawn from saved files, for dashboards the person can open,
-  // without reaching the dashboard renderer.
   const callsBefore = upstreamCalls.length;
   const drawn = await request('/studio/api/preview/default', { cookie: member.cookie });
   assert.equal(drawn.status, 200, drawn.text);
@@ -320,7 +290,6 @@ test('the bare address, the Dashboards page and the editor pages follow each per
   assert.equal((await request('/studio/api/preview/nope', { cookie: member.cookie })).status, 404);
   assert.equal(upstreamCalls.length, callsBefore, 'no preview starts a dashboard');
 
-  // Editing opens only from Studio addresses, for people who can arrange.
   const viewEdit = await request('/home/studio/edit', { cookie: member.cookie, headers: html });
   assert.equal(viewEdit.status, 303);
   assert.equal(viewEdit.headers.location, '/home');
@@ -335,7 +304,6 @@ test('the bare address, the Dashboards page and the editor pages follow each per
     assert.equal((await request(target, { cookie: admin.cookie })).status, 404, target);
   }
   assert.equal((await post('/home/studio/edit', {}, { cookie: admin.cookie })).status, 405);
-  // Signed out, the editor address asks for sign-in like any page.
   const signedOut = await request('/home/studio/edit', { headers: html });
   assert.equal(signedOut.status, 302);
   assert.match(signedOut.headers.location, /^\/studio\/auth\/sign-in\?next=%2Fhome%2Fstudio%2Fedit$/);
@@ -363,11 +331,9 @@ test('sign-in needs the password and a second factor, and failures stay generic'
   assert.equal(good.json.backupCodesLeft, 9);
   const cookie = sessionCookie(good);
   assert.equal((await request('/studio/auth/account', { cookie })).status, 200);
-  // The same backup code never works twice.
   const again = await post('/studio/auth/password', { username: 'member', password: PASSWORD });
   const reused = await post('/studio/auth/second-factor', { token: again.json.token, method: 'backup', code: member.backupCodes[0] });
   assert.equal(reused.status, 401);
-  // Signing out ends the session on the server.
   const out = await post('/studio/auth/sign-out', {}, { cookie });
   assert.equal(out.status, 200);
   assert.equal((await request('/studio/auth/account', { cookie })).status, 401);
@@ -395,7 +361,6 @@ test('after many wrong guesses a correct password can still finish with its code
   t.mock.timers.tick(60000);
   const step = await post('/studio/auth/password', { username: 'admin', password: PASSWORD });
   assert.equal(step.status, 200, step.text);
-  // A wrong code still waits, and the correct password did not forget the guesses.
   assert.equal((await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: 'AAAAA-AAAAA' })).status, 401);
   assert.equal((await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: admin.backupCodes[0] })).json.error, 'Too many attempts. Wait 15 minutes and try again.');
   t.mock.timers.tick(15 * 60000);
@@ -444,7 +409,6 @@ test('one authenticator code completes one sign-in, even in overlapping requests
   assert.equal((await post('/studio/auth/enroll/finish', { token: started.json.token })).status, 200);
   const tokens = [];
   for (let index = 0; index < 2; index++) tokens.push((await post('/studio/auth/password', { username: 'admin', password: PASSWORD })).json.token);
-  // The next step's code: the current one was used for enrolment.
   const code = hotp(base32Decode(secret), totpStep() + 1);
   const results = await Promise.all(tokens.map(token => post('/studio/auth/second-factor', { token, method: 'totp', code })));
   assert.deepEqual(results.map(result => result.status).sort(), [200, 401]);
@@ -469,7 +433,6 @@ test('with sign-in on, liveness gives the start id but not the version', async t
   for (const target of ['/studio/live', '/studio/health']) {
     const live = await request(target);
     assert.equal(live.status, 200);
-    // The page that waits for a restore is signed out and compares start ids.
     assert.ok(live.json.start);
     assert.equal(live.json.version, undefined, target);
   }
@@ -510,9 +473,6 @@ test('an unsafe next address after sign-in falls back to the home page', async t
 test('sign-in data that cannot be read fails closed', async t => {
   const context = await setup(t);
   await createAdmin(context);
-  // Stop the first server so no write of its own can land after the
-  // corruption, then corrupt the stored sign-in data and start a second
-  // server on it.
   await context.app.shutdown({ graceMs: 0 });
   const authFile = path.join(context.stateDir, 'auth', 'auth.json');
   await fs.writeFile(authFile, '{not json');
@@ -520,8 +480,6 @@ test('sign-in data that cannot be read fails closed', async t => {
   const configDir = path.join(directory, 'config');
   const app = createStudioServer({ configDir, stateDir: context.stateDir, upstream: 'http://127.0.0.1:9', allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN });
   const port = await listen(app.server);
-  // Stop this server inside the test: after-hooks run in the order they were
-  // added, so the setup's directory removal would otherwise race its writes.
   let response;
   try {
     response = await new Promise((resolve, reject) => {
@@ -553,7 +511,6 @@ test('plain HTTP with sign-in on starts locked and explains the fix', async t =>
   const api = await context.request('/studio/api/board', { headers: { host: 'dashboard.example.test:3001' } });
   assert.equal(api.status, 503);
   assert.equal(api.json.code, 'HTTPS_REQUIRED');
-  // The container's own health check still passes, so the page stays reachable.
   const health = await checkHealth({ url: `http://127.0.0.1:${context.port}/studio/application-ready`, host: 'dashboard.example.test:3001', kind: 'application' });
   assert.equal(health.status, 'ready');
 });
@@ -609,7 +566,6 @@ test('a refused email is reported to the administrator and recorded in Activity 
   assert.equal(invited.status, 200, invited.text);
   assert.equal(invited.json.emailed, false);
   assert.match(invited.json.emailError, /EENVELOPE 550: 550 5\.7\.1 Sender address is not verified/);
-  // Name and address arrive separately, so the mail shows the name.
   assert.deepEqual(sent[0].from, { name: 'Family Dashboards', address: 'studio@example.test' });
   const { events } = (await context.request('/studio/auth/admin/audit', { cookie })).json;
   const failure = events.find(event => event.type === 'email-failed');
@@ -621,7 +577,6 @@ test('a refused email is reported to the administrator and recorded in Activity 
 test('the deployment name comes from the environment, an administrator can change it, and the logo is public', async t => {
   const context = await setup(t, { deploymentName: 'Family Hub' });
   const { request, post } = context;
-  // The logo and favicon load before anyone signs in.
   for (const [target, type] of [['/favicon.ico', 'image/x-icon'], ['/studio/brand/logo.svg', 'image/svg+xml'], ['/studio/brand/apple-touch-icon.png', 'image/png']]) {
     const response = await request(target);
     assert.equal(response.status, 200, target);
@@ -644,11 +599,8 @@ test('the deployment name comes from the environment, an administrator can chang
   assert.equal(saved.json.deploymentNameDefault, 'Family Hub');
   assert.equal((await request('/studio/api/overview', { cookie: admin.cookie })).json.deploymentName, 'The Smiths');
   assert.match((await request('/studio/account', { cookie: admin.cookie, headers: html })).text, /<title>The Smiths<\/title>/);
-  // An empty name goes back to the deployment's.
   await post('/studio/auth/admin/settings', { deploymentName: '' }, { cookie: admin.cookie });
   assert.equal((await request('/studio/api/overview', { cookie: admin.cookie })).json.deploymentName, 'Family Hub');
-  // Saving without a change, or with keys that aren't settings, adds no audit event;
-  // a real change names only what changed.
   const changes = async () => (await request('/studio/auth/admin/audit', { cookie: admin.cookie })).json.events.filter(event => event.type === 'settings-changed');
   const before = (await changes()).length;
   for (const body of [{}, { deploymentName: '' }, { action: 'x', __proto__: null, emailCode: false }]) assert.equal((await post('/studio/auth/admin/settings', body, { cookie: admin.cookie })).status, 200);
@@ -683,17 +635,14 @@ test('until the main dashboard has an address, administrators are sent to choose
   assert.equal(overview.json.mainNeedsAddress, true);
   assert.equal(overview.json.suggestedSlug, 'dashboard-2');
   assert.equal(overview.json.dashboards.find(entry => entry.id === 'default').path, null);
-  // Opening another dashboard's page goes to the Dashboards page first.
   const page = await request('/dashboard', { cookie, headers: html });
   assert.equal(page.status, 303);
   assert.equal(page.headers.location, '/studio/dashboards');
-  // Its data stays available; only page navigation is redirected.
   assert.equal((await request('/dashboard/studio/api/state', { cookie })).status, 200);
   await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [] }, { cookie });
   const member = await inviteMember(context, cookie);
   const shared = await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view' }] }, { cookie });
   assert.equal(shared.status, 200, shared.text);
-  // Each card says who can open it and when it last changed.
   const cards = (await request('/studio/api/overview', { cookie })).json.dashboards;
   assert.deepEqual(cards.find(entry => entry.id === 'default').audience, { groups: [], people: ['Member'] });
   assert.ok(!Number.isNaN(Date.parse(cards.find(entry => entry.id === 'default').lastChanged)));
@@ -712,7 +661,6 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   const member = await inviteMember(context, admin.cookie);
   const share = level => post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level }] }, { cookie: admin.cookie });
   assert.equal((await share('view')).status, 200);
-  // Without its own logo a dashboard shows the Studio logo.
   const fallback = await request('/home/studio/logo', { cookie: member.cookie });
   assert.equal(fallback.status, 200);
   assert.equal(fallback.headers['content-type'], 'image/svg+xml');
@@ -727,8 +675,6 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.match(String(own.headers['content-security-policy']), /sandbox/);
   assert.deepEqual((await request('/home/studio/api/access', { cookie: member.cookie })).json.dashboard.logo, saved.json.logo);
   assert.equal((await post('/home/studio/api/logo', { image: 'data:text/html;base64,' + Buffer.from('<script>1</script>').toString('base64') }, { cookie: member.cookie })).status, 400);
-  // Uploaded images: arrangers add and remove them, viewers load them, and
-  // one still in use asks first, naming where it is used.
   const upload = await post('/home/studio/api/images', { kind: 'background', name: 'sky.png', image: png }, { cookie: member.cookie });
   assert.equal(upload.status, 200, upload.text);
   const imageId = upload.json.image.id;
@@ -743,13 +689,11 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   const inUse = await post('/home/studio/api/images/delete', { id: imageId }, { cookie: member.cookie });
   assert.equal(inUse.status, 409);
   assert.deepEqual(inUse.json.details.usedIn, [{ kind: 'page', name: pages[0].name }]);
-  // A duplicate keeps the logo and the uploads, independently of its source.
   const registry = await request('/studio/api/dashboards', { cookie: admin.cookie });
   const copy = await post('/studio/api/dashboards', { revision: registry.json.revision, action: 'create', name: 'Copy', slug: 'copy', sourceId: 'default' }, { cookie: admin.cookie });
   assert.equal(copy.status, 200, copy.text);
   assert.deepEqual((await request('/copy/studio/api/access', { cookie: admin.cookie })).json.dashboard.logo, saved.json.logo);
   assert.equal((await request('/copy/studio/api/images/' + imageId, { cookie: admin.cookie })).headers['content-type'], 'image/png');
-  // Saved connections are administrators' only, and their keys never come back.
   assert.equal((await request('/home/studio/api/connections', { cookie: member.cookie })).status, 403);
   assert.equal((await post('/home/studio/api/connections', { action: 'add', name: 'Router', url: 'https://router.example.org', key: 'k' }, { cookie: member.cookie })).status, 403);
   const added = await post('/home/studio/api/connections', { action: 'add', name: 'Router', url: 'https://router.example.org/', key: 'secret-key-1' }, { cookie: admin.cookie });
@@ -763,7 +707,6 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   const renamed = await post('/home/studio/api/connections', { action: 'update', id: connectionId, name: 'Main router', key: '' }, { cookie: admin.cookie });
   assert.equal(renamed.status, 200, renamed.text);
   assert.equal(renamed.json.connection.has.key, true, 'an empty key keeps the saved one');
-  // A copy of the dashboard keeps the connection under the same id.
   const copy2 = await post('/studio/api/dashboards', { revision: (await request('/studio/api/dashboards', { cookie: admin.cookie })).json.revision, action: 'create', name: 'Copy two', slug: 'copy-two', sourceId: 'default' }, { cookie: admin.cookie });
   assert.equal(copy2.status, 200, copy2.text);
   assert.deepEqual((await request('/copy-two/studio/api/connections', { cookie: admin.cookie })).json.connections.map(entry => [entry.id, entry.name, entry.has.key]), [[connectionId, 'Main router', true]]);
@@ -771,20 +714,14 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.equal(removedConnection.status, 200, removedConnection.text);
   assert.deepEqual((await request('/home/studio/api/connections', { cookie: admin.cookie })).json.connections, []);
   assert.equal((await request('/copy-two/studio/api/connections', { cookie: admin.cookie })).json.connections.length, 1, 'the copy keeps its own');
-  // "Just me" connections follow the administrator; using one copies it here.
   assert.equal((await request('/home/studio/api/my-connections', { cookie: member.cookie })).status, 403);
-  // Test connection runs a widget's request, so it is for administrators.
   assert.equal((await post('/home/studio/api/connection-test', { widget: { type: 'sonarr', url: 'https://tv.example.org' } }, { cookie: member.cookie })).status, 403);
   assert.equal((await post('/home/studio/api/connection-test', { widget: { type: 'sonarr' }, extra: 1 }, { cookie: admin.cookie })).status, 400);
   assert.equal((await post('/home/studio/api/connection-test', { widget: [] }, { cookie: admin.cookie })).status, 400);
-  // A saved key goes only to its own connection's address (checked before
-  // any request is made, so no renderer is needed here).
   const elsewhere = await post('/home/studio/api/connection-test', { widget: { type: 'sonarr', url: 'https://elsewhere.example.org', key: '{{STUDIO_CONNECTION_0123456789ABCDEF_KEY}}' } }, { cookie: admin.cookie });
   assert.equal(elsewhere.status, 200, elsewhere.text);
   assert.equal(elsewhere.json.ok, false);
   assert.match(elsewhere.json.message, /only sent to its own connection/);
-  // Check now (status address): administrators only, one address, never a
-  // saved key or password.
   assert.equal((await post('/home/studio/api/connection-test', { status: { check: 'web', address: 'https://a.example.org' } }, { cookie: member.cookie })).status, 403);
   assert.equal((await post('/home/studio/api/connection-test', { status: { check: 'dns', address: 'https://a.example.org' } }, { cookie: admin.cookie })).status, 400);
   assert.equal((await post('/home/studio/api/connection-test', { status: { check: 'web', address: 'x', extra: 1 } }, { cookie: admin.cookie })).status, 400);
@@ -800,8 +737,6 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.equal(used.status, 200, used.text);
   assert.equal(used.json.connection.id, mineAdded.json.connection.id);
   assert.equal((await post('/home/studio/api/my-connections/use', { id: mineAdded.json.connection.id }, { cookie: admin.cookie })).status, 200, 'using it again refreshes the copy');
-  // My account › Saved lists your own, with the dashboards holding a copy,
-  // and never a key; Administration › Saved items lists everyone's with who saved it.
   const mySaved = await request('/studio/auth/account/saved', { cookie: admin.cookie });
   assert.equal(mySaved.status, 200, mySaved.text);
   const media = mySaved.json.items.find(item => item.name === 'Media server');
@@ -821,14 +756,12 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.ok(renamedMine.json.items.some(item => item.name === 'Media box'));
   assert.equal((await post('/studio/auth/account/saved', { action: 'rename', kind: 'connection', id: media.id, name: 'Media server' }, { cookie: admin.cookie })).status, 200);
   assert.equal((await post('/studio/api/saved-items', { action: 'delete', place: { type: 'dashboard', id: 'default' }, kind: 'connection', id: 'ABCDEF0123456789' }, { cookie: admin.cookie })).status, 400);
-  // Trusted certificates: administrators only.
   assert.equal((await request('/studio/api/trusted-certificates', { cookie: member.cookie })).status, 403);
   assert.equal((await post('/studio/api/trusted-certificates', { action: 'add', pem: 'x' }, { cookie: member.cookie })).status, 403);
   const trustedList = await request('/studio/api/trusted-certificates', { cookie: admin.cookie });
   assert.equal(trustedList.status, 200, trustedList.text);
   assert.deepEqual(trustedList.json.certificates, []);
   assert.equal((await post('/studio/api/trusted-certificates', { action: 'add', pem: 'not a certificate' }, { cookie: admin.cookie })).status, 400);
-  // A different personal one with a name the dashboard already uses says how out.
   const clash = await post('/home/studio/api/my-connections', { action: 'add', name: 'Media server', url: 'https://other.example.org' }, { cookie: admin.cookie });
   assert.equal(clash.status, 400, 'names are unique within one person too');
   const twin = await post('/copy/studio/api/connections', { action: 'add', name: 'Twin', url: 'https://twin.example.org' }, { cookie: admin.cookie });
@@ -847,7 +780,6 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.equal((await post('/home/studio/api/logo', { reset: true }, { cookie: member.cookie })).status, 200);
   assert.equal((await request('/home/studio/logo', { cookie: member.cookie })).headers['content-type'], 'image/svg+xml');
   assert.equal((await request('/copy/studio/logo', { cookie: admin.cookie })).headers['content-type'], 'image/png');
-  // The platform look is for administrators; its CSS reaches every viewer.
   assert.equal((await request('/studio/api/platform', { cookie: member.cookie })).status, 403);
   const platform = await request('/studio/api/platform', { cookie: admin.cookie });
   const changed = await post('/studio/api/platform', { revision: platform.json.revision, mode: 'light', accent: '#91b09e', base: 'graphite', background: null, css: 'body { --platform: 1; }' }, { cookie: admin.cookie });
@@ -855,8 +787,6 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   const css = await request('/studio/platform.css', { cookie: member.cookie });
   assert.equal(css.text, 'body { --platform: 1; }');
   assert.equal((await request('/studio/platform.css')).status === 200, false, 'signed-out visitors get nothing');
-  // Studio's own pages wear the look before anyone signs in: only the mode
-  // and accent, as colors, never the platform CSS.
   const theme = await request('/studio/theme.css');
   assert.equal(theme.status, 200);
   assert.equal(theme.headers['content-type'], 'text/css; charset=utf-8');
@@ -865,14 +795,11 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.doesNotMatch(theme.text, /--platform|@media/);
   const dashboardsPage = await request('/studio/dashboards', { cookie: member.cookie });
   assert.match(dashboardsPage.text, /<link rel="stylesheet" href="\/studio\/theme.css" id="studio-theme">/);
-  // The Dashboards page draws its previews (no frames), loads tile icons from
-  // this origin and Homepage's icon CDN only, and can't be framed itself.
   const pagePolicy = String(dashboardsPage.headers['content-security-policy']);
   assert.match(pagePolicy, /img-src 'self' data: https:\/\/cdn\.jsdelivr\.net;/);
   assert.doesNotMatch(pagePolicy, /frame-src/);
   assert.match(pagePolicy, /frame-ancestors 'none'/);
   assert.deepEqual((await request('/home/studio/api/appearance', { cookie: member.cookie })).json.platform, { mode: 'light', accent: '#91b09e', base: 'graphite', background: null });
-  // Switching the platform CSS off for one dashboard is an administrator's call.
   const appearance = (await request('/home/studio/api/appearance', { cookie: member.cookie })).json;
   const refused = await post('/home/studio/api/appearance', { revision: appearance.revision, config: { studioTheme: { platformCss: false } } }, { cookie: member.cookie });
   assert.equal(refused.status, 403);
@@ -896,12 +823,10 @@ test('an appearance change keeps studioTheme keys Studio does not know, untouche
     return post('/studio/api/appearance', { revision, config: { studioTheme } }, { cookie: member.cookie });
   };
   const stored = (await request('/studio/api/appearance', { cookie: member.cookie })).json.settings.studioTheme;
-  // The editor sends the stored settings back with one changed.
   const dark = await change({ ...stored, mode: 'dark' });
   assert.equal(dark.status, 200, dark.text);
   assert.match(await file(), /mode: dark/);
   assert.ok((await file()).includes(note), await file());
-  // Leaving the key out or sending another value changes nothing in it.
   assert.equal((await change({ mode: 'light' })).status, 200);
   assert.equal((await change({ mode: 'light', myOwnNote: '{{HOMEPAGE_VAR_REVIEW_SECRET}}' })).status, 200);
   assert.equal((await change(null)).status, 200);
@@ -945,7 +870,6 @@ test('an appearance change is not refused for stored studioTheme values it leave
     assert.equal((await change({ mode: 'light' })).status, 200);
     assert.equal(Object.hasOwn((await appearance()).settings.studioTheme, key), false, key + ' can still be removed');
   }
-  // The platform CSS switch stays an administrator's, sent back or left out.
   const { revision } = (await request('/studio/api/state', { cookie: admin.cookie })).json;
   assert.equal((await post('/studio/api/save', { revision, settingsYaml: 'title: Auth test\nstudioTheme:\n  platformCss: false\n' }, { cookie: admin.cookie })).status, 200);
   assert.equal((await change({ platformCss: false, mode: 'light' })).status, 200);
@@ -1007,7 +931,6 @@ test('backups are for administrators, need a recent sign-in, download as files a
   assert.equal(file.headers['content-type'], 'application/gzip');
   assert.match(file.headers['content-disposition'], /^attachment; filename="studio-backup-/);
   assert.equal((await request('/studio/api/backups/file/..%2Fauth%2Fauth.json', { cookie: admin.cookie })).status, 404);
-  // Uploading needs the editor header like every other change.
   const raw = await fs.readFile(path.join(stateDir, 'studio-backups', made.json.name));
   assert.equal((await request('/studio/api/backups/upload', { method: 'POST', cookie: admin.cookie, body: raw, headers: { 'content-type': 'application/gzip', origin: ORIGIN } })).status, 403);
   const uploaded = await request('/studio/api/backups/upload', { method: 'POST', cookie: admin.cookie, body: raw, headers: { 'content-type': 'application/gzip', origin: ORIGIN, 'x-studio-request': '1' } });
@@ -1019,7 +942,6 @@ test('backups are for administrators, need a recent sign-in, download as files a
   assert.equal(restore.json.restarting, true);
   assert.equal(restarts, 1);
   assert.equal(JSON.parse(await fs.readFile(path.join(stateDir, 'studio-restore.json'), 'utf8')).name, made.json.name);
-  // Later, without a recent sign-in, only the list is open.
   t.mock.timers.tick(30 * 60000);
   assert.equal((await request('/studio/api/backups', { cookie: admin.cookie })).status, 200);
   for (const stale of [await post('/studio/api/backups', { action: 'create' }, { cookie: admin.cookie }), await request('/studio/api/backups/file/' + made.json.name, { cookie: admin.cookie }), await post('/studio/api/backups', { action: 'delete', name: made.json.name }, { cookie: admin.cookie })]) {
@@ -1035,7 +957,6 @@ test('each person keeps their own images and preferences; using an image copies 
   const member = await inviteMember(context, admin.cookie);
   const share = level => post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level }] }, { cookie: admin.cookie });
   assert.equal((await share('view')).status, 200);
-  // Viewers keep preferences; defaults are never stored.
   assert.deepEqual((await request('/home/studio/api/preferences', { cookie: member.cookie })).json, { available: true, preferences: {} });
   const saved = await post('/home/studio/api/preferences', { preferences: { searchEngine: 'duckduckgo', searchOpens: 'new', mode: 'dark' } }, { cookie: member.cookie });
   assert.equal(saved.status, 200, saved.text);
@@ -1043,8 +964,6 @@ test('each person keeps their own images and preferences; using an image copies 
   assert.equal((await post('/home/studio/api/preferences', { preferences: { searchEngine: 'custom' } }, { cookie: member.cookie })).status, 400, 'custom needs an address');
   assert.equal((await post('/home/studio/api/preferences', { preferences: { searchEngine: 'custom', searchUrl: 'javascript:alert(1)//%s' } }, { cookie: member.cookie })).status, 400);
   assert.deepEqual((await request('/home/studio/api/preferences', { cookie: admin.cookie })).json.preferences, {}, 'preferences belong to one person');
-  // A viewer's own language reaches the dashboard page as the controller's
-  // header; one sent by the browser never does.
   const pageCalls = () => context.upstreamCalls.filter(call => call.url === '/home' || call.url === '/home/' || call.url === '/');
   await request('/home/', { cookie: member.cookie, headers: { ...html, 'x-studio-language': 'fr' } });
   assert.equal(pageCalls().at(-1)?.headers['x-studio-language'], undefined);
@@ -1054,14 +973,12 @@ test('each person keeps their own images and preferences; using an image copies 
   assert.equal(pageCalls().at(-1)?.headers['x-studio-language'], 'de');
   assert.ok((await request('/studio/auth/account/preferences', { cookie: member.cookie })).json.languages.includes('de'));
   assert.equal((await post('/home/studio/api/preferences', { preferences: { searchEngine: 'duckduckgo', mode: 'dark' } }, { cookie: member.cookie })).status, 200);
-  // The account page reads and saves the same preferences.
   assert.deepEqual((await request('/studio/auth/account/preferences', { cookie: member.cookie })).json.preferences, { searchEngine: 'duckduckgo', mode: 'dark' });
   const fromAccount = await post('/studio/auth/account/preferences', { preferences: { searchEngine: 'kagi' } }, { cookie: member.cookie });
   assert.equal(fromAccount.status, 200, fromAccount.text);
   assert.deepEqual((await request('/home/studio/api/preferences', { cookie: member.cookie })).json.preferences, { searchEngine: 'kagi' });
   assert.equal((await post('/studio/auth/account/preferences', { preferences: { motion: 'wild' } }, { cookie: member.cookie })).status, 400);
   assert.equal((await request('/studio/auth/account/preferences')).status, 401);
-  // Personal images are for editing: viewers cannot reach them.
   const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 5, 6]).toString('base64');
   assert.equal((await post('/home/studio/api/my-images', { kind: 'logo', name: 'mine.png', image: png }, { cookie: member.cookie })).status, 403);
   assert.equal((await share('arrange')).status, 200);
@@ -1076,13 +993,9 @@ test('each person keeps their own images and preferences; using an image copies 
   assert.equal(used.status, 200, used.text);
   assert.equal(used.json.image.id, id);
   assert.equal((await request('/home/studio/api/images/' + id, { cookie: member.cookie })).status, 200);
-  // Removing your own copy leaves the dashboard's.
   assert.equal((await post('/home/studio/api/my-images/delete', { id }, { cookie: member.cookie })).status, 200);
   assert.equal((await request('/home/studio/api/my-images/' + id, { cookie: member.cookie })).status, 404);
   assert.equal((await request('/home/studio/api/images/' + id, { cookie: member.cookie })).status, 200);
-  // Saved looks Just me: anyone who arranges keeps their own. Only
-  // administrators save saved widgets; anyone who arranges lists (names and
-  // types only) and places them (owner decision, 5 Nov 2026).
   const look = await post('/home/studio/api/library', { action: 'add', kind: 'look', scope: 'me', name: 'Night', look: { fill: 'tint' } }, { cookie: member.cookie });
   assert.equal(look.status, 200, look.text);
   const library = await request('/home/studio/api/library', { cookie: member.cookie });
@@ -1112,7 +1025,6 @@ test('each person keeps their own images and preferences; using an image copies 
   assert.equal((await post('/home/studio/api/library/use', { scope: 'dashboard', id: kept.json.entry.id, revision: placed.json.revision, pageId: 'home' }, { cookie: member.cookie })).status, 403, 'viewers cannot place them');
   await share('arrange');
   assert.equal((await post('/home/studio/api/library', { action: 'add', kind: 'look', scope: 'dashboard', name: 'D', look: { fill: 'tint' } }, { cookie: member.cookie })).status, 400, "This dashboard's looks are saved with its board");
-  // Deleting the account removes what it kept.
   const folder = path.join(context.stateDir, 'people', member.invited.id);
   assert.ok((await fs.stat(folder)).isDirectory());
   assert.equal((await post('/studio/auth/admin/delete', { id: member.invited.id }, { cookie: admin.cookie })).status, 200);
@@ -1123,11 +1035,9 @@ test('administration events record the address they came from, and Activity name
   const context = await setup(t);
   const { cookie } = await createAdmin(context);
   const forwarded = { 'x-forwarded-for': '198.51.100.7' };
-  // A stranger's forwarded header doesn't count: only signed-in requests do.
   await context.request('/studio/auth/session', { headers: forwarded });
   await context.request('/', { headers: { ...forwarded, accept: 'text/html' } });
   assert.equal((await context.request('/studio/auth/admin/overview', { cookie })).json.proxy.untrusted, null);
-  // Studio isn't told to trust 127.0.0.1 here, so it is the untrusted proxy.
   const invited = await context.post('/studio/auth/admin/invite', { username: 'addressed' }, { cookie, headers: forwarded });
   assert.equal(invited.status, 200, invited.text);
   const { events } = (await context.request('/studio/auth/admin/audit', { cookie })).json;
@@ -1170,11 +1080,9 @@ test('a dashboard that cannot load shows its reason to administrators and arrang
   const member = await inviteMember(context, admin.cookie);
   const arranger = await inviteMember(context, admin.cookie, 'arranger');
   assert.equal((await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'view' }, { subject: 'user:' + arranger.invited.id, level: 'arrange' }] }, { cookie: admin.cookie })).status, 200);
-  // Broken while Studio was stopped: a new server starts on the same volumes.
   await fs.writeFile(path.join(context.stateDir, 'state.json'), '{"version":3,"board":{"panels":"<b>x</b>"}}');
   const again = createStudioServer({ configDir: context.configDir, stateDir: context.stateDir, upstream: `http://127.0.0.1:${context.upstreamPort}`, allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN });
   const port = await listen(again.server);
-  // Stopped before the setup's folders are removed (its own cleanup runs first).
   try {
     const open = (cookie, target = '/home') => new Promise((resolve, reject) => {
       http.get({ host: '127.0.0.1', port, path: target, agent: false, headers: { host: HOST, cookie, ...html } }, res => {
@@ -1187,7 +1095,6 @@ test('a dashboard that cannot load shows its reason to administrators and arrang
     assert.match(shown.text, /<p class="detail">[^<]+<\/p>/);
     assert.doesNotMatch(shown.text, /<b>/);
     assert.match(shown.text, /<a href="\/studio\/admin#backups">Open Backups<\/a>/);
-    // The editor and settings, where people go to fix it, say why too.
     for (const target of ['/home/studio/edit', '/home/studio/settings']) {
       const page = await open(admin.cookie, target);
       assert.equal(page.status, 503, target);

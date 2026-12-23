@@ -16,8 +16,6 @@ import createLogger from "utils/logger";
 
 const logger = createLogger("httpProxy");
 
-// Integration headers have arbitrary names. Forward only public HTTP metadata
-// when a redirect leaves the exact origin that was configured for credentials.
 const PUBLIC_REDIRECT_HEADERS = new Set([
   "accept",
   "accept-encoding",
@@ -46,7 +44,6 @@ const TRANSPORT_ERRORS = {
   ERR_FR_TOO_MANY_REDIRECTS: "Too many redirects",
   ERR_FR_MAX_BODY_LENGTH_EXCEEDED: "Request body exceeds the transport limit",
   ERR_CROSS_ORIGIN_BODY: "Refusing to forward a request body to another origin",
-  // Certificate failures, so Studio's Test connection can name them.
   DEPTH_ZERO_SELF_SIGNED_CERT: "Self-signed certificate",
   SELF_SIGNED_CERT_IN_CHAIN: "Self-signed certificate in chain",
   UNABLE_TO_VERIFY_LEAF_SIGNATURE: "Certificate cannot be verified",
@@ -60,8 +57,6 @@ const TRANSPORT_ERRORS = {
 };
 
 function transportError(error) {
-  // Error causes/options can include complete URLs, headers and login bodies.
-  // Only expose known transport diagnostics, never serialize the original Error.
   const code = Object.hasOwn(TRANSPORT_ERRORS, error?.code) ? error.code : "UPSTREAM_REQUEST_FAILED";
   const causeCode = Object.hasOwn(TRANSPORT_ERRORS, error?.cause?.code) ? error.cause.code : undefined;
   return {
@@ -72,8 +67,6 @@ function transportError(error) {
 }
 
 function addCookieHandler(url, params) {
-  // A status check (siteMonitor) asks without credentials: it neither sends
-  // nor keeps the cookies an integration's own requests collected.
   if (params.cookieJar === false) {
     delete params.cookieJar;
     return () => {};
@@ -100,25 +93,18 @@ function addCookieHandler(url, params) {
     }
     if (changesOrigin) {
       delete options.auth;
-      // 307/308 retain the request body, which can contain a login password.
-      // A 301/302/303 rewritten to GET has already discarded it in follow-redirects.
       if (hasBody) {
         throw Object.assign(new Error(TRANSPORT_ERRORS.ERR_CROSS_ORIGIN_BODY), { code: "ERR_CROSS_ORIGIN_BODY" });
       }
     }
-    // Cookie domains ignore ports and may cover subdomains. Once this redirect
-    // chain leaves its origin, do not let the jar restore stripped credentials.
     jarCookie = !crossedOrigin && setCookieHeader(options.href, options, { overwrite: true });
     sourceUrl = options.href;
   };
   return (responseUrl, headers) => {
-    // A foreign response must not poison a cookie domain shared with the source.
     if (!crossedOrigin) addCookieToJar(responseUrl, headers);
   };
 }
 
-// Integration requests are finite API/image/feed reads, not streaming tunnels.
-// Keep the absolute deadline below the controller's 60-second proxy timeout.
 const REQUEST_DEADLINE_MS = 45_000;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
@@ -178,7 +164,6 @@ function handleRequest(requestor, url, params) {
         responseContent = response;
         const contentEncoding = response.headers["content-encoding"]?.trim().toLowerCase();
         if (contentEncoding === "gzip" || contentEncoding === "deflate") {
-          // Retain the native lenient flush behavior for compressed responses.
           responseContent = createUnzip({
             flush: zlibConstants.Z_SYNC_FLUSH,
             finishFlush: zlibConstants.Z_SYNC_FLUSH,
@@ -262,9 +247,6 @@ export async function cachedRequest(url, duration = 5, ua = "homepage") {
   return data;
 }
 
-// Custom DNS lookup that falls back to Node.js c-ares resolver (dns.resolve)
-// when system getaddrinfo (dns.lookup) fails with ENOTFOUND/EAI_NONAME.
-// Fixes DNS resolution issues with Alpine/musl libc in k8s
 const FALLBACK_CODES = new Set(["ENOTFOUND", "EAI_NONAME"]);
 
 function homepageDNSLookupFn() {
@@ -282,7 +264,6 @@ function homepageDNSLookupFn() {
   };
 
   return (hostname, options, callback) => {
-    // Handle case where options is the callback (2-argument form)
     if (typeof options === "function") {
       callback = options;
       options = {};
@@ -304,28 +285,24 @@ function homepageDNSLookupFn() {
       }
     };
 
-    // If hostname is already an IP address, return it directly
     const ipVersion = net.isIP(hostname);
     if (ipVersion) {
       sendResponse(hostname, ipVersion);
       return;
     }
 
-    // Try dns.lookup first (preserves /etc/hosts behavior)
     dns.lookup(hostname, lookupOptions, (lookupErr, address, lookupFamily) => {
       if (!lookupErr) {
         sendResponse(address, lookupFamily);
         return;
       }
 
-      // ENOTFOUND or EAI_NONAME will try fallback, otherwise return error here
       if (!FALLBACK_CODES.has(lookupErr.code)) {
         callback(lookupErr);
         return;
       }
 
       const finalize = (addresses, resolvedFamily) => {
-        // Finalize the resolution and call the callback
         if (!addresses || addresses.length === 0) {
           const err = new Error(`No addresses found for hostname: ${hostname}`);
           err.code = "ENOTFOUND";
@@ -339,7 +316,6 @@ function homepageDNSLookupFn() {
       };
 
       const resolveOnce = (fn, resolvedFamily, onFail) => {
-        // attempt resolution with a specific resolver
         fn(hostname, (err, addresses) => {
           if (!err) {
             finalize(addresses, resolvedFamily);
@@ -350,7 +326,6 @@ function homepageDNSLookupFn() {
       };
 
       const handleFallbackFailure = (resolveErr) => {
-        // handle final fallback failure with full context
         logger.debug(
           "DNS fallback failed for %s: lookup error=%s, resolve error=%s",
           hostname,
@@ -360,7 +335,6 @@ function homepageDNSLookupFn() {
         callback(resolveErr || lookupErr);
       };
 
-      // Fallback to c-ares (dns.resolve*). If family isn't specified, try v4 then v6.
       if (family === 6) {
         resolveOnce(dns.resolve6, 6, handleFallbackFailure);
         return;
@@ -380,14 +354,6 @@ function homepageDNSLookupFn() {
 
 const homepageLookup = homepageDNSLookupFn();
 
-// Studio's trusted certificates (Administration › Trusted certificates, the
-// bundle named by NODE_EXTRA_CA_CERTS) with the public authorities. Any
-// trusted certificate may end the chain (allowPartialTrustChain), as in
-// browsers: an intermediate authority, or an app's own certificate added as
-// trusted, is enough on its own (owner T43 on 53ebc3b). Read once per worker;
-// workers start again when the list changes.
-// Intermediates fetched for servers that don't send them (aia.mjs) join the
-// list once each is proven to chain to one of these.
 let trustedAuthorities;
 function bundlePem(bundle) {
   try {
@@ -424,8 +390,6 @@ function getAgent(protocol, disableIpv6, checkCertificate = true) {
   if (cachedAgent) {
     return cachedAgent;
   }
-  // Agents built for an older list of learned intermediates leave the cache;
-  // requests still using one get a minute to finish before its sockets close.
   for (const [key, old] of agentCache)
     if (!key.endsWith(`:${generation}`)) {
       agentCache.delete(key);
@@ -440,9 +404,7 @@ function getAgent(protocol, disableIpv6, checkCertificate = true) {
 
   const agent =
     protocol === "https:"
-      ? // Studio checks certificates (owner decision D1), except for a service
-        // that opts out (utils/proxy/certificate-check.mjs).
-        new https.Agent({
+      ? new https.Agent({
           ...agentOptions,
           ...(checkCertificate ? trustOptions() : {}),
           rejectUnauthorized: checkCertificate,
@@ -454,15 +416,10 @@ function getAgent(protocol, disableIpv6, checkCertificate = true) {
 }
 
 export async function httpProxy(url, allParams = {}) {
-  // checkCertificate: false asks for this one request not to check (a
-  // status check for a service that opts out); otherwise the service being
-  // served decides.
   const { checkCertificate, intermediatesTried, ...params } = allParams;
   const constructedUrl = new URL(url);
   const disableIpv6 = process.env.HOMEPAGE_PROXY_DISABLE_IPV6 === "true";
   const check = checkCertificate === false ? false : checksCertificate();
-  // A redirect to the other scheme takes that scheme's agent, so an address
-  // that redirects to HTTPS is checked as well.
   const agents = { http: getAgent("http:", disableIpv6, check), https: getAgent("https:", disableIpv6, check) };
   let request = null;
   if (constructedUrl.protocol === "https:") {
@@ -484,12 +441,6 @@ export async function httpProxy(url, allParams = {}) {
     return [status, contentType, data, responseHeaders, params];
   } catch (err) {
     const rawError = Array.isArray(err) ? err[1] : err;
-    // The server left out an intermediate certificate: fetch it as browsers
-    // do (aia.mjs, which checks it chains to a trusted certificate) and try
-    // once more. The handshake failed, so the request never reached it.
-    // Only for GET and HEAD (security review L1): after a redirect the
-    // failure may belong to a later hop, and a repeat must never re-send a
-    // body to the first one.
     const method = String(params.method ?? "GET").toUpperCase();
     if (
       check &&

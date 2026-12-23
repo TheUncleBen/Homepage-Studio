@@ -95,7 +95,6 @@ test('the exact application health command is independent of a broken dashboard 
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
     await initialization.catch(() => {});
-    // Stops the monitoring engine and its workers too, or the test process never exits.
     await shutdown({ graceMs: 0 }).catch(() => {});
   });
   await initialization;
@@ -135,7 +134,6 @@ test('health checks bound unresponsive and oversized endpoints', async t => {
   await assert.rejects(checkHealth({ url: oversized, host: 'localhost', kind: 'writer' }), /too large/);
 });
 
-// The secrets Studio reads from files, and the Docker secret each one comes from.
 const SECRETS = { STUDIO_AUTH_KEY: 'studio_auth_key', STUDIO_OIDC_CLIENT_SECRET: 'studio_oidc_client_secret', STUDIO_SMTP_PASSWORD: 'studio_smtp_password', STUDIO_ADMIN_PASSWORD: 'studio_admin_password' };
 
 test('every deployment setting is in both templates, the example values and the deployment docs', async () => {
@@ -143,14 +141,12 @@ test('every deployment setting is in both templates, the example values and the 
   const [compose, swarm] = await Promise.all(['portainer-compose.yml', 'portainer-swarm.yml'].map(file => fs.readFile(path.join(root, file), 'utf8')));
   const composeVariables = variables(compose);
   const swarmVariables = variables(swarm);
-  composeVariables.add('STUDIO_NODE'); // Swarm placement only.
-  swarmVariables.add('STUDIO_SECRETS_DIR'); // Compose secret files only.
+  composeVariables.add('STUDIO_NODE');
+  swarmVariables.add('STUDIO_SECRETS_DIR');
   assert.deepEqual([...composeVariables].sort(), [...swarmVariables].sort());
   const example = await fs.readFile(path.join(root, 'portainer.env.example'), 'utf8');
   const exampleVariables = new Set([...example.matchAll(/^#? ?(STUDIO_[A-Z_]+)=/gm)].map(match => match[1]));
   assert.deepEqual([...exampleVariables].sort(), [...swarmVariables].sort());
-  // Every setting Studio reads from the environment for sign-in is passed
-  // through, and every secret arrives as a file, never as a variable.
   const authConfig = await fs.readFile(path.join(root, 'server/auth/config.mjs'), 'utf8');
   const secretNames = [...authConfig.matchAll(/secretValue\(env, '(STUDIO_[A-Z_]+)'/g)].map(match => match[1]);
   assert.deepEqual(secretNames.sort(), Object.keys(SECRETS).sort());
@@ -178,13 +174,11 @@ test('deployment templates publish one application and preserve bounded internal
     if (file.includes('compose')) volumes.push('${STUDIO_SECRETS_DIR:?Set STUDIO_SECRETS_DIR to the absolute folder that holds the four secret files}:/run/secrets:ro');
     assert.deepEqual(studio.volumes, volumes);
     assert.deepEqual(Object.keys(template.volumes), ['config', 'state']);
-    // Reached only through the reverse proxy on a shared, pre-created network.
     assert.equal(studio.ports, undefined, `${file} must not publish a port`);
     assert.deepEqual(Object.keys(template.networks), ['proxy']);
     assert.deepEqual(template.networks.proxy, { external: true, name: '${STUDIO_NETWORK_NAME:-homepage-studio}' });
     if (file.includes('compose')) assert.deepEqual(studio.networks, { proxy: { aliases: ['homepage_studio'] } });
     else assert.deepEqual(studio.networks, ['proxy']);
-    // Secrets arrive as files only.
     for (const [name, secret] of Object.entries(SECRETS)) {
       assert.equal(studio.environment[name], undefined, `${file} must not pass ${name} as a variable`);
       assert.equal(studio.environment[name + '_FILE'], `/run/secrets/${secret}`);
@@ -203,7 +197,6 @@ test('deployment templates publish one application and preserve bounded internal
     assert.ok(!JSON.stringify(template).includes('docker.sock'));
     assert.equal(studio.environment.STUDIO_BACKUP_RETENTION, '${STUDIO_BACKUP_RETENTION:-25}');
     assert.equal(studio.depends_on, undefined);
-    // Hardening: the UID 1000 application needs no capabilities.
     assert.equal(studio.init, true);
     assert.deepEqual(studio.cap_drop, ['ALL']);
     assert.equal(studio.cap_add, undefined);
@@ -211,7 +204,6 @@ test('deployment templates publish one application and preserve bounded internal
     assert.equal(studio.read_only, undefined, 'read-only rootfs is deferred until ping and Next cache behavior are qualified');
     assert.equal(studio.environment.STUDIO_FRAME_ANCESTORS, '${STUDIO_FRAME_ANCESTORS:-}');
     if (file.includes('compose')) assert.deepEqual(studio.security_opt, ['no-new-privileges:true']);
-    // docker stack deploy ignores security_opt; the image strips setuid bits instead.
     else assert.equal(studio.security_opt, undefined);
     if (file.includes('swarm')) {
       for (const service of Object.values(template.services)) {
@@ -239,8 +231,6 @@ test('validation ends in one always-run result job that fails unless every other
   assert.equal(result.if, 'always()');
   assert.equal(result['continue-on-error'], undefined);
   assert.deepEqual(result.permissions, {});
-  // A skipped dependent job counts as passing for a required check, so the
-  // result job must depend on every other job directly.
   assert.deepEqual([...result.needs].sort(), Object.keys(workflow.jobs).filter(name => name !== 'result').sort());
   assert.equal(result.steps.length, 1);
   const [step] = result.steps;
@@ -250,7 +240,6 @@ test('validation ends in one always-run result job that fails unless every other
 });
 
 function acceptedFixture() {
-  // Synthetic structure only. These digests do not identify released images.
   const sourceCommit = 'a'.repeat(40);
   const value = {
     schemaVersion: 1, status: 'owner-approved', version: '2026.10.21', sourceCommit, upstreamCommit: UPSTREAM_COMMIT,
@@ -334,7 +323,6 @@ test('controller tests and fixtures never enter the runtime image and nothing at
   for (const line of runtime.lines.filter(item => item.startsWith('COPY') && !item.includes('--from='))) {
     assert.doesNotMatch(line, /\s(?:server|test)\/?(?:\s|$)/, `runtime copies tests from the build context: ${line}`);
   }
-  // Every module that ships must resolve without the removed files.
   const shipped = (await fs.readdir(path.join(root, 'server'))).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'));
   assert.ok(shipped.includes('index.mjs'));
   for (const name of shipped) {
@@ -359,7 +347,6 @@ test('runtime application code is root-owned and only configuration and state ar
   assert.ok(guard, 'the build must verify writability as the runtime user');
   assert.match(guard, /test -w \/app\/config && test -w \/app\/state/);
   assert.match(guard, /find \/app \\\( -path \/app\/config -o -path \/app\/state \\\) -prune -o -writable -print -quit/);
-  // Capability-free templates need ping without setuid or file capabilities.
   const packages = runtime.find(line => line.includes('iputils-ping'));
   assert.match(packages, /cp "\$ping" "\$ping\.plain" && mv -f "\$ping\.plain" "\$ping" && chmod 0755 "\$ping"/);
   assert.match(packages, /find \/ -xdev -type f -perm \/6000 -exec chmod ug-s \{\} \+/);
@@ -392,7 +379,6 @@ test('runtime and Dockerfile pins agree with the reviewed source lock', async ()
 });
 
 test('the declared minimum Node version has everything the monitoring database uses', async () => {
-  // database.isTransaction, which nested transactions need, came with Node 22.16.
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   assert.equal(manifest.engines.node, '>=22.16');
 });
@@ -418,8 +404,6 @@ test('the native image build only installs, builds and compresses; its source ga
   assert.match(runs[0], /^RUN node \/tmp\/studio-toolchain\/install-pinned-pnpm\.mjs \/tmp\/studio-toolchain\/upstream\.lock\.json && pnpm install --frozen-lockfile(?:\s|$)/);
   assert.match(runs[1], /\bpnpm run build$/);
   assert.equal(runs[2], 'RUN node /tmp/studio-toolchain/compress-static-assets.mjs /build/homepage/.next/static');
-  // A newly published advisory must not need the registry inside, or fail, every
-  // architecture's image build; the required native-checks job owns it.
   for (const stage of stages) for (const line of stage.lines) {
     assert.doesNotMatch(line, /\bpnpm\s+(?:audit|lint|test)\b|\bvitest\b|node --test|native-redirect-security/, `image builds no longer run source gates: ${line}`);
   }
@@ -469,7 +453,6 @@ test('every image-building workflow gates each architecture build on the require
       assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
       assert.equal(job.if, checks.if, `${name}: native-checks must run whenever ${jobName} can`);
       assert.deepEqual(job.strategy.matrix.include.map(item => item.arch).sort(), ['amd64', 'arm64']);
-      // The controller and release-tool gates still run natively on both architectures.
       const runs = job.steps.map(step => step.run || '').join('\n').split('\n').map(line => line.trim());
       for (const command of CONTROLLER_GATES) assert.ok(runs.includes(command), `${name}: ${jobName} must still run ${command}`);
     }

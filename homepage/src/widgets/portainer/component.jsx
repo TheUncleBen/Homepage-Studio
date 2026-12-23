@@ -36,7 +36,6 @@ export default function Component({ service: configuredService }) {
 
   if (widget.kubernetes) {
     const error = applicationsError ?? servicesError ?? namespacesError;
-    // count can be an error object
     if (error || typeof applicationsCount === "object") {
       return <Container service={service} error={error ?? applicationsCount} />;
     }
@@ -75,7 +74,6 @@ export default function Component({ service: configuredService }) {
   }
 
   if (containersCount.error || containersCount.message) {
-    // containersData can be itself an error object e.g. if environment fails
     return <Container service={service} error={containersCount?.error ?? containersCount} />;
   }
 

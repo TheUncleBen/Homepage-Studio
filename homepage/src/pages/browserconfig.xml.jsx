@@ -5,7 +5,6 @@ import { getSettings } from "utils/config/config";
 async function getProps({ res }) {
   const settings = getSettings();
 
-  // The page colour of the dashboard's Studio base, in its own mode.
   const color = appearanceTokens(settings, true).tokens.bg;
 
   const xml = `<?xml version="1.0" encoding="utf-8"?>

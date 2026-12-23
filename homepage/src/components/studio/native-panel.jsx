@@ -13,9 +13,6 @@ import ServiceItem from "components/services/item";
 import ServiceWidget from "components/services/widget";
 import InformationWidget from "components/widgets/widget";
 
-// override: unsaved link fields (name, address, description, icon), or an
-// integration widget's logo, description and fields, for the edit dialog's
-// preview.
 export default memo(function NativePanel({ panel, data, override }) {
   const resolved = withOverride(resolveNativePanel(panel, data), override);
   const card = useContext(CardLookContext);
@@ -27,7 +24,6 @@ export default memo(function NativePanel({ panel, data, override }) {
         <p>Its native configuration could not be matched. Open Edit to review the source.</p>
       </div>
     );
-  // Studio's own cards: one header, the widget's values arranged by its look.
   if (card)
     return (
       <ErrorBoundary>
@@ -74,7 +70,6 @@ export default memo(function NativePanel({ panel, data, override }) {
   );
 });
 
-// Resources draws nothing unless one of its readings is turned on.
 function showsResources(options = {}) {
   return ["cpu", "memory", "disk", "network", "cputemp", "uptime"].some((key) =>
     Array.isArray(options[key]) ? options[key].length > 0 : Boolean(options[key]),
@@ -83,12 +78,8 @@ function showsResources(options = {}) {
 
 function withOverride(resolved, override) {
   if (!resolved || !override) return resolved;
-  // The draft is the whole link, so a field it leaves out is shown as gone.
   if (resolved.kind === "service") return { ...resolved, service: { ...resolved.service, ...override } };
   if (resolved.kind === "bookmark") return { ...resolved, bookmark: { ...resolved.bookmark, ...override } };
-  // An integration widget: its unsaved logo and description, and the values
-  // its fields list asks for, so the preview shows a value as soon as it is
-  // shown (owner T8 on 65f724c), not only after saving.
   if (resolved.kind === "serviceWidget") {
     const { fields, ...service } = override;
     return {
@@ -97,7 +88,6 @@ function withOverride(resolved, override) {
       widget: fields ? { ...resolved.widget, fields } : resolved.widget,
     };
   }
-  // A Studio filler: its unsaved settings (text, size, picture).
   if (resolved.kind === "informationWidget" && override.options)
     return {
       ...resolved,

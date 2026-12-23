@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Inspect exact OCI/Docker manifest bytes. This neither runs images nor publishes.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,7 +75,6 @@ export async function inspectImageDirectory(indexFile, blobDirectory, options) {
     return fs.readFile(filename);
   };
   return inspectImageIndex(await readFile(indexFile), value => {
-    // readDescriptor validates the digest before this path is constructed.
     return readFile(path.join(blobDirectory, value.slice(7)));
   }, options);
 }

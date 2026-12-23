@@ -10,8 +10,6 @@ import { createStudioServer, NATIVE_BODY_LIMIT, NATIVE_BODY_BUDGET } from './ind
 import { createRendererPool } from './renderer-pool.mjs';
 import { addressMainDashboard } from './fixtures/main-address.mjs';
 
-// The main dashboard lives at /home. Its own addresses (native API, editor
-// API, native data) move with it; Studio-wide addresses stay at the root.
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|platform)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 const HOST = 'slow-body.example.test:3000';
 const ORIGIN = `http://${HOST}`;
@@ -60,7 +58,6 @@ async function fixture(t, options = {}) {
     const result = await request('/studio/api/dashboards', { method: 'POST', body: JSON.stringify({ revision: json.revision, action: 'create', name: slug, slug }), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1' } });
     assert.equal(result.status, 200, result.text);
   };
-  // Sends the headers and one byte of a 64-byte body, then stalls.
   const slowPost = async target => {
     const socket = net.connect(port, '127.0.0.1'); sockets.add(socket);
     socket.on('error', () => {});
@@ -70,7 +67,6 @@ async function fixture(t, options = {}) {
     socket.write(`POST ${onPrimary(target)} HTTP/1.1\r\nHost: ${HOST}\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n{`);
     return { socket, get response() { return response; } };
   };
-  // Sends only the request head; the caller decides what follows.
   const rawHead = async head => {
     const socket = net.connect(port, '127.0.0.1'); sockets.add(socket);
     socket.on('error', () => {});
@@ -94,14 +90,12 @@ async function until(condition, timeout = 5000) {
 test('stalled native request bodies do not hold renderer leases that starve other dashboards', async t => {
   const f = await fixture(t);
   await f.create('family'); await f.create('office');
-  // Two dashboards receive slow uploads while the pool allows two workers.
   const slow = [await f.slowPost('/api/ping'), await f.slowPost('/family/api/ping')];
   await new Promise(resolve => setTimeout(resolve, 300));
   const office = await f.request('/office/api/ping');
   assert.equal(office.status, 200, office.text);
   assert.equal(office.json.url, '/api/ping');
   assert.ok(slow.every(item => item.response === ''));
-  // Completing a slow body still forwards it intact.
   slow[0].socket.write('"padding":"' + 'x'.repeat(50) + '"}');
   await until(() => slow[0].response.includes('\r\n\r\n{'));
   assert.match(slow[0].response, /^HTTP\/1\.1 200/);
@@ -117,7 +111,6 @@ test('a stalled native request body is refused after its deadline and the connec
   assert.match(slow.response, /REQUEST_BODY_TIMEOUT/);
   assert.match(slow.response, /[Cc]onnection: close/);
   assert.equal(f.rendererPool.workerCount, 0);
-  // Ordinary native posts and chunked bodies still reach the worker.
   const posted = await f.request('/api/action', { method: 'POST', body: '{"a":1}', headers: { 'content-type': 'application/json' } });
   assert.equal(posted.status, 200); assert.equal(posted.json.body, '{"a":1}'); assert.equal(posted.json.length, '7');
   const chunked = await f.request('/api/action', { method: 'POST', body: '{"chunked":true}', headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' } });
@@ -128,9 +121,7 @@ test('native request bodies above the controller limit are refused without using
   const f = await fixture(t);
   assert.equal(NATIVE_BODY_LIMIT, 1024 * 1024, 'The controller matches the native 1 MiB body parser default.');
   const result = await f.request('/api/action', { method: 'POST', body: 'x'.repeat(NATIVE_BODY_LIMIT + 1), headers: { 'content-type': 'application/json' } }).catch(error => ({ error }));
-  // The controller may close the socket while the client is still writing.
   if (!result.error) { assert.equal(result.status, 413); assert.equal(result.json.code, 'REQUEST_TOO_LARGE'); }
-  // A chunked body without a declared length is cut off at the same limit.
   const chunked = await f.request('/api/action', { method: 'POST', body: 'x'.repeat(NATIVE_BODY_LIMIT + 1), headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' } }).catch(error => ({ error }));
   if (!chunked.error) { assert.equal(chunked.status, 413); assert.equal(chunked.json.code, 'REQUEST_TOO_LARGE'); }
   assert.equal(f.rendererPool.workerCount, 0);
@@ -168,7 +159,6 @@ test('Expect: 100-continue is answered only for acceptable native uploads and is
   assert.match(final, /^HTTP\/1\.1 200/);
   const echoed = JSON.parse(final.slice(final.indexOf('\r\n\r\n') + 4));
   assert.equal(echoed.body, '{"a":1}'); assert.equal(echoed.expect, null);
-  // Editor routes still receive 100 Continue before their JSON body is read.
   const editor = await f.rawHead(`POST /studio/api/dashboards HTTP/1.1\nHost: ${HOST}\nContent-Type: application/json\nOrigin: ${ORIGIN}\nX-Studio-Request: 1\nExpect: 100-continue\nContent-Length: 2\nConnection: close\n`);
   await until(() => editor.response.includes('\r\n\r\n'));
   assert.match(editor.response, /^HTTP\/1\.1 100 Continue/);
@@ -176,7 +166,6 @@ test('Expect: 100-continue is answered only for acceptable native uploads and is
   assert.match(editor.response.slice(editor.response.indexOf('\r\n\r\n') + 4), /^HTTP\/1\.1 (400|409)/);
 });
 
-// Regression (N2): 150 concurrent 4 MiB uploads were all buffered at once.
 test('concurrent native uploads share one byte budget and excess uploads get 503 with Retry-After', async t => {
   const f = await fixture(t);
   await f.create('family');
@@ -190,7 +179,6 @@ test('concurrent native uploads share one byte budget and excess uploads get 503
   assert.equal(over.headers['retry-after'], '5');
   const chunked = await f.request('/api/upload', { method: 'POST', body: 'z', headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' } });
   assert.equal(chunked.status, 503); assert.equal(chunked.headers['retry-after'], '5');
-  // Requests without a body are unaffected.
   const read = await f.request('/family/api/ping'); assert.equal(read.status, 200);
   assert.ok(stalled.every(item => item.response === ''));
   for (const item of stalled) item.socket.destroy();

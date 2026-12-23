@@ -6,7 +6,7 @@ export function formatApiCall(url, args) {
     const key = match.replace(/\{|\}/g, "");
     let value = args[key];
     if (key === "url") {
-      value = value.replace(/\/+$/, ""); // remove trailing slashes
+      value = value.replace(/\/+$/, "");
     }
     return value?.toString() || "";
   };
@@ -75,7 +75,5 @@ export function sanitizeErrorURL(errorURL) {
 }
 
 export function sanitizeLogURL(url) {
-  // Native integrations can put credentials in userinfo, query strings, and
-  // paths (for example Medusa and Peanut). Keep the useful network origin only.
   return new URL(url).origin;
 }

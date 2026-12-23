@@ -9,8 +9,6 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { createStudioServer, parseFrameAncestors, securityHeaders } from './index.mjs';
 import { addressMainDashboard } from './fixtures/main-address.mjs';
-// The main dashboard lives at /home. Its own addresses (native API, editor
-// API, native data) move with it; Studio-wide addresses stay at the root.
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|platform)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 
@@ -64,7 +62,6 @@ test('a native response cannot remove or loosen the frame policy', async t => {
   const request = await fixture(t, {}, { 'x-frame-options': 'ALLOWALL', 'content-security-policy': "default-src 'self'" });
   const response = await request('/home');
   assert.deepEqual(allValues(response.raw, 'x-frame-options'), ['SAMEORIGIN']);
-  // The native policy stays in force and the controller adds its own header.
   assert.deepEqual(allValues(response.raw, 'content-security-policy'), ["default-src 'self'", "frame-ancestors 'self'"]);
 });
 
@@ -80,9 +77,7 @@ test('STUDIO_FRAME_ANCESTORS adds to the default list and drops X-Frame-Options'
 test('frame ancestor configuration accepts only self and exact http(s) origins', () => {
   for (const blank of [undefined, null, '', '   ', '\n']) assert.equal(parseFrameAncestors(blank), null);
   assert.deepEqual(parseFrameAncestors("https://HA.Example.test:8123/ 'self'"), ["'self'", 'https://ha.example.test:8123']);
-  // 'self' always stays: Studio's own pages frame dashboards for previews.
   assert.deepEqual(parseFrameAncestors('https://ha.example.test:443'), ["'self'", 'https://ha.example.test']);
-  // .env files and shells drop the quotes, so a bare self means 'self'.
   assert.deepEqual(parseFrameAncestors('self https://ha.example.test:8123 self'), ["'self'", 'https://ha.example.test:8123']);
   assert.deepEqual(parseFrameAncestors('https://[::1]:8123 http://192.0.2.7'), ["'self'", 'https://[::1]:8123', 'http://192.0.2.7']);
   for (const invalid of ['https://a.test;script-src', "https://a.test;script-src'unsafe-inline'", "https://a'b.test", 'https://a_b.test', 'https://a"b.test',
@@ -108,7 +103,6 @@ test('an invalid STUDIO_FRAME_ANCESTORS value stops startup', async () => {
 
 test('every response is marked nosniff with a same-origin referrer policy that native responses cannot replace', async t => {
   const request = await fixture(t, {}, { 'x-content-type-options': 'sniff-anyway', 'referrer-policy': 'unsafe-url', 'x-powered-by': 'Next.js' });
-  // Only /home is answered by the native page; the rest are Studio's own.
   for (const target of ['/', '/studio/health', '/robots.txt', '/studio/api/missing', '/home']) {
     const response = await request(target);
     assert.deepEqual(allValues(response.raw, 'x-content-type-options'), ['nosniff'], target);
@@ -122,7 +116,6 @@ test('the documented frame-ancestors example survives .env and shell parsing', (
   assert.equal(example, `STUDIO_FRAME_ANCESTORS="'self' https://ha.example.test:8123"`);
   const value = execFileSync('sh', ['-c', `${example}; printf %s "$STUDIO_FRAME_ANCESTORS"`], { encoding: 'utf8' });
   assert.deepEqual(parseFrameAncestors(value), ["'self'", 'https://ha.example.test:8123']);
-  // Compose's dotenv reader removes the outer double quotes and keeps the rest.
   assert.deepEqual(parseFrameAncestors(example.split('=').slice(1).join('=').replace(/^"(.*)"$/, '$1')), ["'self'", 'https://ha.example.test:8123']);
 });
 

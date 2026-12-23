@@ -5,8 +5,6 @@ import { join } from "path";
 
 import { describe, expect, it } from "vitest";
 
-// The chart collector's loaders must cover exactly the widgets the dashboard
-// shows, each loading the same component file.
 const entries = (file, pattern) =>
   Object.fromEntries([...readFileSync(join(__dirname, file), "utf8").matchAll(pattern)].map((m) => [m[1], m[2]]));
 

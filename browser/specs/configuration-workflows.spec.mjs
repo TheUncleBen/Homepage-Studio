@@ -18,7 +18,6 @@ test('guided settings and nine-file import/export preserve drafts, literal optio
   await dialog.getByRole('radio', { name: 'Options', exact: true }).click();
   await dialog.getByLabel('Tab title', { exact: true }).fill('Configured through settings');
   await dialog.getByRole('button', { name: 'Save settings', exact: true }).click();
-  // Saved settings return to the Dashboards page.
   await page.waitForURL(`**${DASHBOARDS}`);
   const settingsState = await studioApi(request, '/dashboard/studio/api/state');
   expect(settingsState.settingsConfig).toMatchObject({ title: 'Configured through settings', target: '_self', quicklaunch: { searchDescriptions: true }, 'x-browser-fixture': { enabled: false, labels: ['one', 'two'], literal: '{{HOMEPAGE_VAR_BROWSER_FIXTURE}}' } });
@@ -76,7 +75,6 @@ test('guided settings and nine-file import/export preserve drafts, literal optio
   const newSnapshots = historyAfter.filter(item => !historyBefore.some(previous => previous.id === item.id));
   expect(newSnapshots).toHaveLength(1);
   expect([...newSnapshots[0].changedFiles].sort()).toEqual([...NATIVE_FILES.map(([name]) => name), 'state.json'].sort());
-  // The live dashboard opens with the saved custom CSS and JavaScript.
   await page.goto('/dashboard');
   await expect(page).toHaveTitle('Configured through settings');
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--studio-browser-file-fixture').trim())).toBe('42');
@@ -111,22 +109,18 @@ test('a concurrent file save keeps the local draft until explicit reload, and an
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.waitForURL(`**${DASHBOARDS}`);
 
-  // The editor saves as you go. A change saved elsewhere since the editor
-  // opened is kept: the arrangement is applied on top of it, not refused.
   await openEditor(page);
   const externalAgain = await saveFiles(request, { settingsYaml: 'title: A second concurrent change\n' });
   await page.getByRole('button', { name: /^Move Conflict fixture\. Use arrow keys/ }).press('ArrowDown');
   const tile = page.locator('[data-panel-kind="service"][aria-label="Conflict fixture"]');
   const step = await rowStep(page);
-  await expect.poll(() => tile.evaluate(element => parseFloat(element.style.top))).toBeCloseTo(step, 1); // One row, with its gap.
+  await expect.poll(() => tile.evaluate(element => parseFloat(element.style.top))).toBeCloseTo(step, 1);
   await expect.poll(async () => (await studioApi(request, '/dashboard/studio/api/state')).revision).not.toBe(externalAgain.revision);
   await expectSaved(page);
   const merged = await studioApi(request, '/dashboard/studio/api/state');
   expect(merged.settingsYaml).toBe(externalAgain.settingsYaml);
   expect(merged.board.panels.find(panel => panel.title === 'Conflict fixture').rect).toMatchObject({ x: 0, y: 1 });
   await expect(page.locator('.studio-error[role="alert"]')).toHaveCount(0);
-  // The other change also changed what the widgets show: the editor waits
-  // for matching widget data, which Refresh widgets fetches.
   const refresh = page.getByRole('button', { name: 'Refresh widgets', exact: true });
   if (await refresh.count()) await refresh.click();
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled();
@@ -161,7 +155,6 @@ test('snapshot download and restore recover exact native source identities, stac
   expect((await studioApi(request, '/dashboard/studio/api/board')).board).toEqual(previous.board);
   await page.goto('/dashboard');
   await expect(page.locator('[data-panel-id]')).toHaveCount(previous.board.panels.length);
-  // A stack has no title bar; its name is the widget it shows.
   await expect(page.locator('[aria-roledescription="carousel"]')).toHaveAttribute('aria-label', /^Greeting/);
   await expect(page.locator('[data-stack-id]:not([aria-hidden="true"])')).toContainText('Second duplicate');
   await page.reload();

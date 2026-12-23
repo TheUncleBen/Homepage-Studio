@@ -4,7 +4,6 @@ const { serviceProxy, resolveNativePanel } = vi.hoisted(() => ({ serviceProxy: v
 vi.mock("pages/api/services/proxy", () => ({ serviceProxy }));
 vi.mock("components/studio/native-adapter.mjs", () => ({ resolveNativePanel }));
 vi.mock("utils/config/api-response", () => ({ servicesResponse: async () => [] }));
-// The real translation hook, so the collector's own translator is used.
 vi.unmock("next-i18next/pages");
 
 import handler, { checkStatus, collectPanels, proxied } from "pages/api/studio/collect";

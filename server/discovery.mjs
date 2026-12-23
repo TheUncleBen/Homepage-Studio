@@ -73,7 +73,6 @@ export function validateStoredDiscoveredSources(value = [], { maxSources = MAX_D
   return sourceList(value, true, maxSources);
 }
 
-/** Visibility is a separate preference; hiding never deletes retained metadata. */
 export function validateHiddenDiscoveredIds(value = [], { maxSources = MAX_DISCOVERED_SOURCES } = {}) {
   if (!Array.isArray(value) || value.length > sourceLimit(maxSources) || value.some(id => !validId(id, serviceIdPattern) && !validId(id, widgetIdPattern))) invalid();
   return [...new Set(value)];
@@ -95,12 +94,6 @@ export function validateDiscoveryManifest(value, { maxSources = MAX_DISCOVERED_S
   return { protocolVersion: DISCOVERY_PROTOCOL, upstreamCommit: DISCOVERY_UPSTREAM_COMMIT, sources, warnings: safeWarnings };
 }
 
-/**
- * Keep safe source identity/geometry available during native discovery outages.
- * Missing sources are retained with available:false, not silently deleted.
- * Persist this union only with an explicit user save. Keep visibility preferences
- * separately; hidden panels still retain safe metadata and native identity.
- */
 export function mergeDiscoveredSources({ persisted = [], cached = [], incoming = null, maxSources = MAX_DISCOVERED_SOURCES } = {}) {
   const merged = new Map();
   for (const source of [...sourceList(persisted, true, maxSources), ...sourceList(cached, true, maxSources)]) {
@@ -130,14 +123,13 @@ function validateHost(host) {
   return host;
 }
 
-/** Fixed-origin, fixed-path, bounded, read-only metadata client. No redirects. */
 export function createDiscoveryClient({ upstream, timeoutMs = 5000, maxBytes = MAX_DISCOVERY_BYTES, maxSources = MAX_DISCOVERED_SOURCES } = {}) {
   const origin = validateOrigin(upstream);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60000 || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 4 * MAX_DISCOVERY_BYTES || !Number.isSafeInteger(maxSources) || maxSources < 1 || maxSources > MAX_DISCOVERED_SOURCES) throw new TypeError('Invalid discovery request limits.');
   const transport = origin.protocol === 'https:' ? https : http;
   return Object.freeze({
     read(host) {
-      validateHost(host); // Caller must also check membership in its host allowlist.
+      validateHost(host);
       return new Promise((resolve, reject) => {
         let settled = false, timer;
         const fail = (code = 'DISCOVERY_UNAVAILABLE') => finish(new DiscoveryError('Native discovery metadata is temporarily unavailable; retained dashboard sources are preserved.', code, 503));

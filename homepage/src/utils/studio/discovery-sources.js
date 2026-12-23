@@ -54,8 +54,6 @@ export function buildDiscoveredSources({
       invalid += 1;
       return;
     }
-    // Native private proxy lookup is group-name/service-name based. An ambiguous
-    // discovered service cannot safely use a different synthetic routing engine.
     if (staticKeys.has(key(entry)) || nativeKeyCounts.get(key(entry)) !== 1) {
       ambiguous += 1;
       return;
@@ -129,8 +127,6 @@ export function buildDiscoveredSources({
         nativeLocator: { ...common, ...locator, type: widget.type },
       });
     });
-    // A service with a widget is shown only by its widget cards, as for
-    // services.yaml entries (server/board.mjs boardSources).
     if (sources.length === widgetsBefore) sources.splice(widgetsBefore, 0, serviceSource);
   });
   const warnings = [];

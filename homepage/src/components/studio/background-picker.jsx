@@ -5,8 +5,6 @@ import { dashboardPath } from "./dashboard-path.mjs";
 import { Row, Segmented, Switch } from "./ui";
 import { imagePath, UploadedImages } from "./uploaded-images";
 
-// Which families a fill offers: Picture shows scenes and uploads, Pattern
-// the abstract designs and patterns, and a page any of them.
 export const FILL_FAMILIES = {
   picture: ["scene", "upload"],
   pattern: ["abstract", "pattern"],
@@ -33,8 +31,6 @@ function thumbStyle(family, id, tokens) {
   return { backgroundImage: `url("${url}")`, backgroundSize: family === "pattern" ? "auto" : "cover" };
 }
 
-// The backgrounds for one fill, by family. Scenes can be narrowed to the ones
-// that suit a dark or a light theme.
 export function BackgroundGrid({ fill, value, tokens, onPick }) {
   const families = FILL_FAMILIES[fill] || [];
   const current = familyOf(value);
@@ -97,8 +93,6 @@ export function BackgroundGrid({ fill, value, tokens, onPick }) {
   );
 }
 
-// Click or drag on the thumbnail to choose the point that stays in view;
-// double-click centres it again.
 function FocusPicker({ background, tokens, onChange }) {
   const family = familyOf(background) || "upload";
   const style = thumbStyle(family, background.id, tokens);
@@ -144,9 +138,6 @@ function FocusPicker({ background, tokens, onChange }) {
 
 const BLUR_STEPS = { off: 0, soft: 4, strong: 10 };
 
-// How the chosen background sits in its card: fit, focus point, shade, blur
-// and Match theme. Each value is stored only when it differs from the
-// default for that background.
 export function BackgroundAdjust({ background, tokens, onChange }) {
   const family = familyOf(background) || "upload";
   const raster = family === "scene" || family === "upload";
@@ -228,9 +219,6 @@ export function BackgroundAdjust({ background, tokens, onChange }) {
   );
 }
 
-// A page's own background. Left alone, the page follows the dashboard's page
-// background (Appearance); choosing that same background again follows it
-// again (Rule 2), and None turns it off for this page only.
 export function PageBackgroundEditor({ page, dashboardBackground, tokens, onApply, onClose }) {
   const [value, setValue] = useState(page.background);
   const effective = value ?? dashboardBackground ?? null;
@@ -287,8 +275,6 @@ export function PageBackgroundEditor({ page, dashboardBackground, tokens, onAppl
   );
 }
 
-// One background setting in a form: its name, and Choose to open the
-// built-in backgrounds and the adjust rows below it.
 export function BackgroundField({ label, fill, value, tokens, onChange, allowNone = false, defaultOpen = false }) {
   const [open, setOpen] = useState(defaultOpen);
   const name = backgroundName(value);

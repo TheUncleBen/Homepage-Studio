@@ -56,7 +56,6 @@ describe("widget look validation", () => {
         values: [{ field: "authentik.logins", label: " Sign-ins today ", format: "short" }],
       }),
     ).toEqual({ values: [{ field: "authentik.logins", label: "Sign-ins today", format: "short" }] });
-    // Where a value shows is up to the blocks now; the old slot is refused.
     expect(() => validateLook({ values: [{ field: "a", slot: "hero" }] })).toThrow();
     expect(() => validateLook({ values: [{ field: "a" }, { field: "a" }] })).toThrow(/unique/);
     expect(() => validateLook({ values: [{ field: "a", label: "x".repeat(41) }] })).toThrow(/40/);
@@ -172,7 +171,6 @@ describe("charts and colour rules", () => {
     expect(needsHistory(one({ type: "big", trend: "hour" }))).toBe(true);
     expect(needsHistory(one({ type: "big" }))).toBe(false);
     expect(needsHistory(look({ values: [{ field: "cpu", rules: { warn: 1 } }] }))).toBe(true);
-    // A chart only at one size still needs history.
     expect(needsHistory(look({ sizes: { wide: { blocks: [{ id: "x", type: "chart" }] } } }))).toBe(true);
   });
 });
@@ -212,7 +210,6 @@ describe("blocks and sizes (mock-ups v4)", () => {
       validateLook({ blocks: Array.from({ length: 13 }, (_, i) => ({ id: `b${i}`, type: "quiet" })) }),
     ).toThrow();
     expect(() => validateLook({ blocks: [{ id: "x", type: "logs", values: ["a"] }] })).toThrow();
-    // A service tile may show nothing but its header.
     expect(validateLook({ blocks: [] })).toEqual({ blocks: [] });
   });
 

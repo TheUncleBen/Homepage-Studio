@@ -1,6 +1,3 @@
-// Sign-in regression tests from the independent review of 23 October 2026,
-// against a mock OIDC provider modelled on Authentik 2024.2 and later, which
-// issues refresh tokens only when offline_access is requested.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -110,7 +107,6 @@ async function enroll(ctx, started) {
   assert.equal(finished.status, 200, finished.text);
   return { cookie: cookieOf(finished), secret: totp.json.secret, backupCodes: finished.json.backupCodes };
 }
-// The first administrator also gives the main dashboard its address.
 async function createAdmin(ctx) {
   const admin = await enroll(ctx, await ctx.post('/studio/auth/setup/start', { username: 'admin', password: PASSWORD }));
   const registry = await ctx.request('/studio/api/dashboards', { cookie: admin.cookie });
@@ -123,8 +119,6 @@ async function invite(ctx, adminCookie, username = 'member', extra = {}) {
   assert.equal(invited.status, 200, invited.text);
   return { ...(await enroll(ctx, await ctx.post('/studio/auth/invite/start', { invite: new URL(invited.json.link).hash.slice(1), password: PASSWORD }))), id: invited.json.user.id };
 }
-// Plain sign-in starts with GET; linking and confirming start with POST
-// oidc/begin from a signed-in page.
 async function oidcSignIn(ctx, { intent = 'signin', cookie } = {}) {
   let url, flow;
   if (intent === 'signin') {
@@ -141,7 +135,6 @@ async function oidcSignIn(ctx, { intent = 'signin', cookie } = {}) {
   const done = await ctx.request(back.pathname + back.search, { cookie: [cookie, flow].filter(Boolean).join('; ') });
   return { response: done, cookie: cookieOf(done) };
 }
-// Linking: the provider step, then the confirmation on the account page.
 async function link(ctx, cookie) {
   const flow = await oidcSignIn(ctx, { intent: 'link', cookie });
   if (flow.response.headers.location !== '/studio/account?link=confirm') return { ...flow, confirmed: null };
@@ -276,7 +269,6 @@ test('linking needs a recent sign-in, sends an alert, and unlinking or an admin 
   assert.equal((await ctx.request('/studio/auth/account', { cookie: asMember.cookie })).status, 401, 'provider sessions end on unlink');
   assert.equal((await oidcSignIn(ctx)).response.headers.location, '/studio/auth/sign-in?error=NO_ACCOUNT');
 
-  // Linked again, then an administrator resets the account.
   assert.ok((await link(ctx, fresh)).confirmed);
   const adminCookie = await localSignIn(ctx, 'admin', admin.backupCodes[0]);
   const reset = await ctx.post('/studio/auth/admin/reset', { id: member.id }, { cookie: adminCookie });
@@ -286,7 +278,6 @@ test('linking needs a recent sign-in, sends an alert, and unlinking or an admin 
   await enroll(ctx, await ctx.post('/studio/auth/invite/start', { invite: new URL(reset.json.link).hash.slice(1), password: PASSWORD + '!' }));
   assert.equal((await oidcSignIn(ctx)).response.headers.location, '/studio/auth/sign-in?error=NO_ACCOUNT');
 
-  // An administrator can unlink too.
   const relinker = await localSignIn(ctx, 'admin', admin.backupCodes[1]);
   const other = await invite(ctx, relinker, 'other');
   assert.ok((await link(ctx, other.cookie)).confirmed);
@@ -303,7 +294,6 @@ test('the old GET link and confirm intents are refused', async t => {
   const sso = await oidcSignIn(ctx);
   const start = await ctx.request('/studio/auth/oidc/start?intent=link', { cookie: admin.cookie });
   assert.equal(start.status, 302);
-  // A plain sign-in flow: completing it signs in, it does not link.
   const auth = await fetch(start.headers.location, { redirect: 'manual' });
   const back = new URL(auth.headers.get('location'));
   const done = await ctx.request(back.pathname + back.search, { cookie: [admin.cookie, cookieOf(start, 'studio_flow')].join('; ') });
@@ -386,7 +376,6 @@ test('a manual administrator role on a provider account holds while no administr
   assert.equal((await ctx.post('/studio/auth/admin/update', { id, role: 'admin' }, { cookie: admin.cookie })).status, 200);
   const again = await oidcSignIn(ctx);
   assert.equal(await role(ctx, again.cookie), 'admin');
-  // Once groups are mapped, they decide.
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: ['studio-admins'] } }, { cookie: admin.cookie });
   assert.equal(await role(ctx, again.cookie), 'member');
 });
@@ -447,34 +436,26 @@ test('provider sign-in creates accounts only for people in an allowed or adminis
   const ctx = await setup(t);
   const admin = await createAdmin(ctx);
   const refused = '/studio/auth/sign-in?error=NO_ACCOUNT';
-  // Nothing listed: nobody new is created, even with auto-create on.
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: [], autoCreate: true } }, { cookie: admin.cookie });
   assert.equal((await oidcSignIn(ctx)).response.headers.location, refused);
-  // Listed groups the person isn't in: still nobody.
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: ['studio-admins'], allowedGroups: ['family'], autoCreate: true } }, { cookie: admin.cookie });
   assert.equal((await oidcSignIn(ctx)).response.headers.location, refused);
   const overview = await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie });
   assert.equal(overview.json.users.length, 1);
-  // An administrator group counts.
   ctx.provider.state.user.groups = ['studio-admins'];
   const created = await oidcSignIn(ctx);
   assert.ok(created.cookie, created.response.headers.location);
   assert.equal(await role(ctx, created.cookie), 'admin');
-  // An existing account keeps signing in when the lists are cleared.
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: [], autoCreate: true } }, { cookie: admin.cookie });
   ctx.provider.state.user.groups = [];
   assert.ok((await oidcSignIn(ctx)).cookie);
-  // A different person, in an allowed group, with auto-create off: refused.
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['family'], autoCreate: false } }, { cookie: admin.cookie });
   ctx.provider.state.user = { sub: 'sub-2', preferred_username: 'bob', name: 'Bob', email: 'bob@example.test', groups: ['family'] };
   assert.equal((await oidcSignIn(ctx)).response.headers.location, refused);
-  // Turned back on, the allowed group creates the account.
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['family'], autoCreate: true } }, { cookie: admin.cookie });
   assert.ok((await oidcSignIn(ctx)).cookie);
 });
 
-// ---- Linking, group mapping and the administrator seed (owner direction,
-// 24 October 2026) ------------------------------------------------------------
 
 const auditOf = async ctx => (await fs.readFile(path.join(ctx.stateDir, 'auth', 'audit.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
 
@@ -494,7 +475,6 @@ test('a seeded administrator signs in once with the deployment password and must
   const account = await ctx.request('/studio/auth/account', { cookie: done.cookie });
   assert.equal(account.json.user.role, 'admin');
   assert.equal(account.json.user.email, 'owner@example.test');
-  // Set up now: the same password needs the second step like anyone else.
   const again = await ctx.post('/studio/auth/password', { username: 'owner', password: PASSWORD });
   assert.equal(again.json.next, 'second-factor');
   assert.ok((await auditOf(ctx)).some(event => event.type === 'admin-seeded'));
@@ -514,7 +494,6 @@ test('the administrator seed is ignored once accounts exist, and bad seeds stop 
   await second.close();
   assert.deepEqual(users.map(user => [user.username, user.email]), [['owner', null]], 'a later seed changes nothing');
   assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: ORIGIN, STUDIO_ADMIN_USERNAME: 'owner' }), /STUDIO_ADMIN_PASSWORD_FILE/);
-  // The templates always mount the secret; the word off means no seed.
   const off = path.join(stateRoot, 'admin-password');
   await fs.writeFile(off, 'off\n');
   assert.equal(readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: ORIGIN, STUDIO_ADMIN_PASSWORD_FILE: off }).adminSeed, null);
@@ -539,7 +518,6 @@ test('deployment group lists are authoritative, and provider groups can be share
   assert.equal(same.status, 200, same.text);
   assert.equal(same.json.settings.oidc.autoCreate, false);
   await ctx.post('/studio/auth/admin/settings', { oidc: { autoCreate: true } }, { cookie: admin.cookie });
-  // Another provider group added by name, then a dashboard shared with it.
   const added = await ctx.post('/studio/auth/admin/group', { action: 'create', kind: 'idp', name: 'Media Fans' }, { cookie: admin.cookie });
   assert.equal(added.status, 200, added.text);
   assert.equal((await ctx.post('/studio/auth/admin/group', { action: 'create', kind: 'idp', name: 'Media Fans' }, { cookie: admin.cookie })).json.code, 'GROUP_EXISTS');
@@ -548,7 +526,6 @@ test('deployment group lists are authoritative, and provider groups can be share
   assert.ok(dashboard, 'a dashboard exists');
   const shared = await ctx.post('/studio/auth/admin/grants', { dashboardId: dashboard.id, grants: [{ subject: 'group:' + family.id, level: 'view' }] }, { cookie: admin.cookie });
   assert.equal(shared.status, 200, shared.text);
-  // The first sign-in of a family member lands on the shared dashboard.
   ctx.provider.state.user = { sub: 'kid', preferred_username: 'kid', name: 'Kid', groups: ['family'] };
   const kid = await oidcSignIn(ctx);
   assert.ok(kid.cookie, kid.response.headers.location);
@@ -569,7 +546,6 @@ test('linking from a provider session claims the local account, merges the provi
   const admin = await enroll(ctx, setupStart);
   await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: ['studio-admins'], allowedGroups: [] } }, { cookie: admin.cookie });
   ctx.provider.state.user = { sub: 'ben', preferred_username: 'ben', name: 'Ben', email: 'ben@sso.test', email_verified: true, groups: ['studio-admins'] };
-  // Signed in through the provider first: a separate provider-only account.
   const sso = await oidcSignIn(ctx);
   assert.ok(sso.cookie, sso.response.headers.location);
   let overview = await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie });
@@ -577,10 +553,8 @@ test('linking from a provider session claims the local account, merges the provi
   const dashboard = overview.json.dashboards[0];
   await ctx.post('/studio/auth/admin/grants', { dashboardId: dashboard.id, grants: [{ subject: 'user:' + duplicate.id, level: 'arrange' }] }, { cookie: admin.cookie });
 
-  // Without claiming the local account first, linking is refused.
   const early = await oidcSignIn(ctx, { intent: 'link', cookie: sso.cookie });
   assert.equal(early.response.json.code, 'CLAIM_REQUIRED');
-  // A claim needs the local password and second step; a wrong one fails.
   assert.equal((await ctx.post('/studio/auth/claim/password', { username: 'admin', password: 'not the password!' }, { cookie: sso.cookie })).status, 401);
   assert.equal((await ctx.post('/studio/auth/claim/password', { username: 'admin', password: PASSWORD }, { cookie: admin.cookie })).json.code, 'NOT_PROVIDER_ACCOUNT');
   const claim = await ctx.post('/studio/auth/claim/password', { username: 'admin', password: PASSWORD }, { cookie: sso.cookie });
@@ -621,13 +595,11 @@ test('linking from a provider session claims the local account, merges the provi
   overview = await ctx.request('/studio/auth/admin/overview', { cookie: local });
   assert.equal(overview.json.users.length, 1, 'the provider-only account is gone');
   assert.deepEqual(overview.json.grants[dashboard.id], [{ subject: 'user:' + account.user.id, level: 'arrange' }]);
-  // The password never changed, and the email can't be edited while linked.
   assert.equal((await ctx.post('/studio/auth/account/profile', { displayName: 'Ben', email: 'elsewhere@example.test' }, { cookie: local })).json.code, 'EMAIL_FROM_PROVIDER');
   assert.equal((await ctx.post('/studio/auth/admin/update', { id: account.user.id, email: 'elsewhere@example.test' }, { cookie: local })).json.code, 'EMAIL_FROM_PROVIDER');
   assert.equal((await ctx.post('/studio/auth/account/profile', { displayName: 'Someone else' }, { cookie: local })).json.code, 'NAME_FROM_PROVIDER');
   assert.equal((await ctx.post('/studio/auth/admin/update', { id: account.user.id, displayName: 'Someone else' }, { cookie: local })).json.code, 'NAME_FROM_PROVIDER');
 
-  // Later sign-ins keep the email in step, but only with a verified email.
   ctx.provider.state.user.email = 'ben@new.test';
   assert.ok((await oidcSignIn(ctx)).cookie);
   ctx.provider.state.user = { ...ctx.provider.state.user, email: 'unverified@evil.test', email_verified: false };
@@ -635,7 +607,6 @@ test('linking from a provider session claims the local account, merges the provi
   overview = await ctx.request('/studio/auth/admin/overview', { cookie: local });
   assert.equal(overview.json.users[0].email, 'ben@new.test');
   assert.equal(overview.json.oidc.lastSignIn.emailUnverified, true);
-  // Unlinked, the email is the person's own again.
   const fresh = await localSignIn(ctx, 'admin', admin.backupCodes[2]);
   await ctx.post('/studio/auth/account/unlink', {}, { cookie: fresh });
   assert.equal((await ctx.post('/studio/auth/account/profile', { displayName: 'Ben', email: 'mine@example.test' }, { cookie: fresh })).status, 200);
@@ -649,32 +620,27 @@ test('linking refuses a different provider account, a stale provider sign-in, an
   const sso = await oidcSignIn(ctx);
   const claim = await ctx.post('/studio/auth/claim/password', { username: 'admin', password: PASSWORD }, { cookie: sso.cookie });
   await ctx.post('/studio/auth/claim/second-factor', { token: claim.json.token, method: 'backup', code: admin.backupCodes[0] }, { cookie: sso.cookie });
-  // At the provider, someone signs in as a different account.
   const original = ctx.provider.state.user;
   ctx.provider.state.user = { ...original, sub: 'someone-else' };
   const mismatch = await oidcSignIn(ctx, { intent: 'link', cookie: sso.cookie });
   assert.equal(mismatch.response.headers.location, '/studio/account?error=LINK_MISMATCH');
   ctx.provider.state.user = original;
 
-  // A provider session older than five minutes doesn't count.
   const local = await localSignIn(ctx, 'admin', admin.backupCodes[1]);
   ctx.provider.state.authTime = Math.floor(Date.now() / 1000) - 600;
   const stale = await oidcSignIn(ctx, { intent: 'link', cookie: local });
   assert.equal(stale.response.headers.location, '/studio/account?error=OIDC_FAILED');
   ctx.provider.state.authTime = undefined;
 
-  // A local sign-in older than five minutes needs confirming again.
   t.mock.timers.tick(6 * 60000);
   const old = await oidcSignIn(ctx, { intent: 'link', cookie: local });
   assert.equal(old.response.json.code, 'REAUTH_REQUIRED');
 
-  // Linked to one local account, the identity can't be linked to another.
   const member = await invite(ctx, await localSignIn(ctx, 'admin', admin.backupCodes[2]), 'member');
   ctx.provider.state.user = { ...original, sub: 'shared' };
   assert.ok((await link(ctx, member.cookie)).confirmed);
   const second = await oidcSignIn(ctx, { intent: 'link', cookie: await localSignIn(ctx, 'admin', admin.backupCodes[3]) });
   assert.equal(second.response.headers.location, '/studio/account?error=IDENTITY_IN_USE');
-  // A cancelled or expired confirmation links nothing.
   const otherMember = await invite(ctx, await localSignIn(ctx, 'admin', admin.backupCodes[4]), 'other');
   ctx.provider.state.user = { ...original, sub: 'third' };
   assert.equal((await oidcSignIn(ctx, { intent: 'link', cookie: otherMember.cookie })).response.headers.location, '/studio/account?link=confirm');
@@ -682,7 +648,6 @@ test('linking refuses a different provider account, a stale provider sign-in, an
   assert.equal((await ctx.post('/studio/auth/account/link/confirm', {}, { cookie: otherMember.cookie })).json.code, 'FLOW_EXPIRED');
 });
 
-// Independent review of 24 October 2026, S1-S3.
 test('linking never merges a provider-only account an administrator disabled', async t => {
   const ctx = await setup(t);
   const admin = await createAdmin(ctx);
@@ -746,13 +711,10 @@ test('only the administrator and allowed groups come over from the provider', as
   const overview = (await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie })).json;
   assert.deepEqual(overview.groups.filter(group => group.kind === 'idp').map(group => group.name).sort(), ['family', 'studio-admins']);
   assert.deepEqual(overview.users.find(user => user.username === 'carol').oidcGroups, ['family']);
-  // A provider group an administrator lists by hand is matched too.
   assert.equal((await ctx.post('/studio/auth/admin/group', { action: 'create', kind: 'idp', name: 'vpn-users' }, { cookie: admin.cookie })).status, 200);
   assert.ok((await oidcSignIn(ctx)).cookie);
   const after = (await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie })).json;
   assert.deepEqual(after.users.find(user => user.username === 'carol').oidcGroups.sort(), ['family', 'vpn-users']);
-  // The provider's name is cleaned like one typed here, and one left empty by
-  // cleaning keeps the name already there.
   ctx.provider.state.user = { ...ctx.provider.state.user, name: '  Caro\u0007l\u0301 ' + 'x'.repeat(200) };
   assert.ok((await oidcSignIn(ctx)).cookie);
   const cleaned = (await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie })).json.users.find(user => user.username === 'carol').displayName;
@@ -774,7 +736,6 @@ test('people can change their own username after a recent sign-in, and names sta
   assert.equal(renamed.json.user.username, 'ben');
   assert.equal((await ctx.post('/studio/auth/password', { username: 'admin', password: PASSWORD })).status, 401, 'the old name no longer signs in');
   assert.ok(await localSignIn(ctx, 'ben', admin.backupCodes[0]));
-  // An administrator can rename someone else.
   assert.equal((await ctx.post('/studio/auth/admin/update', { id: member.id, username: 'ben' }, { cookie: admin.cookie })).json.code, 'USERNAME_TAKEN');
   const mails = ctx.mail.length;
   assert.equal((await ctx.post('/studio/auth/admin/update', { id: member.id, username: 'kid' }, { cookie: admin.cookie })).status, 200);
@@ -792,7 +753,6 @@ test('confirming it is you through the provider needs a sign-in that just happen
   ctx.provider.state.user.groups = ['studio-users'];
   const sso = await oidcSignIn(ctx);
   assert.ok(sso.cookie, sso.response.text);
-  // A provider session remembered from earlier doesn't count.
   ctx.provider.state.authTime = Math.floor(Date.now() / 1000) - 600;
   const stale = await oidcSignIn(ctx, { intent: 'reauth', cookie: sso.cookie });
   assert.equal(ctx.provider.state.lastPrompt, 'login');
@@ -841,9 +801,7 @@ test('with local sign-in off, no change can leave Studio without an administrato
   const overview = await ctx.request('/studio/auth/admin/overview', { cookie: sso.cookie });
   assert.equal(overview.status, 200, 'still an administrator');
   assert.deepEqual(overview.json.settings.oidc.adminGroups, ['studio-admins']);
-  // Other changes to the same settings still save.
   assert.equal((await settings({ oidc: { adminGroups: ['studio-admins', 'more-admins'], allowedGroups: [] } }, sso.cookie)).status, 200);
-  // With local sign-in on again, the local administrator is enough.
   assert.equal((await settings({ localSignIn: true, oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, sso.cookie)).status, 200);
 });
 
@@ -856,7 +814,6 @@ test('with local sign-in off, the last administrator cannot be unlinked from the
   let sso = await oidcSignIn(ctx);
   assert.equal((await ctx.post('/studio/auth/admin/settings', { localSignIn: false }, { cookie: sso.cookie })).status, 200);
   const { id } = (await ctx.request('/studio/auth/account', { cookie: sso.cookie })).json.user;
-  // In the administrator group, then an administrator by stored role only.
   for (const groups of [['studio-admins', 'studio-users'], ['studio-users']]) {
     ctx.provider.state.user.groups = groups;
     sso = await oidcSignIn(ctx);
@@ -868,7 +825,6 @@ test('with local sign-in off, the last administrator cannot be unlinked from the
     }
     assert.equal(await role(ctx, (await oidcSignIn(ctx)).cookie), 'admin', 'still linked');
   }
-  // With local sign-in on again, the link can go.
   assert.equal((await ctx.post('/studio/auth/admin/settings', { localSignIn: true }, { cookie: sso.cookie })).status, 200);
   assert.equal((await ctx.post('/studio/auth/account/unlink', {}, { cookie: sso.cookie })).status, 200);
 });
@@ -907,7 +863,6 @@ test('a failed return from the provider keeps the page the person asked for', as
   assert.equal((await ctx.request('/studio/auth/oidc/callback?code=x&state=y')).headers.location, '/studio/auth/sign-in?error=FLOW_EXPIRED');
 });
 
-// A passkey held in memory: answers registration and sign-in like a browser.
 function softPasskey() {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const { x, y } = publicKey.export({ format: 'jwk' });
@@ -920,7 +875,6 @@ function softPasskey() {
   return {
     register(options) {
       const data = authData(0x45, Buffer.alloc(16), Buffer.from([0, id.length]), id, cose);
-      // CBOR: { fmt: "none", attStmt: {}, authData: bytes }
       const attestationObject = Buffer.concat([hex('a3'), hex('63'), Buffer.from('fmt'), hex('64'), Buffer.from('none'), hex('67'), Buffer.from('attStmt'), hex('a0'), hex('68'), Buffer.from('authData'), Buffer.from([0x58, data.length]), data]);
       return answer({ clientDataJSON: clientData('webauthn.create', options.challenge), attestationObject });
     },
@@ -966,7 +920,6 @@ test('local sign-in methods already stored on a provider-only account do not sig
   const passkey = softPasskey();
   assert.equal((await addPasskey(before, member.cookie, passkey)).status, 200);
   assert.equal((await passkeyStep(before, passkey)).status, 200, 'a local account signs in with it');
-  // The same state with the account belonging to the provider.
   const stateDir = path.join(before.stateDir, '..', 'state-provider');
   await fs.cp(before.stateDir, stateDir, { recursive: true });
   const file = path.join(stateDir, 'auth', 'auth.json');
@@ -1008,7 +961,6 @@ test('a linked local account keeps every local sign-in method', async t => {
   assert.ok(await localSignIn(ctx, 'member', backupCodes[0]));
   const signedIn = await passkeyStep(ctx, passkey);
   assert.equal(signedIn.status, 200, signedIn.text);
-  // Confirm it's you, with the passkey and with the password.
   const confirmed = await passkeyStep(ctx, passkey, '/studio/auth/reauth', cookieOf(signedIn));
   assert.equal(confirmed.status, 200, confirmed.text);
   const again = cookieOf(confirmed);
@@ -1030,7 +982,6 @@ test('a local session already open on a provider-only account ends, and other se
   const recovered = await before.post('/studio/auth/recovery/redeem', { token: lines.join('\n').match(/recovery#(\S+)/)[1] });
   assert.equal(recovered.status, 200, recovered.text);
   const recovery = cookieOf(recovered);
-  // The same state and sessions with the account belonging to the provider.
   const stateDir = path.join(before.stateDir, '..', 'state-provider');
   await fs.cp(before.stateDir, stateDir, { recursive: true });
   const file = path.join(stateDir, 'auth', 'auth.json');

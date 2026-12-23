@@ -97,7 +97,6 @@ describe("rebaseBoard", () => {
       pages: [{ name: "Main" }, { id: "two", name: "Mine", icon: "mdi-home" }, { id: "four" }],
       panels: [{ pageId: "four" }],
     });
-    // A name they gave another page is refused, as it is while typing.
     const taken = updatePage(theirs, "home", { name: "mine" });
     expect(rebaseBoard(base, mine, taken).pages.map((page) => page.name)).toEqual(["mine", "Two", "Four"]);
   });
@@ -118,7 +117,6 @@ describe("rebaseBoard", () => {
     const mine = moveToPage(base, "a", "two");
     const tablet = (x) => ({ a: { x, y: 0, w: 8, h: 4 }, b: { x: 0, y: 0, w: 8, h: 6 } });
     const layouts = (x) => rebaseBoard(base, mine, { ...base, layouts: { tablet: tablet(x) } }).layouts.tablet;
-    // Without a place, the server puts it at the end.
     expect(layouts(0)).toEqual({ b: tablet(0).b });
     expect(layouts(8)).toEqual(tablet(8));
   });
@@ -128,7 +126,6 @@ describe("rebaseBoard", () => {
     const order = (mine) => rebaseBoard(base, mine, theirs).pages.map((page) => page.id);
     expect(order(addPage(base, "Mine", "home", "mine").board)).toEqual(["three", "home", "mine", "two"]);
     expect(order(removePage(base, "two", "home"))).toEqual(["three", "home"]);
-    // Reordered in the draft too: the draft's order.
     expect(order(movePage(base, "home", 2))).toEqual(["two", "three", "home"]);
   });
   it("a stack's timing set in the draft goes with the stack theirs moved to another page", () => {

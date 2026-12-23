@@ -1,8 +1,5 @@
 import { seedNative, playback } from './engineering.mjs';
 
-// Synthetic payloads use the pinned native Calendar iCal and Glances response
-// formats. The actual native React components consume them through their usual
-// useWidgetAPI fetch. This qualifies rendering/state, not provider connectivity.
 export async function installDenseResponses(page) {
   const calls = [];
   let cpuSamples = 0;

@@ -49,7 +49,6 @@ test('the upgrade to data version 2 rewrites every dashboard\'s one-line files a
   await fs.writeFile(join(configRoot, 'settings.yaml'), '{ title: Home, theme: dark }\n');
   await fs.writeFile(join(configRoot, 'widgets.yaml'), '- resources:\n    cpu: true\n');
   await fs.writeFile(join(other, 'settings.yaml'), '{ title: Family }\n');
-  // A symlinked file is left alone, not replaced by a copy.
   await fs.writeFile(join(root, 'shared.yaml'), '{ x: 1 }\n');
   await fs.symlink(join(root, 'shared.yaml'), join(other, 'docker.yaml'));
   await fs.writeFile(join(stateRoot, DATA_MARKER), JSON.stringify({ version: 1, build: 'cf02529' }));

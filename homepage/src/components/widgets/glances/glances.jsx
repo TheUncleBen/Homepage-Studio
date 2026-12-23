@@ -76,9 +76,7 @@ export default function Widget({ options }) {
         mainTemp = convertToFahrenheit(mainTemp);
         maxTemp = convertToFahrenheit(maxTemp);
       }
-    } catch (e) {
-      // cpu sensor retrieval failed
-    }
+    } catch (e) {}
   }
   const tempPercent = Math.round((mainTemp / maxTemp) * 100);
 

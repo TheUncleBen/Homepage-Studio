@@ -33,7 +33,6 @@ async function handler(req, res) {
     params.body = typeof options.requestBody === "object" ? JSON.stringify(options.requestBody) : options.requestBody;
   }
 
-  // The widget's certificate exception (owner decision D1).
   const [status, , data] = await httpProxy(url, {
     ...params,
     ...(options.skipCertificateCheck ? { checkCertificate: false } : {}),

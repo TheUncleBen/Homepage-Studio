@@ -65,8 +65,6 @@ test('invalid YAML reports the original line and column without echoing source t
   const { store } = await fixture(t);
   const before = await store.load();
   const cases = [
-    // The placeholder is masked with a longer token before parsing; the column
-    // must still point at the stray text in the owner's original text.
     ['settingsYaml', 'settings.yaml', 'title: Ben\nkey: "{{HOMEPAGE_VAR_SYNTHETIC_SECRET}}" extra\nsecret: synthetic-private-marker\n', 2, 42],
     ['settingsYaml', 'settings.yaml', 'title: Ben\nsecret: synthetic-private-marker\nlist: [a, b\n', 4, 1],
     ['servicesYaml', 'services.yaml', '- broken: [unterminated', 1, 24],
@@ -123,7 +121,6 @@ test('nested add, edit, rename, move and delete retain unknown fields, comments 
   result = await store.mutateService({ revision: result.revision, action: 'update', id: added.id, name: 'Moved service', group: 'Media' });
   assert.equal(result.services.find((entry) => entry.id === added.id).group, 'Media');
   const board = structuredClone(result.board);
-  // A service with a widget is shown only by its widget's card.
   assert.ok(!result.board.panels.some((panel) => panel.id === added.id));
   board.panels.find((panel) => panel.nativeLocator?.serviceId === added.id).rect = { x: 0, y: 40, w: 4, h: 3 };
   result = await store.saveBoard({ revision: result.revision, board });
@@ -193,7 +190,6 @@ test('information widgets use readable native names, numbered by configuration o
   assert.equal(panel(clock.id).title, 'Date & Time');
   assert.equal(panel(second.id).title, 'Date & Time 2');
   assert.equal(panel(result.infoWidgets.find((entry) => entry.type === 'my_custom-thing').id).title, 'My Custom Thing');
-  // Adding another panel elsewhere leaves every existing title and identity alone.
   const before = result.board.panels.map((entry) => [entry.id, entry.title]);
   result = await store.mutateInfoWidget({ revision: result.revision, action: 'add', type: 'greeting', config: { text: 'Hello' } });
   for (const [id, title] of before) assert.equal(panel(id).title, title);
@@ -300,7 +296,6 @@ test('startup recovers an interrupted multi-file save from its durable journal',
   const before = await store.load();
   await store.save({ revision: before.revision, servicesYaml: '- Changed: []\n', settingsYaml: 'title: Changed\n' });
   const [backup] = await store.listBackups();
-  // Simulate a process stopping after the services replacement but before the settings replacement.
   await fs.writeFile(path.join(configDir, 'settings.yaml'), before.settingsYaml);
   await fs.writeFile(path.join(stateDir, 'transaction.json'), JSON.stringify({ version: 1, backupId: backup.id }));
   const recovered = await createConfigStore(options).load();
@@ -477,7 +472,6 @@ test('snapshot retention follows commit order through tied clocks, clock rollbac
     constructor(...args) { super(...(args.length ? args : [clock])); }
     static now() { return clock; }
   };
-  // Descending UUIDs deliberately oppose insertion order when time is tied.
   crypto.randomUUID = () => `00000000-0000-4000-8000-${(sequence--).toString(16).padStart(12, '0')}`;
   syncBuiltinESMExports();
   const before = [];
@@ -520,7 +514,6 @@ test('deleting a page with its widgets removes their native entries in one save'
   assert.ok(result.board.panels.every((panel) => !away.has(panel.id)));
   const services = await fs.readFile(path.join(configDir, 'services.yaml'), 'utf8');
   assert.ok(!services.includes('pfSense'));
-  // The widget card was Portainer's only card, so its whole entry goes.
   assert.ok(!services.includes('Portainer'));
   assert.ok(services.includes('# Ben\'s dashboard'));
   assert.ok(!(await fs.readFile(path.join(configDir, 'widgets.yaml'), 'utf8')).includes('datetime'));
@@ -596,7 +589,6 @@ test('several widgets are duplicated or deleted together in one save', async (t)
   const clockCopy = copies.find((panel) => panel.kind === 'informationWidget');
   assert.deepEqual(clockCopy.look, { fill: 'tint' });
   assert.deepEqual([clockCopy.rect.w, clockCopy.rect.h], [5, 2]);
-  // Each copy sits in free space, never on top of another widget.
   const others = result.board.panels.filter((panel) => panel.id !== clockCopy.id && panel.pageId === clockCopy.pageId);
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   assert.ok(others.every((panel) => !overlaps(panel.rect, clockCopy.rect)));

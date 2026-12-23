@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Snapshot action metadata: every snapshot names the operation that made it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -53,7 +52,6 @@ test('import accepts an action code but rejects other action values; a stored sn
     await assert.rejects(target.store.importArchive({ revision: (await target.store.load()).revision, archive: { ...exported, action } }), { code: 'INVALID_IMPORT' });
   }
   assert.equal((await target.store.listBackups()).length, 0);
-  // A code from a newer release is informational only and still imports.
   await target.store.importArchive({ revision: (await target.store.load()).revision, archive: { ...exported, action: 'future-operation' } });
 
   const file = path.join(source.stateDir, 'backups', `${snapshot.id}.json`);

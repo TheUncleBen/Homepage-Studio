@@ -1,5 +1,3 @@
-/* Homepage Studio sign-in, account and administration pages. The palette
-   matches the default dashboard appearance (eggplant accent on charcoal). */
 :root {
   color-scheme: dark;
   --bg: #111115;
@@ -58,7 +56,6 @@
 }
 
 * { box-sizing: border-box; }
-/* Component display rules (.badge, .row) must never un-hide an element. */
 [hidden] { display: none !important; }
 html, body { min-height: 100%; }
 body {
@@ -74,15 +71,12 @@ a:hover { text-decoration-thickness: 2px; }
 h1, h2, h3 { line-height: 1.25; margin: 0; font-weight: 650; }
 h1 { font-size: 1.5rem; }
 h2 { font-size: 1.125rem; }
-/* A long unbroken name (a username, a certificate's subject) wraps instead
-   of widening a dialog past the screen. */
 h1, h2, p, .notice, .identity, .facts { overflow-wrap: anywhere; }
 h3 { font-size: 1rem; }
 p { margin: 0; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; overflow-wrap: anywhere; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Layout */
 .auth-main { min-height: 100vh; }
 .auth-loading { padding: 48px 16px; text-align: center; color: var(--muted); }
 .auth-center { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
@@ -103,10 +97,6 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .stack { display: grid; gap: 14px; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .row.end { justify-content: flex-end; }
-/* A row of actions (form submits, dialog buttons, a section's main action)
-   is centred under what it acts on, and its buttons are all as wide as the
-   widest one. When they wrap, they wrap in pairs and an odd last button is
-   centred, so no row is lopsided. */
 .actions, .action-grid { display: grid; gap: 10px; }
 .actions { grid-auto-flow: column; grid-auto-columns: 1fr; width: fit-content; max-width: 100%; margin-inline: auto; }
 .actions > button, .actions > .button { min-width: 10rem; }
@@ -122,9 +112,6 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .steps li[aria-current="step"] { border-color: var(--accent); color: var(--text); font-weight: 600; }
 .steps li.done { border-color: var(--accent-solid); }
 
-/* Page shell for account and administration */
-/* The one top bar on every Studio page; dashboards draw the same bar
-   (homepage/src/styles/studio.css, .studio-topbar). Keep the two in step. */
 .top-bar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .top-brand { display: grid; place-items: center; text-decoration: none; border-radius: 8px; }
 .top-brand .brand-logo { width: 30px; height: 30px; }
@@ -149,12 +136,9 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .account-popover > a, .account-popover > button { display: block; width: 100%; min-height: 36px; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: left; text-decoration: none; font: inherit; font-size: 0.875rem; font-weight: 550; }
 .account-popover > a:hover, .account-popover > button:hover, .account-popover > a[aria-current="page"] { background: var(--raised); }
 .account-name { margin: 0; padding: 6px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; color: var(--muted); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Dashboards page */
 .page-title { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
 .page-title h1 { margin: 0 0 4px; }
 .page-title .lede { margin: 0; }
-/* Cards keep their own height (an open More actions doesn't stretch its
-   neighbours) and a part-filled row sits centred. */
 .dashboard-grid { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 16px; }
 .dashboard-card { flex: 1 1 19rem; min-width: min(100%, 19rem); max-width: 22.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 14px; align-content: start; text-align: center; }
 .dashboard-card.archived { opacity: 0.85; }
@@ -175,9 +159,6 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .section.link-confirm { border-color: var(--accent); background: var(--accent-soft); }
 .section-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; justify-content: space-between; }
 .section-head > div { display: grid; gap: 4px; }
-/* Administration: a list of sections down the side, like macOS System
-   Settings; on a phone, a grouped list that opens one section at a time, like
-   iOS Settings. */
 .admin-plain { width: 100%; max-width: 52rem; margin: 0 auto; display: grid; gap: 20px; }
 .admin-title { margin: 0; }
 .admin-layout { display: grid; grid-template-columns: 15rem minmax(0, 52rem); justify-content: center; align-items: start; gap: 28px; }
@@ -203,7 +184,6 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   .admin-section-title { display: block; margin: 0; font-size: 1.5rem; }
 }
 
-/* Forms */
 label, .label { display: grid; gap: 6px; font-weight: 550; }
 .field { display: grid; gap: 6px; }
 .hint { font-weight: 400; color: var(--muted); font-size: 0.875rem; }
@@ -227,7 +207,6 @@ input.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .check-field { display: grid; gap: 2px; }
 .check-hint { padding-left: 30px; }
 .check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent-solid); flex: none; }
-/* Checkboxes are drawn as switches, like the toggles in grouped lists. */
 .check { align-items: center; }
 .check input[type="checkbox"] { appearance: none; width: 44px; height: 26px; margin: 0; border-radius: 999px; background: var(--line-strong) radial-gradient(circle at 13px 50%, #fff 0 10px, transparent 10.5px); cursor: pointer; transition: background-color 160ms ease, background-position 160ms ease; }
 .check input[type="checkbox"]:checked { background: var(--accent-solid) radial-gradient(circle at 31px 50%, #fff 0 10px, transparent 10.5px); }
@@ -237,7 +216,6 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14p
 legend { padding: 0 6px; font-weight: 600; }
 .inline-fields { display: grid; grid-template-columns: 1fr 9rem; gap: 8px; }
 
-/* Buttons */
 button, .button {
   font: inherit;
   font-weight: 600;
@@ -261,14 +239,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .danger { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--danger-contrast); }
 .quiet { background: transparent; }
 .quiet:hover { background: var(--raised); }
-/* Inline links inside a sentence (a notice, a hint) stay links, in the text colour. */
 .notice a { color: inherit; font-weight: 600; }
 .notice.with-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .link-button { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font-weight: 500; text-decoration: underline; }
 .block { width: 100%; }
 .small-button { min-height: 36px; padding: 6px 12px; font-size: 0.875rem; }
 
-/* Messages */
 .notice { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--raised); }
 .notice.error { border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger-text); }
 .notice.ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-text); }
@@ -279,7 +255,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .badge.danger { border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger-text); }
 .badge.warn { border-color: var(--warn-line); color: var(--warn-text); }
 
-/* Lists and tables */
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .list-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .list-item > div:first-child, .list-item > .grow { display: grid; gap: 2px; min-width: 0; }
@@ -288,7 +263,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .drag-handle:hover { background: var(--raised); color: var(--text); }
 .list-item.dragging { opacity: 0.7; border-color: var(--accent); background: var(--accent-soft); }
 .list-item.dragging .drag-handle { cursor: grabbing; }
-/* An item's own controls stay together at its end, on one line where they fit. */
 .list-item > .row { justify-content: flex-end; flex-wrap: nowrap; }
 .list-item > .row select { width: auto; min-width: 12rem; }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
@@ -297,7 +271,6 @@ th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--li
 th { color: var(--muted); font-weight: 600; font-size: 0.8125rem; background: var(--raised); }
 tr:last-child td { border-bottom: 0; }
 
-/* Enrolment */
 .factor-grid { display: grid; gap: 10px; }
 .factor { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
 .factor.done { border-color: var(--ok-line); }
@@ -306,7 +279,6 @@ tr:last-child td { border-bottom: 0; }
 .codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 14px; background: var(--input); border: 1px solid var(--line); border-radius: 10px; }
 .codes li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; text-align: center; letter-spacing: 0.06em; }
 
-/* Dialog */
 dialog { border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--text); padding: 0; width: min(36rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .dialog-body { padding: 22px 20px; display: grid; gap: 16px; }
@@ -315,8 +287,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .more-actions > summary { cursor: pointer; width: max-content; margin: 0 auto; padding: 6px 10px; border-radius: 8px; color: var(--muted); font-weight: 600; }
 .more-actions > summary:hover { color: var(--text); background: var(--raised); }
 .more-actions[open] > summary { margin-bottom: 12px; }
-/* A card is too narrow for two columns of these labels: one column keeps
-   every button one line and the same height. */
 .dashboard-card .action-grid { grid-template-columns: 1fr; }
 .dashboard-card .action-grid > :last-child:nth-child(odd) { width: 100%; }
 
@@ -344,7 +314,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
   .list-item > button, .list-item > .button { align-self: center; }
   .list-item > .row select { flex: 1 1 100%; }
   .hide-narrow { display: none; }
-  /* People become stacked rows instead of a wide table. */
   .people-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .people-table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px; border-bottom: 1px solid var(--line); }
   .people-table tr:last-child { border-bottom: 0; }
@@ -369,10 +338,6 @@ input[type="color"] { width: 44px; min-height: 40px; padding: 2px; border-radius
   .list-item.draggable > .drag-handle { position: absolute; left: 8px; top: 10px; }
 }
 
-/* Grouped lists, modelled on iOS settings and shared with the dashboard
-   dialogs (homepage/src/styles/studio.css, .studio-group): a small title over
-   a rounded group of rows divided by hairlines. Help sits behind an info
-   button. Keep the two in step. */
 .group { display: grid; min-width: 0; }
 .group-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding: 0 4px 6px 16px; }
 .group-head h2 { margin: 0; overflow: hidden; color: var(--muted); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; }
@@ -386,7 +351,6 @@ dialog .group-body { background: var(--raised); }
 .info-button:hover, .info-button[aria-expanded="true"] { border: 0; color: var(--accent); }
 .info-callout { display: grid; gap: 6px; margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 0.8125rem; line-height: 1.55; }
 .row-item .info-callout { margin: 0 0 12px; }
-/* Rows */
 .row-item { padding: 0 16px; }
 .row-main { display: grid; grid-template-columns: minmax(8rem, 38%) minmax(0, 1fr); align-items: center; gap: 4px 16px; min-height: 48px; }
 .row-item.stacked .row-main { grid-template-columns: minmax(0, 1fr); padding: 10px 0 12px; }
@@ -413,7 +377,6 @@ dialog .group-body { background: var(--raised); }
 .duration { display: flex; align-items: center; gap: 10px; }
 .row-main .row-control .duration input[type="number"] { width: 5.5rem; flex: none; }
 .row-main .row-control .duration select:not([multiple]) { width: auto; flex: 1; }
-/* Switch and segmented control */
 .switch { position: relative; display: block; flex: none; width: 51px; height: 31px; min-height: 31px; padding: 0; border: 0; border-radius: 999px; background: var(--line-strong); transition: background-color 200ms ease; }
 .switch:hover { border: 0; }
 .switch > span { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px #0004; transition: transform 200ms ease; }
@@ -424,7 +387,6 @@ dialog .group-body { background: var(--raised); }
 .segmented > button:hover { border: 0; }
 .segmented > button[aria-checked="true"] { background: var(--surface); box-shadow: 0 1px 4px #0003; font-weight: 650; }
 dialog .segmented > button[aria-checked="true"] { background: var(--bg); }
-/* Tappable rows, action rows and list rows */
 .nav-row, .action-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 16px; border: 0; border-radius: 0; background: transparent; color: var(--text); font-weight: 500; text-align: left; text-decoration: none; justify-content: flex-start; }
 .nav-row:hover, .action-row:hover:not(:disabled) { border: 0; background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .nav-row > svg:last-child { flex: none; color: var(--muted); }
@@ -436,7 +398,6 @@ dialog .segmented > button[aria-checked="true"] { background: var(--bg); }
 .action-row > svg { flex: none; }
 .action-row.danger { color: var(--danger-text); }
 .action-row:disabled { opacity: 0.45; }
-/* .action-row resets its border, so a row after another keeps its separator here. */
 .group-body > * + .action-row { border-top: 1px solid var(--line); }
 .item-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; }
 .item-row .icon-button, .grant-row .icon-button, .reorder-buttons .icon-button { flex: none; }
@@ -454,7 +415,6 @@ dialog .identity { padding: 0; background: transparent; }
 .small-identity .avatar { width: 44px; height: 44px; font-size: 1rem; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .toolbar-info { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); font-size: 0.875rem; font-weight: 550; }
-/* Pill buttons: a group's own action, a row's action. */
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--raised); color: var(--text); font-size: 0.875rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .group-body .pill { background: var(--raised); }
 dialog .group-body .pill { background: var(--surface); }
@@ -464,7 +424,6 @@ dialog .group-body .pill { background: var(--surface); }
 .pill.danger { color: var(--danger-text); }
 .archive-retention { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
 .notice .pill { background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; }
-/* Dashboard access */
 .grant-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 10px 8px 16px; }
 .grant-name { flex: 1; min-width: 0; overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .grant-row .segmented > button { min-width: 4.25rem; }
@@ -474,17 +433,14 @@ dialog .group-body .pill { background: var(--surface); }
 .add-row select { flex: 1; min-width: 0; min-height: 46px; padding: 0 22px 0 0; border: 0; color: var(--accent); font: inherit; font-weight: 500; }
 .add-row select:focus-visible { outline: none; }
 .add-row:focus-within:has(select:focus-visible) { box-shadow: inset 3px 0 0 var(--accent); }
-/* Groups */
 .reorder-row { display: flex; align-items: center; padding-left: 6px; }
 .reorder-row > .nav-row { flex: 1; min-width: 0; padding-left: 6px; }
 .reorder-row.dragging { background: var(--accent-soft); opacity: 0.85; }
 .reorder-buttons { display: flex; order: -1; }
-/* Move up and Move down are for the keyboard; a pointer drags the handle. */
 @media (hover: hover) {
   .reorder-buttons { width: 0; overflow: hidden; }
   .reorder-row:focus-within .reorder-buttons { width: auto; overflow: visible; }
 }
-/* Chips (provider groups) */
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; }
 .chips.padded { padding: 12px 16px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 4px 0 12px; border-radius: 999px; background: var(--accent-soft); font-size: 0.8125rem; font-weight: 600; }
@@ -494,10 +450,8 @@ dialog .group-body .pill { background: var(--surface); }
 .chips input { flex: 1 1 9rem; width: auto; min-width: 9rem; min-height: 32px; padding: 0 4px; border: 0; background: transparent; }
 .chips input:focus-visible { outline: none; }
 .row-item:focus-within:has(.chips input:focus-visible) { box-shadow: inset 3px 0 0 var(--accent); }
-/* Copyable values */
 .copy-value { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 6px 10px; border-radius: 8px; background: var(--input); }
 .copy-value code { flex: 1; min-width: 0; font-size: 0.8125rem; }
-/* Accent swatches, as in the dashboard settings (studio.css, .studio-swatch). */
 .swatches { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 0 2px; }
 .swatch { position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
 .swatch:hover { border: 0; }
@@ -505,7 +459,6 @@ dialog .group-body .pill { background: var(--surface); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--swatch); }
 .swatch-custom > span { background: radial-gradient(circle, var(--swatch) 0 38%, transparent 40%), conic-gradient(#e5484d, #f5a524, #f5d90a, #30a46c, #0091ff, #8e4ec6, #e5484d); }
 .swatch-custom[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-/* Base swatches, as on the dashboard's picker (studio.css, .studio-base-swatch). */
 .base-swatches { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px; }
 .base-swatch { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px 4px 6px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
 .base-swatch > span { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, var(--swatch-page) 50%, var(--swatch-card) 50%); box-shadow: inset 0 0 0 1px var(--swatch-line); }
@@ -513,31 +466,22 @@ dialog .group-body .pill { background: var(--surface); }
 .color-well { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .code-row textarea { display: block; min-height: 12rem; padding: 14px 16px; border: 0; border-radius: 0; background: transparent; font-size: 0.8125rem; }
 .code-row textarea:focus-visible { outline: none; box-shadow: inset 3px 0 0 var(--accent); }
-/* Dialogs end with their buttons in view. */
-/* A message scrolled into view stops above the sticky buttons. */
 dialog .notice { scroll-margin-bottom: 150px; }
 .dialog-actions { position: sticky; bottom: -22px; z-index: 1; margin: 0 -20px -22px; padding: 12px 20px 22px; width: auto; max-width: none; background: var(--surface); border-top: 1px solid var(--line); }
 @media (max-width: 560px) {
   .row-main { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 8px 0; }
   .row-main:has(> .row-control > :is(.switch, .pill, .row-value)) { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
-  /* A long value wraps before its label is cut. */
   .row-main:has(> .row-control > .row-value) { grid-template-columns: minmax(min-content, 1fr) auto; }
   .row-main:has(> .row-control > .row-value) .row-title { min-width: min-content; }
   .row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select) { min-height: 36px; }
   .segmented { flex-wrap: wrap; }
   .row-control > .segmented { justify-self: stretch; flex-wrap: nowrap; }
-  /* Options share the width; a long one wraps inside its button, as in the
-     dashboard's dialogs (audit, 11 Nov 2026: Maintenance › When at 320 px). */
   .segmented > button { min-width: 0; padding: 4px 6px; white-space: normal; line-height: 1.15; }
   .grant-row { flex-wrap: wrap; }
   .grant-row .grant-name { flex: 1 1 calc(100% - 100px); }
   .grant-row .segmented { margin-left: 46px; }
   .dialog-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  /* A two-word action (Create dashboard) keeps to one line; the text gets
-     a little smaller rather than wrapping. */
   .dialog-actions > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-inline: 10px; font-size: 0.9375rem; }
-  /* With three buttons (Cancel, Test now, Save) the last one, the main
-     action, takes the full second row instead of half of it. */
   .dialog-actions:has(> :not([hidden]) ~ :not([hidden]) ~ :not([hidden])) { display: flex; flex-wrap: wrap; }
   .dialog-actions:has(> :not([hidden]) ~ :not([hidden]) ~ :not([hidden])) > * { flex: 1 1 calc(50% - 5px); }
   .group-aside .mono { display: none; }
@@ -545,8 +489,6 @@ dialog .notice { scroll-margin-bottom: 150px; }
 dialog { overflow-y: auto; }
 .dialog-actions { justify-content: center; grid-auto-columns: minmax(9rem, max-content); }
 
-/* Dashboards page: one row per dashboard, all the same height, each with a
-   drawn preview of its layout and look (app.js, preview). */
 .title-with-info { display: flex; align-items: center; gap: 8px; }
 .dashboard-list { display: grid; grid-auto-rows: 1fr; gap: 12px; }
 .dashboard-row { display: grid; grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr); gap: 18px; min-width: 0; padding: 12px; border-radius: 16px; background: var(--surface); }
@@ -598,12 +540,8 @@ dialog { overflow-y: auto; }
 .spinner { width: 34px; height: 34px; margin: 6px auto 0; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
-/* A row that depends on the choice above it (Rule 1), indented under it. */
 .row-item.dependent { padding-left: 16px; box-shadow: inset 2px 0 0 var(--line-strong, var(--line)); }
 
-/* Operations (server/auth/ui/ops.js). Status is shown by shape and words as
-   well as colour: circle up, triangle down, diamond failing or can't check,
-   square maintenance or paused, ring not checked yet. */
 .ops-state { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .ops-shape { flex: none; display: inline-block; width: 12px; height: 12px; background: currentColor; }
 .ops-circle { border-radius: 50%; }
@@ -695,15 +633,11 @@ input.ops-search { width: auto; flex: 1 1 12rem; min-height: 34px; padding-block
   .ops-filter, .ops-views { max-width: calc(100vw - 7rem); }
 }
 .ops-name { flex-basis: 100%; font-size: 1.25rem; }
-/* On a phone the section title already names the monitor or incident. */
 @media (max-width: 760px) { .ops-name { display: none; } }
 
-/* iOS zooms into a focused field whose text is under 16px and stays zoomed:
-   on touch screens no field's text is smaller than that. */
 @media (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], .code-input), select, textarea { font-size: max(16px, 1em) !important; }
 }
-/* On touch screens a dialog takes focus itself (no keyboard popping up). */
 dialog[tabindex="-1"]:focus { outline: none; }
 @media (max-width: 380px) {
   .row-control > .segmented > button { padding-inline: 2px; }

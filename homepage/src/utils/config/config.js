@@ -16,7 +16,6 @@ export const CONF_DIR = process.env.HOMEPAGE_CONFIG_DIR
   : join(process.cwd(), "config");
 
 export default function checkAndCopyConfig(config) {
-  // Ensure config directory exists
   if (!existsSync(CONF_DIR)) {
     try {
       mkdirSync(CONF_DIR, { recursive: true });
@@ -28,7 +27,6 @@ export default function checkAndCopyConfig(config) {
 
   const configYaml = join(CONF_DIR, config);
 
-  // If the config file doesn't exist, try to copy the skeleton
   if (!existsSync(configYaml)) {
     const configSkeleton = join(process.cwd(), "src", "skeleton", config);
     try {
@@ -55,7 +53,6 @@ export default function checkAndCopyConfig(config) {
 function getCachedEnvironmentVars() {
   let cachedVars = cache.get(cacheKey);
   if (!cachedVars) {
-    // initialize cache
     cachedVars = Object.entries(process.env).filter(
       ([key]) => key.includes(homepageVarPrefix) || key.includes(homepageFilePrefix),
     );
@@ -77,8 +74,6 @@ export function getSettings() {
   const initialSettings = loadYaml(fileContents) ?? {};
 
   if (initialSettings.layout) {
-    // support yaml list but old spec was object so convert to that
-    // see https://github.com/gethomepage/homepage/issues/1546
     if (Array.isArray(initialSettings.layout)) {
       const layoutItems = initialSettings.layout;
       initialSettings.layout = {};

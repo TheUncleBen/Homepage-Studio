@@ -16,11 +16,6 @@ const keyOf = (child, index) => {
   return typeof props.field === "string" ? props.field : typeof label === "string" ? label : `#${index}`;
 };
 
-// Which values each block shows (mock-ups v4). A block's own list wins, in its
-// order; the default Big number shows the widget's first value; a Numbers or
-// Quiet block with none picked shows the values no other block shows, so a
-// widget whose fields change keeps showing them all. A chart with none picked
-// draws every number Studio collects.
 export function blockFields(blocks, keys, collected = []) {
   const taken = new Set();
   for (const block of blocks) {
@@ -46,7 +41,6 @@ export function blockFields(blocks, keys, collected = []) {
   return out;
 }
 
-// Bars: each value's latest number as a bar against the largest.
 function NowBars({ card, fields, labels }) {
   const { t } = useTranslation();
   const format = useFormatValue();
@@ -102,7 +96,6 @@ function ValueBlock({ block, items, arranged, slot }) {
   );
 }
 
-// One block, drawn with every value it shows (nothing folds).
 function BlockBody({ block, card, fields, byKey, arranged }) {
   const items = fields.map((key) => byKey.get(key)).filter(Boolean);
   const pseudo = (show, extra = {}) => ({ ...card, show, fields, ...extra });
@@ -160,13 +153,9 @@ const EMPTY_NOTES = {
   gauge: "Pick a number for this gauge",
 };
 
-// The blocks of a card at its size. Shared by integration widgets (with
-// their values) and service cards (status, response time and logs only).
 export function CardBlocks({ card, items = [] }) {
   const fit = useContext(CardFitContext);
   const logsAllowed = useLogsAllowed();
-  // A service card has no values, so only its status, response time and logs
-  // blocks draw; logs only for people who can read this dashboard's logs.
   const listed = (fit?.blocks || blocksOf(card)).filter(
     (block) => (items.length || !VALUE_BLOCKS.includes(block.type)) && (block.type !== "logs" || logsAllowed),
   );
@@ -186,10 +175,6 @@ export function CardBlocks({ card, items = [] }) {
     items.map((item) => item.key),
     collected,
   );
-  // A value block left with no values (a one-value widget's default Numbers,
-  // say) is drawn only while editing, where it says what to pick; on the live
-  // dashboard it is left out rather than showing that note to every viewer.
-  // Blocks someone chose (not the default Big number and Numbers).
   const chosen =
     Array.isArray(card.look?.blocks) ||
     Object.values(card.look?.sizes || {}).some((size) => Array.isArray(size?.blocks));
@@ -198,10 +183,8 @@ export function CardBlocks({ card, items = [] }) {
       ? listed
       : listed.filter((block) => !VALUE_BLOCKS.includes(block.type) || listedFields[block.id].length);
   const fields = listedFields;
-  // The card fits the blocks it really drew, with how many values each has.
   const drawn = JSON.stringify(blocks.map((block) => [block.id, fields[block.id].length]));
   const report = fit?.report;
-  // Before paint, so the card never shows a frame drawn without its fit.
   useIsoLayoutEffect(() => {
     report?.(JSON.parse(drawn));
   }, [report, drawn]);
@@ -233,11 +216,8 @@ export function CardBlocks({ card, items = [] }) {
   );
 }
 
-// The last values each card showed, so a card with errors hidden can keep
-// them, greyed, instead of going blank.
 export const lastValues = new Map();
 
-// What an integration widget shows inside a Studio card: its blocks.
 export default function CardValues({ card, items: children }) {
   const items = children
     .filter((child) => child !== null && child !== undefined && child !== false)
@@ -245,8 +225,6 @@ export default function CardValues({ card, items: children }) {
   const fieldsKey = JSON.stringify(
     items.filter((item) => item.block).map((item) => [item.key, item.child.props.label]),
   );
-  // A widget that draws its own content (an embedded page, a calendar, a
-  // list) has no values to arrange: it shows as it is and scrolls.
   const ownContent = !items.some((item) => item.block);
   const report = card.reportFields;
   useEffect(() => {

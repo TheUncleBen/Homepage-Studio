@@ -1,7 +1,3 @@
-# Studio's built-in scene backgrounds: original artwork drawn procedurally
-# (no photographs, licences or attribution). Run with Pillow to regenerate
-# homepage/public/studio-backgrounds/*.webp and their thumbnails.
-#   python3 scripts/backgrounds/generate-scenes.py [output-dir/]
 import random, math
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 import os, sys
@@ -42,12 +38,10 @@ def save(img, name):
     img.save(OUT + stem + '.webp', 'WEBP', quality=78, method=6)
     img.resize((480, 300), Image.LANCZOS).save(OUT + stem + '-thumb.webp', 'WEBP', quality=76, method=6)
 W, H = 1600, 1000
-# 1 Dawn ridge, 2 Fog valley, 3 Night range, 4 Canyon
 landscape(W,H,(150,178,204),(244,212,180),(1080,560,46),[((168,170,184),0.60,0.10),((120,128,146),0.68,0.12),((78,88,106),0.78,0.10),((44,52,66),0.90,0.07)],41,'bg-dawn.jpg',(0,0,0))
 landscape(W,H,(196,204,200),(226,228,220),None,[((176,186,180),0.52,0.08),((140,156,148),0.62,0.10),((96,116,106),0.74,0.10),((58,76,66),0.86,0.08)],52,'bg-fog.jpg',(0,0,0))
 landscape(W,H,(12,16,26),(40,48,70),(400,300,10),[((44,52,72),0.58,0.10),((32,38,56),0.68,0.12),((22,27,40),0.80,0.10),((12,15,24),0.92,0.06)],63,'bg-night.jpg',(0,0,0))
 landscape(W,H,(232,196,160),(246,226,196),(500,520,40),[((214,150,110),0.56,0.12),((180,110,80),0.66,0.14),((132,76,58),0.78,0.12),((84,46,40),0.90,0.08)],74,'bg-canyon.jpg',(0,0,0))
-# 5 Dunes: smooth sine layers with light and shadow
 def dunes(name, sky_top, sky_bot, cols, seed):
     random.seed(seed); img = Image.new('RGB',(W,H)); d = ImageDraw.Draw(img)
     for y in range(H): d.line([(0,y),(W,y)], fill=lerp(sky_top, sky_bot, y/H))
@@ -64,7 +58,6 @@ def dunes(name, sky_top, sky_bot, cols, seed):
     for _ in range(W*H//3):
         x = random.randrange(W); y = random.randrange(H); v = random.randint(-7,7); r,g,b = px[x,y]; px[x,y] = (max(0,min(255,r+v)),max(0,min(255,g+v)),max(0,min(255,b+v)))
     save(img, name)
-# 6 Coast: sea horizon with sun path
 def coast(name):
     random.seed(9); img = Image.new('RGB',(W,H)); d = ImageDraw.Draw(img); hz = int(H*0.58)
     for y in range(hz): d.line([(0,y),(W,y)], fill=lerp((72,104,140),(238,196,160),y/hz))
@@ -94,7 +87,6 @@ def paste_layer(img, poly, col, blur=0):
     lay = Image.new('L',(W,H),0); ImageDraw.Draw(lay).polygon(poly, fill=255)
     if blur: lay = lay.filter(ImageFilter.GaussianBlur(blur))
     img.paste(Image.new('RGB',(W,H),col),(0,0),lay)
-# 7 Forest: layered tree lines in fog
 def forest():
     random.seed(11); img = sky((208,216,212),(232,234,226))
     layers = [((176,188,182),0.50,3.0),((136,154,146),0.60,2.0),((96,118,108),0.72,1.0),((52,70,62),0.86,0)]
@@ -110,7 +102,6 @@ def forest():
         if blur: lay = lay.filter(ImageFilter.GaussianBlur(blur))
         img.paste(Image.new('RGB',(W,H),col),(0,0),lay)
     save(grain(img, 11), 'bg-forest.jpg')
-# 8 Snow peaks: sharp ridges, each face lit from above
 def peaks():
     random.seed(12); img = sky((112,150,190),(214,226,236))
     for i,(col,cap,base,amp) in enumerate([((150,168,190),(232,238,246),0.55,0.20),((96,116,142),(214,224,238),0.68,0.16),((52,70,92),(150,170,196),0.84,0.10)]):
@@ -122,7 +113,6 @@ def peaks():
             t = max(0, min(1, (y-top)/(amp*H*1.2))); fd.line([(0,y),(W,y)], fill=lerp(cap, col, t**0.6))
         img.paste(fill,(0,0),lay.filter(ImageFilter.GaussianBlur(0.6 + (2-i)*0.8)))
     save(grain(img, 12), 'bg-peaks.jpg')
-# 9 Rolling hills
 def hills():
     random.seed(13); img = sky((170,200,220),(236,232,210))
     for i,(c,base,amp) in enumerate([((168,190,150),0.55,0.05),((136,170,112),0.65,0.06),((104,146,86),0.76,0.06),((72,112,60),0.88,0.05)]):
@@ -130,7 +120,6 @@ def hills():
         pts = [(x, base*H - amp*H*math.sin(x/W*math.pi*f1+ph)) for x in range(0, W+8, 8)]
         paste_layer(img, pts+[(W,H),(0,H)], c, 0.8)
     save(grain(img, 13), 'bg-hills.jpg')
-# 10 Still lake: ridges mirrored in water
 def lake():
     random.seed(14); img = sky((40,70,96),(226,180,140), int(H*0.55))
     hz = int(H*0.6)
@@ -145,7 +134,6 @@ def lake():
         d.line([(x,y),(x+w,y)], fill=(150,150,160), width=1)
     img = img.filter(ImageFilter.GaussianBlur(0.5))
     save(grain(img, 14), 'bg-lake.jpg')
-# 11 City at dusk: skyline with lit windows
 def city():
     random.seed(15); img = sky((26,32,58),(196,122,96), int(H*0.75)); d = ImageDraw.Draw(img)
     for layer,(col,hmin,hmax,base,lit) in enumerate([((58,56,80),120,300,0.80,0.0),((30,30,46),180,460,0.92,0.18)]):
@@ -160,7 +148,6 @@ def city():
                         if random.random() < lit: d.rectangle([wx, wy, wx+4, wy+6], fill=(240,200,130))
             x += w + random.uniform(-10, 8)
     save(grain(img, 15, 5), 'bg-city.jpg')
-# 12 Aurora: thin vertical curtains along a curve
 def aurora():
     random.seed(16); img = sky((6,12,24),(20,34,52))
     band = Image.new('L',(W,H),0); bd = ImageDraw.Draw(band)
@@ -179,7 +166,6 @@ def aurora():
         x = random.uniform(0,W); y = random.uniform(0,H*0.65); v = random.randint(140,230); d.point((x,y), fill=(v,v,v))
     p = ridge(W, 0.80*H, 0.08*H, 401); paste_layer(img, p+[(W,H),(0,H)], (8,12,18), 0.5)
     save(grain(img, 16, 5), 'bg-aurora.jpg')
-# 13 Clouds: soft overcast with breaks of light
 def clouds():
     random.seed(17); img = sky((120,150,184),(224,226,230))
     for i in range(70):
@@ -189,7 +175,6 @@ def clouds():
         c = c.filter(ImageFilter.GaussianBlur(r*0.5))
         img.paste(Image.new('RGB',(W,H),lerp((236,238,242),(150,160,176),y/H)),(0,0),c)
     save(grain(img, 17, 5), 'bg-clouds.jpg')
-# 14 Ocean swell: wave bands
 def swell():
     random.seed(18); img = sky((180,206,220),(220,230,232), int(H*0.35))
     for i in range(14):

@@ -1,9 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-// Studio's own pages against answers this file makes up: the deployment only
-// serves their scripts and styles, so no account is needed or created. Each
-// test sets what the server says, including the failures a real deployment
-// rarely gives on demand.
 const shell = name => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Studio</title>
 <link rel="stylesheet" href="/studio/auth/assets/app.css"><script src="/studio/auth/assets/app.js" defer></script><script src="/studio/auth/assets/ops.js" defer></script></head>
 <body data-page="${name}" data-deployment-name="Studio"><main id="app" class="auth-main"></main></body></html>`;
@@ -19,7 +15,6 @@ const overview = (more = {}) => ({ authEnabled: true, mainNeedsAddress: false, r
 const dashboard = (id, more = {}) => ({ id, name: id, slug: id, path: '/' + id, archived: false, level: 'admin', audience: { groups: [], people: [] }, ...more });
 const account = (more = {}) => ({ user: person('robin', { defaultDashboardId: null }), policy: admins().policies[0], sessions: [], fresh: true, oidc: null, email: true, localSignIn: true, pendingLink: null, ...more });
 
-// Opens a page with `answers`: "METHOD /path" to a value, or a function of the request body.
 async function open(page, path, name, answers) {
   const known = {
     'GET /studio/api/overview': () => overview(), 'GET /studio/auth/state': { user: { username: 'robin', displayName: 'Robin', role: 'admin' } },
@@ -35,7 +30,6 @@ async function open(page, path, name, answers) {
   });
   await page.goto(path);
 }
-// Operations with one card monitor, a page of log events, and settings that can't be loaded.
 const operations = () => ({
   'GET /studio/api/overview': overview({ operations: true, dashboards: [dashboard('one')] }),
   'GET /studio/api/ops/access': { admin: true, monitoring: true, logs: true, dashboards: [{ id: 'one', name: 'one' }] },
@@ -212,7 +206,6 @@ test('focus stays on a group moved from the keyboard, and never drops to nothing
   await expect.poll(() => focused(page)).toBe('Move down: Alpha');
   await page.keyboard.press('Enter');
   await expect(page.locator('li[data-group-id]').nth(2)).toHaveAttribute('data-group-id', 'Alpha');
-  // At the end of the list only Move up is left.
   await expect.poll(() => focused(page)).toBe('Move up: Alpha');
 
   await page.locator('.nav-row', { hasText: 'Beta' }).focus();
@@ -220,7 +213,6 @@ test('focus stays on a group moved from the keyboard, and never drops to nothing
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => focused(page)).toBe('Administration');
-  // Cancel still returns to the row that opened the dialog.
   await page.locator('.nav-row', { hasText: 'Beta' }).focus();
   await page.keyboard.press('Enter');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
@@ -263,7 +255,6 @@ test('Copy on a log event reports beside the event', async ({ page }) => {
   await expect(last.locator('.notice')).toBeInViewport();
 });
 
-// ---- Operations: what it shows, sends and fits ----
 const LONG = 'M'.repeat(100);
 const monitor = (more = {}, detail = {}) => ({ monitor: { id: 'web', name: 'Web', scope: 'one', type: 'http', card: false, state: 'up', interval: 60, target: 'https://service.example.com/health/of/a/long/address', ms: 12, ...more }, override: null, incidents: [], definition: null, history: { availability: { day: null }, first: null, hourly: [], daily: [], recent: [] }, ...detail });
 const twoDashboards = (one = {}, two = {}, more = {}) => ({ admin: true, monitoring: true, logs: true, dashboards: [{ id: 'one', name: 'One', monitoring: true, logs: true, ...one }, { id: 'two', name: 'Two', monitoring: true, logs: true, ...two }], ...more });
@@ -358,7 +349,6 @@ test('a link to one dashboard’s lines isn’t narrowed to the remembered dashb
   await page.reload();
   await expect.poll(() => asked.at(-1)).not.toBe('reload');
   expect(asked.filter(id => id !== 'reload').every(id => id === 'one')).toBe(true);
-  // A choice under Show still wins, and other sections keep the remembered one.
   await show.selectOption('two');
   await expect.poll(() => asked.at(-1)).toBe('two');
   await page.getByRole('button', { name: 'Overview' }).click();
@@ -394,7 +384,7 @@ test('an address Studio can’t read opens the list', async ({ page }) => {
 for (const timezoneId of ['America/Los_Angeles', 'Asia/Tokyo']) test.describe(timezoneId, () => {
   test.use({ timezoneId });
   test('days are named by the server’s date, and 100% means every check', async ({ page }) => {
-    const today = Math.floor(Date.now() / 86400e3) * 86400e3; // a server in UTC
+    const today = Math.floor(Date.now() / 86400e3) * 86400e3;
     const daily = [2, 1, 0].map(ago => ({ start: today - ago * 86400e3, up: 10, down: 0, maint: 0 }));
     await open(page, '/studio/operations#monitor/web', 'operations', { ...operations(), 'GET /studio/api/ops/monitors/web': monitor({}, { history: { availability: { day: 0.99995, week: 1 }, first: 1, hourly: [], daily, recent: [] } }) });
     await expect(page.getByText('Last 90 days')).toBeVisible();
@@ -409,7 +399,6 @@ for (const timezoneId of ['America/Los_Angeles', 'Asia/Tokyo']) test.describe(ti
 });
 
 for (const timeZone of ['Pacific/Pago_Pago', 'Etc/GMT+12', 'Pacific/Kiritimati', 'America/New_York']) test(`days are named by the date in ${timeZone} when Studio runs there`, async ({ page }) => {
-  // A month after New York's clocks went forward, so its older days start an hour later in UTC.
   const now = Date.parse('2026-04-10T15:00:00Z');
   await page.clock.setFixedTime(now);
   const clock = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now).map(part => [part.type, Number(part.value)]));
@@ -430,8 +419,6 @@ test('Find similar moves to the search box', async ({ page }) => {
   await expect(page.locator('.ops-event-detail')).toHaveCount(0);
   expect(await focused(page)).toBe('Search the logs');
 });
-
-// ---- Names in sentences, menus and backup codes ----
 
 test('long names wrap at 320 px, and a direction control in one leaves the sentence alone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
@@ -490,7 +477,6 @@ test('new backup codes stay until they are saved, and the count is current after
 test('no name can turn the words after it around, and ordinary names stay as they are', async ({ page }) => {
   await open(page, '/studio/dashboards', 'dashboards', {});
   await expect(page.getByRole('heading', { name: 'Dashboards', exact: true })).toBeVisible();
-  // Draws a sentence with the name in it; says what it holds and whether its last words read left to right.
   const draw = name => page.evaluate(name => {
     const line = window.StudioUI.h('p', { text: `${name} is archived now.` });
     document.body.append(line);
@@ -517,9 +503,6 @@ test('a dashboard with a direction control in its name can be deleted by typing 
   await expect.poll(() => sent).toBe(name);
 });
 
-// ---- Focus after a redraw, refused changes and slow answers ----
-
-// Uses the focused control from the keyboard, waits for the redraw and says what has focus then.
 async function use(page, control, key, redrawn) {
   await control.focus();
   const old = await control.elementHandle();
@@ -567,7 +550,6 @@ test('a control that saves and redraws the page keeps keyboard focus', async ({ 
     await expect(page.getByText(name === 'Never' ? 'Archived dashboards are kept' : `Archived dashboards are deleted ${name}`)).toBeVisible();
     await expect(page.getByRole('radio', { name })).toBeFocused();
   }
-  // The dashboard restored leaves this list: not its neighbour's Restore, the page's title.
   expect(await use(page, page.getByRole('button', { name: 'Restore' }).first(), 'Enter', true)).toBe('Dashboards');
 });
 
@@ -695,7 +677,6 @@ test('the archive time asks about archives a list that changed elsewhere now hol
   await ask.getByRole('button', { name: 'Keep them' }).click();
   await expect(page.getByRole('radio', { name: '30 days' })).toHaveAttribute('aria-checked', 'true');
   expect(sent).toEqual([]);
-  // The list changes again while the question is open: only a new archive is asked about.
   await page.getByRole('radio', { name: '7 days' }).click();
   list.push(old('Garden', 9)); revision = 'r3';
   await ask.getByRole('button', { name: 'Change and delete' }).click();
@@ -753,7 +734,6 @@ test('a change refused for a fresh confirmation finishes by itself once confirme
     'GET /studio/api/backups': { backups: [] }, 'POST /studio/api/backups/upload': refuse('upload') });
   const confirmed = await context.newPage();
   await open(confirmed, '/studio/dashboards', 'dashboards', {});
-  // Confirms in the other tab, as the page that opens there does.
   const confirm = async box => {
     await expect(box.getByText('then this change finishes by itself.')).toBeVisible();
     const [tab] = await Promise.all([context.waitForEvent('page'), box.getByRole('button', { name: 'Confirm it’s you' }).click()]);
@@ -790,7 +770,6 @@ test('a change refused for a fresh confirmation finishes by itself once confirme
   await expect(page.getByText('Backup uploaded. Open it to restore it.')).toBeVisible();
   expect(done.splice(0)).toEqual(['upload']);
   await expect(page.getByRole('button', { name: 'Upload' })).toBeFocused();
-  // A switch isn't pressed again by itself, but focus is back on it.
   fresh = false;
   await page.goto('/studio/admin#sign-in');
   const codes = page.getByRole('switch', { name: 'Emailed codes as a second step' });
@@ -928,8 +907,6 @@ test('a trusted certificate shows its plain name', async ({ page }) => {
   await expect(page.getByText(`${name} is no longer trusted.`)).toBeVisible();
 });
 
-// ---- Focus stays where the person is, or goes to the title when their control is gone ----
-
 test('focus is on the link once an invitation is created', async ({ page }) => {
   await open(page, '/studio/admin#people', 'admin', { 'POST /studio/auth/admin/invite': { link: 'https://studio.example.com/x', expiresInHours: 72, user: { username: 'kim' } } });
   await page.getByRole('button', { name: 'Invite a person' }).click();
@@ -955,7 +932,6 @@ test('a monitor drawn again leaves focus where the person is', async ({ page }) 
     await page.waitForTimeout(200);
     await expect(to).toBeFocused();
   }
-  // Leaving a dialog is no reason to go to the title at the next redraw.
   const before = asked;
   await check.click();
   await page.getByRole('button', { name: 'Edit' }).focus();
@@ -965,7 +941,6 @@ test('a monitor drawn again leaves focus where the person is', async ({ page }) 
   await expect.poll(() => asked).toBe(before + 1);
   await page.waitForTimeout(200);
   await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused();
-  // Its words change, but it is the same button.
   await page.getByRole('button', { name: 'Pause' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Resume' })).toBeFocused();
@@ -1075,7 +1050,6 @@ test('a group typed and left with Tab is added without taking focus back', async
   await expect(page.getByRole('button', { name: 'Remove ops' })).toBeVisible();
   await page.waitForTimeout(100);
   expect(await focused(page)).toBe('About Allowed groups');
-  // Back onto a chip's own button, which that redraws.
   await input.fill('staff');
   await page.keyboard.press('Shift+Tab');
   await expect(page.getByRole('button', { name: 'Remove staff' })).toBeVisible();
@@ -1096,7 +1070,6 @@ test('an answer that comes late never takes focus from where the person went', a
   await expect(page.getByText('Group order saved.')).toBeVisible();
   await page.waitForTimeout(100);
   await expect(page.getByRole('button', { name: 'New group' })).toBeFocused();
-  // Upload stays the same button while the list around it is drawn again.
   release = null;
   await page.goto('/studio/admin#backups');
   await page.getByRole('button', { name: 'Create backup' }).focus();
@@ -1121,7 +1094,6 @@ test('an answer that comes late never takes focus from where the person went', a
   await expect(forgot).toBeFocused();
   await page.unrouteAll();
 
-  // A change elsewhere on the page doesn't move focus to Link accounts again.
   await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': account({ oidc: { name: 'Example SSO' }, pendingLink: { provider: { name: 'Example SSO' }, local: { username: 'robin' } } }), 'POST /studio/auth/account/default-dashboard': {} });
   await expect(page.getByRole('button', { name: 'Link accounts' })).toBeFocused();
   const opens = page.getByLabel(/^Opens at/);
@@ -1168,17 +1140,13 @@ for (const source of ['local', 'oidc']) test(`after a recovery link, ${source ==
   await expect(page.locator('.notice.warn')).toHaveText('You signed in with a command-line recovery link. This session ends when you close the browser.' + (source === 'local' ? ' Add a passkey or authenticator app now if you lost yours.' : ''));
 });
 
-// ---- What a person entered or chose stays when the page is drawn again ----
-
 const settled = page => page.waitForTimeout(250);
-// Answers held until `release()`; `waiting()` says one has been asked for.
 function held(value) {
   let release = null;
   return { answer: async (...request) => { await new Promise(resolve => { release = resolve; }); release = null; return typeof value === 'function' ? value(...request) : value; }, waiting: () => expect.poll(() => Boolean(release)).toBe(true), release: () => release() };
 }
 const incidentAnswers = (more = {}) => ({ ...operations(), 'GET /studio/api/ops/incidents/i': { incident: { id: 'i', name: 'Web', scope: 'one', opened: 1, monitor_id: 'web' }, monitor: null, timeline: [] }, 'POST /studio/api/ops/incidents/i/ack': {}, ...more });
 const opsConfig = (more = {}) => ({ dashboards: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], monitors: [], channels: [], alerts: [], sources: [], maintenance: [], settings: { logDays: 30, auditDays: 365, metricDays: 90, budgetMB: 1024, syslog: { enabled: true, port: 5514, udp: true, tcp: true } }, ...more });
-// Settings left out stay as they are, as on the server.
 const store = (cfg, { settings: { syslog, ...rest } }) => Object.assign(cfg.settings, rest, { syslog: { ...cfg.settings.syslog, ...syslog } });
 const sharing = () => ({ ...admins(), groups: [{ id: 'family', name: 'Family', kind: 'local', memberCount: 0 }, { id: 'guests', name: 'Guests', kind: 'local', memberCount: 0 }], dashboards: [dashboard('one'), dashboard('two')], grants: { one: [{ subject: 'user:sam', level: 'view' }], two: [{ subject: 'user:sam', level: 'view' }] } });
 
@@ -1199,7 +1167,6 @@ test('a note is added once, however often Add note is pressed', async ({ page })
   await settled(page);
   expect(sent).toEqual(['Restarted the proxy']);
   await expect(note).toHaveValue('');
-  // The next note, begun before the incident is drawn again.
   await note.fill('Next');
   slow.release();
   await settled(page);
@@ -1292,13 +1259,11 @@ test('an Operations section drawn again keeps what was typed and chosen in it', 
   await search.fill('pear');
   await expect.poll(() => asked.at(-1)).toBe('pear');
   await page.getByRole('radio', { name: 'Similar together' }).click();
-  // Pressed before the words typed last are searched for.
   await search.fill('pear tart');
   await section('Logs');
   await expect(search).toHaveValue('pear tart');
   await expect(page.getByRole('radio', { name: 'Similar together' })).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => new URL(page.url()).hash).toBe('#logs?q=pear+tart');
-  // Another section starts afresh.
   await section('Monitors');
   await expect(find).toHaveValue('');
 });
@@ -1317,13 +1282,11 @@ test('a save in one Monitoring and logs group keeps what is unsaved in another',
   await expect(save('Syslog')).toBeHidden();
   await expect(days).toHaveValue('7');
   expect(sent[0]).toEqual({ syslog: { tcp: false } });
-  // The open section pressed again, and another section and back.
   for (const names of [['Monitoring and logs'], ['People', 'Monitoring and logs']]) {
     for (const name of names) await page.getByRole('button', { name, exact: true }).click();
     await expect(days).toHaveValue('7');
     await expect(save('Storage')).toBeVisible();
   }
-  // Changed again while it saves.
   slow = held({});
   await save('Storage').click();
   await slow.waiting();
@@ -1343,19 +1306,16 @@ test('Monitoring and logs keeps what another administrator saved since', async (
   await open(page, '/studio/admin#monitoring', 'admin', { 'GET /studio/api/ops/config': () => cfg, 'POST /studio/api/ops/config': change => { store(cfg, change); return {}; } });
   const days = page.getByRole('spinbutton', { name: 'Keep logs for (days)' });
   const save = page.locator('#admin-panel').getByRole('button', { name: 'Save', exact: true });
-  // Another field of the same group, once the section is read again.
   await days.fill('41');
   store(cfg, { settings: { auditDays: 400 } });
   await page.getByRole('button', { name: 'Monitoring and logs', exact: true }).click();
   await settled(page);
   await expect(days).toHaveValue('41');
-  // The other group, not read again.
   store(cfg, { settings: { syslog: { port: 4336 } } });
   await save.click();
   await expect(save).toHaveCount(0);
   expect(cfg.settings).toEqual({ ...opsConfig().settings, logDays: '41', auditDays: 400, syslog: { enabled: true, port: 4336, udp: true, tcp: true } });
   await expect(page.getByRole('spinbutton', { name: 'Keep sign-in and audit events for (days)' })).toHaveValue('400');
-  // The reverse: Syslog leaves Storage and its own other fields alone.
   store(cfg, { settings: { budgetMB: 4096, syslog: { port: 4337 } } });
   await page.getByRole('switch', { name: 'UDP' }).click();
   await save.click();
@@ -1398,7 +1358,6 @@ test('unsaved Storage fields stay when an earlier save answers after the section
   await settled(page);
   await expect(days).toHaveValue('7');
   await expect(save('Storage')).toBeVisible();
-  // A change made afterwards stays as well.
   await page.getByRole('switch', { name: 'UDP' }).click();
   await page.getByRole('button', { name: 'Monitoring and logs', exact: true }).click();
   await settled(page);
@@ -1427,7 +1386,6 @@ test('unsaved access changes stay when their section is pressed again or another
   await settled(page);
   await expect(arrange).toHaveAttribute('aria-checked', 'true');
   await expect(one.getByText('Unsaved')).toBeVisible();
-  // Changed again while it saves.
   await one.getByRole('button', { name: 'Save' }).click();
   await grants.waiting();
   await one.getByRole('switch', { name: /^Logs on one/ }).click();
@@ -1436,7 +1394,6 @@ test('unsaved access changes stay when their section is pressed again or another
   await expect(one.getByRole('switch', { name: /^Logs on one/ })).toHaveAttribute('aria-checked', 'true');
   await expect(one.getByText('Unsaved')).toBeVisible();
   expect(asked).toBe(0);
-  // Left without saving: asked once, and the sections after it are drawn again as usual.
   await section('Groups');
   await section('People');
   expect(asked).toBe(1);
@@ -1618,7 +1575,6 @@ test('confirming runs the change whose notice is left, when the one asked about 
   await page.getByRole('spinbutton', { name: 'Keep logs for (days)' }).fill('7');
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await confirm(panel);
-  // Pressed twice, it still runs once.
   await confirm(panel);
   await panel.getByRole('button', { name: 'Add', exact: true }).first().click();
   await dialog.getByRole('button', { name: 'Save' }).click();

@@ -5,9 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { createConfigStore, MAX_EDIT_STORE_BYTES } from './config.mjs';
 
-// Owner decision, 4 Nov 2026: editing saves as you go, with Undo and Redo,
-// and Save can never dead-end because content changed underneath.
-
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'homepage-studio-edit-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -48,7 +45,6 @@ test('a widget added under an arrangement that now covers its place moves to fre
   const first = current.board.panels[0];
   current = await addLink(store, current, 'Second');
   const second = current.board.panels.find((panel) => panel.title === 'Second');
-  // The editor moved First onto where Second was later placed.
   const stale = { ...current.board, panels: current.board.panels.filter((panel) => panel.id === first.id).map((panel) => ({ ...panel, rect: { ...second.rect } })) };
   const saved = await store.saveBoard({ revision: current.revision, board: stale });
   const rects = saved.board.panels.map((panel) => panel.rect);
@@ -79,7 +75,6 @@ test('undo and redo step through a session: content, arrangement and deletes', a
   let redone = await store.redo({ revision: undone.revision, editSession: session });
   redone = await store.redo({ revision: redone.revision, editSession: session });
   assert.equal(redone.revision, placed.revision);
-  // A new change clears what could be redone.
   const again = await addLink(store, await store.load(), 'Other', session);
   await assert.rejects(store.redo({ revision: again.revision, editSession: session }), { code: 'NOTHING_TO_UNDO' });
 });
@@ -108,8 +103,6 @@ test('undo is refused once something else changed the dashboard, and never cross
   assert.ok((await store.load()).services.some((entry) => entry.name === 'Elsewhere'));
 });
 
-// Owner rule, 4 Nov 2026: every widget is self-contained (no group or
-// service to choose; Q2), and the same integration can be added again.
 test('adding the same integration twice makes two independent widgets, and a widget renames and links itself', async (t) => {
   const { store } = await fixture(t);
   const add = (current) => store.mutateServiceWidget({ revision: current.revision, action: 'add', type: 'pfsense', newService: { name: 'pfSense' }, config: { url: 'https://fw.example.test' } });
@@ -127,7 +120,6 @@ test('adding the same integration twice makes two independent widgets, and a wid
   assert.equal(parent.config.siteMonitor, 'https://fw2.example.test');
   await assert.rejects(store.mutateServiceWidget({ revision: current.revision, action: 'update', id: widget.id, config: {}, service: { name: 'pfSense' } }), /already called “pfSense”/);
   await assert.rejects(store.mutateServiceWidget({ revision: current.revision, action: 'update', id: widget.id, config: {}, service: { widgets: [] } }), /Only the widget's name/);
-  // Owner decision D1 (7 Nov 2026): the per-service certificate exception is on (true) or removed (null), nothing else.
   current = await store.mutateServiceWidget({ revision: current.revision, action: 'update', id: widget.id, config: {}, service: { skipCertificateCheck: true } });
   assert.equal((await store.load()).services.find((entry) => entry.name === 'Backup firewall').config.skipCertificateCheck, true);
   for (const value of [false, 'true', 1]) await assert.rejects(store.mutateServiceWidget({ revision: current.revision, action: 'update', id: widget.id, config: {}, service: { skipCertificateCheck: value } }), /certificate exception is on or off/);
@@ -138,16 +130,12 @@ test('adding the same integration twice makes two independent widgets, and a wid
 test('one sign-in keeps only its latest few editing sessions, and an undo with nothing to undo creates none', async (t) => {
   const { store } = await fixture(t);
   let current = await store.load();
-  // A stranger's undo for an id nobody used: refused, and it takes no slot.
   await assert.rejects(store.undo({ revision: current.revision, editSession: 'sign-in-b:nobody' }), { code: 'NOTHING_TO_UNDO' });
   current = await addLink(store, current, 'Kept', 'sign-in-b:editor');
-  // Sign-in A opens four editors; only its three latest keep their steps.
   for (const [index, name] of ['One', 'Two', 'Three', 'Four'].entries()) current = await addLink(store, current, name, `sign-in-a:editor-${index}`);
   await assert.rejects(store.undo({ revision: current.revision, editSession: 'sign-in-a:editor-0' }), { code: 'NOTHING_TO_UNDO' });
   current = await store.undo({ revision: current.revision, editSession: 'sign-in-a:editor-3' });
   assert.equal(current.board.panels.some((panel) => panel.title === 'Four'), false);
-  // Sign-in B's history was not pushed out by sign-in A's editors, though its
-  // step is no longer the latest change, so it can't be undone now.
   await assert.rejects(store.undo({ revision: current.revision, editSession: 'sign-in-b:editor' }), { code: 'UNDO_UNAVAILABLE' });
 });
 

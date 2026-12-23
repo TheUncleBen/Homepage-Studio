@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-// A short press has no pointer capture yet. Its release may happen outside the
-// original element, so observe that pointer for only the lifetime of the press.
 function watchPointer(pointerId, { move, end, cancel, captureTarget }) {
   const matches = (event) => event.pointerId === pointerId;
   const onMove = (event) => {
@@ -14,8 +12,6 @@ function watchPointer(pointerId, { move, end, cancel, captureTarget }) {
     if (matches(event)) cancel();
   };
   const onLostCapture = (event) => {
-    // Touch first captures the pressed child implicitly. Its normal transfer
-    // to the gesture owner emits child loss while that owner already holds it.
     if (matches(event) && !captureTarget?.hasPointerCapture?.(pointerId)) cancel();
   };
   const onOtherPointer = (event) => {
@@ -95,10 +91,6 @@ export function interactiveTarget(target, root) {
   return target instanceof Element && target !== root && Boolean(target.closest(INTERACTIVE));
 }
 
-// Touch on a panel body competes with native content. Leave a touch alone when
-// it starts on anything that handles its own touch input, or inside content
-// that scrolls horizontally (the swipe axis). Vertical-only scrolling stays
-// available through touch-action: pan-y and cancels a pending hold.
 const TOUCH_NATIVE = `${INTERACTIVE},embed,object,video,audio,label,[contenteditable]:not([contenteditable=false])`;
 function scrollsHorizontally(element) {
   if (element.scrollWidth <= element.clientWidth + 1) return false;

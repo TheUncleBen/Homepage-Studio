@@ -1,9 +1,3 @@
-// Starter templates for a new dashboard (owner choice, 1 Nov 2026: "Link
-// tiles plus clock and weather"). Each is an ordinary dashboard: plain links
-// at placeholder home.arpa addresses (RFC 8375, reserved for home networks)
-// that people change to their own, a clock and a weather card. Nothing needs
-// a key, so nothing shows an error. Search is the top bar's, which every
-// dashboard has, so no search box widget is added.
 import YAML from 'yaml';
 
 const link = (name, icon, host, description) => ({ [name]: { href: `https://${host}.home.arpa`, icon: `${icon}.webp`, description } });
@@ -76,8 +70,6 @@ const STARTERS = {
 export const STARTER_IDS = Object.freeze(Object.keys(STARTERS));
 export const starterChoices = () => STARTER_IDS.map(id => ({ id, name: STARTERS[id].name }));
 
-// The native files a starter writes into a new, empty dashboard. The weather
-// card has no location: it offers "use my location" until one is set.
 export function starterFiles(id) {
   const starter = Object.hasOwn(STARTERS, id) ? STARTERS[id] : null;
   if (!starter) return null;
@@ -88,10 +80,6 @@ export function starterFiles(id) {
   return { servicesYaml: YAML.stringify(starter.services), widgetsYaml: YAML.stringify(widgets) };
 }
 
-// Puts a new starter's clock and weather side by side across the top and
-// moves the links, as placed, below them. The links' status check starts off,
-// since their placeholder addresses can't answer; it's one switch in each
-// tile's Behaviour once the address is real.
 export function starterLayout(board) {
   const top = board.panels.filter(panel => panel.kind === 'informationWidget');
   const width = top.length ? Math.floor(board.columns / top.length) : 0;

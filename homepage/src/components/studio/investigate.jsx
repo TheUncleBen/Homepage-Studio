@@ -5,10 +5,6 @@ import { deploymentRequest, studioRequest } from "./api.mjs";
 import StudioDialog from "./dialog";
 import { Group, Row } from "./ui";
 
-// Investigate (observability plan 9.4, build addendum 4): why a widget looks
-// wrong, for people with Monitoring or Logs on this dashboard. It shows what
-// the card's monitor last found and the widget's latest log entries, and
-// opens Operations for more. Operations checks access again on the server.
 const STATE_WORDS = {
   up: "Up",
   down: "Down",
@@ -31,8 +27,6 @@ const SEVERITY = {
 const clock = (ts) =>
   new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-// Operations' logs filtered to one widget: a chip there names it and can be
-// taken off. The name is only a label; the filter is the dashboard and id.
 export function logsLink({ dashboardId, panelId, name, range }) {
   const params = { panel: panelId, scope: dashboardId };
   if (name) params.name = String(name).slice(0, 80);

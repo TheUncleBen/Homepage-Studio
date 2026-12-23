@@ -15,8 +15,6 @@ const state = vi.hoisted(() => ({
 function readingNative(name) {
   state.events.push(name);
   if (state.changeDuring === name) state.source = "changed-private-config";
-  // Atomic replacements during a failed writer transaction can restore exactly
-  // the original bytes after a native helper has observed intermediate content.
   if (state.rollbackDuring === name) state.identity += 2n;
 }
 vi.mock("utils/auth", () => ({ withAuth: (handler) => handler }));
@@ -114,7 +112,6 @@ describe("Native Studio bridge endpoints", () => {
     expect(res.payload.settings).toEqual({ title: "Studio" });
     expect(res.payload.widgets[0].type).toBe("greeting");
     expect(res.headers["Cache-Control"]).toBe("private, no-store");
-    // Frozen byte-contract fixture: ordered filename + NUL + bytes + NUL.
     expect(res.payload.configurationRevision).toBe("96c339027144766117a1cb08f29899c62aa630cd22044050b53839c7a1b0eb9c");
     expect(state.files).toHaveLength(18);
     expect(state.events.slice(0, 9)).toEqual(Array(9).fill("file"));
@@ -173,7 +170,6 @@ describe("Native Studio bridge endpoints", () => {
     const retried = response();
     await dataHandler({ method: "GET" }, retried);
     expect(retried.statusCode).toBe(200);
-    // Private file identity changes must never alter the public byte contract.
     expect(retried.payload.configurationRevision).toBe(original.payload.configurationRevision);
   });
   it("rejects a file changed while its fingerprint is being read even if bytes, inode and mtime are unchanged", async () => {

@@ -9,9 +9,6 @@ import WidgetIcon from "./widget_icon";
 import CardError from "components/studio/card-error";
 import { CardLookContext } from "components/studio/card-look";
 
-// error: what the widget's request failed with. Inside a Studio card it is
-// named in a sentence, like an integration's card, with the Fix link for
-// people who can edit the widget (UI review M3, 7 Nov 2026).
 export default function Error({ options, error }) {
   const { t } = useTranslation();
   const card = useContext(CardLookContext);

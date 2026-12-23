@@ -86,7 +86,6 @@ describe("utils/config/widget-helpers", () => {
       }),
     );
 
-    // And the full list when no args are provided
     fs.readFile.mockResolvedValueOnce("ignored");
     yaml.load.mockReturnValueOnce([{ search: { url: "http://x", username: "u" } }]);
     const all = await getPrivateWidgetOptions();

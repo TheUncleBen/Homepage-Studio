@@ -5,25 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { appearanceTokens, BASES, DEFAULT_BASE } from '../homepage/src/components/studio/appearance.mjs';
 import { ABSTRACT, builtInFamily, PATTERNS, SCENES } from '../homepage/src/components/studio/backgrounds.mjs';
 
-// The platform default look, set in Administration → Appearance. Each
-// dashboard follows each of these settings until it sets its own:
-// - studio-platform.json: display mode, accent colour and default page background;
-// - studio-platform.css: CSS loaded on every dashboard before its own
-//   custom.css, unless the dashboard turns it off.
-// The renderer reads the JSON file (STUDIO_PLATFORM_FILE) when it loads a
-// dashboard's settings; the controller serves the CSS at /studio/platform.css.
 export const PLATFORM_FILE = 'studio-platform.json';
 export const PLATFORM_CSS_FILE = 'studio-platform.css';
 export const MAX_PLATFORM_CSS_BYTES = 256 * 1024;
 const MAX_PLATFORM_BYTES = 16 * 1024;
 export const DEFAULT_PLATFORM = Object.freeze({ mode: 'system', accent: '#b299be', base: DEFAULT_BASE, background: null });
 
-// Studio's own pages (sign-in, Dashboards, My account, Administration) wear
-// the platform look too: the same tokens a dashboard computes, under the
-// pages' own variable names (server/auth/ui/app.css). Only validated mode and
-// hex values reach this stylesheet.
-// The success and warning colors exist only on Studio's pages, so they follow
-// the chosen scheme here rather than the device's.
 const STATUS_TOKENS = {
   dark: { 'ok-text': '#b8e0c6', 'ok-bg': '#1d2b23', 'ok-line': '#5f8f72', 'warn-text': '#f0d9a8', 'warn-bg': '#30291b', 'warn-line': '#9c8455' },
   light: { 'ok-text': '#1f5a37', 'ok-bg': '#e8f4ec', 'ok-line': '#5f8f72', 'warn-text': '#5e4710', 'warn-bg': '#fbf3e0', 'warn-line': '#9c8455' },
@@ -44,15 +31,11 @@ export class PlatformError extends Error {
 }
 const invalid = message => { throw new PlatformError(message); };
 
-// The default page background: one of Studio's built-in backgrounds, which
-// every dashboard and page without its own uses (as Page background does).
 export const BACKGROUND_CHOICES = Object.freeze([
   ...SCENES.map(({ id, name }) => ({ id, name, family: 'Scenes' })),
   ...ABSTRACT.map(({ id, name }) => ({ id, name, family: 'Abstract' })),
   ...PATTERNS.map(({ id, name }) => ({ id, name, family: 'Patterns' })),
 ]);
-// The Base swatches on the Administration page draw each base as the
-// dashboard's picker does: its page, card and line colours in each mode.
 export const BASE_CHOICES = Object.freeze(Object.entries(BASES).map(([id, base]) => ({
   id,
   name: base.name,
@@ -125,7 +108,6 @@ export function createPlatformStore({ configRoot }) {
       const next = validatePlatform(settings);
       if (typeof css !== 'string' || Buffer.byteLength(css) > MAX_PLATFORM_CSS_BYTES) invalid(`Platform CSS is limited to ${MAX_PLATFORM_CSS_BYTES / 1024} KiB.`);
       const stored = { revision: randomUUID(), ...next };
-      // The CSS goes first: a revision never names CSS that wasn't written.
       await writeAtomic(configRoot, PLATFORM_CSS_FILE, css);
       await writeAtomic(configRoot, PLATFORM_FILE, JSON.stringify(stored, null, 2) + '\n');
       return { ...stored, css };

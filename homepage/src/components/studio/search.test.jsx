@@ -50,7 +50,6 @@ describe("search model", () => {
     ]);
     expect(matchItems(items, "sso").map((item) => item.name)).toEqual(["Vault"]);
     expect(matchItems(items, "sso", { descriptions: false })).toEqual([]);
-    // Names first (alphabetical), then a description match.
     expect(matchItems(items, "o").map((item) => item.name)).toEqual(["Clock", "Docs", "Vault"]);
   });
 
@@ -81,7 +80,6 @@ describe("search model", () => {
     };
     const both = searchableItems({ pages: board.pages, panels: [tile, widget] }, media);
     expect(both.map((item) => [item.id, item.kind])).toEqual([["s", "service"]]);
-    // Without the tile on the dashboard, the widget is the result.
     const alone = searchableItems({ pages: board.pages, panels: [widget] }, media);
     expect(alone.map((item) => [item.id, item.kind])).toEqual([["w", "serviceWidget"]]);
   });

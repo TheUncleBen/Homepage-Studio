@@ -25,8 +25,6 @@ import { ThemeContext } from "utils/contexts/theme";
 export const getServerSideProps = withPageAuth(async ({ req, res } = {}) => {
   const data = await getDashboardData();
   if (data.initialSettings?.disableIndexing) res?.setHeader("X-Robots-Tag", "noindex, nofollow");
-  // The viewer's own language, set by the Studio controller from their
-  // preferences; the dashboard's language otherwise.
   const language = viewerLanguage(req?.headers?.["x-studio-language"]);
   const own = language && language !== dashboardLanguage(data.initialSettings) ? language : null;
   return {
@@ -40,8 +38,6 @@ export const getServerSideProps = withPageAuth(async ({ req, res } = {}) => {
 });
 
 export default function HomepageStudio(props) {
-  // Native children such as Quick Launch read their original SWR keys during
-  // SSR. Keep Homepage's sanitized fallback available to the whole page.
   return (
     <SWRConfig value={{ fallback: props.fallback, refreshWhenHidden: keepsUpdatingHidden(props.initialSettings) }}>
       <StudioDashboard {...props} />
@@ -73,15 +69,12 @@ function StudioDashboard({
     },
     refreshInterval: 30000,
   });
-  // The viewer's own preferences (Account › Preferences); defaults without sign-in.
   const { data: personal } = useSWR("/studio/api/preferences", studioRequest, { revalidateOnFocus: true });
   const preferences = useMemo(() => personal?.preferences || {}, [personal]);
   const [searching, setSearching] = useState(false);
   const [interactionBlocked, setInteractionBlocked] = useState(true);
   const [searchString, setSearchString] = useState("");
   const [assetsVersion, setAssetsVersion] = useState(0);
-  // Saving the default look in Administration tells this browser's open
-  // dashboards at once; other devices see it on their next refresh.
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return undefined;
     const channel = new BroadcastChannel("studio-platform");
@@ -111,8 +104,6 @@ function StudioDashboard({
   }, []);
   useEffect(() => {
     const key = (event) => {
-      // The dashboard claims page keys (1-9, [ ], ?) before this runs. Search
-      // is for viewing; while editing, letters are the widget shortcuts.
       if (interactionBlocked || event.defaultPrevented || studioMode !== "live") return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -171,8 +162,6 @@ function StudioDashboard({
           />
         )}
         <link rel="apple-touch-icon" href="/studio/brand/apple-touch-icon.png" />
-        {/* The platform CSS from Administration loads first; this dashboard's
-            own custom.css adds to it. A dashboard can switch it off. */}
         {settings.studioTheme?.platformCss !== false && (
           <link
             rel="stylesheet"

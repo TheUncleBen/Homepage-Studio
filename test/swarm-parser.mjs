@@ -1,6 +1,3 @@
-// Run the actual Docker CLI legacy Swarm parser; no daemon is needed.
-// This deliberately lives outside *.test.mjs because ordinary unit runs do not
-// require Docker. CI invokes it explicitly before building the application image.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -24,7 +21,6 @@ const fixture = {
 
 async function withParser(run) {
   const directory = await mkdtemp(path.join(tmpdir(), 'studio-swarm-parser-'));
-  // Avoid a user's Docker configuration and make accidental daemon access fail.
   const env = { ...process.env, ...fixture, DOCKER_CONFIG: directory, DOCKER_HOST: `unix://${directory}/no-daemon.sock` };
   const render = (variables = env) => execute(cli, ['stack', 'config', '--compose-file', 'portainer-swarm.yml'], {
     cwd: root, env: variables, timeout: 10000, maxBuffer: 1024 * 1024,
@@ -44,19 +40,15 @@ test('the actual Swarm parser preserves required image, origin and node values',
       assert.equal(service.deploy.replicas, 1);
       assert.equal(service.deploy.update_config.order, 'stop-first');
     }
-    // No published port; the proxy network and the secrets are external.
     assert.equal(result.services.studio.ports, undefined);
     assert.deepEqual(result.networks, { proxy: { external: true, name: 'homepage-studio' } });
     assert.deepEqual(parse((await render({ ...env, STUDIO_NETWORK_NAME: 'Proxy-Net' })).stdout).networks.proxy.name, 'Proxy-Net');
-    // The parser sorts secrets by name, so compare without relying on template order.
     const secrets = ['studio_admin_password', 'studio_auth_key', 'studio_oidc_client_secret', 'studio_smtp_password'];
     assert.deepEqual(Object.keys(result.secrets).sort(), secrets);
     for (const name of secrets) assert.equal(result.secrets[name].external, true);
     assert.deepEqual(result.services.studio.secrets.map(item => item.source).sort(), secrets);
     assert.equal(result.services.studio.environment.STUDIO_AUTH_KEY_FILE, '/run/secrets/studio_auth_key');
     assert.equal(result.services.studio.environment.STUDIO_AUTH_KEY, undefined);
-    // Hardening must survive the real parser; security_opt is not supported
-    // by docker stack deploy, so the template must not pretend to set it.
     assert.equal(result.services.studio.init, true);
     assert.deepEqual(result.services.studio.cap_drop, ['ALL']);
     assert.equal(result.services.studio.security_opt, undefined);

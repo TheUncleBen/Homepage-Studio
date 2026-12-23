@@ -56,7 +56,6 @@ describe("a layout for each size", () => {
     const shown = rects(sizeProjection(view, "desktop"));
     expect(shown.g).toEqual({ x: 0, y: 0, w: 8, h: 7 });
     expect(shown.n).toEqual({ x: 4, y: 7, w: 4, h: 4 });
-    // What is stored is unchanged.
     expect(unitsForBoard(view).find((unit) => unit.id === "g").rect).toEqual({ x: 0, y: 0, w: 4, h: 4 });
   });
 
@@ -70,7 +69,6 @@ describe("a layout for each size", () => {
     const phone = rects(sizeProjection(pageBoard(board(), "home"), "phone"));
     expect(phone.a).toEqual({ x: 0, y: 0, w: 4, h: 6 });
     expect(phone.b).toEqual({ x: 4, y: 0, w: 4, h: 6 });
-    // c is wider than a quarter of desktop; d has no small neighbour left.
     expect(phone.c).toEqual({ x: 0, y: 6, w: 8, h: 4 });
     expect(phone.d).toEqual({ x: 0, y: 10, w: 8, h: 4 });
   });
@@ -91,7 +89,6 @@ describe("a layout for each size", () => {
     );
     const tablet = sizeProjection(view, "tablet").units;
     disjoint(tablet);
-    // Every widget sits on the floor or on another widget.
     for (const unit of tablet) {
       if (unit.rect.y === 0) continue;
       const above = { ...unit.rect, y: unit.rect.y - 1 };
@@ -114,7 +111,6 @@ describe("a layout for each size", () => {
       "home",
     );
     const phone = rects(sizeProjection(view, "phone"));
-    // The first tile has a card after it, so it takes the row.
     expect(phone.t1).toEqual({ x: 0, y: 0, w: 8, h: 2 });
     expect(phone.w1).toMatchObject({ x: 0, w: 4 });
     expect(phone.w2).toMatchObject({ x: 4, w: 4, y: phone.w1.y });
@@ -133,7 +129,6 @@ describe("a layout for each size", () => {
     const phone = rects(sizeProjection(pageBoard(next, "home"), "phone"));
     expect(phone.d).toEqual({ x: 0, y: 0, w: 8, h: 4 });
     disjoint(sizeProjection(pageBoard(next, "home"), "phone").units);
-    // Every page is kept for that size, so a later desktop change moves nothing there.
     expect(next.layouts.phone.m).toEqual({ x: 0, y: 0, w: 8, h: 4 });
   });
 

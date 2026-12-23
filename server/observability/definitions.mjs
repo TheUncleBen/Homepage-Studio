@@ -1,8 +1,3 @@
-// What administrators set up for monitoring and logs (plan 10.2): monitors,
-// maintenance windows, notification channels, saved views, log sources, log
-// alerts and settings, in one atomic JSON file in the state volume. In-app
-// backups include it. History lives in the database and can be lost without
-// losing any of this.
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -70,7 +65,6 @@ const codeRanges = value => {
   return spec.replace(/\s+/g, '');
 };
 
-// Notifications for a monitor: which channels, and when.
 function notifyOf(input, channels) {
   const value = input ?? {};
   const ids = Array.isArray(value.channels) ? value.channels : [];
@@ -78,8 +72,6 @@ function notifyOf(input, channels) {
   return { channels: [...new Set(ids)], down: bool(value.down, true), up: bool(value.up, true), certificate: bool(value.certificate, true), resendMinutes: integer(value.resendMinutes, 'Resend every', 0, 1440, 0) };
 }
 
-// A monitor from an administrator's form. Secrets (header values) are
-// write-only: an empty value keeps the saved one.
 export function cleanMonitor(input, { existing, channels, monitors }) {
   if (!input || typeof input !== 'object') fail('Send a monitor.');
   const type = existing?.type ?? input.type;
@@ -162,8 +154,6 @@ export function cleanMaintenance(input, { existing, monitors, cards = [] }) {
   const ids = Array.isArray(input.monitors) ? input.monitors : [];
   if (!ids.length && !(input.tags ?? []).length) fail('Choose the monitors or tags it covers.');
   const scope = scopeOf(input.scope ?? existing?.scope);
-  // A card's monitor may be named too; one whose card has since gone stays
-  // in the window harmlessly, so an edit keeps it.
   const known = id => [...monitors, ...cards].some(monitor => monitor.id === id && monitor.scope === scope) || (existing?.scope === scope && existing.monitors.includes(id));
   for (const id of ids) if (typeof id !== 'string' || !known(id)) fail('Choose monitors on the same dashboard.');
   const window = { id: existing?.id ?? newId(), name: text(input.name, 'Name', 80, { empty: 'Give the maintenance window a name.' }), scope, kind, monitors: [...new Set(ids)], tags: tags(input.tags) };
@@ -183,8 +173,6 @@ export function cleanMaintenance(input, { existing, monitors, cards = [] }) {
   return window;
 }
 
-// Channel secrets (webhook URLs, tokens) are write-only like saved
-// connection keys: the API never returns them.
 export const CHANNEL_SECRET_FIELDS = ['url', 'token', 'secret', 'password'];
 export function cleanChannel(input, { existing }) {
   if (!input || typeof input !== 'object') fail('Send a notification channel.');
@@ -308,7 +296,6 @@ export function createDefinitions({ stateRoot }) {
   return {
     path,
     read: async () => structuredClone(await load()),
-    // Serialized read-modify-write. fn receives a draft and returns a result.
     mutate(fn) {
       const run = chain.then(async () => {
         const draft = structuredClone(await load());
@@ -321,7 +308,6 @@ export function createDefinitions({ stateRoot }) {
       chain = run.catch(() => {});
       return run;
     },
-    // After a restore or an outside change.
     reload() { cache = null; },
   };
 }

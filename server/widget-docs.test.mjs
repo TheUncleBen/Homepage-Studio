@@ -20,7 +20,6 @@ test('a widget page says what the service needs and lists every setting the dial
   assert.match(page, /Tokens & App passwords/);
   assert.match(page, /\| API key \| `key` \| Text \| Secret: hidden while you type\./);
   assert.match(page, /\| Values it includes \| `fields` \| List \| Choices: `users`/);
-  // The page is built from text, never from the upstream page's HTML.
   assert.doesNotMatch(page, /<img|<br/i);
 });
 
@@ -32,11 +31,8 @@ test('the Values it includes note names each mode and its values once', () => {
 
 test('no page states the four-value limit that Studio cards do not have', () => {
   const docs = widgetDocs(catalog);
-  // Any "four" or "4" left once the uses that limit nothing are taken out:
-  // examples, code, versions, list numbers, text sizes and the index's counts.
   const innocent = /^```[^]*?^```|`[^`\n]*`|\bv?\d+(?:\.\w+)+|^\d+\. |\d+× large|Glances 4 or later|versions 3, 4, 5 and 6|\| \d+ \|$/gm;
   for (const [name, text] of docs) assert.doesNotMatch(text.replace(innocent, ''), /^.*\b(?:four|4)\b.*$/im, name);
-  // The rest of each sentence stays.
   assert.match(docs.get('arcane.md'), /^\*\*Allowed fields\*\*: `running`/m);
   assert.match(docs.get('dockhand.md'), /^\*\*Allowed fields:\*\* `running`/m);
   assert.match(docs.get('nextcloud.md'), /were deprecated in v0\.6\.18\.$/m);

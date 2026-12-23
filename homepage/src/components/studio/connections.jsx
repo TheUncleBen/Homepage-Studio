@@ -4,9 +4,6 @@ import useSWR from "swr";
 import { studioRequest } from "./api.mjs";
 import { Group, Row, Segmented, Select, revealForm } from "./ui";
 
-// Saved connections (server/connections.mjs): a service address and its key,
-// typed once, named, and reused on any widget. A widget that uses one holds
-// placeholders, never the key; the dashboard fills them in on the server.
 export const CONNECTION_FIELDS = ["url", "key", "username", "password"];
 const SECRET_FIELDS = ["key", "username", "password"];
 const PLACEHOLDER = /^\{\{STUDIO_CONNECTION_([A-F0-9]{16})_(URL|KEY|USERNAME|PASSWORD)\}\}$/;
@@ -16,8 +13,6 @@ export const connectionPlaceholder = (id, field) => `{{STUDIO_CONNECTION_${id}_$
 export const isConnectionPlaceholder = (text) => typeof text === "string" && PLACEHOLDER.test(text);
 export const savedConnectionId = (value) => PLACEHOLDER.exec(value?.url ?? "")?.[1] ?? null;
 
-// The widget's settings pointed at a connection: its address always, and
-// each secret the connection has and the widget can take.
 export function withConnection(value, connection, keys) {
   const next = withoutConnection(value);
   for (const field of CONNECTION_FIELDS) {
@@ -33,14 +28,11 @@ export function withoutConnection(value) {
   return next;
 }
 
-// Whether this person is a Studio administrator (or sign-in is off).
 export function useStudioAdmin() {
   const { data: access } = useSWR("/studio/api/access", studioRequest);
   return !access?.authEnabled || access?.user?.role === "admin";
 }
 
-// Both ways out of a certificate failure (UI review M2), naming
-// Administration only to people who can open it.
 export function certificateRemedy(admin, where = "") {
   return admin
     ? `Add its authority in Administration › Trusted certificates, or turn off Check its certificate${where}.`
@@ -64,8 +56,6 @@ export function useSavedConnections() {
 const usedText = (count) =>
   count ? `Used by ${count} widget${count === 1 ? "" : "s"}` : "Not used by any saved widget yet";
 
-// Data › Connection in the widget dialog: use a saved connection, or type the
-// address and key here. Hidden while there is nothing saved to choose (Rule 1).
 export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
   const { personal, dashboard, mine, error: loadError, reload } = useSavedConnections();
   const [error, setError] = useState("");
@@ -80,7 +70,6 @@ export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
     setBusy(true);
     try {
       let connection = dashboard?.find((entry) => entry.id === choice);
-      // A personal connection is copied onto this dashboard before it is used.
       if (!connection) ({ connection } = await studioRequest("/studio/api/my-connections/use", { id: choice }));
       await reload();
       onChange(withConnection(value, connection, keys));
@@ -147,9 +136,6 @@ export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
   );
 }
 
-// Test connection: runs the widget's own first request with what is in the
-// dialog (a saved connection's key stays on the server) and says in plain
-// words what happened. Shown once there is an address to test.
 export function ConnectionTest({ value, skipCertificateCheck = false }) {
   const [state, setState] = useState(null);
   const admin = useStudioAdmin();
@@ -187,13 +173,10 @@ export function ConnectionTest({ value, skipCertificateCheck = false }) {
   );
 }
 
-// Under typed-in connection settings: keep them as a named connection to
-// reuse on other widgets. Shown once there is an address to save.
 export function ConnectionSave({ value, keys, onChange, onSaved }) {
   const { personal, dashboard, reload } = useSavedConnections();
   const [form, setForm] = useState(null);
   const formBox = useRef(null);
-  // The form opens at the foot of the Connection section: bring it into view.
   const formOpen = Boolean(form);
   useEffect(() => {
     if (formOpen) revealForm(formBox.current);
@@ -207,9 +190,7 @@ export function ConnectionSave({ value, keys, onChange, onSaved }) {
     let name = "";
     try {
       name = new URL(url).hostname;
-    } catch {
-      // The server explains a bad address when it is saved.
-    }
+    } catch {}
     setError("");
     setForm({ name, place: "dashboard" });
   };
@@ -481,7 +462,6 @@ function ConnectionList({ title, info, entries, place, personal, editing, onEdit
   );
 }
 
-// Dashboard settings › Saved connections.
 export function ConnectionsEditor({ onClose }) {
   const { personal, dashboard, mine, error: loadError, reload } = useSavedConnections();
   const [editing, setEditing] = useState(null);

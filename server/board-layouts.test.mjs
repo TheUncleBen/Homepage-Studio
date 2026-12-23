@@ -6,10 +6,6 @@ import path from "node:path";
 import { createConfigStore } from "./config.mjs";
 import { validateStoredBoard } from "./board.mjs";
 
-// Owner decision, 4 Nov 2026: a layout for each size (tablet and phone follow
-// desktop until arranged; position and size belong to the layout, never to
-// the widget), and an even or centred grid per page.
-
 async function fixture(t) {
   const root = await fs.mkdtemp(
     path.join(os.tmpdir(), "homepage-studio-layouts-"),

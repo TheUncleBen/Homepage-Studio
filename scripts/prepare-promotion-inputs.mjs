@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Write dispatch inputs as data, without shell interpolation or executing them.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

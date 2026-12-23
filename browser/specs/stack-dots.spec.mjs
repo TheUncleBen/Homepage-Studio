@@ -1,11 +1,8 @@
 import { expect, test, touchSession } from '../helpers/dashboard.mjs';
 import { activePanel, carousel, seedPlayback } from '../helpers/engineering.mjs';
 
-// A stack has no header bar (board 4): page dots and a small Play/Pause sit
-// on its bottom strip, and each dot jumps straight to its widget.
 const dot = (page, name, index) => carousel(page).getByRole('button', { name: `Show ${name}, ${index} of 2`, exact: true });
 const strip = page => carousel(page).locator('.studio-stack-footer');
-// Drags along the strip from beside the dots, which are centred on it.
 async function dragStrip(page, dx) {
   const box = await strip(page).boundingBox();
   const x = box.x + box.width * 0.7;
@@ -40,7 +37,6 @@ test('stack page dots jump to a widget, keep native state, focus and the manual 
   await dot(page, 'Search', 1).click();
   await expect(input).toHaveValue('Dots keep this native input');
   expect(await input.evaluate((node, before) => node === before, original)).toBe(true);
-  // A dot chosen while playing holds that widget for the manual delay (30 s).
   await carousel(page).getByRole('button', { name: 'Play slideshow', exact: true }).click();
   await dot(page, 'Greeting', 2).click();
   await expect(activePanel(page)).toHaveAttribute('data-panel-id', greetingId);
@@ -50,14 +46,11 @@ test('stack page dots jump to a widget, keep native state, focus and the manual 
   await expect(activePanel(page)).toHaveAttribute('data-panel-id', searchId);
   await carousel(page).getByRole('button', { name: 'Pause slideshow', exact: true }).click();
 
-  // A horizontal drag along the strip switches; a short one does nothing.
   await dragStrip(page, -70);
   await expect(activePanel(page)).toHaveAttribute('data-panel-id', greetingId);
   await page.clock.fastForward(500);
   await dragStrip(page, -10);
   await expect(activePanel(page)).toHaveAttribute('data-panel-id', greetingId);
-  // The live dashboard has no editing: a right-click or a hold on a dot
-  // neither starts editing nor opens a menu.
   await dot(page, 'Search', 1).click({ button: 'right' });
   await expect(page.getByRole('menu')).toHaveCount(0);
   const bounds = await dot(page, 'Greeting', 2).boundingBox();
@@ -99,7 +92,6 @@ test.describe('mobile page dots', () => {
       bounds = await dot(page, 'Search', 1).boundingBox();
       point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
       await touch.start(point.x, point.y);
-      // Well past the old 420ms hold deadline.
       await page.waitForTimeout(900);
       await touch.end();
       await expect(page.getByRole('menu')).toHaveCount(0);

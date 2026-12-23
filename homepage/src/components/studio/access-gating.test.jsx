@@ -119,7 +119,6 @@ describe("dashboard controls follow the sign-in access level", () => {
   it("an arranger can move panels on the editor page and change the appearance on the settings page, but not edit widgets", async () => {
     const edit = mount({ authEnabled: true, level: "arrange", user }, "edit");
     await waitFor(() => expect(screen.getByText("Done", { selector: "button" })).toBeEnabled());
-    // Widgets offers saved widgets only (owner decision, 5 Nov 2026).
     expect(screen.queryByRole("button", { name: "Widgets" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Saved widgets" }));
     const dialog = await screen.findByRole("dialog", { name: "Add a saved widget" });

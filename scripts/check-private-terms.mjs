@@ -1,13 +1,3 @@
-#!/usr/bin/env node
-// Pre-push privacy check (global standard GS-012). The owner's private term list
-// lives outside this public repository; this script only reads it from a path you
-// pass. It reports where a term matched, never the term or the matching text, so
-// its own output cannot leak what it protects.
-//
-//   node scripts/check-private-terms.mjs --terms /tmp/elsewhere/PRIVATE-TERMS.txt [--base origin/implementation/native-dashboard]
-//
-// Checks the full tree at HEAD, the lines added since the base, and the commit
-// messages since the base. Exit code 0 = clean, 1 = a match, 2 = usage or setup error.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -29,7 +19,6 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
-// Every blob at HEAD with its path, read in one batch instead of one git process per file.
 function readTree(top) {
   const entries = git(top, ['ls-tree', '-r', '-z', 'HEAD']).split('\0').filter(Boolean).map(entry => {
     const tab = entry.indexOf('\t');
@@ -57,14 +46,11 @@ function isInside(child, parent) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
-// Whitespace runs, non-breaking spaces included, count as one plain space.
 const flatten = text => text.replace(/\s+/g, ' ');
 function matching(line, terms) {
   const flat = /[^\S ]| {2}/.test(line) ? flatten(line) : null;
   return terms.filter(term => term.pattern.test(line) || (flat !== null && term.pattern.test(flat)));
 }
-// A term split over two lines, also behind a quote or comment marker. A match
-// that lies in the second line alone belongs to that line, not to the pair.
 function wrapped(line, next, terms) {
   const rest = next.replace(/^[\s>#*/|;-]+/, '');
   if (!line || !rest) return [];
@@ -82,16 +68,11 @@ export function scanText(text, terms, where) {
   return hits;
 }
 
-// A path is itself text: when it matches, print where to find it, never the path.
 function pathLabel(file, terms, hidden) {
   return matching(file, terms).length ? hidden : file;
 }
 
-// Text with NUL bytes is binary unless it carries a UTF-16 byte-order mark.
 const isBinary = bytes => bytes.includes(0) && !(bytes[0] === 0xff && bytes[1] === 0xfe) && !(bytes[0] === 0xfe && bytes[1] === 0xff);
-// From a binary file only runs of readable characters are kept, one per line
-// (image metadata, UTF-16 without a mark), so that compressed bytes do not
-// match short terms by chance.
 function decode(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
@@ -101,9 +82,6 @@ function decode(bytes) {
   return [...text.match(/[^\0-\x1f\x7f\ufffd]{6,}/g) ?? [], ...wide.map(run => run.replaceAll('\0', ''))].join('\n');
 }
 
-// Scans a `git log -p` patch. Header lines (diff --git, index, ---, +++) come
-// only before a file's first hunk; inside hunks every '+' line is added text,
-// even one that itself starts with "++ ". UTF-16 text shows up with NUL bytes.
 function scanPatch(patch, terms) {
   const hits = [];
   let commit = '', file = '', inHunk = false, previous = null;
@@ -134,7 +112,6 @@ export function checkRepository({ cwd, termsFile, base }) {
   const hits = [];
   const notes = [];
   const binaries = [];
-  // 1. Every tracked file at HEAD, read in one `git cat-file --batch` call.
   const { files, skipped } = readTree(top);
   for (const [index, { file, bytes }] of files.entries()) {
     hits.push(...scanText(file, terms, () => `tree path of entry ${index + 1} (git ls-tree -r HEAD)`));
@@ -147,18 +124,13 @@ export function checkRepository({ cwd, termsFile, base }) {
     const mergeBase = git(top, ['merge-base', base, 'HEAD']).trim();
     const range = `${mergeBase}..HEAD`;
     if (!git(top, ['rev-list', range]).trim()) notes.push('no commits since the base: only the tree was checked');
-    // 2. Lines added since the base (catches text that a later commit removed
-    // again). -m also shows each merge against each parent, so text added while
-    // resolving a merge is scanned too.
     hits.push(...scanPatch(git(top, ['-c', 'core.quotePath=false', 'log', '-p', '-m', '--no-color', '--no-ext-diff', '--text', '--format=commit %H', range]), terms));
-    // 3. Every path added, renamed or kept in a commit since the base, including merges.
     const names = git(top, ['log', '-m', '--no-renames', '--name-only', '-z', '--format=%x01%H', range]);
     for (const block of names.split('\x01').filter(Boolean)) {
       const [header, ...paths] = block.split('\0');
       const sha = header.trim().slice(0, 12);
       for (const file of paths.map(item => item.replace(/^\n/, '')).filter(Boolean)) hits.push(...scanText(file, terms, () => `history ${sha} file path`));
     }
-    // 4. Commit messages and author identities since the base.
     const messages = git(top, ['log', '--format=%H%x00%an <%ae>%x00%cn <%ce>%x00%B%x1e', range]);
     for (const entry of messages.split('\x1e').map(item => item.trim()).filter(Boolean)) {
       const [sha, ...rest] = entry.split('\0');

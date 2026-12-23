@@ -7,8 +7,6 @@ import { dashboardPath } from "./dashboard-path.mjs";
 const FIXED_SHADE = { light: 0.35, medium: 0.55, strong: 0.75 };
 const MINIMUM_SHADE = 0.2;
 
-// Where a background's image comes from, or null when it can't be shown
-// (an unknown built-in, or a library image that is gone).
 export function backgroundSource(background, tokens) {
   if (!background?.id) return null;
   if (background.source === "builtin") {
@@ -29,9 +27,6 @@ export function backgroundSource(background, tokens) {
 const toHex = (r, g, b) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 const lightOrDark = new Map();
 
-// The most demanding pixel for the theme's muted text: the brightest one on
-// a dark theme, the darkest on a light one (95th percentile, so one stray
-// pixel doesn't decide).
 function readExtremes(url) {
   if (lightOrDark.has(url)) return lightOrDark.get(url);
   const promise = new Promise((resolve) => {
@@ -71,8 +66,6 @@ function blend(top, bottom, amount) {
   return toHex(...a.map((value, i) => Math.round(value * amount + b[i] * (1 - amount))));
 }
 
-// The least shade that keeps the theme's muted text at 4.5:1 over the most
-// demanding part of the picture. Unknown pictures get a strong shade.
 export function autoShade(extremes, tokens) {
   if (!extremes) return 0.7;
   const worst = tokens.mode === "light" ? extremes.darkest : extremes.brightest;
@@ -95,8 +88,6 @@ function useExtremes(url, wanted) {
   return state.url === url ? state.value : undefined;
 }
 
-// The duotone that "Match theme" paints a picture with: its darks become the
-// page colour and its lights the accent (or the reverse on a light theme).
 function Duotone({ id, tokens }) {
   const dark = tokens.mode === "light" ? tokens.accent : tokens.bg;
   const light = tokens.mode === "light" ? tokens.bg : tokens.accent;
@@ -118,7 +109,6 @@ function Duotone({ id, tokens }) {
   );
 }
 
-// The picture or pattern behind a card or a page, with its shade.
 export default function CardBackground({ background, tokens, className = "studio-card-bg" }) {
   const filterId = `studio-duotone-${useId().replace(/[^a-zA-Z0-9-]/g, "")}`;
   const source = backgroundSource(background, tokens);

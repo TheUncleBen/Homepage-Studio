@@ -333,7 +333,6 @@ describe("Snapshot restoration reload handoff", () => {
           {
             id: "snapshot-fixture",
             createdAt: "2026-10-20T12:00:00Z",
-            // Snapshot trigger metadata is not a comparison with the current files.
             changedFiles: ["services.yaml"],
           },
         ]}

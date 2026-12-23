@@ -79,8 +79,6 @@ test('a backup made during a save holds every file from the same moment', async 
   const services = names => `- Links:\n${names.map(name => `    - ${name}:\n        href: https://${name.toLowerCase()}.example.com\n`).join('')}`;
   const first = await config.initialize();
   const saved = await config.save({ revision: first.revision, servicesYaml: services(['One']) });
-  // A whole save lands after the backup read services.yaml and before it
-  // reads state.json.
   const readFile = fs.readFile, statePath = path.join(stateRoot, 'state.json');
   let interrupted = false;
   t.mock.method(fs, 'readFile', async (file, ...rest) => {
@@ -139,7 +137,6 @@ test('a staged restore replaces both volumes at the next start, keeps what was t
   const { configRoot, stateRoot } = await deployment(t);
   const store = createBackupStore({ configRoot, stateRoot });
   const made = await store.create();
-  // Changes after the backup: an edit, a new file, a new session.
   await fs.writeFile(path.join(configRoot, 'services.yaml'), 'changed\n');
   await fs.writeFile(path.join(stateRoot, 'new.json'), '{}');
   await fs.writeFile(path.join(stateRoot, 'auth/sessions.json'), '{"version":1,"sessions":[{"id":"later"}]}');
@@ -190,7 +187,6 @@ test('files too large for a backup in the app are refused before anything is wri
   const small = await store.create();
   await store.stageRestore(small.name);
   await fs.writeFile(path.join(configRoot, 'services.yaml'), 'changed\n');
-  // A sparse file: large to read, quick to make.
   const large = path.join(configRoot, 'large.bin');
   await fs.writeFile(large, '');
   await fs.truncate(large, MAX_BACKUP_BYTES + 1);

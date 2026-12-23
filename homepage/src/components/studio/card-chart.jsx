@@ -8,10 +8,6 @@ import StudioDialog from "./dialog";
 import { allBlocks, needsHistory, ruleLevel } from "./look.mjs";
 import { Segmented } from "./ui";
 
-// Charts (boards 6, 10, 15): drawn from the history Studio's collector keeps
-// for widgets shown this way (server/history.mjs). Every number is written
-// with the same formatter the widget itself uses.
-
 export const RANGE_LABELS = {
   "1h": "Last hour",
   "6h": "Last 6 h",
@@ -22,8 +18,6 @@ export const RANGE_LABELS = {
 export const CHART_SHOWS = Object.freeze(["line", "area", "bar"]);
 const RANGE_SPAN = { "1h": 3600e3, "6h": 6 * 3600e3, "24h": 86400e3, "7d": 7 * 86400e3, "30d": 30 * 86400e3 };
 
-// The ranges the dashboard keeps history for (Chart history: 7, 30 or 90
-// days, 30 unless changed), plus the one a widget already uses.
 export function chartRanges(settings, current) {
   const days = [7, 30, 90].includes(settings?.studioDefaults?.chartDays) ? settings.studioDefaults.chartDays : 30;
   return Object.keys(RANGE_LABELS).filter((key) => RANGE_SPAN[key] <= days * 86400e3 || key === current);
@@ -31,16 +25,11 @@ export function chartRanges(settings, current) {
 
 const TREND_SPAN = { hour: 3600e3, day: 86400e3, week: 7 * 86400e3 };
 const TREND_WORDS = { hour: "vs an hour ago", day: "vs yesterday", week: "vs last week" };
-// Line colours in order, for values without their own colour. Hex, so the
-// widget dialog can show each line's colour as it is drawn.
 export const PALETTE = ["#5aa9e6", "#e0a03b", "#b48ead", "#6cc1a5", "#e07a5f", "#c9b458"];
 
 const historyPath = (panelId, range) =>
   dashboardPath(`/studio/api/history?${new URLSearchParams({ panel: panelId, range })}`);
 
-// The range a card reads: the longest its blocks need, at any size (a chart's
-// range, response time's, or long enough for a trend). Status history reads
-// its own.
 const TREND_RANGE = { hour: "6h", day: "7d", week: "30d" };
 export function historyRange(look) {
   const order = Object.keys(RANGE_SPAN);
@@ -60,14 +49,11 @@ export function historyRange(look) {
 export function useCardHistory(panel, look) {
   const wanted = ["serviceWidget", "service"].includes(panel?.kind) && Boolean(panel.id) && needsHistory(look);
   const { data } = useSWR(wanted ? historyPath(panel.id, historyRange(look)) : null, studioRequest, {
-    // Until the first numbers arrive (a widget just switched to a chart),
-    // look again every few seconds rather than once a minute.
     refreshInterval: (latest) => (latest?.latest ? 60000 : 5000),
   });
   return wanted ? data : undefined;
 }
 
-// One value written as the widget writes it.
 export function useFormatValue() {
   const { t } = useTranslation();
   return (field, value) => {
@@ -78,7 +64,6 @@ export function useFormatValue() {
   };
 }
 
-// The number a value had about `span` ago, and the change since.
 export function trendOf(history, field, span) {
   const index = history?.fields?.findIndex((entry) => entry.field === field);
   if (index === undefined || index < 0) return null;
@@ -90,7 +75,6 @@ export function trendOf(history, field, span) {
     if (!Number.isFinite(point[index + 1])) continue;
     if (!best || Math.abs(point[0] - target) < Math.abs(best[0] - target)) best = point;
   }
-  // Nothing within a quarter of the span of the target: not enough history yet.
   if (!best || Math.abs(best[0] - target) > span / 4) return null;
   return { from: best[index + 1], change: latest - best[index + 1] };
 }
@@ -109,16 +93,11 @@ export function Trend({ history, field, trend }) {
   );
 }
 
-// Which of the history's values a chart draws: the block's values (card.fields)
-// in its order, or every collected number, with their own names and colours.
-// The status check's own fields (up, ms) are never a value's series.
 const CHECK_FIELDS = new Set(["up", "ms"]);
 export function chartSeries(history, card, labelOf) {
   if (!history?.fields?.length) return [];
   const arranged = new Map((card.values || []).map((value) => [value.field, value]));
   const own = history.fields.filter((field) => card.check || !CHECK_FIELDS.has(field.field));
-  // A value's colour follows its place among all the widget's numbers, so
-  // picking or dropping one recolours nothing.
   const all = own.map((field, position) => ({
     field,
     index: history.fields.indexOf(field),
@@ -130,12 +109,9 @@ export function chartSeries(history, card, labelOf) {
   return card.fields.map((key) => all.find((entry) => entry.field.field === key)).filter(Boolean);
 }
 
-// Board 27: a value that is the sum of others (a total) is never a slice of
-// a pie or donut; it stands beside the chart as a number instead.
 export const isTotal = (field) =>
   [field.field, field.label].some((key) => typeof key === "string" && /(^|[._-])total$/i.test(key));
 
-// On a pie or donut a total is never a slice; it stands beside the chart.
 export function besideSeries(history, card, labelOf) {
   const round = card.show === "donut" || card.show === "pie";
   if (!round) return [];
@@ -157,8 +133,6 @@ function scale(series, points) {
       }
     }
   if (!Number.isFinite(min)) return null;
-  // Every number the same (a chart that has just started): a level line
-  // through the middle, not along an edge.
   if (max === min) {
     const pad = Math.abs(max) || 1;
     return { min: min - pad, max: max + pad };
@@ -169,8 +143,6 @@ function scale(series, points) {
   return { min, max };
 }
 
-// Values in the same format share a scale; a percentage is drawn on its own
-// 0 to 100 scale, so a rate next to a count is not pressed flat.
 export function scales(series, points) {
   const groups = new Map();
   for (const entry of series) {
@@ -191,8 +163,6 @@ export function scales(series, points) {
   return out;
 }
 
-// Round numbers for an axis: about `count` steps of 1, 2, 2.5 or 5 times a
-// power of ten, covering min to max.
 export function niceTicks(min, max, count = 4) {
   const high0 = max > min ? max : min + 1;
   const raw = (high0 - min) / count;
@@ -205,10 +175,6 @@ export function niceTicks(min, max, count = 4) {
   return { min: ticks[0], max: ticks.at(-1), ticks };
 }
 
-// The full view's value axes (Ben, 2 Nov): lines in the same format share
-// one axis; the first line's format is on the left, a second format (a
-// percentage first) gets its own axis on the right. A percentage axis runs
-// 0 to 100.
 export function axes(series, points) {
   const groups = [];
   for (const entry of series) {
@@ -232,14 +198,10 @@ export function axes(series, points) {
     for (const entry of group.entries) ranges.set(entry.field.field, nice);
     shown.push({ ...group, range: nice });
   }
-  // A percentage goes on the right when another unit is shown.
   if (shown.length > 1 && shown[0].format === "percent") shown.push(shown.shift());
   return { ranges, left: shown[0] || null, right: shown[1] || null };
 }
 
-// Where the collected numbers start: a chart whose history is shorter than
-// its range is drawn from its first number (with a note), not as a speck at
-// the right edge.
 export function dataStart(series, points, from) {
   const first = points.find((point) => series.some((entry) => Number.isFinite(point[entry.index + 1])));
   if (!first) return null;
@@ -247,7 +209,6 @@ export function dataStart(series, points, from) {
 }
 
 const TIME_STEPS = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 7200, 10080].map((m) => m * 60e3);
-// Time axis marks on round local times, about five across the span.
 export function timeTicks(from, to) {
   const step = TIME_STEPS.find((value) => (to - from) / value <= 6) || TIME_STEPS.at(-1);
   const offset = new Date(from).getTimezoneOffset() * 60e3;
@@ -272,7 +233,6 @@ function Grid({ grid }) {
   );
 }
 
-// Line and area: one path per value, gaps left open.
 function Lines({ series, points, from, to, area, hover, ranges: given, grid }) {
   const ranges = given || scales(series, points);
   if (!ranges.size) return null;
@@ -296,9 +256,6 @@ function Lines({ series, points, from, to, area, hover, ranges: given, grid }) {
           }
         }
         if (current.length) segments.push(current);
-        // The very first number (a chart that has just started) is drawn as a
-        // level line across the chart, so a line shows at once (UI review H4);
-        // a lone number later on is a short level line.
         const only = segments.length === 1 && segments[0].length === 1;
         return segments.map((segment, i) => {
           const drawn = only
@@ -329,7 +286,6 @@ function Lines({ series, points, from, to, area, hover, ranges: given, grid }) {
   );
 }
 
-// Bars: one group per step of the range, a bar for each value in it.
 function Bars({ series, points, from, to, ranges: given, grid }) {
   const ranges = given || scales(series, points);
   const inRange = points.filter((point) => point[0] >= from);
@@ -370,15 +326,12 @@ function Bars({ series, points, from, to, ranges: given, grid }) {
   );
 }
 
-// Donut and pie: the latest values as parts of their total. A donut writes
-// its hero's share in the middle (board 10).
 function Parts({ series, latest, hole, centre }) {
   const parts = series
     .map((entry) => ({ ...entry, value: latest?.values?.[entry.field.field] }))
     .filter((entry) => Number.isFinite(entry.value) && entry.value > 0);
   const total = parts.reduce((sum, entry) => sum + entry.value, 0);
   if (!total) return null;
-  // Each part starts where the ones before it end.
   const starts = parts.map(
     (_, i) => -Math.PI / 2 + (parts.slice(0, i).reduce((sum, entry) => sum + entry.value, 0) / total) * Math.PI * 2,
   );
@@ -415,8 +368,6 @@ function Parts({ series, latest, hole, centre }) {
   );
 }
 
-// Gauge: one percentage against 100, in its colour rule's colour, with the
-// value and its name inside the arc (board 10).
 function Gauge({ entry, value, text, level }) {
   const share = Math.max(0, Math.min(1, value / 100));
   const start = Math.PI;
@@ -482,15 +433,12 @@ function Legend({ series, latest, format, share }) {
   );
 }
 
-// A screen-reader summary of what the chart shows.
 function summary(series, latest, format, rangeLabel) {
   return `${rangeLabel ? `${rangeLabel}. ` : ""}${series
     .map((entry) => `${entry.name}: ${format(entry.field, latest?.values?.[entry.field.field])}`)
     .join(", ")}`;
 }
 
-// Donut and pie draw parts of a whole, so only values in one format: the
-// format most of the widget's values share (the first such on a tie).
 export function partsFormat(fields = []) {
   const counts = new Map();
   for (const field of fields) counts.set(field.format || "plain", (counts.get(field.format || "plain") || 0) + 1);
@@ -499,13 +447,10 @@ export function partsFormat(fields = []) {
   return best;
 }
 
-// The value a gauge or a donut's middle shows: the block's first value, else
-// (for a gauge with none picked) the first percentage.
 export function heroSeries(series, gauge = false, picked = false) {
   return (!picked && gauge && series.find((entry) => entry.field.format === "percent")) || series[0];
 }
 
-// Times in the dashboard's language, like its numbers.
 export function useTimeFormat() {
   const { i18n } = useTranslation();
   const locale = i18n?.language || undefined;
@@ -523,9 +468,6 @@ export function useTimeFormat() {
   };
 }
 
-// The chart part of a card shown as a chart. The widget's live values are
-// drawn by CardValues above it (except donut, pie and gauge, which write
-// their own).
 export function CardChart({ card, onOpen }) {
   const { t } = useTranslation();
   const format = useFormatValue();
@@ -553,8 +495,6 @@ export function CardChart({ card, onOpen }) {
     const rule = (card.values || []).find((item) => item.field === entry.field.field)?.rules;
     body = <Gauge entry={entry} value={value} text={format(entry.field, value)} level={ruleLevel(rule, value)} />;
   } else if (round) {
-    // The largest group of the block's own values that share a unit (UI
-    // review M1): never the unit most common among everything collected.
     const unit = partsFormat(series.map((entry) => entry.field));
     const parts = series.filter((entry) => (entry.field.format || "plain") === unit && !isTotal(entry.field));
     const hero = heroSeries(parts, false, true);
@@ -596,7 +536,6 @@ export function CardChart({ card, onOpen }) {
           </dl>
         )}
       </div>
-      {/* One line under the chart: the legend, then the range. */}
       {((!round && show !== "gauge" && series.length > 1) || label) && (
         <div className="studio-chart-foot">
           {!round && show !== "gauge" && series.length > 1 && (
@@ -607,7 +546,6 @@ export function CardChart({ card, onOpen }) {
       )}
     </>
   );
-  // Charts over time open full size; the dialog adds ranges and exact values.
   return onOpen && CHART_SHOWS.includes(show) ? (
     <button
       type="button"
@@ -651,8 +589,6 @@ function AxisKeys({ group, side }) {
   );
 }
 
-// Full view (board 15): a chart widget full size, with value and time axes,
-// a time range and the exact values under the pointer.
 export function ChartFullView({ panel, card, title, ranges = Object.keys(RANGE_LABELS), onClose }) {
   const { t } = useTranslation();
   const format = useFormatValue();
@@ -706,7 +642,6 @@ export function ChartFullView({ panel, card, title, ranges = Object.keys(RANGE_L
               {scaled.right && <AxisKeys group={scaled.left} side="left" />}
               {scaled.right && <AxisKeys group={scaled.right} side="right" />}
               <AxisLabels group={scaled.left} side="left" format={format} />
-              {/* The chart is described by the values list below it. */}
               <div
                 className="studio-full-chart"
                 onPointerMove={pick}
@@ -774,8 +709,6 @@ export function ChartFullView({ panel, card, title, ranges = Object.keys(RANGE_L
   );
 }
 
-// Status history (board 13): a bar for each status check in the last hour,
-// up or down, and the share of checks that were up over the chosen range.
 const BARS = 60;
 export function uptimeOf(history) {
   const index = history?.fields?.findIndex((field) => field.field === "up");

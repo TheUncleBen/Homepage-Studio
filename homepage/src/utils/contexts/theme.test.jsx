@@ -38,7 +38,6 @@ describe("utils/contexts/theme", () => {
   });
 
   it("initializes from localStorage and writes html classes", async () => {
-    // jsdom doesn't implement matchMedia by default; ensure it exists for getInitialTheme.
     window.matchMedia =
       window.matchMedia || vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 

@@ -6,7 +6,6 @@ import { BulkSizeEditor } from "./bulk-bar";
 import StudioDialog from "./dialog";
 import StackEditor, { PositionEditor } from "./stack-editor";
 
-// Enter as a browser gives it: the focused button is clicked unless the key was handled.
 const pressEnter = () => {
   const target = document.activeElement;
   if (fireEvent.keyDown(target, { key: "Enter" }) && target.matches("button")) fireEvent.click(target);
@@ -238,7 +237,6 @@ describe("Stack playback editor", () => {
     const apply = screen.getByRole("button", { name: "Apply to arrangement" });
     expect(interval).toHaveValue(2.5);
 
-    // Clearing a field keeps it empty instead of snapping to the minimum.
     fireEvent.change(interval, { target: { value: "" } });
     expect(interval).toHaveValue(null);
     expect(interval).toHaveAttribute("aria-invalid", "true");
@@ -247,7 +245,6 @@ describe("Stack playback editor", () => {
     expect(delay).toHaveValue(30);
     expect(duration).toHaveValue(250);
 
-    // Typing a multi-digit value passes through intermediate digits untouched.
     fireEvent.change(interval, { target: { value: "0" } });
     expect(interval).toHaveValue(0);
     expect(screen.getByRole("alert")).toHaveTextContent("between 1 and 3600 seconds");
@@ -256,7 +253,6 @@ describe("Stack playback editor", () => {
     expect(interval).not.toHaveAttribute("aria-invalid");
     expect(apply).toBeEnabled();
 
-    // Out-of-range text is kept while typing and clamped only on blur.
     fireEvent.change(duration, { target: { value: "5000" } });
     expect(duration).toHaveValue(5000);
     expect(duration).toHaveAttribute("aria-invalid", "true");
@@ -315,7 +311,6 @@ describe("Stack playback editor", () => {
     up.focus();
     pressEnter();
     expect(up).toBeDisabled();
-    // Held or pressed again, Enter does not undo the move.
     pressEnter();
     expect(up).toBeDisabled();
     expect(screen.getByRole("group", { name: "Greeting" })).toHaveFocus();

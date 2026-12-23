@@ -1,13 +1,3 @@
-# Builds Studio's offline copies of the built-in logos (owner choice, 1 Nov
-# 2026: "Small offline copies"), so dashboards show logos without reaching a
-# CDN. From a checkout of Dashboard Icons (Apache-2.0) at the commit pinned in
-# build-icon-index.py, run after that script:
-#   git clone --filter=blob:none --sparse https://github.com/homarr-labs/dashboard-icons.git di
-#   git -C di checkout <ICONS_COMMIT> && git -C di sparse-checkout set webp
-#   python3 -I scripts/icons/build-icon-files.py di
-# It writes homepage/public/studio-icons/webp/<name>.webp for every logo in
-# the index and every light version, at most 128 px on the long side (Studio
-# shows logos at 48 px or less, so this covers 2x screens). Needs Pillow.
 import json
 import os
 import re

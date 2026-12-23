@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Authorization comes from GitHub's authenticated run/review records, never JSON alone.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +9,6 @@ export const RELEASE_OWNER = 'TheUncleBen';
 export const RELEASE_ENVIRONMENT = 'official-release';
 export const RELEASE_WORKFLOW = '.github/workflows/promote-approved.yml';
 export const CANDIDATE_WORKFLOW = '.github/workflows/candidate-approved.yml';
-// GS-006: main always holds the latest accepted stable release. Development, candidates
-// and the promotion run use the development branch, whichever branch is the default.
 export const RELEASE_BRANCH = 'main';
 export const DEVELOPMENT_BRANCH = 'implementation/native-dashboard';
 const DEVELOPMENT_REF = `refs/heads/${DEVELOPMENT_BRANCH}`;
@@ -40,7 +36,6 @@ export async function boundedResponse(response, maximum = 4 * 1024 * 1024) {
 export function githubApi(token, fetcher = fetch) {
   if (!token || typeof token !== 'string') throw new Error('A GitHub Actions token is required for trusted release verification.');
   return async (suffix, { method = 'GET', body, absent = false } = {}) => {
-    // The only permitted '..' is the exact commit comparison used to prove main can fast-forward.
     const comparison = /^\/compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}$/.test(suffix);
     if (!comparison && ((suffix !== '' && !/^\/[A-Za-z0-9_./%?=&-]+$/.test(suffix)) || suffix.includes('..') || suffix.includes('//'))) throw new Error('Invalid repository API path.');
     const response = await fetcher(`https://api.github.com/repos/${RELEASE_REPOSITORY}${suffix}`, {

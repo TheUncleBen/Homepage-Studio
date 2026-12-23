@@ -58,7 +58,6 @@ describe("dashboard appearance controls", () => {
     });
     fireEvent.click(screen.getByRole("radio", { name: "Follow device" }));
     expect(onChange.mock.lastCall[0]).not.toHaveProperty("theme");
-    // Follow device is the built-in default, so choosing it stores nothing.
     expect(onChange.mock.lastCall[0].studioTheme).not.toHaveProperty("mode");
   });
 
@@ -72,7 +71,6 @@ describe("dashboard appearance controls", () => {
     expect(screen.getByRole("radio", { name: "Light" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "Slate" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("button", { name: "Sage", exact: true })).toHaveAttribute("aria-pressed", "true");
-    // Choosing an own display mode leaves the accent following the platform.
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     expect(onChange).toHaveBeenLastCalledWith({ title: "Kitchen", theme: "dark", studioTheme: { mode: "dark" } });
   });
@@ -125,7 +123,6 @@ describe("dashboard appearance controls", () => {
     expect(screen.queryByRole("slider", { name: "Focus point" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Glass cards" })).toBeNull();
     expect(container.innerHTML).not.toContain("undefined");
-    // Removing it follows the administrator's background again.
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(onChange).toHaveBeenLastCalledWith({});
   });
@@ -163,7 +160,6 @@ describe("dashboard appearance controls", () => {
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(onValidity).toHaveBeenLastCalledWith(false);
     expect(onChange).toHaveBeenCalledTimes(2);
-    // A custom color shows on the Custom swatch.
     expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Apply valid YAML draft" }));
     expect(input).toHaveValue("#81a8c8");

@@ -58,7 +58,7 @@ function SingleSessionEntry({ playCommand, session, enableUser, showEpisodeNumbe
 
   const { IsVideoDirect, VideoDecoderIsHardware, VideoEncoderIsHardware } = session?.TranscodingInfo || {
     IsVideoDirect: true,
-  }; // if no transcodinginfo its videodirect
+  };
 
   const percent = Math.min(1, PositionTicks / RunTimeTicks) * 100;
 
@@ -127,7 +127,7 @@ function SessionEntry({ playCommand, session, enableUser, showEpisodeNumber, ena
 
   const { IsVideoDirect, VideoDecoderIsHardware, VideoEncoderIsHardware } = session?.TranscodingInfo || {
     IsVideoDirect: true,
-  }; // if no transcodinginfo its videodirect
+  };
 
   const streamTitle = generateStreamTitle(session, enableUser, showEpisodeNumber);
 
@@ -238,10 +238,10 @@ export default function Component({ service }) {
   }
 
   const enableBlocks = service.widget?.enableBlocks;
-  const enableMediaControl = service.widget?.enableMediaControl !== false; // default is true
-  const enableUser = !!service.widget?.enableUser; // default is false
-  const expandOneStreamToTwoRows = service.widget?.expandOneStreamToTwoRows !== false; // default is true
-  const showEpisodeNumber = !!service.widget?.showEpisodeNumber; // default is false
+  const enableMediaControl = service.widget?.enableMediaControl !== false;
+  const enableUser = !!service.widget?.enableUser;
+  const expandOneStreamToTwoRows = service.widget?.expandOneStreamToTwoRows !== false;
+  const showEpisodeNumber = !!service.widget?.showEpisodeNumber;
 
   if ((enableNowPlaying && !sessionsData) || !countData) {
     return (

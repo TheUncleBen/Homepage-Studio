@@ -8,8 +8,6 @@ import { gzipSync, gunzipSync, brotliDecompressSync } from 'node:zlib';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from './index.mjs';
 import { createConfigStore, MAX_IMPORT_BYTES } from './config.mjs';
 import { addressMainDashboard, seedMainAddress } from './fixtures/main-address.mjs';
-// The main dashboard lives at /home. Its own addresses (native API, editor
-// API, native data) move with it; Studio-wide addresses stay at the root.
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|platform)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 
@@ -82,8 +80,6 @@ async function setup(t, serverOptions = {}) {
     res.end(JSON.stringify(echo));
   });
   const upstreamPort = await listen(upstream);
-  // Fixtures that break storage before startup get the main dashboard's
-  // address written ahead; the others set it through the API.
   if (serverOptions.beforeServer) await seedMainAddress(configDir);
   await serverOptions.beforeServer?.({ configDir, stateDir });
   const { server, store, initialization, shutdown } = createStudioServer({ configDir, stateDir, upstream: `http://127.0.0.1:${upstreamPort}`, allowedHosts: HOST, auth: 'off', ...serverOptions });
@@ -93,7 +89,6 @@ async function setup(t, serverOptions = {}) {
     await close(server);
     await close(upstream);
     await initialization;
-    // Stops the monitoring engine too, so nothing writes to the folder below.
     await shutdown({ graceMs: 0 }).catch(() => {});
     await fs.rm(directory, { recursive: true, force: true });
   });
@@ -291,7 +286,6 @@ test('complete dashboard import accepts JSON escaping overhead and retains the o
   const { request, post, store } = await setup(t);
   const before = (await request('/studio/api/state')).json;
   const archive = (await request('/studio/api/export')).json;
-  // A valid native text file below 2 MiB can exceed 2 MiB once JSON-escaped.
   const css = `/*${'"'.repeat(1100 * 1024)}*/`;
   archive.files['custom.css'] = css;
   const value = { revision: before.revision, archive };
@@ -328,8 +322,6 @@ test('a dashboard export carries its images and saved connections, never their k
   assert.deepEqual(exported.json.connections, [{ id: added.json.connection.id, name: 'Media', url: 'https://media.example.org' }]);
   assert.equal(exported.json.images.length, 1);
 
-  // Into an empty library: the image comes back under the same id, and the
-  // connection comes back without its key, named for the importer.
   assert.equal((await post('/studio/api/images/delete', { id: image.json.image.id, confirm: true })).status, 200);
   assert.equal((await post('/studio/api/connections', { action: 'delete', id: added.json.connection.id })).status, 200);
   const before = (await request('/studio/api/state')).json;
@@ -383,7 +375,6 @@ test('HTTP state, native service and info-widget mutations, stale revisions, bac
   assert.equal(result.status, 200);
   assert.equal(result.json.infoWidgets[0].type, 'datetime');
   const board = structuredClone(result.json.board);
-  // The service carries a widget, so its widget's card is its only card.
   const card = board.panels.find((panel) => panel.nativeLocator?.serviceId === tile.id);
   assert.ok(!board.panels.some((panel) => panel.id === tile.id));
   card.rect = { x: 1, y: 30, w: 5, h: 4 };
@@ -467,7 +458,6 @@ test('the first native request after restart cannot observe an interrupted multi
       await fs.writeFile(path.join(options.stateDir, 'transaction.json'), JSON.stringify({ version: 1, backupId: backup.id }));
     },
   });
-  // No editor/state/readiness request is allowed to trigger recovery first.
   const native = await request('/api/native-config');
   assert.equal(native.status, 200);
   assert.equal(native.text, before.servicesYaml);
@@ -490,7 +480,6 @@ test('an unresolved startup recovery blocks HTTP and WebSocket proxy traffic whi
   const native = await request('/api/native-config');
   assert.equal(native.status, 503);
   assert.equal(native.json.code, 'RECOVERY_REQUIRED');
-  // WebSocket upgrades are refused outright and never reach the native renderer.
   assert.equal((await request('/api/socket', { headers: { connection: 'Upgrade', upgrade: 'websocket' } })).status, 404);
   assert.equal((await request('/studio/live')).status, 200);
   const readiness = await request('/studio/ready');
@@ -638,7 +627,6 @@ test('discovered panels use read-only native metadata and explicit revision-prot
   assert.deepEqual(hidden.json.board.panels, []);
   assert.deepEqual(hidden.json.hiddenDiscoveredIds, [id]);
   assert.equal(hidden.json.discoveredSources.length, 1);
-  // Arrange-level actions answer with the board only, never configuration files.
   assert.equal(hidden.json.servicesYaml, undefined);
   const stale = await post('/studio/api/discovery-visibility', { revision: loaded.json.revision, id, hidden: false });
   assert.equal(stale.status, 409);
@@ -810,13 +798,11 @@ test('each editor endpoint records its own fixed snapshot action code and never 
   const board = structuredClone(state.board);
   board.panels[0].rect = { ...board.panels[0].rect, x: board.panels[0].rect.x + 1 };
   state = await expectAction('/studio/api/board', { board }, 'arrangement-saved');
-  // Removing the widget removed its service too (one card), so delete another.
   state = await expectAction('/studio/api/service', { action: 'add', name: 'Printer', group: 'Lab', config: { href: 'https://printer.example.test' } }, 'service-added');
   state = await expectAction('/studio/api/service', { action: 'delete', id: state.services.find((entry) => entry.name === 'Printer').id }, 'service-deleted');
   state = await expectAction('/studio/api/restore', { backupId: recorded[0] }, 'snapshot-restored');
   const archive = (await request('/studio/api/export')).json;
   await expectAction('/studio/api/import', { archive }, 'dashboard-imported');
-  // Snapshot files and listings carry only fixed codes, never request strings.
   const names = await fs.readdir(path.join(stateDir, 'backups'));
   assert.equal(names.length, recorded.length);
   for (const name of names) {
@@ -835,7 +821,6 @@ test('undo reaches only the steps of the editing session that made them', async 
   const other = await post('/studio/api/undo', { revision: added.json.revision, editSession: 'editor-two' });
   assert.equal(other.status, 409);
   assert.equal(other.json.code, 'NOTHING_TO_UNDO');
-  // A malformed id is never a session (and never reaches the store as text).
   const malformed = await post('/studio/api/undo', { revision: added.json.revision, editSession: 'x' });
   assert.equal(malformed.status, 409);
   const undone = await post('/studio/api/undo', { revision: added.json.revision, editSession: 'editor-one' });

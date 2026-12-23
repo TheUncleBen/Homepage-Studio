@@ -59,7 +59,6 @@ export default function StackShell({
     return () => {
       registerController(stack.id, null);
       controller.pause();
-      // React Strict Mode replays effects. Dispose only after a genuine unmount.
       queueMicrotask(disposeIfStillUnmounted);
     };
   }, [stack.id, controller, registerController, lifecycle]);
@@ -81,7 +80,6 @@ export default function StackShell({
     controller.setBlocked("overlay", overlayOpen);
   }, [controller, overlayOpen]);
   useEffect(() => {
-    // Respect reduced motion on initial automatic start. Explicit Play remains available.
     if (stack.playback.mode === "automatic" && !reducedMotion) controller.play();
     else controller.pause();
   }, [controller, stack.playback.mode, reducedMotion]);
@@ -136,10 +134,6 @@ export default function StackShell({
         onLongPress?.(stack.id, { clientX: event.clientX, clientY: event.clientY });
       }}
     >
-      {/* Board 4: the stack draws as the widget it is showing, with no bar of
-          its own. While editing, it has the same select, move and edit
-          controls as any widget: Move and Edit where a widget's are, the
-          select box beside the page dots, clear of the widget's name. */}
       {editing && onSelect && (
         <label className="studio-select-target studio-select-corner studio-stack-control">
           <input
@@ -171,7 +165,6 @@ export default function StackShell({
           </button>
         </div>
       )}
-      {/* Page dots to jump to a widget, and Play/Pause, at the bottom edge. */}
       <footer className="studio-stack-footer">
         <span className="studio-stack-dots" role="group" aria-label="Widgets in this stack">
           {snapshot.ids.map((id, index) => {
@@ -194,9 +187,6 @@ export default function StackShell({
             );
           })}
         </span>
-        {/* While playing: why it isn't moving (Waiting while something is in
-            use, Holding after a manual switch), shown beside Play/Pause;
-            plain Playing is for screen readers only. */}
         {!editing && snapshot.playing && (
           <span
             className={`studio-playback-status${

@@ -1,7 +1,3 @@
-// Only bounded color values reach the generated stylesheet. The native files
-// remain the source of truth; no browser-local theme or separate theme store.
-// Owner decision (1 Nov 2026): new dashboards start on the Graphite base with
-// the eggplant accent. Every other base and accent stays selectable.
 export const DEFAULT_ACCENT = "#b299be";
 export const DEFAULT_BASE = "graphite";
 export const ACCENT_PRESETS = Object.freeze([
@@ -56,9 +52,6 @@ const family = (name, dark, light) => ({
     ...DANGER.light,
   },
 });
-// Each base sets the page, cards and lines in both a dark and a light
-// version. Greys carry a slight tint of their own hue; none is purple unless
-// Eggplant is chosen. All text and muted colours reach 4.5:1 on their cards.
 export const BASES = Object.freeze({
   graphite: family(
     "Graphite",
@@ -100,8 +93,6 @@ export function hexColor(value) {
   return null;
 }
 
-// A colour typed or pasted as hex (#b299be, #b9b) or rgb (rgb(178, 153, 190)
-// or 178, 153, 190), as a hex colour; null for anything else.
 export function parseColour(value) {
   const hex = hexColor(value);
   if (hex) return hex;
@@ -151,7 +142,6 @@ function readable(color, backgrounds, minimum = 4.5) {
 export function appearanceConfig(settings = {}) {
   const raw = settings.studioTheme;
   const custom = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  // Follow device unless chosen (owner choice, 2 Nov 2026).
   const mode = ["dark", "light", "system"].includes(custom.mode)
     ? custom.mode
     : ["dark", "light"].includes(settings.theme)
@@ -172,7 +162,6 @@ export function appearanceTokens(settings = {}, systemDark = true) {
   const hover = mix(solid, dark ? "#ffffff" : "#000000", 0.1);
   const tokens = {
     ...base,
-    // A light accent-soft can sit close to muted text; keep both readable.
     text: readable(base.text, backgrounds),
     muted: readable(base.muted, backgrounds),
     accent,
@@ -193,9 +182,6 @@ function declarations(settings, systemDark) {
     .join("")}`;
 }
 
-// The CSS contains only fixed selectors/property names and normalized hex values.
-// It is server rendered, so the shell is themed before hydration. Zero-specificity
-// defaults let ordinary :root custom CSS win even when Next updates head order.
 export function appearanceStyles(settings = {}) {
   const base = `:where(:root){${declarations(settings, true)}}`;
   return appearanceConfig(settings).mode === "system"
@@ -203,10 +189,6 @@ export function appearanceStyles(settings = {}) {
     : base;
 }
 
-// A dashboard follows each platform default (Administration → Appearance)
-// until its own settings.yaml sets it: display mode (studioTheme.mode, or
-// the native theme), accent colour (studioTheme.accent), base and page
-// background (studioTheme.pageBackground).
 export function ownAppearance(settings = {}) {
   const raw = settings.studioTheme;
   const own = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -235,9 +217,6 @@ export function applyPlatformDefaults(settings = {}, platform = null) {
   return effective;
 }
 
-// Homepage's own widgets colour some text from a Tailwind palette. Studio
-// picks it from the base (owner direction, 1 Nov 2026), so settings.color is
-// not read: cool bases take slate, neutral ones zinc, warm ones stone.
 const NATIVE_PALETTE = Object.freeze({
   graphite: "zinc",
   slate: "slate",

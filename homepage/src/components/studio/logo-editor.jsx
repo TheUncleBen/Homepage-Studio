@@ -15,8 +15,6 @@ const readAsDataUrl = (file) =>
     reader.readAsDataURL(file);
   });
 
-// The dashboard's own logo: next to its name in the top bar and its browser
-// tab icon. It saves at once, apart from the other settings on this page.
 export default function LogoEditor({ logo, onChange }) {
   const input = useRef(null);
   const [pending, setPending] = useState(false);
@@ -36,8 +34,6 @@ export default function LogoEditor({ logo, onChange }) {
       if (input.current) input.current.value = "";
     }
   };
-  // Big pictures are shrunk to 512 px instead of being refused (approved
-  // board 19); an SVG is sent as it is, so it still has to fit the limit.
   const pick = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;

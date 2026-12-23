@@ -12,7 +12,6 @@ export default function Component({ service: configuredService }) {
   const service = useWidgetFields(configuredService, DEFAULT_FIELDS);
   const { widget } = service;
 
-  // A specific instance id selects per-instance stats; otherwise aggregate all instances.
   const perInstance = widget.instance != null && widget.instance !== "";
   const mapping = perInstance ? "torrents" : "torrentsAll";
   const { data: torrentData, error: torrentError } = useWidgetAPI(widget, mapping);
@@ -40,8 +39,6 @@ export default function Component({ service: configuredService }) {
   const status = torrentData.counts?.status;
   const serverState = torrentData.serverState;
 
-  // counts.status uses qBittorrent's sidebar semantics (complete vs incomplete). Seed/Leech show
-  // "active / total" — actively transferring over complete/incomplete. Fall back to stats-only.
   const completed = status ? status.completed : stats.seeding;
   const incomplete = status ? status.all - status.completed : stats.downloading;
   const seedValue = `${t("common.number", { value: stats.seeding })} / ${t("common.number", { value: completed })}`;

@@ -3,10 +3,6 @@ import { useMemo } from "react";
 
 import useCurrentTime from "utils/hooks/use-current-time";
 
-// The native Date & Time widget writes one line. In a Studio card, a format
-// that has both a time and a date shows the time large with the date under
-// it (owner-approved boards 1 and 4). The widget's own options still decide
-// what is written; only the layout changes.
 const TIME_KEYS = ["timeStyle", "hour", "minute", "second", "fractionalSecondDigits", "dayPeriod", "timeZoneName"];
 const DATE_KEYS = ["dateStyle", "weekday", "era", "year", "month", "day"];
 const SIZES = ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl"];

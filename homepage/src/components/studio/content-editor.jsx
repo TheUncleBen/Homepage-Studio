@@ -33,9 +33,6 @@ import { ActionRow, Disclosure, Group, revealForm, Row, Section, Segmented } fro
 
 import { SettingsContext } from "utils/contexts/settings";
 
-// A Custom API widget renders only its mappings, so without any it shows an
-// empty native panel. This is valid YAML, so the editor hints instead of
-// blocking the save.
 export function customApiMappingsMissing(type, config) {
   if (type !== "customapi") return false;
   const mappings = config?.mappings;
@@ -44,12 +41,7 @@ export function customApiMappingsMissing(type, config) {
   return typeof mappings === "object" && Object.keys(mappings).length === 0;
 }
 
-// The preview's corner: drag it, or use the arrow keys on it, to change the
-// widget's size in grid steps, never below its smallest size.
 export function ResizeCorner({ rect, minimum, columns, onChange, describedBy, fitId }) {
-  // Mock-ups v4: it also stops at the smallest size the widget's settings
-  // allow. The preview says, each time it fits itself, when they no longer
-  // fit; the size then goes back to the last one that did.
   const current = useRef(rect);
   useLayoutEffect(() => {
     current.current = rect;
@@ -87,11 +79,9 @@ export function ResizeCorner({ rect, minimum, columns, onChange, describedBy, fi
     if (!card) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    // One grid step in pixels, read from the card as drawn.
     const box = card.getBoundingClientRect();
     const stepX = box.width / rect.w || 40;
     const stepY = box.height / rect.h || ROW_HEIGHT;
-    // The pointer's start, kept apart from the widget's grid place.
     const from = { pointerX: event.clientX, pointerY: event.clientY, w: rect.w, h: rect.h };
     const move = (moveEvent) => {
       const next = clamp(
@@ -129,10 +119,6 @@ export function ResizeCorner({ rect, minimum, columns, onChange, describedBy, fi
   );
 }
 
-// Save as a saved widget (board 26): its configuration, look and the saved
-// connections it uses, never its size or place, for Just me, This dashboard
-// or Everyone. The server reads the widget as last saved, so its keys never
-// pass through the browser.
 function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
   const [name, setName] = useState(defaultName);
   const [scope, setScope] = useState(null);
@@ -143,8 +129,6 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
   const box = useRef(null);
   const scopes = library.scopes;
   const chosen = scope ?? (scopes.includes("dashboard") ? "dashboard" : scopes[0]);
-  // The form opens under the actions, often below the fold: bring it into
-  // view and start in its name.
   useEffect(() => {
     if (library.loaded) revealForm(box.current);
   }, [library.loaded]);
@@ -179,7 +163,6 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
           maxLength={60}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          // Enter saves the copy; it doesn't send the form around it.
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -227,7 +210,6 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
   );
 }
 
-// The host of an address, for a section's summary ("pfsense.home.arpa").
 function hostOf(value) {
   if (typeof value !== "string" || !value) return "";
   try {
@@ -237,8 +219,6 @@ function hostOf(value) {
   }
 }
 
-// What a widget's card takes from the entry it lives in: its link, status
-// check, logo and description (its name is the entry's name).
 const WIDGET_SERVICE_KEYS = [
   "href",
   "siteMonitor",
@@ -249,10 +229,6 @@ const WIDGET_SERVICE_KEYS = [
   "container",
   "skipCertificateCheck",
 ];
-// Check now in the Status setting: the card's own check, on the draft address.
-// Information widgets that fetch an address of their own, so they carry the
-// per-widget certificate exception (owner decision D1). Longhorn's address is
-// in settings.yaml (providers.longhorn), so its exception is set there.
 const CERTIFICATE_INFO_WIDGETS = new Set(["glances", "customapi", "unifi_console"]);
 
 const statusCheckNow = (check, address, skipCertificateCheck = false) =>
@@ -274,12 +250,6 @@ function widgetService(config = {}) {
   );
 }
 
-// What "Duplicate" opens: the add editor, filled with this item's saved
-// settings and named "<name> copy". Used by the editor's Duplicate button and
-// the widget menu on the board.
-// What a new information widget shows before anything is chosen, where
-// Homepage's own default is an empty card: Resources starts with CPU and
-// memory, which need no setup (fresh-deploy check on the widget rebuild).
 const STARTERS = { resources: { cpu: true, memory: true } };
 
 export function duplicateEntry(panel, state, catalog) {
@@ -298,8 +268,6 @@ export function duplicateEntry(panel, state, catalog) {
     type: source.type || kind,
     name: entry?.name || LABEL[kind],
     defaults: copy,
-    // A copy is its own widget (owner rule, 4 Nov 2026): its own entry, with
-    // the same link and status check.
     seed: {
       name: `${source.name || parent?.name || entry?.name || "Widget"} copy`,
       ...(parent ? { service: widgetService(parent.config) } : {}),
@@ -307,7 +275,6 @@ export function duplicateEntry(panel, state, catalog) {
   };
 }
 
-// Studio's fillers have no app logo; each has its own symbol.
 const FILLER_ICONS = { heading: "heading", note: "note", picture: "image", spacer: "maximize" };
 
 const ENDPOINT = {
@@ -329,8 +296,6 @@ const LABEL = {
   bookmark: "Bookmark",
 };
 
-// Saved widgets in the picker's Saved tab (board 26): place one as a new,
-// independent widget on this page; rename or delete them in one place.
 function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true }) {
   const [managing, setManaging] = useState(false);
   const [renaming, setRenaming] = useState(null);
@@ -477,8 +442,6 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
   );
 }
 
-// `savedOnly`: people who arrange (but don't administer) a dashboard place
-// saved widgets only (owner decision, 5 Nov 2026): no other tab, no catalog.
 export function ContentPicker({ catalog, state, onChoose, onRestore, onPlace, initial, savedOnly = false }) {
   const [query, setQuery] = useState(initial?.query ?? "");
   const [category, setCategory] = useState(savedOnly ? "saved" : (initial?.category ?? "all"));
@@ -513,9 +476,6 @@ export function ContentPicker({ catalog, state, onChoose, onRestore, onPlace, in
       icon: "layout",
     })),
   ];
-  // Glances, Custom API and a few others exist both ways: as an integration
-  // (attached to one of your services, with its link and status) and as an
-  // information widget (on its own). The subtitle says which is which.
   const subtitle = (entry) => entry.description || KIND_HINT[entry.kind];
   const [logos, setLogos] = useState(null);
   useEffect(() => {
@@ -529,7 +489,6 @@ export function ContentPicker({ catalog, state, onChoose, onRestore, onPlace, in
       live = false;
     };
   }, []);
-  // The app's own logo from the bundled set, when one matches its name.
   const logoOf = (entry) => {
     if (!logos || (entry.kind !== "serviceWidget" && entry.kind !== "informationWidget")) return null;
     if (entry.kind === "informationWidget" && isFiller(entry.type)) return null;
@@ -663,7 +622,6 @@ export function ContentPicker({ catalog, state, onChoose, onRestore, onPlace, in
   );
 }
 
-// Sends the docked editor's draft to the board as it changes.
 function LiveDraft({ value, onChange }) {
   useEffect(() => {
     const [panel, override] = JSON.parse(value);
@@ -685,19 +643,13 @@ export default function ContentEditor({
   wholeBoard,
   renderPreview,
   startDeleting = false,
-  // The section to open first ("settings" when a card's Fix names it).
   startSection,
   onDelete,
-  // Docked beside the board (T26): the board's own card shows the draft
-  // through onLiveDraft, so the dialog has no preview of its own.
   docked = false,
   onLiveDraft,
-  // Docked, the board beside it can change and save while the dialog is
-  // open: settle that first, then save on the board's latest revision.
   beforeSave,
 }) {
   const kind = panel?.kind || entry.kind;
-  // The widget's own look and behaviour live on the board, not in its YAML.
   const settings = useContext(SettingsContext)?.settings;
   const boardPanel = panel ? wholeBoard?.panels.find((item) => item.id === panel.id) : null;
   const stacked = Boolean(boardPanel && wholeBoard?.stacks.some((stack) => stack.panelIds.includes(boardPanel.id)));
@@ -706,17 +658,10 @@ export default function ContentEditor({
   const [behaviour, setBehaviour] = useState(boardPanel?.behaviour);
   const [page, setPage] = useState(initialPage);
   const [savedLooks, setSavedLooks] = useState(wholeBoard?.looks || []);
-  // Other widgets moved to a saved look's new version (Manage saved looks ›
-  // Update › Update them), applied when this dialog saves.
   const [lookSwaps, setLookSwaps] = useState([]);
-  // Its desktop size, changed by dragging the preview's corner (board 24). A
-  // widget in a stack takes the stack's size, so it has none of its own here.
   const initialRect = boardPanel && !stacked ? boardPanel.rect : null;
   const [rect, setRect] = useState(initialRect);
-  // Docked, the widget is resized on the board itself, which saves it.
   const rectChanged = !docked && Boolean(initialRect) && (rect.w !== initialRect.w || rect.h !== initialRect.h);
-  // The formats of this widget's numbers (from Studio's collector), so Show
-  // as offers only the charts its data supports.
   const { data: chartProbe } = useSWR(
     boardPanel && kind === "serviceWidget" ? ["/studio/api/history/probe", boardPanel.id] : null,
     ([path, id]) => studioRequest(path, { panel: id }),
@@ -744,8 +689,6 @@ export default function ContentEditor({
         return { ...rest, ...(look ? { look } : {}), ...(behaviour ? { behaviour } : {}) };
       }),
     };
-    // Only the resized widget moves, to the nearest free space if it no
-    // longer fits where it is; the others stay put.
     if (rectChanged) {
       const resized = resizeUnit(pageBoard(next, initialPage), boardPanel.id, { ...initialRect, ...rect });
       next = mergePage(next, resized);
@@ -759,9 +702,6 @@ export default function ContentEditor({
     entry || (kind === "serviceWidget" ? catalog.service : catalog.info)?.find((item) => item.type === source?.type);
   const initial = source?.config || selectedEntry?.defaults || {};
   const [draft, setDraft] = useState(() => structuredClone(initial));
-  // Every widget is self-contained (owner rule and Q2, 4 Nov 2026): no group
-  // and no service to pick. A widget's name, link and status check are those
-  // of its own entry in services.yaml, edited here with it.
   const initialName =
     kind === "serviceWidget"
       ? parent?.name || entry?.seed?.name || selectedEntry?.name || ""
@@ -778,9 +718,6 @@ export default function ContentEditor({
   const [deleting, setDeleting] = useState(startDeleting);
   const sizeNoteId = useId();
   const [savingAs, setSavingAs] = useState(false);
-  // Existing widgets edit in tabs (mock-ups v4, board 1): Data, Show (what it
-  // shows, at each size), Look and Behaviour; Duplicate, Save as a saved
-  // widget and Delete sit in the More actions menu beside them.
   const showTab = Boolean(boardPanel) && (kind === "serviceWidget" || kind === "service");
   const [tab, setTab] = useState(() =>
     startDeleting || !boardPanel
@@ -795,12 +732,8 @@ export default function ContentEditor({
   );
   const tabsId = useId().replace(/:/g, "");
   const [actionsMenu, setActionsMenu] = useState(null);
-  // The size being set up in Show and Look ("all" or one kind of size), and
-  // what the card on the board (docked) or the preview last fitted.
   const [scope, setScope] = useState("all");
   const fit = useCardFit(boardPanel ? (docked ? boardPanel.id : `preview:${boardPanel.id}`) : null);
-  // Where the resize corner last stopped because of these settings (on the
-  // board or the preview); a change to the settings clears it.
   const [limited, setLimited] = useState(null);
   const limitId = boardPanel?.id;
   useEffect(() => {
@@ -818,13 +751,9 @@ export default function ContentEditor({
     setLimitedLook(look);
     setLimited(null);
   }
-  // Sections stay open until closed, so Values and Look can be open together
-  // (F7, 6 Nov 2026: less back and forth; was one at a time, board 24). A new
-  // item opens on its settings; an existing one opens with everything summarised.
   const [openSections, setOpenSections] = useState(
     startDeleting ? ["manage"] : startSection ? [startSection] : panel ? [] : ["settings"],
   );
-  // Saved looks and widgets are read once Look or Management first opens.
   const [libraryWanted, setLibraryWanted] = useState(false);
   if ((tab === "look" || savingAs || openSections.includes("manage")) && !libraryWanted) setLibraryWanted(true);
   const library = useLibrary(Boolean(boardPanel) && libraryWanted);
@@ -838,11 +767,8 @@ export default function ContentEditor({
   const deleteButton = useRef(null);
   const deleteShown = useRef(false);
   useEffect(() => {
-    // On narrow screens the confirmation renders below the fold. Bring it into
-    // view with focus on the safe choice, and return focus to Delete on cancel.
     if (deleting) {
       deleteShown.current = true;
-      // The dialog footer is sticky, so leave room for it below the question.
       const confirm = deleteConfirm.current;
       const footer = confirm?.closest("dialog")?.querySelector(".studio-dialog-footer");
       if (confirm) confirm.style.scrollMarginBottom = `${(footer?.offsetHeight ?? 0) + 12}px`;
@@ -853,8 +779,6 @@ export default function ContentEditor({
       deleteButton.current?.focus();
     }
   }, [deleting]);
-  // Tapping a part of the widget being edited (on the board beside a docked
-  // editor, or in the preview) opens its setting and flashes it (mock-ups v4).
   const tabsRef = useRef(null);
   const reducedMotion = useReducedMotion();
   useEffect(() => {
@@ -864,7 +788,6 @@ export default function ContentEditor({
         `[data-panel-id="${CSS.escape(boardPanel.id)}"], .studio-look-preview .studio-card-preview`,
       );
       if (!host || event.target.closest(".studio-preview-resize, .studio-resize-handle, .studio-move-handle")) return;
-      // The preview's content is inert, so the part is found by position.
       const part = [...host.querySelectorAll("[data-pick]")].find((element) => {
         const box = element.getBoundingClientRect();
         return (
@@ -911,16 +834,9 @@ export default function ContentEditor({
         </button>
       </div>
     );
-  // A service's check address lives under Status in the look editor, and
-  // On click under Behaviour, so each has one home there. Studio cards don't
-  // read the native target or showStats, so they have no row (Rule 1).
   const studioOwned = new Set(["target", "showStats", ...(boardPanel ? ["ping", "siteMonitor"] : [])]);
-  // Board 27: on an existing widget the Values list is the one place to pick
-  // which values show and in what order; it keeps the widget's fields list.
   const fieldsOption = kind === "serviceWidget" ? selectedEntry?.fields?.find((field) => field.key === "fields") : null;
   const reportedValues = boardPanel ? widgetFields.get(boardPanel.id) || [] : [];
-  // A choice with a dot is a value's whole name (Homebridge's widget.status),
-  // so it doesn't tell the widget's own prefix.
   const valuePrefix =
     reportedValues
       .map((value) => String(value.field))
@@ -967,8 +883,6 @@ export default function ContentEditor({
             (field) => !studioOwned.has(field.key),
           )
         : (selectedEntry?.fields || []).filter((field) => !(nativeValues && field.key === "fields"));
-  // The id is the panel's identity and a service's widgets are their own
-  // panels, so neither is listed under More options.
   const hiddenKeys =
     kind === "service"
       ? ["id", "target", "showStats", "widget", "widgets", "skipCertificateCheck"]
@@ -1002,8 +916,6 @@ export default function ContentEditor({
             (item) => item.id !== boardPanel.id && item.look && sameLook(lookOnly(item.look), saved),
           ).length,
         onUpdateLookUsers: (from, to) => setLookSwaps((current) => [...current, { from, to }]),
-        // An integration widget's logo and description live on the entry
-        // around it (owner T8/T30 on 65f724c: lost with that entry in round 4).
         identity:
           kind === "serviceWidget"
             ? {
@@ -1022,8 +934,6 @@ export default function ContentEditor({
                 onChange: (key, value) => setService({ ...service, [key]: value }),
               }
             : undefined,
-        // Certificate checking's per-service exception (owner decision D1).
-        // A widget's switch is in Connection (config-form); a plain tile's is here.
         certificate:
           kind === "service"
             ? {
@@ -1042,7 +952,6 @@ export default function ContentEditor({
                 web: service.siteMonitor,
                 ping: service.ping,
                 href: service.href,
-                // Derived (T35): the Connection address, else the link.
                 fallback:
                   /^https?:\/\//i.test(draft.url || "") || /^\{\{STUDIO_CONNECTION_/.test(draft.url || "")
                     ? { address: draft.url, from: "Connection" }
@@ -1136,8 +1045,6 @@ export default function ContentEditor({
       if (!revision) throw new Error("The arrangement beside this dialog could not be saved. Try again.");
       const contentChanged =
         action !== "update" || name !== initialName || serviceChanged || editorDraftChanged(initial, draft);
-      // A look-only change saves the arrangement; with content it travels
-      // along so both commit together.
       if (!contentChanged && lookChanged) {
         await onSaved(await studioRequest("/studio/api/board", { revision, board: nextBoard() }));
         return;
@@ -1146,11 +1053,8 @@ export default function ContentEditor({
         revision,
         action,
         ...(source ? { id: source.id } : {}),
-        // A new widget's starting settings (a duplicate's copy, a starter)
-        // are all sent; an update sends only what changed.
         config: action === "update" ? patchFromDraft(initial, draft) : patchFromDraft({}, draft),
       };
-      // New content lands on the page being edited.
       if (pageId && !source) body.pageId = pageId;
       if (lookChanged && action === "update") body.board = nextBoard();
       if (kind === "service" || kind === "bookmark") body.name = name;
@@ -1173,8 +1077,6 @@ export default function ContentEditor({
   };
   const requiresName = kind === "service" || kind === "bookmark" || kind === "serviceWidget";
   const disabled = !valid || pending || (requiresName && !name.trim());
-  // What the card shows while editing: in the preview, or on the board itself
-  // when the editor is docked.
   const previewPanel = boardPanel
     ? {
         ...boardPanel,
@@ -1184,14 +1086,12 @@ export default function ContentEditor({
         title: kind === "service" || kind === "bookmark" ? name || boardPanel.title : boardPanel.title,
       }
     : null;
-  // A link's name, address, description and icon show as they are typed.
   const previewOverride =
     kind === "service" || kind === "bookmark"
       ? { name: name || boardPanel?.title, href: draft.href, description: draft.description, icon: draft.icon }
       : kind === "serviceWidget"
         ? { icon: service.icon, description: service.description, ...(draftFields ? { fields: draftFields } : {}) }
-        : // Studio's fillers fetch nothing, so their text and picture show as typed.
-          kind === "informationWidget" && isFiller(source?.type || entry?.type)
+        : kind === "informationWidget" && isFiller(source?.type || entry?.type)
           ? { options: draft }
           : null;
   const liveKey = docked && previewPanel && onLiveDraft ? JSON.stringify([previewPanel, previewOverride]) : null;
@@ -1313,8 +1213,6 @@ export default function ContentEditor({
         event.preventDefault();
         submit();
       }}
-      // A field that stops the save may be on another tab: open that tab, so
-      // the browser can show its message.
       onInvalidCapture={(event) => {
         const first = [...event.currentTarget.elements].find((field) => !field.validity.valid);
         const panelId = event.target === first && first.closest('[role="tabpanel"]')?.id;
@@ -1426,8 +1324,6 @@ export default function ContentEditor({
                         id: "duplicate",
                         icon: "copy",
                         label: "Duplicate",
-                        // Switching away from an edited source asks before
-                        // discarding its local changes.
                         onSelect: () => onDuplicate(duplicateEntry(panel, state, catalog)),
                       },
                       (kind === "serviceWidget" || kind === "informationWidget") && {
@@ -1444,8 +1340,6 @@ export default function ContentEditor({
                         label: "Delete",
                         danger: true,
                         keepFocus: true,
-                        // A widget on the board goes at once, with Undo, as
-                        // from its menu (board 23): one Delete, one behaviour.
                         onSelect: () => (onDelete ? onDelete(boardPanel) : setDeleting(true)),
                       },
                     ]}

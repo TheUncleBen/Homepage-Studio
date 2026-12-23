@@ -29,7 +29,6 @@ export default function Component({ service: configuredService }) {
     );
   }
 
-  // Older Seerr versions expose "available" instead of "completed".
   let renderedService = service;
   if (statsData.completed === undefined && service.widget.fields.includes("completed")) {
     renderedService = {

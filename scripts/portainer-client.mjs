@@ -1,6 +1,3 @@
-// Disposable qualification client, not part of the production image.
-// Contract: Portainer CE 2.45.2, source 6981dc67c177ab64d12bd74e1ccc02abf19bb057.
-// https://github.com/portainer/portainer/blob/2.45.2/api/docs/swagger.yaml
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,8 +7,6 @@ export const PORTAINER_IMAGE = 'portainer/portainer-ce:2.45.2@sha256:03f94a40649
 export const REGISTRY_IMAGE = 'registry:3.1.2@sha256:ddf754342cfc8acc51a56d5d0ab6af06826461864460636d8bd5c546dab2a7b8';
 
 export async function readSwarmClusterId(docker) {
-  // Docker has no `swarm inspect` command. The manager's system-info response
-  // exposes the cluster ID separately from the current node ID.
   const swarm = JSON.parse(await docker(['info', '--format', '{{json .Swarm}}']));
   assert.equal(swarm?.LocalNodeState, 'active', 'The disposable node must belong to an active Swarm');
   assert.equal(swarm.ControlAvailable, true, 'The disposable node must be a Swarm manager');
@@ -54,13 +49,12 @@ export function stackPayload({ name, template, environment, swarmId }) {
     assert.equal(typeof swarmId, 'string');
     assert.ok(swarmId, 'An explicit Swarm ID is required');
     keys.push('STUDIO_NODE');
-  } else keys.push('STUDIO_SECRETS_DIR'); // Compose reads its secrets from files in this folder.
+  } else keys.push('STUDIO_SECRETS_DIR');
   const Env = keys.map(key => {
     assert.equal(typeof environment[key], 'string', `Provide ${key} explicitly`);
     assert.ok(environment[key].trim(), `Provide ${key} explicitly`);
     return { name: key, value: environment[key] };
   });
-  // Optional: the sign-in switch, passed only when the qualification sets it.
   if (environment.STUDIO_AUTH !== undefined) {
     assert.ok(['on', 'off'].includes(environment.STUDIO_AUTH), 'STUDIO_AUTH must be on or off');
     Env.push({ name: 'STUDIO_AUTH', value: environment.STUDIO_AUTH });
@@ -100,7 +94,6 @@ export class PortainerClient {
         signal: AbortSignal.timeout(timeout), redirect: 'error',
       });
     } catch {
-      // Never attach the request, credentials, token or untrusted response to an error.
       throw new Error(`Portainer ${method} ${route.split('?')[0]} request failed`);
     }
     if (!response.ok) throw new Error(`Portainer ${method} ${route.split('?')[0]}: HTTP ${response.status}`);
@@ -123,7 +116,6 @@ export class PortainerClient {
     form.set('Name', 'Disposable local Docker');
     form.set('EndpointCreationType', '1');
     form.set('ContainerEngine', 'docker');
-    // The documented omitted URL selects the socket mounted only in the test container.
     const endpoint = await this.request('POST', '/endpoints', { form });
     assert.ok(Number.isInteger(endpoint.Id) && endpoint.Id > 0);
     return endpoint.Id;
@@ -136,7 +128,7 @@ export class PortainerClient {
     assert.equal(stack.Name, payload.Name);
     assert.equal(stack.EndpointId, endpointId);
     assert.equal(stack.Type, kind === 'swarm' ? 1 : 2);
-    return stack.Id; // Creation is asynchronous; the caller must await waitForStack.
+    return stack.Id;
   }
 
   async waitForStack(id, { timeout = 180000, interval = 1000 } = {}) {
@@ -209,4 +201,3 @@ export async function cleanupPortainerStack(stack, { portainer, endpointId, dock
   });
   if (failures.length) throw new AggregateError(failures, `Portainer stack ${stack.name} cleanup failed: ${failures.map(error => error.message).join('; ')}`);
 }
-

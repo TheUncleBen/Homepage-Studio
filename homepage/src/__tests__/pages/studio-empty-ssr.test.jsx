@@ -1,6 +1,4 @@
 // @vitest-environment node
-// Exercise the real file readers, page, native Quick Launch and SWR fallback.
-// Do not mock those boundaries: missing page-level fallback is an SSR failure.
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,8 +30,6 @@ beforeEach(async () => {
   await Promise.all(Object.entries(emptyFiles).map(([name, text]) => writeFile(join(directory, name), text)));
   vi.stubEnv("HOMEPAGE_CONFIG_DIR", directory);
   vi.stubEnv("LOG_TARGETS", "stdout");
-  // Cold transforms of the real application belong to bounded setup, not the
-  // render/assertion timeout. Keep the fixture alive until those imports settle.
   nativeImports = (async () => {
     const { default: App } = await import("pages/_app");
     const { default: Page, getServerSideProps } = await import("pages/index");
@@ -43,8 +39,6 @@ beforeEach(async () => {
   nativeModules = await nativeImports;
 }, 30000);
 afterEach(async () => {
-  // A timed-out setup does not cancel dynamic imports. Drain them before an
-  // env/directory reset can make native initialization install sample files.
   await nativeImports?.catch(() => {});
   cache.clear();
   vi.unstubAllEnvs();
@@ -68,10 +62,8 @@ async function renderPage() {
 function expectServerControlsUnavailable(html) {
   const buttons = html.match(/<button\b[^>]*>/g) || [];
   expect(buttons.find((button) => button.includes('aria-label="Search"'))).toContain('disabled=""');
-  // The live dashboard carries no editing or settings controls.
   for (const label of ["Dashboard settings", "Edit dashboard"])
     expect(buttons.find((button) => button.includes(`aria-label="${label}"`))).toBeUndefined();
-  // Search is drawn only once it is opened.
   expect(html).not.toContain("studio-find");
 }
 

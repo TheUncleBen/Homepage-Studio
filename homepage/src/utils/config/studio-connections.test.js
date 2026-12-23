@@ -42,7 +42,6 @@ describe("saved connections in widget settings", () => {
     const radarr = groups[0].Media[0].Radarr;
     expect(radarr.widget.url).toBe("https://media.example.org");
     expect(radarr.widget.key).toBe("k\"e\\y'1");
-    // Outside the widget, a placeholder stays as typed.
     expect(radarr.description).toBe(key);
     expect(groups[0].Media[1].Nested[0].Sonarr.widgets[0].key).toBe("k\"e\\y'1");
   });

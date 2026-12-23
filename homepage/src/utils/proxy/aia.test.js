@@ -25,9 +25,6 @@ import {
 } from "./aia.mjs";
 import { httpProxy } from "./http";
 
-// Owner decision 10 Nov 2026: a server that sends only its own certificate
-// works when the authority above the missing intermediate is trusted, as in
-// browsers, and a server can't use this to make Studio trust anything new.
 const dir = mkdtempSync(join(tmpdir(), "studio-aia-"));
 const ssl = (...args) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
 const read = (name) => readFileSync(join(dir, name), "utf8");
@@ -124,7 +121,7 @@ function leaf(name, signer, aia, extra = "") {
   );
 }
 
-const served = new Map(); // path → body
+const served = new Map();
 const hits = new Map();
 let issuers;
 let base;
@@ -147,34 +144,27 @@ beforeAll(async () => {
   await new Promise((resolve) => issuers.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${issuers.address().port}`;
 
-  // Trusted root → intermediate (served) → server certificate (sent alone).
   authority("root", "AIA Root");
   authority("int", "AIA Intermediate", { name: "root" });
   leaf("srv", "int", `${base}/int.der`);
   served.set("/int.der", der("int.pem"));
 
-  // Two missing steps: root → upper → lower → server.
   authority("upper", "AIA Upper", { name: "root" });
   authority("lower", "AIA Lower", { name: "upper", aia: `${base}/upper.der` });
   leaf("deep", "lower", `${base}/lower.der`);
   served.set("/upper.der", der("upper.pem"));
   served.set("/lower.der", der("lower.pem"));
 
-  // A server's own authority, not trusted: its intermediate is served, but
-  // nothing above it is trusted, so it must still fail.
   authority("rogue", "Rogue Root");
   authority("rogueint", "Rogue Intermediate", { name: "rogue" });
   leaf("roguesrv", "rogueint", `${base}/rogueint.der`);
   served.set("/rogueint.der", der("rogueint.pem"));
 
-  // A server whose address serves a certificate that isn't its issuer.
   leaf("liar", "int", `${base}/upper.der`);
-  // One that points at an https address (ignored) and one at a huge file.
   leaf("httpsaia", "int", "https://127.0.0.1:1/int.der");
   leaf("huge", "int", `${base}/huge.der`);
   served.set("/huge.der", Buffer.alloc(AIA_LIMITS.bytes + 10, 1));
 
-  // Security review M1: roots whose constraints a learned anchor would skip.
   for (const [root, extra] of [
     ["ncroot", ["names"]],
     ["plroot", ["pathlen"]],
@@ -202,7 +192,6 @@ beforeAll(async () => {
     ports[name] = server.address().port;
     servers.push(server);
   }
-  // The trusted bundle names only the root (and, for the rogue test, not the rogue root).
   writeFileSync(join(dir, "trusted.pem"), read("root.pem"));
 }, 60_000);
 afterAll(() => {
@@ -234,7 +223,6 @@ describe("reading the address in a certificate", () => {
     const int = new X509Certificate(read("int.pem"));
     expect(signedBy(new X509Certificate(read("srv.pem")), int)).toBe(true);
     expect(signedBy(new X509Certificate(read("srv.pem")), new X509Certificate(read("upper.pem")))).toBe(false);
-    // A server certificate is not an authority, even for one it "issued".
     expect(signedBy(int, new X509Certificate(read("srv.pem")))).toBe(false);
   });
 });
@@ -288,7 +276,6 @@ describe("requests through Studio", () => {
     const [status] = await httpProxy(`https://127.0.0.1:${ports.srv}/`);
     expect(status).toBe(200);
     expect(learnedIntermediates()).toHaveLength(1);
-    // Learned once: the next request needs no fetch.
     const [again] = await httpProxy(`https://127.0.0.1:${ports.srv}/`);
     expect(again).toBe(200);
     expect(hits.get("/int.der")).toBe(1);

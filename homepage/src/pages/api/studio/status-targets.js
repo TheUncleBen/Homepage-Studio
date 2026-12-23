@@ -5,11 +5,6 @@ import { getServiceItem } from "utils/config/service-helpers";
 import { fromController } from "utils/studio/internal";
 import { statusFallback } from "utils/studio/status-address";
 
-// Card monitors (owner decision D6, 6 Nov 2026): Studio's monitoring engine
-// runs each card's status check, so it asks here which address that check
-// uses, worked out exactly as /api/siteMonitor and /api/ping do with
-// fallback=1. Only the controller can call it (token). The answer stays on
-// the server: browsers only ever see the check's result.
 export const config = { api: { bodyParser: { sizeLimit: "256kb" } } };
 
 const MAX_PANELS = 500;
@@ -25,14 +20,11 @@ export async function statusTarget(panel, data, lookup = getServiceItem) {
     let host = value;
     try {
       host = new URL(value).hostname;
-    } catch {
-      // A plain host name.
-    }
+    } catch {}
     return { check: "ping", host, name: item.name };
   }
   const url = item.siteMonitor || statusFallback(item);
   if (!url) return null;
-  // The certificate is checked unless the service opts out (owner decision D1).
   return {
     check: "web",
     url,

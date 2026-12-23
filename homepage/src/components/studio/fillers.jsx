@@ -4,23 +4,12 @@ import { CardLookContext } from "./card-look";
 import { dashboardPath } from "./dashboard-path.mjs";
 import { IMAGE_REFERENCE } from "./uploaded-images";
 
-// Studio's own information widgets (U6, owner feedback T8 on 65f724c): things
-// to fill and group a dashboard with, where Homepage has nothing. They need
-// no service and fetch nothing. Their settings live in widgets.yaml like any
-// information widget's.
-// - Heading: a title for a row of widgets.
-// - Note: text you write yourself. Plain text only: line breaks are kept and
-//   web addresses become links; nothing in it is read as HTML.
-// - Picture: one picture from this dashboard's uploaded backgrounds.
-// - Spacer: holds space in one layout. Only visible while editing.
 export const FILLER_TYPES = Object.freeze(["heading", "note", "picture", "spacer"]);
 export const isFiller = (type) => FILLER_TYPES.includes(type);
 
 const SIZES = ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl"];
 const size = (value, fallback) => (SIZES.includes(value) ? value : fallback);
 
-// A web address in a note, up to the next space. Punctuation that ends a
-// sentence stays out of the link.
 const LINK = /\bhttps?:\/\/[^\s<>"']+/g;
 export function noteParts(text) {
   const parts = [];

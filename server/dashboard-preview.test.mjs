@@ -9,9 +9,7 @@ test('preview icons resolve built-in logos to the offline copies and other sets 
   assert.deepEqual(previewIcon('sh-immich.svg'), { src: `${cdn}/gh/selfhst/icons@main/svg/immich.svg`, mask: false });
   assert.deepEqual(previewIcon('mdi-home-#ff0000'), { src: `${cdn}/npm/@mdi/svg@latest/svg/home.svg`, mask: true });
   assert.deepEqual(previewIcon('si-github'), { src: `${cdn}/npm/simple-icons@latest/icons/github.svg`, mask: true });
-  // Other sites and the dashboard's own files aren't loaded by the page.
   for (const value of ['https://example.test/x.png', 'http://example.test/x.png', '/icons/x.png', '', '  ', null, 3, {}]) assert.equal(previewIcon(value), null, String(value));
-  // Nothing outside a plain file name reaches a URL.
   for (const value of ['a")b.png', '../x.png', 'a b.png', 'mdi-a"b', 'sh-a/b.png', 'x'.repeat(120) + '.png']) assert.equal(previewIcon(value), null, value);
 });
 

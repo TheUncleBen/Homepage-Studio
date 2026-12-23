@@ -7,16 +7,12 @@ const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 24);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const kinds = new Set(['service', 'serviceWidget', 'informationWidget', 'bookmark']);
-// Board version 3 (fresh deployments only): 24 columns of 36 px rows, so a
-// card can fit its content exactly, plus pages and per-widget look and
-// behaviour overrides.
 export const BOARD_VERSION = 3;
 export const BOARD_COLUMNS = 24;
 export const MAX_PANELS = 4096;
 export const MAX_PAGES = 20;
 export const DEFAULT_PAGE = Object.freeze({ id: 'home', name: 'Home' });
 const PAGE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-// An icon name or address, or an image uploaded to the dashboard.
 const ICON = /^(?:[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}|\/studio\/api\/images\/[a-f0-9]{24})$/;
 export const DEFAULT_PLAYBACK = Object.freeze({ mode: 'manual', intervalMs: 10000, manualHoldMs: 30000, transition: 'horizontal', transitionDurationMs: 250, loop: true });
 
@@ -34,8 +30,6 @@ export function stableValue(value) {
   return JSON.stringify(value);
 }
 
-// Reserve exact matches before positional fallbacks. Repeated reads without a
-// save use deterministic IDs; structured edits persist them with the same commit.
 export function reconcileIdentities(entries, previous = [], prefix) {
   const used = new Set();
   const matches = entries.map((e) => {
@@ -48,8 +42,6 @@ export function reconcileIdentities(entries, previous = [], prefix) {
   const ids = new Set();
   return entries.map((e, n) => {
     let i = matches[n];
-    // After unchanged entries have reserved their identities, replacing a
-    // widget's type in the same native slot remains an edit of that panel.
     if (i < 0) i = previous.findIndex((p, j) => !used.has(j) && p.scope === e.scope && p.key === e.key);
     if (i >= 0) used.add(i);
     let id = i >= 0 ? previous[i].id : `${prefix}-${digest([e.scope, e.type, e.key, n, e.fingerprint])}`;
@@ -74,7 +66,6 @@ export function validateIdentityRecords(value, label) {
   return value;
 }
 
-// The furthest row a rectangle may start on.
 const MAX_ROW = 200000;
 export function rect(value, label = 'Panel', columns = BOARD_COLUMNS) {
   if (!object(value)) fail(`${label} requires grid position and dimensions.`);
@@ -83,9 +74,6 @@ export function rect(value, label = 'Panel', columns = BOARD_COLUMNS) {
   return { x, y, w, h };
 }
 
-// A layout for each size (owner decision, 4 Nov 2026): tablet and phone
-// follow desktop until someone arranges them; then board.layouts[size] keeps
-// that size's rectangle for each unit (a widget not in a stack, or a stack).
 export const LAYOUT_COLUMNS = Object.freeze({ tablet: TABLET_COLUMNS, phone: PHONE_COLUMNS });
 function validateLayouts(value, unitIds) {
   if (value == null) return undefined;
@@ -94,9 +82,7 @@ function validateLayouts(value, unitIds) {
   for (const [size, units] of Object.entries(value)) {
     if (!object(units)) fail('The layouts for each size are not valid.');
     const kept = {};
-    // A unit that no longer exists is dropped; one without a place is placed.
     for (const [id, area] of Object.entries(units)) if (unitIds.has(id)) kept[id] = rect(area, `The ${size} layout`, LAYOUT_COLUMNS[size]);
-    // A size with nothing left on it follows desktop again.
     if (Object.keys(kept).length) out[size] = kept;
   }
   return Object.keys(out).length ? out : undefined;
@@ -120,8 +106,6 @@ function lookOf(value, label) {
   }
 }
 
-// Saved looks: a named look (layout, fill, colours, edges…) to reuse on
-// other widgets. Never a widget's own value arrangement.
 export const MAX_SAVED_LOOKS = 30;
 export function validateSavedLooks(value) {
   if (value == null) return [];
@@ -206,7 +190,6 @@ export function validateStoredBoard(value) {
     const pageId = pageOf(s);
     return { id: s.id, panelIds: [...s.panelIds], rect: rect(s.rect, 'Stack', columnsOf.get(pageId)), pageId, playback: playback(s.playback) };
   });
-  // A stacked panel lives on its stack's page.
   for (const stack of stacks) for (const id of stack.panelIds) panels.find((p) => p.id === id).pageId = stack.pageId;
   const looks = validateSavedLooks(value.looks);
   const layouts = validateLayouts(value.layouts, unitIdsOf(panels, stacks));
@@ -218,8 +201,6 @@ function unitIdsOf(panels, stacks) {
   return new Set([...stacks.map((s) => s.id), ...panels.filter((p) => !stacked.has(p.id)).map((p) => p.id)]);
 }
 
-// Places every unit a stored size layout has no place for at the end of its
-// page on that size, so a widget added anywhere is on every size.
 function completeLayouts(board) {
   if (!board.layouts) return board;
   const stacked = new Set(board.stacks.flatMap((s) => s.panelIds));
@@ -229,7 +210,6 @@ function completeLayouts(board) {
   const layouts = {};
   for (const [size, stored] of Object.entries(board.layouts)) {
     const placed = Object.fromEntries(Object.entries(stored).filter(([id]) => ids.has(id)));
-    // Every unit it arranged is gone: that size follows desktop again.
     if (!Object.keys(placed).length) continue;
     const bottom = new Map();
     for (const unit of units) if (placed[unit.id]) bottom.set(unit.pageId, Math.max(bottom.get(unit.pageId) ?? 0, placed[unit.id].y + placed[unit.id].h));
@@ -237,9 +217,6 @@ function completeLayouts(board) {
       if (placed[unit.id]) continue;
       const area = arrivalRect(unit.rect, size, columnsOf.get(unit.pageId));
       let position = { x: 0, y: bottom.get(unit.pageId) ?? 0, w: area.w, h: area.h };
-      // A layout arranged far down leaves no room at the bottom within the
-      // row limit (rect()): take the first free gap on that page instead, so
-      // adding a widget never makes the board invalid.
       if (position.y > MAX_ROW) {
         const occupied = units.filter((other) => other.pageId === unit.pageId && placed[other.id]).map((other) => placed[other.id]);
         position = nextPosition(area, occupied, LAYOUT_COLUMNS[size] ?? BOARD_COLUMNS);
@@ -271,8 +248,6 @@ function layoutOverlaps(board) {
 export function intersects(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
 
 function placementIndex(occupied, columns = BOARD_COLUMNS) {
-  // Validated rectangles occupy at most 12 columns. Sparse row masks avoid an
-  // allocation proportional to a distant persisted y coordinate per panel.
   const rows = new Map(), cursors = new Map();
   let bottom = 0;
   const maskOf = ({ x, w }) => ((1 << w) - 1) << x;
@@ -289,10 +264,6 @@ function placementIndex(occupied, columns = BOARD_COLUMNS) {
   function next(size) {
     const w = Math.min(columns, Math.max(1, size.w)), h = Math.max(1, size.h);
     const key = `${w}:${h}`, cursor = cursors.get(key) ?? { x: 0, y: 0 };
-    // Occupancy only grows during reconciliation. Positions rejected by an
-    // earlier search of this size cannot become free, so retain its cursor.
-    // Sliding column counts keep even a 1,000-row rectangle search bounded by
-    // rows visited instead of rescanning its entire height at every position.
     const counts = new Array(columns).fill(0);
     let blocked = 0;
     function adjustRow(y, delta) {
@@ -325,7 +296,6 @@ function placementIndex(occupied, columns = BOARD_COLUMNS) {
 
 export function nextPosition(size, occupied, columns = BOARD_COLUMNS) { return placementIndex(occupied, columns).next(size); }
 
-// Native information widget display names, as listed in the shipped catalog.
 const INFO_WIDGET_NAMES = {
   customapi: 'Custom API',
   datetime: 'Date & Time',
@@ -353,9 +323,6 @@ export function infoWidgetLabel(type) {
   return words.length ? words.map((word) => word[0].toUpperCase() + word.slice(1)).join(' ') : 'Information widget';
 }
 
-// Duplicates are numbered by configuration order ("Greeting", "Greeting 2"),
-// so a title changes only when an earlier widget of the same type is added,
-// removed or reordered. Titles are display text; identities are unchanged.
 function infoWidgetTitles(infoWidgets) {
   const counts = new Map();
   const titles = new Map();
@@ -371,15 +338,10 @@ function infoWidgetTitles(infoWidgets) {
 export function boardSources({ services, serviceWidgets, infoWidgets, bookmarks }) {
   const sources = [];
   for (const s of services) {
-    // A service that carries a widget is shown only by that widget's card:
-    // its link, icon and status check belong to the card. A separate link
-    // card would duplicate it (owner rule, 4 Nov 2026: never duplicate a widget).
     if (!serviceWidgets.some((w) => w.serviceId === s.id)) sources.push({ id: s.id, kind: 'service', title: s.name, group: s.group, nativeLocator: { serviceId: s.id, groupPath: s.groupPath, name: s.name } });
   }
   for (const w of serviceWidgets) {
     const s = services.find((v) => v.id === w.serviceId);
-    // A service's widget is called by the service's name; only a service
-    // with several widgets adds which one, by its readable name.
     const several = serviceWidgets.filter((v) => v.serviceId === w.serviceId).length > 1;
     sources.push({ id: w.id, kind: 'serviceWidget', title: several ? `${s.name} · ${infoWidgetLabel(w.type)}` : s.name, group: s.group, nativeLocator: { serviceId: s.id, groupPath: s.groupPath, name: s.name, widgetIndex: w.index, sourceKey: w.sourceKey, sourceIndex: w.sourceIndex, proxyIndex: w.sourceKey === 'widget' ? -1 : w.sourceIndex, type: w.type } });
   }
@@ -390,15 +352,9 @@ export function boardSources({ services, serviceWidgets, infoWidgets, bookmarks 
   return sources;
 }
 
-// Default size of a newly added card: a third of the desktop width.
-// A link, bookmark or small information widget is one compact row; an
-// integration widget has room for a large value and a row below. Four fit
-// across the desktop grid. Content that needs more starts at its minimum.
 export const NEW_PANEL_SIZE = Object.freeze({ w: 6, h: 2 });
 export const NEW_WIDGET_SIZE = Object.freeze({ w: 6, h: 4 });
 export function newPanelSize(source) {
-  // A heading starts as one row as wide as the widget row it names; a note
-  // has room for a few lines.
   if (source.kind === 'informationWidget' && source.nativeLocator?.type === 'heading') return { w: 12, h: 1 };
   if (source.kind === 'informationWidget' && source.nativeLocator?.type === 'note') return { w: 6, h: 3 };
   const base = source.kind === 'serviceWidget' ? NEW_WIDGET_SIZE : NEW_PANEL_SIZE;
@@ -419,7 +375,6 @@ export function reconcileBoard(sources, previous, { pageId } = {}) {
     panelIds.forEach((id) => stacked.add(id));
     return [{ ...s, panelIds }];
   });
-  // Only the page that receives new arrivals matters for their placement.
   const occupied = stacks.filter((s) => s.pageId === target).map((s) => s.rect);
   for (const s of sources) if (!stacked.has(s.id) && byId.get(s.id)?.pageId === target) occupied.push(byId.get(s.id).rect);
   let placement;
@@ -429,8 +384,6 @@ export function reconcileBoard(sources, previous, { pageId } = {}) {
     const panel = { ...source, pageId: old?.pageId ?? target };
     if (old?.look) panel.look = old.look;
     if (old?.behaviour) panel.behaviour = old.behaviour;
-    // A new heading reads as a section title on the page, not a card: no
-    // fill and no edge (its Look can still add them).
     if (!old && source.kind === 'informationWidget' && source.nativeLocator?.type === 'heading') panel.look = { fill: 'plain', edge: 'none' };
     if (!position) {
       placement ??= placementIndex(occupied, columnsOfPage(pages.find((page) => page.id === target)));
@@ -440,7 +393,6 @@ export function reconcileBoard(sources, previous, { pageId } = {}) {
     panel.rect = { ...position };
     return panel;
   });
-  // A stack that shrinks to one member returns that member to a free rectangle on its page.
   for (const old of previous.stacks) {
     const survivors = old.panelIds.filter((id) => sourceIds.has(id));
     if (survivors.length !== 1) continue;
@@ -452,15 +404,9 @@ export function reconcileBoard(sources, previous, { pageId } = {}) {
   return completeLayouts({ version: BOARD_VERSION, columns: BOARD_COLUMNS, pages, panels, stacks, ...(previous.layouts ? { layouts: previous.layouts } : {}), ...(previous.looks ? { looks: previous.looks } : {}) });
 }
 
-// An editor's arrangement, merged with content that changed underneath it
-// (owner report, 4 Nov 2026: Save must never dead-end). A widget removed
-// since the editor loaded is dropped; one added since keeps its current place
-// (or the next free space if the arrangement now covers it). Everything the
-// editor arranged is kept as it is. Overlaps it made itself still fail.
 export function mergeBoardChange(input, sources, current) {
   const value = validateStoredBoard(input);
   const known = new Map(sources.map((s) => [s.id, s]));
-  // reconcileBoard drops what is gone (releasing a stack left with one).
   const panels = [...value.panels];
   const have = new Set(panels.map((p) => p.id));
   const pageIds = new Set(value.pages.map((page) => page.id));
@@ -480,8 +426,6 @@ export function validateBoardChange(input, sources) {
   const value = validateStoredBoard(input);
   const map = new Map(sources.map((s) => [s.id, s]));
   if (value.panels.length !== sources.length || value.panels.some((p) => !map.has(p.id) || p.kind !== map.get(p.id).kind)) fail('The board does not match the current native content. Reload before saving.');
-  // Native identity comes from the sources; placement, page, look and
-  // behaviour are what an arrangement changes.
   const panels = value.panels.map((p) => {
     const panel = { ...clone(map.get(p.id)), rect: p.rect, pageId: p.pageId };
     if (p.look) panel.look = p.look;

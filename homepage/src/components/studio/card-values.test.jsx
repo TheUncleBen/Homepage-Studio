@@ -10,7 +10,6 @@ import CardValues, { blockFields } from "./card-values";
 import Block from "components/services/widget/block";
 
 vi.mock("next-i18next/pages", () => ({ useTranslation: () => ({ t: (key) => key }) }));
-// A plain value block: the real one reads dashboard settings.
 vi.mock("components/services/widget/block", () => ({
   default: ({ label, value }) => (
     <span>
@@ -31,7 +30,6 @@ describe("card values", () => {
     );
     expect(screen.getByTitle("Embedded page")).toBeTruthy();
     expect(screen.getByText("Own content")).toBeTruthy();
-    // No values to arrange, so nothing hides it or stops it scrolling.
     expect(container.querySelector(".studio-values")).toBeNull();
     expect(container.querySelector("[hidden]")).toBeNull();
   });
@@ -76,7 +74,6 @@ describe("card values", () => {
     const live = render(<CardValues card={{ id: "live", look: { blocks: mixed }, blocks: mixed }} items={items} />);
     expect(live.container.querySelectorAll(".studio-block")).toHaveLength(2);
     expect(live.container.textContent).not.toMatch(/Pick/);
-    // A one-value widget with the default look shows just its Big number.
     const one = render(
       <CardValues card={{ id: "one", editing: true }} items={[<Block key="a" field="a" label="A" value="1" />]} />,
     );
@@ -113,7 +110,6 @@ describe("which values each block shows", () => {
       keys,
       ["c"],
     );
-    // A chart's values don't count as shown: they are drawn, not written.
     expect(fields).toEqual({ 1: ["a"], 2: ["c"], 3: ["b", "c", "d"] });
   });
   it("keeps a block's own order and drops values the widget no longer has", () => {

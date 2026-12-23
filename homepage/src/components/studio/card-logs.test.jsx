@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// The Logs block only asks for logs, and only draws, for someone this
-// dashboard lets read its logs, never with sign-in off (security review I3).
 import { render } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,11 +69,9 @@ describe("Logs block gate", () => {
     expect(query.get("q")).toBe("panel:panel-1");
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
-    // A browser's report says whose browser sent it; Studio's own lines don't.
     const lines = container.querySelectorAll(".studio-log-line");
     expect(lines[0].querySelector(".studio-log-source")).toBeNull();
     expect(lines[1].querySelector(".studio-log-source").textContent).toBe("sam's browser");
-    // Each line opens Operations' logs for this widget (mock-ups v4, board 8).
     for (const line of lines) {
       expect(line.tagName).toBe("A");
       const [path, hash] = line.getAttribute("href").split("#");

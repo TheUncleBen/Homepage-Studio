@@ -3,15 +3,6 @@ import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 
-// Saved connections (owner-approved mock-up, 1 Nov 2026): a service address
-// and its key, typed once, named, and reused on any widget. The key stays on
-// this server and is never sent back, only replaced. Widgets refer to a
-// connection with placeholders that the dashboard's renderer fills in when it
-// reads its configuration, so changing a connection updates every widget
-// that uses it:
-//   url: "{{STUDIO_CONNECTION_<ID>_URL}}"   key: "{{STUDIO_CONNECTION_<ID>_KEY}}"
-// Kept per dashboard (this dashboard) or per person (just me); using a
-// personal one on a dashboard copies it there, as with images.
 export const CONNECTIONS_FILE = 'studio-connections.json';
 export const MAX_CONNECTIONS = 100;
 export const SECRET_FIELDS = Object.freeze(['key', 'username', 'password']);
@@ -47,7 +38,6 @@ function validSecret(value, label) {
   return value;
 }
 
-// What a browser may see of a connection: never its secrets, only which are set.
 export function publicConnection(entry, usedBy) {
   return {
     id: entry.id,
@@ -60,7 +50,6 @@ export function publicConnection(entry, usedBy) {
   };
 }
 
-// Which widgets use a connection, from the configuration text.
 export function connectionUsage(id, files = {}) {
   const marker = `{{STUDIO_CONNECTION_${id}_`;
   return Object.entries(files).filter(([, text]) => typeof text === 'string' && text.includes(marker)).map(([file]) => file);
@@ -108,7 +97,6 @@ export function createConnectionStore({ dir }) {
   return {
     path,
     list: () => serial(() => readFile(path)),
-    // Full entries, secrets included: only for copying between places.
     read: (id) => serial(async () => find(await readFile(path), id)),
     add: (input, { id, by } = {}) => serial(async () => {
       const list = await readFile(path);
@@ -121,8 +109,6 @@ export function createConnectionStore({ dir }) {
       await writeFile(dir, path, [...list, entry]);
       return entry;
     }),
-    // Empty secret fields keep what is saved (write-only); `clear` lists the
-    // ones to remove.
     update: (id, input) => serial(async () => {
       const list = await readFile(path);
       const entry = find(list, id);

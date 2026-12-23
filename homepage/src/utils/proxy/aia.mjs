@@ -4,22 +4,6 @@ import http from "node:http";
 import { BlockList, isIP } from "node:net";
 import tls from "node:tls";
 
-// Missing intermediate certificates (owner decision, 10 Nov 2026). A server
-// that sends only its own certificate can't be checked against a root
-// authority alone; browsers then fetch the missing intermediate from the
-// address in the certificate (Authority Information Access, "CA Issuers"),
-// and so does Studio, with limits:
-// - plain http only (as the addresses are; https here could loop), GET, no
-//   redirects, no cookies or credentials, at most 16 KB, 4 seconds;
-// - a fetched certificate is used only when it is an authority, in date,
-//   signed the certificate below it, and itself chains to a certificate
-//   Studio already trusts (public authorities or Administration › Trusted
-//   certificates), at most three steps up. A server can't make Studio trust
-//   anything new: the fetch only fills a gap between a trusted authority
-//   and the server's own certificate;
-// - answers are remembered (12 hours when good, 10 minutes when not), so a
-//   broken service doesn't cause a fetch on every refresh.
-// Nothing fetched is shown to anyone; only whether the chain completed.
 export const AIA_LIMITS = Object.freeze({
   bytes: 16 * 1024,
   timeoutMs: 4000,
@@ -30,8 +14,6 @@ export const AIA_LIMITS = Object.freeze({
   urlsPerCertificate: 2,
 });
 
-// The errors that mean "a certificate between the server's and a trusted
-// one is missing", not "untrusted" or "wrong name".
 export const MISSING_ISSUER = new Set([
   "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
   "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
@@ -52,7 +34,6 @@ function parse(source) {
   }
 }
 
-// The http "CA Issuers" addresses in a certificate, at most two.
 export function issuerUrls(certificate) {
   const access = String(certificate?.infoAccess ?? "");
   const urls = [];
@@ -72,7 +53,6 @@ export function issuerUrls(certificate) {
   return urls;
 }
 
-// DER (as CA Issuers addresses usually serve) or PEM.
 export function readCertificate(buffer) {
   if (!buffer?.length) return null;
   const text = buffer.toString("latin1");
@@ -89,7 +69,6 @@ function inDate(certificate, now = Date.now()) {
   return Number.isFinite(from) && Number.isFinite(to) && from <= now && now <= to;
 }
 
-// Whether `parent` is an authority, in date, and signed `child`.
 export function signedBy(child, parent) {
   if (!child || !parent || parent.ca !== true || !inDate(parent)) return false;
   try {
@@ -99,10 +78,6 @@ export function signedBy(child, parent) {
   }
 }
 
-// Minimal DER reading for the extensions OpenSSL stops enforcing on a
-// certificate once something below it is a trust anchor (security review
-// M1): name constraints, a path length, policy constraints, inhibit any
-// policy. A chain that needs any of them is never learned.
 function derItems(buffer, start = 0, end = buffer.length) {
   const items = [];
   let at = start;
@@ -154,14 +129,10 @@ export function hasConstraints(certificate, { only } = {}) {
     }
     return false;
   } catch {
-    // Unreadable: treat as constrained, so nothing is learned from it.
     return true;
   }
 }
 
-// Addresses an issuer fetch never goes to (security review L2): this
-// machine and link-local (cloud metadata services live there). Private
-// networks stay allowed: an owner's own CA usually publishes there.
 let refused;
 function refusedList() {
   if (!refused) {
@@ -184,7 +155,6 @@ export function refusedAddress(address) {
   if (!family) return true;
   return refusedList().check(value, family === 6 ? "ipv6" : "ipv4");
 }
-// Tests serve issuer certificates from this machine.
 export function allowLocalIssuersForTests(allow) {
   refuseLocal = !allow;
 }
@@ -202,7 +172,6 @@ function guardedLookup(lookup = dns.lookup) {
   };
 }
 
-// The certificates Studio trusts, parsed once per set.
 let anchorsFor = { key: null, list: [] };
 export function trustedCertificates(pems) {
   const key = createHash("sha256").update(pems.join("\n")).digest("hex");
@@ -218,13 +187,12 @@ export function trustedCertificates(pems) {
   return anchorsFor.list;
 }
 
-const remembered = new Map(); // url → { certificate, until }
+const remembered = new Map();
 function remember(url, certificate) {
   if (remembered.size >= AIA_LIMITS.remembered) remembered.delete(remembered.keys().next().value);
   remembered.set(url, { certificate, until: Date.now() + (certificate ? AIA_LIMITS.goodMs : AIA_LIMITS.badMs) });
 }
 
-// One plain GET, capped in size and time. Resolves a certificate or null.
 export function fetchIssuer(url, { get = http.get, lookup } = {}) {
   const known = remembered.get(url);
   if (known && known.until > Date.now()) return Promise.resolve(known.certificate);
@@ -247,9 +215,7 @@ export function fetchIssuer(url, { get = http.get, lookup } = {}) {
       clearTimeout(timer);
       try {
         request?.destroy();
-      } catch {
-        // already closed
-      }
+      } catch {}
       remember(url, certificate);
       resolve(certificate);
     };
@@ -291,8 +257,6 @@ export function fetchIssuer(url, { get = http.get, lookup } = {}) {
   });
 }
 
-// The intermediates that join `leaf` to a trusted certificate, fetched and
-// checked one step at a time; [] when there is no such path.
 export async function completeChain(leaf, anchors, { fetch = fetchIssuer, lookup } = {}) {
   const chain = [];
   let current = leaf;
@@ -300,11 +264,6 @@ export async function completeChain(leaf, anchors, { fetch = fetchIssuer, lookup
     if (step > 0) {
       const anchor = anchors.find((candidate) => signedBy(current, candidate));
       if (anchor) {
-        // Each learned certificate becomes a trust anchor, so the checks
-        // OpenSSL would make against the certificates above it are skipped.
-        // Learn nothing when any of those carries a constraint (review M1);
-        // the lowest one's own path length still binds nothing below it
-        // that this server could add.
         const above = [anchor, ...chain.slice(1)];
         if (above.some(hasConstraints)) return [];
         if (chain[0] && hasNameConstraints(chain[0])) return [];
@@ -320,8 +279,6 @@ export async function completeChain(leaf, anchors, { fetch = fetchIssuer, lookup
         break;
       }
     }
-    // A fetched certificate that signs itself is a root: only one already
-    // trusted counts, and that was checked above.
     if (!next || next.checkIssued(next)) break;
     chain.push(next);
     current = next;
@@ -329,8 +286,6 @@ export async function completeChain(leaf, anchors, { fetch = fetchIssuer, lookup
   return [];
 }
 
-// The certificate an https address sends, read without trusting it; nothing
-// is sent to the address. Resolves null when it can't be read in time.
 export function serverCertificate({ host, port, servername }, { connect = tls.connect, lookup } = {}) {
   return new Promise((resolve) => {
     let done = false;
@@ -341,9 +296,7 @@ export function serverCertificate({ host, port, servername }, { connect = tls.co
       clearTimeout(timer);
       try {
         socket?.destroy();
-      } catch {
-        // already closed
-      }
+      } catch {}
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), AIA_LIMITS.timeoutMs);
@@ -365,11 +318,7 @@ export function serverCertificate({ host, port, servername }, { connect = tls.co
   });
 }
 
-// Intermediates learned so far (PEM), for the agents' trusted list. Each is
-// proven to chain to a trusted certificate before it is added here. The
-// generation changes with every addition or removal, so agents and trusted
-// lists keyed by it are rebuilt (security review L4).
-const learned = new Map(); // fingerprint → pem
+const learned = new Map();
 let generation = 0;
 export function learnedIntermediates() {
   return [...learned.values()];
@@ -378,15 +327,11 @@ export function learnedGeneration() {
   return generation;
 }
 
-// Per host:port, a completion in progress (shared) or one that recently
-// found nothing (not tried again for a while; review L3).
-const attempts = new Map(); // key → { promise } | { until }
+const attempts = new Map();
 function attemptKey(url) {
   return `${url.hostname}:${url.port || 443}`;
 }
 
-// Tries to complete the chain for one https address. Resolves true when it
-// learned an intermediate that wasn't known before (worth one more try).
 export function learnIntermediates(address, anchorPems, options = {}) {
   let url;
   try {
@@ -423,9 +368,6 @@ export function learnIntermediates(address, anchorPems, options = {}) {
   return promise;
 }
 
-// When the trusted list changes, everything learned against the old one is
-// dropped (security review M2): an intermediate is only good while the
-// certificate it led to is still trusted.
 export function forgetIntermediates() {
   if (learned.size) generation += 1;
   learned.clear();

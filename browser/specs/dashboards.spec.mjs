@@ -34,7 +34,6 @@ test('the Dashboards page creates independent dashboards, duplicates complete co
   await saveFiles(request, { widgetsYaml: JSON.stringify([{ greeting: { text: `Admin original ${suffix}` } }]), customCss: ':root { --dashboard-fixture: admin; }' });
   const root = await studioApi(request, '/dashboard/studio/api/state');
   try {
-    // With sign-in off, the bare address opens the Dashboards page.
     await page.goto('/');
     await page.waitForURL(`**${DASHBOARDS}`);
     await page.getByRole('button', { name: 'New dashboard', exact: true }).click();
@@ -72,12 +71,10 @@ test('the Dashboards page creates independent dashboards, duplicates complete co
     await expect(page.getByText(`Guest private ${suffix}`, { exact: true })).toBeVisible();
     await expect(page.getByText(`Admin original ${suffix}`, { exact: true })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dashboard-fixture').trim())).toBe('guest');
-    // The top bar's mark leads back to the Dashboards page from any dashboard.
     await expect(page.locator('.studio-brand')).toHaveAttribute('href', DASHBOARDS);
     await page.reload();
     await expect(page.getByText(`Guest private ${suffix}`, { exact: true })).toBeVisible();
 
-    // The main dashboard keeps its original native configuration.
     await page.goto('/dashboard');
     await expect(page.getByText(`Admin original ${suffix}`, { exact: true })).toBeVisible();
     await page.goto(DASHBOARDS);
@@ -122,7 +119,6 @@ test('a rename that meets someone else\'s change keeps the draft, shows what is 
     await expect(dialog.getByRole('alert')).toContainText(`Currently saved: External ${suffix}`);
     await expect(dialog.getByRole('alert')).toContainText('Your draft is still here');
     await expect(name).toHaveValue(`Retained ${suffix}`);
-    // The list behind the dialog already shows the other change.
     await expect(card(page, `External ${suffix}`)).toHaveCount(1);
     const gate = new Promise(resolve => { release = resolve; });
     await page.route('**/studio/api/dashboards', async route => {
@@ -176,8 +172,6 @@ test('concurrent dashboard tabs isolate identical native proxy locators, private
       const markup = await tab.content();
       for (const account of upstream.users) expect(markup).not.toContain(account.token);
     }
-    // Explicit browser fetches exercise each worker's already-issued cookie,
-    // even when browser visibility pauses a background tab's refresh timer.
     for (let round = 0; round < 3; round += 1) {
       const results = await Promise.all(tabs.map((tab, index) => tab.evaluate(async path => {
         const response = await fetch(path, { cache: 'no-store' });

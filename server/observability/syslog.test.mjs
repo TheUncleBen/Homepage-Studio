@@ -1,5 +1,3 @@
-// Syslog intake: both formats parse, and unlisted senders are dropped before
-// anything is read (security review L4, 6 Nov 2026).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
@@ -37,7 +35,6 @@ for (const allowed of [true, false]) {
     t.after(() => server.close());
     await wait(100);
 
-    // TCP: an unlisted sender's connection is closed before it can send.
     const socket = net.connect(port, '127.0.0.1');
     const closed = new Promise(resolve => socket.on('close', resolve));
     socket.on('error', () => {});
@@ -46,7 +43,6 @@ for (const allowed of [true, false]) {
     if (allowed) { await wait(100); socket.end(); }
     await closed;
 
-    // UDP.
     const client = dgram.createSocket('udp4');
     await new Promise(resolve => client.send('<11>1 - host app - - - over udp', port, '127.0.0.1', resolve));
     client.close();

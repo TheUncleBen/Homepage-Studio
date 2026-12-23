@@ -9,7 +9,6 @@ const DEFAULT_FIELDS = ["activeSubscriptions", "nextRenewingSubscription", "this
 
 const todayDate = new Date();
 function toApiMonthYear(offset = 0) {
-  // API expects 1-indexed months, wrap around if needed
   const m = todayDate.getMonth() + 1 + offset;
   return {
     month: ((m + 11) % 12) + 1,
@@ -34,19 +33,19 @@ export default function Component({ service: configuredService }) {
   const { data: subscriptionsThisMonthlyCostData, error: subscriptionsThisMonthlyCostError } = useWidgetAPI(
     widget,
     subscriptionsThisMonthlyEndpoint,
-    toApiMonthYear(), // this month
+    toApiMonthYear(),
   );
   const subscriptionsNextMonthlyEndpoint = widget.fields.includes("nextMonthlyCost") ? "get_monthly_cost" : "";
   const { data: subscriptionsNextMonthlyCostData, error: subscriptionsNextMonthlyCostError } = useWidgetAPI(
     widget,
     subscriptionsNextMonthlyEndpoint,
-    toApiMonthYear(1), // next month
+    toApiMonthYear(1),
   );
   const subscriptionsPreviousMonthlyEndpoint = widget.fields.includes("previousMonthlyCost") ? "get_monthly_cost" : "";
   const { data: subscriptionsPreviousMonthlyCostData, error: subscriptionsPreviousMonthlyCostError } = useWidgetAPI(
     widget,
     subscriptionsPreviousMonthlyEndpoint,
-    toApiMonthYear(-1), // previous month
+    toApiMonthYear(-1),
   );
 
   if (

@@ -58,8 +58,6 @@ export const SETTINGS_FIELDS = [
 const encode = (value) =>
   value === undefined ? "" : typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 
-// js-yaml messages append an excerpt of the source, which can include inline
-// credentials. Show only the reason and the one-based position.
 export function yamlErrorMessage(err) {
   if (err?.name === "YAMLException" && err.mark)
     return `Invalid YAML at line ${err.mark.line + 1}, column ${err.mark.column + 1}: ${err.reason}.`;
@@ -83,7 +81,6 @@ function assertSerializableValue(value) {
   }
 }
 
-// Native option names as words: loginsLast24H → "Logins last 24H".
 export function humanize(name) {
   const words = String(name)
     .replace(/[_-]+/g, " ")
@@ -104,18 +101,12 @@ const TYPE_NAMES = { string: "Text", number: "Number", boolean: "On/Off", array:
 const scalar = (entry) => entry === null || ["string", "number", "boolean"].includes(typeof entry);
 
 function Field({ field, value: stored, onChange, onError }) {
-  // An option left empty in YAML is null; it is drawn like one that isn't set.
   const value = stored ?? undefined;
   const actualType = value === undefined ? field.type : Array.isArray(value) ? "array" : typeof value;
   const [kind, setKind] = useState(actualType === "null" ? field.type : actualType);
   const [text, setText] = useState(encode(value));
   const [error, setError] = useState("");
   const [reveal, setReveal] = useState(false);
-  // Simple lists and name/value settings get their own editors; anything
-  // nested stays a JSON value. The editor is chosen when a value arrives,
-  // never while someone types into it. An empty field follows its documented
-  // example, so a list of settings (Custom API's mappings) isn't offered as
-  // a list of text that the widget can't read.
   const flat = (entry) =>
     Array.isArray(entry) ? entry.every(scalar) : isObject(entry) ? Object.values(entry).every(scalar) : true;
   const shapeOf = (type, entry) => {
@@ -166,7 +157,6 @@ function Field({ field, value: stored, onChange, onError }) {
   const flatObject = shape === "pairs";
   const flatList = shape === "list";
   const structured = shape === "json";
-  // An empty JSON value shows the documented example's first entry.
   const example = Array.isArray(field.exampleValue) ? field.exampleValue.slice(0, 1) : field.exampleValue;
   const jsonExample =
     structured && example != null && !field.sensitive && Array.isArray(example) === (kind === "array")
@@ -174,8 +164,6 @@ function Field({ field, value: stored, onChange, onError }) {
       : undefined;
   const placeholder =
     kind === "string" && typeof field.exampleValue === "string" && !field.sensitive ? field.exampleValue : "";
-  // A field with documented choices, such as which release of the app a
-  // widget talks to. Leaving it out means the first, default choice.
   const choiceList = ["number", "string"].includes(kind) && field.choiceLabels && field.choices?.length;
   const fallback = choiceList ? String(field.defaultChoice ?? field.choices[0]) : "";
   const choiceOptions = choiceList
@@ -273,7 +261,6 @@ function Field({ field, value: stored, onChange, onError }) {
         className="studio-json-input"
         value={text}
         onChange={(event) => update(event.target.value)}
-        // Tall enough for the whole example, before and while typing.
         rows={Math.max(4, jsonExample?.split("\n").length ?? 0)}
         placeholder={jsonExample}
         wrap="off"
@@ -366,9 +353,6 @@ function Field({ field, value: stored, onChange, onError }) {
   );
 }
 
-// Date & Time's format as two choices: how the time and the date are written,
-// each with an example of today. Any other Intl option keeps the YAML or the
-// name/value editor, so nothing set there is lost.
 const DATE_TIME_KEYS = ["timeStyle", "dateStyle", "hour12", "hourCycle", "timeZone"];
 const STYLES = [
   ["short", "Short"],
@@ -377,7 +361,6 @@ const STYLES = [
   ["full", "Full"],
 ];
 function DateTimeFormat({ id, value, info, onChange }) {
-  // Examples in the dashboard's language, as the card writes them.
   const { i18n } = useTranslation();
   const now = new Date();
   const example = (options) => {
@@ -410,14 +393,11 @@ function DateTimeFormat({ id, value, info, onChange }) {
   return (
     <>
       {row("timeStyle", "Time", "Off", info)}
-      {/* With the time off and no date style, the widget writes the date in numbers. */}
       {row("dateStyle", "Date", time ? "Off" : `Numbers · ${example({})}`)}
     </>
   );
 }
 
-// Name/value pairs, such as request headers. Each row keeps the value it was
-// opened with, so on/off, number and empty values are not saved as text.
 const pairRows = (value) => Object.entries(value || {}).map(([name, entry]) => [name, encode(entry), entry]);
 function pairValue(text, original) {
   if (typeof original === "number" && text.trim() && Number.isFinite(Number(text))) return Number(text);
@@ -482,8 +462,6 @@ function PairsEditor({ label, value, onChange, sensitive = false }) {
   );
 }
 
-// A simple list of values, such as mount paths. Like the pairs above, each row
-// keeps the value it was opened with.
 const listRows = (value) => (value || []).map((entry) => [encode(entry), entry]);
 function ListEditor({ label, value, onChange }) {
   const [rows, setRows] = useState(() => listRows(value));
@@ -492,7 +470,6 @@ function ListEditor({ label, value, onChange }) {
     setPrevious(value);
     setRows(listRows(value));
   }
-  // A row added to a list of numbers is a number too; to any other list, text.
   const opened = rows.map(([, original]) => original).filter((original) => original !== undefined);
   const added = opened.length > 0 && opened.every((original) => typeof original === "number") ? 0 : undefined;
   const commit = (next) => {
@@ -531,11 +508,6 @@ function ListEditor({ label, value, onChange }) {
   );
 }
 
-// Which of a widget's fields it shows, in order. Until someone picks fields
-// the section is one switch, "Use the widget's default fields", turned on
-// (owner decision, 26 Oct 2026). Turning it off shows the field switches;
-// nothing is written until a field is turned on, and turning it back on
-// clears the list so the widget shows its own default fields again.
 function VisibleFields({ field, value, onChange }) {
   const selected = Array.isArray(value) ? value.map(String) : [];
   const [picking, setPicking] = useState(selected.length > 0);
@@ -565,7 +537,7 @@ function VisibleFields({ field, value, onChange }) {
         role="group"
         aria-label={humanize(choice)}
         tabIndex={-1}
-        style={{ outlineOffset: -2 }} // the list clips a ring drawn outside
+        style={{ outlineOffset: -2 }}
       >
         <span className="studio-choice-order" aria-hidden="true">
           {on ? position + 1 : ""}
@@ -578,8 +550,6 @@ function VisibleFields({ field, value, onChange }) {
               aria-label={`Move ${humanize(choice)} up`}
               disabled={position === 0}
               onClick={({ currentTarget }) => {
-                // At the end of the list this turns itself off for good: focus goes to the
-                // row, where Enter still held down does nothing.
                 flushSync(() => move(choice, -1));
                 if (currentTarget.disabled) currentTarget.closest(".studio-choice").focus();
               }}
@@ -607,15 +577,12 @@ function VisibleFields({ field, value, onChange }) {
       </div>
     );
   };
-  // Chosen fields first, in their order, then the rest.
   const ordered = (choices) => [
     ...selected.filter((choice) => choices.includes(choice)),
     ...choices.filter((choice) => !selected.includes(choice)),
   ];
   return (
     <Group
-      // Not "Visible fields": Show (below) arranges and hides values; this
-      // is the widget's own list of which values it includes.
       title="Values it includes"
       aside={selected.length ? `${selected.length} shown` : undefined}
       info={`The widget's own choice of values. It uses its usual set until you turn that off and pick values, in order. Show, further down, arranges and hides what it includes.${contexts.length > 1 ? " Each set belongs to a different mode of the widget; choose from one set." : ""}`}
@@ -642,7 +609,6 @@ function VisibleFields({ field, value, onChange }) {
   );
 }
 
-// Fields that say how to reach a service come first.
 const CONNECTION_KEYS = new Set(["url", "key", "username", "password", "token", "headers", "version", "user", "pass"]);
 
 export default function ConfigForm({
@@ -661,19 +627,13 @@ export default function ConfigForm({
   title,
   info,
   connections = false,
-  // Inside the widget dialog's Connection section, which already names it.
   sectioned = false,
-  // What to say when there is nothing to fill in (a Spacer).
   emptyNote = "This widget is set up in YAML.",
-  // The widget's certificate exception (owner decision D1): { skip, onChange }.
-  // Shown in Connection under Test connection, which follows it.
   certificate,
 }) {
   const skipCertificateCheck = certificate?.skip === true;
   const [tab, setTab] = useState("fields");
-  // Whether a saved connection fills the address and key (connections.jsx).
   const [savedConnection, setSavedConnection] = useState(() => Boolean(savedConnectionId(value)));
-  // A view disabled by an error in the other view points at that error.
   const yamlErrorId = useId();
   const [yaml, setYaml] = useState(() => dump(value, { noRefs: true, lineWidth: 100, sortKeys: false }));
   const [error, setError] = useState("");
@@ -682,8 +642,6 @@ export default function ConfigForm({
   const invalid = Boolean(error) || Object.values(fieldErrors).some(Boolean);
   if (value !== lastValue) {
     setLastValue(value);
-    // An adjacent settings control can change this same draft. Keep valid YAML
-    // synchronized without discarding an incomplete YAML/JSON edit.
     if (!invalid) setYaml(dump(value, { noRefs: true, lineWidth: 100, sortKeys: false }));
   }
   useEffect(() => {
@@ -784,10 +742,8 @@ export default function ConfigForm({
                 />
               )}
               {connectionRows.map(fieldRow)}
-              {/* Test and Save as a connection share one row. */}
               <div className="studio-connection-actions">
                 {testable && connectionKeys.includes("url") && (
-                  // A new widget's draft has no type yet; testable names it.
                   <ConnectionTest
                     skipCertificateCheck={skipCertificateCheck}
                     value={
@@ -855,7 +811,6 @@ export default function ConfigForm({
   );
 }
 
-// Check its certificate (owner decision D1), and what turning it off means.
 export function CertificateSwitch({ certificate }) {
   return (
     <>

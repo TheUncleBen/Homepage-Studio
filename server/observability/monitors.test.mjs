@@ -47,7 +47,6 @@ test('a monitor goes down only after its failure threshold, opens one incident a
   assert.equal(env.engine.state('m1').state, 'up');
   assert.ok(env.db.get('SELECT closed FROM incident WHERE id = ?', incident.id).closed);
   assert.deepEqual(env.transitions.map(change => change.state), ['up', 'pending', 'down', 'up']);
-  // Every result reaches onResult, not only state changes (charts, certificate warnings).
   assert.equal(env.results.length, 5);
   env.tick(60e3);
   env.engine.apply(m, { ok: true, ms: 7, warning: { cls: 'tls-expired', message: 'The certificate expires in 5 days' } });
@@ -170,7 +169,6 @@ test('history names the time zone its days start in', async t => {
     assert.equal(timeZone, zone);
     assert.equal(new Date(daily[0].start).toLocaleTimeString('en-GB', { timeZone }), '00:00:00');
   }
-  // An empty TZ runs on UTC, which the runtime calls "Etc/Unknown".
   process.env.TZ = '';
   assert.equal((await setup(t, {})).engine.history('m1').timeZone, 'UTC');
 });
@@ -201,7 +199,7 @@ test('a card whose check changed is checked again at once (audit, 7 Nov 2026)', 
   const card = url => ({ ...monitor({ id: `card:${DASH}:p1`, card: true, panel: 'p1', interval: 30, retryInterval: 30, failures: 1 }), http: { url, card: true } });
   const settle = async () => { engine.tick(); for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
   engine.setBound(DASH, [card('https://a.example.org/')]);
-  await settle(); // the first run is spread over the interval
+  await settle();
   engine.checkNow(`card:${DASH}:p1`);
   await settle();
   assert.deepEqual(checked, ['https://a.example.org/']);
@@ -227,7 +225,6 @@ test('a restart keeps card monitors\' history until their dashboard is read agai
   engine.apply(card, { ok: false, cls: 'dns', message: 'Name not found' });
   const since = engine.state(id).since;
   db.close();
-  // Studio starts again: the first tick prunes before the cards are bound.
   clock += 60e3;
   db = openMain(dir);
   t.after(() => db.close());
@@ -235,16 +232,13 @@ test('a restart keeps card monitors\' history until their dashboard is read agai
   engine.tick();
   assert.equal(engine.state(id)?.since, since, 'still down since the first failure');
   assert.equal(db.get('SELECT COUNT(*) AS n FROM check_result WHERE monitor_id = ?', id).n, 1);
-  // A dashboard deleted before its cards are bound again takes their rows.
   engine.dropDashboard(DASH);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM check_result WHERE monitor_id = ?', id).n, 0);
   engine.setBound(DASH, [card]);
   engine.apply(card, { ok: false, cls: 'dns' });
-  // Bound again and then dropped from its dashboard: forgotten as before.
   engine.setBound(DASH, [card]);
   engine.setBound(DASH, []);
   assert.equal(engine.state(id), null);
-  // A card monitor whose dashboard never comes back goes after RESULT_DAYS.
   engine.setBound(DASH, [card]);
   engine.apply(card, { ok: false, cls: 'dns' });
   const later = open();
@@ -261,7 +255,6 @@ test('a maintenance window can cover a card\'s monitor on its own dashboard (aud
   assert.deepEqual(window.monitors, [card.id]);
   assert.throws(() => cleanMaintenance({ name: 'Router', scope: OTHER, kind: 'now', monitors: [card.id] }, { monitors: [], cards: [card] }), /same dashboard/);
   assert.throws(() => cleanMaintenance({ name: 'Router', scope: DASH, kind: 'now', monitors: [`card:${DASH}:made-up`] }, { monitors: [], cards: [card] }), /same dashboard/);
-  // A card deleted since stays in the window it was already in.
   const kept = cleanMaintenance({ name: 'Router', kind: 'now', monitors: [card.id] }, { existing: window, monitors: [], cards: [] });
   assert.deepEqual(kept.monitors, [card.id]);
 });
@@ -319,8 +312,6 @@ test('down, unreachable and down again is one incident, closed by the recovery',
   assert.ok(incidents()[0].closed);
 });
 
-// A full disk is reported by the statement itself or, with a write-ahead log,
-// only at the commit.
 for (const at of ['statement', 'commit']) test(`a full disk (reported at the ${at}) is logged once, loses no incident and never ends monitoring`, async t => {
   const web = monitor({ failures: 1 });
   const backup = monitor({ id: 'b', name: 'Backup', type: 'push', push: { period: 600, grace: 60 } });
@@ -341,7 +332,7 @@ for (const at of ['statement', 'commit']) test(`a full disk (reported at the ${a
   full = true;
   changes.length = 0;
   held.paused = true;
-  clock += 700e3; // the push is late, the check due and the pause new
+  clock += 700e3;
   await settle();
   clock += 61e3;
   await settle();
@@ -349,7 +340,6 @@ for (const at of ['statement', 'commit']) test(`a full disk (reported at the ${a
   assert.equal(checks, 2, 'the other checks keep running');
   assert.equal(events.filter(event => event.event_type === 'monitoring.write-failed').length, 1);
   assert.deepEqual(changes.toSorted(), ['b down', 'h paused', 'm1 down'], 'announced while the disk is full');
-  // Space again: each change is recorded, and noticed once.
   full = false;
   clock += 61e3;
   await settle();
@@ -385,7 +375,6 @@ for (const at of ['statement', 'commit']) test(`an outage that began and ended o
   engine.apply(m, { ok: true });
   assert.deepEqual(env.db.all('SELECT opened, closed, cause FROM incident').map(row => ({ ...row })), [{ opened, closed, cause: 'Connection refused' }]);
   assert.deepEqual(env.db.all('SELECT ts, kind FROM incident_event ORDER BY ts').map(row => [row.ts, row.kind]), [[opened, 'down'], [closed, 'up']]);
-  // What the notices wrote is recorded too, once.
   assert.deepEqual(env.db.all('SELECT rule_id FROM alert_state WHERE last_fired >= ? ORDER BY last_fired', opened).map(row => row.rule_id), [`down ${opened}`, `up ${closed}`]);
 });
 
@@ -394,7 +383,7 @@ test('one minute without a ping and one late check are worded in the singular', 
   const env = await setup(t, { monitors: [backup, monitor()] });
   env.engine.push(backup, 'up');
   env.engine.tick();
-  env.tick(95e3); // the web check is due within 30 s and late after 60 more
+  env.tick(95e3);
   env.engine.tick();
   assert.match(env.engine.state('b').last_message, /^No ping for 2 minutes$/);
   env.engine.push(backup, 'up');
@@ -414,7 +403,6 @@ test('a paused group stays paused while a member fails', async t => {
   env.engine.tick();
   assert.equal(env.engine.state('g').state, 'paused');
   assert.equal(env.db.get("SELECT COUNT(*) AS n FROM incident WHERE monitor_id = 'g'").n, 0);
-  // Resumed: it follows its members again.
   group.paused = false;
   env.engine.tick();
   assert.equal(env.engine.state('g').state, 'down');

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import argparse
 import fnmatch
 import gzip
@@ -60,8 +59,6 @@ def docker_inputs(root):
 
 
 def ignored_by_docker(root, relative):
-    # Our committed ignore file deliberately uses only positive glob rules.
-    # Refuse a later negation rather than incorrectly approving build inputs.
     rules = (root / ".dockerignore").read_text().splitlines()
     prefixes = ["/".join(relative.split("/")[:index]) for index in range(1, len(relative.split("/")) + 1)]
     for raw in rules:
@@ -71,8 +68,6 @@ def ignored_by_docker(root, relative):
         if rule.startswith("!") or "\\" in rule:
             raise ValueError("Unsupported Docker ignore rule; review the corresponding-source guard")
         rule = rule.strip("/")
-        # Docker's unqualified patterns match root entries; explicit ** rules
-        # below cover generated directories at any depth.
         candidates = prefixes if "/" in rule else prefixes[:1]
         patterns = [rule, rule[3:]] if rule.startswith("**/") else [rule]
         if any(fnmatch.fnmatchcase(candidate, pattern) for candidate in candidates for pattern in patterns):
@@ -88,9 +83,6 @@ def validate_source(root, commit):
     if set(filter(None, git(root, "ls-files", "-z", "--", "Dockerfile", ".dockerignore").decode().split("\0"))) != {"Dockerfile", ".dockerignore"}:
         raise ValueError("Dockerfile and Docker exclusions must belong to the accepted source commit")
     inputs = docker_inputs(root)
-    # No --exclude-standard: ignored local source can change the Docker build
-    # just as easily as visibly untracked source. Only actual Docker exclusions
-    # are allowed within the copied subtrees.
     untracked = git(root, "ls-files", "--others", "-z", "--", *inputs).decode().split("\0")
     for item in filter(None, untracked):
         if not ignored_by_docker(root, item):

@@ -1,6 +1,3 @@
-// The controller's side of the observability engine (plan 5.1): it starts the
-// engine worker, restarts it with a growing pause when it stops, and replays
-// the last definitions, secrets and certificates to each new engine.
 import { Worker } from 'node:worker_threads';
 import { createPort } from './rpc.mjs';
 
@@ -11,14 +8,12 @@ export function createEngineHost({ dir, stateRoot, smtp = null, siteName = 'Home
   return createWorkerHost({ entry: ENGINE, name: 'monitoring engine', workerData: { dir, stateRoot, smtp, siteName, publicOrigin, journal, signIn }, ...rest });
 }
 
-// Log searches, in their own worker with read-only connections.
 export function createQueryHost({ dir, ...rest }) {
   return createWorkerHost({ entry: new URL('./query-worker.mjs', import.meta.url), name: 'log search', workerData: { dir }, resourceLimits: { maxOldGenerationSizeMb: 192 }, ...rest });
 }
 
 export function createWorkerHost({ entry, name, workerData, extraCaFile = null, onLog = () => {}, resourceLimits = { maxOldGenerationSizeMb: 256 } }) {
   let worker = null, port = null, caughtUp = false, failures = 0, stopped = false, restartTimer = null, ready = null;
-  // The last value of each replayed call, so a restarted engine catches up.
   const replay = new Map();
   const queued = [];
 
@@ -33,8 +28,6 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
     caughtUp = false;
     const own = port;
     const startedAt = Date.now();
-    // Uses its own port: a worker that exits during the catch-up (a module
-    // that fails to load, say) must not take the server down with it.
     ready = (async () => {
       for (const [method, params] of replay.values()) {
         if (port !== own) return;
@@ -70,22 +63,16 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
       if (!port) throw unavailable();
       return port.call(method, params, timeoutMs);
     },
-    // Fire and forget; kept briefly while the engine restarts, until it has
-    // the saved keys it masks.
     cast(method, params) {
       if (port && caughtUp) return port.cast(method, params);
       if (queued.length < 1000) queued.push([method, params]);
     },
-    // Calls whose latest value every new engine needs (definitions, secrets, CA).
-    // key separates values of one method (bound card monitors per dashboard).
-    // Replayed in the order they were first set.
     async set(method, params, key = method) {
       replay.set(key, [method, params]);
       if (!port) return null;
       await ready;
       return port ? port.call(method, params, 30000) : null;
     },
-    // Starts a fresh worker (for example after trusted certificates change).
     async restart() {
       if (!worker) return;
       const current = worker;

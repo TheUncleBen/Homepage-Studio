@@ -1,14 +1,5 @@
 import { useEffect, useRef } from "react";
 
-// Sequential focus order for the board.
-//
-// Native panel hosts keep one DOM order for their whole lifetime: moving an
-// iframe or other native host to reorder the DOM can reload or reset it, so
-// panel hosts stay in board order and stack shells stay in their own layer.
-// Tab and Shift+Tab therefore follow the projected layout instead: units are
-// visited in reading order (row, then column), a stack's own controls before
-// its active widget, and each unit's controls in their DOM order.
-
 const TABBABLE = [
   "a[href]",
   "area[href]",
@@ -27,7 +18,6 @@ const TABBABLE = [
 function isTabbable(element) {
   if (element.tabIndex < 0 || element.matches(":disabled") || element.closest("[inert]")) return false;
   if (element.type === "radio" && element.name && !element.checked) {
-    // A radio group is one tab stop: its checked radio, otherwise its first.
     const group = [...(element.form || document).querySelectorAll('input[type="radio"]')].filter(
       (radio) => radio.name === element.name,
     );
@@ -46,8 +36,6 @@ function unitOf(element) {
   return null;
 }
 
-// The board's tabbable elements in reading order. Elements outside any unit,
-// such as the empty-board action, come first in DOM order.
 export function boardFocusOrder(canvas, unitIds) {
   const rank = new Map(unitIds.map((id, index) => [id, index]));
   return tabbables(canvas)
@@ -59,7 +47,6 @@ export function boardFocusOrder(canvas, unitIds) {
     .map((entry) => entry.element);
 }
 
-// The document's sequence with the board's elements in reading order.
 function sequences(canvas, unitIds) {
   const dom = tabbables(document);
   const start = dom.findIndex((element) => canvas.contains(element));
@@ -85,10 +72,6 @@ export function useBoardFocusOrder(canvasRef, unitIds) {
     order.current = unitIds;
   }, [unitIds]);
   useEffect(() => {
-    // Two moves are not visible as a keydown here, so the focus they produce
-    // is corrected afterwards: leaving a native iframe (Tab inside it belongs
-    // to its own document) and entering the page from outside it, where the
-    // browser picks the iframe's DOM neighbour or the page's DOM edge.
     let iframe = null;
     let enteredAt = 0;
     let pointerAt = 0;
@@ -109,8 +92,6 @@ export function useBoardFocusOrder(canvasRef, unitIds) {
       if (index < 0) return;
       const target = visual[index + step];
       if (!target) {
-        // Nothing follows on the page: hand the browser the board's DOM edge so
-        // its own Tab leaves the board instead of returning to a DOM neighbour.
         const inBoard = dom.filter((element) => canvas.contains(element));
         const edge = step > 0 ? inBoard.at(-1) : inBoard[0];
         if (canvas.contains(current) && edge && edge !== current) edge.focus({ preventScroll: true });
@@ -121,7 +102,6 @@ export function useBoardFocusOrder(canvasRef, unitIds) {
       event.preventDefault();
       target.focus();
     };
-    // The focused element is observable once the blur has been handled.
     const windowBlur = () =>
       queueMicrotask(() => {
         const canvas = board();

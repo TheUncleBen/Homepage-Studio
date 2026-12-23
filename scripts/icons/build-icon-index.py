@@ -1,14 +1,3 @@
-# Builds Studio's search index for the built-in logos from a checkout of the
-# Dashboard Icons project (https://github.com/homarr-labs/dashboard-icons,
-# Apache-2.0). Run it against the pinned commit below:
-#   git clone https://github.com/homarr-labs/dashboard-icons.git di
-#   git -C di checkout <ICONS_COMMIT>
-#   python3 -I scripts/icons/build-icon-index.py di
-# It writes:
-# - homepage/public/studio-icons/index.json: [name, search words] per logo,
-#   loaded only when someone opens the icon chooser;
-# - homepage/src/components/studio/icon-variants.mjs: the logos that have a
-#   light version for dark themes.
 import json
 import os
 import re
@@ -37,7 +26,6 @@ for name in sorted(metadata):
             words.append(category.lower().replace("-", " "))
     index.append([name, " ".join(dict.fromkeys(words))[:300]])
     variant = (entry.get("colors") or {}).get("light")
-    # The metadata also names light versions that have no file.
     if isinstance(variant, str) and NAME.match(variant) and variant != name and os.path.isfile(os.path.join(source, "webp", variant + ".webp")):
         light[name] = variant
 

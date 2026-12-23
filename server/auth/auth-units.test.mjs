@@ -10,8 +10,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 
-// RFC 6238 appendix B, SHA-1 secret "12345678901234567890". The RFC lists
-// 8-digit codes; Studio uses the last 6 digits of the same values.
 test('TOTP matches the RFC 6238 SHA-1 test vectors', () => {
   const secret = Buffer.from('12345678901234567890');
   const vectors = [[59, '94287082'], [1111111109, '07081804'], [1111111111, '14050471'], [1234567890, '89005924'], [2000000000, '69279037'], [20000000000, '65353130']];
@@ -48,7 +46,6 @@ test('passwords hash with scrypt, verify, and refuse weak choices', async () => 
   assert.equal(await verifyPassword('correct horse battery stapl', stored), false);
   assert.equal(await verifyPassword('anything', undefined), false, 'a missing account never verifies');
   assert.equal(await verifyPassword('anything', 'plain-text'), false);
-  // Compatibility characters normalize the same way at signup and sign-in.
   const composed = await hashPassword('ｆｕｌｌｗｉｄｔｈ ｐａｓｓ');
   assert.equal(await verifyPassword('fullwidth pass', composed), true);
   assert.ok(passwordProblem('short'));
@@ -111,13 +108,11 @@ test('the landing dashboard: own choice, then the first group in order with a de
   data.groups.reverse();
   assert.equal(landingDashboard(data, member, dashboards), 'd2');
   assert.equal(landingDashboard(data, { ...member, defaultDashboardId: 'd3' }, dashboards), 'd3');
-  // Choices the person can no longer open, or archived dashboards, fall through.
   assert.equal(landingDashboard(data, { ...member, defaultDashboardId: 'd4' }, dashboards), 'd2');
   data.grants.d2 = [];
   assert.equal(landingDashboard(data, member, dashboards), 'd1');
   data.grants.d1 = [];
   assert.equal(landingDashboard(data, member, dashboards), null);
-  // Administrators ignore group defaults and keep the Dashboards page unless they choose.
   const admin = { id: 'u2', role: 'admin', groupIds: ['g1'] };
   data.grants.d1 = [{ subject: 'group:g1', level: 'view' }];
   assert.equal(landingDashboard(data, admin, dashboards), null);
@@ -145,8 +140,6 @@ test('dashboard levels take the best grant across the person and their groups', 
   assert.equal(dashboardLevel(data, data.users[0], 'missing'), 'none');
   assert.equal(dashboardLevel(data, data.users[1], 'missing'), 'admin');
   assert.equal(dashboardLevel(data, { ...data.users[0], disabled: true }, 'default'), 'none');
-  // A provider group with the same name as a local group grants nothing to
-  // people who only belong to the local one.
   assert.equal(dashboardLevel(data, { id: 'u3', role: 'member', groupIds: [], oidcGroups: ['Kids'] }, 'other'), 'none');
 });
 
@@ -201,32 +194,23 @@ test('secrets come from mounted files, and an unused optional one says off', t =
   const empty = secret('empty', '');
   const client = secret('client', ' client-secret \n');
   const mail = secret('mail', 'mail-password');
-  // The default stack: key set, single sign-on and email unused.
   const plain = readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH_KEY_FILE: key, STUDIO_OIDC_CLIENT_SECRET_FILE: off, STUDIO_SMTP_PASSWORD_FILE: secret('OFF', 'OFF') });
   assert.ok(plain.key);
   assert.equal(plain.oidc, null);
   assert.equal(plain.smtp, null);
-  // The file wins over the plain variable.
   assert.deepEqual(readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH_KEY_FILE: key, STUDIO_AUTH_KEY: 'other' }).key, plain.key);
-  // The encryption key can't be turned off or left empty through its file.
   assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH_KEY_FILE: off }), /STUDIO_AUTH_KEY_FILE .*required/);
   assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH_KEY_FILE: empty }), /STUDIO_AUTH_KEY_FILE .*required/);
   assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH_KEY_FILE: path.join(directory, 'missing') }), /could not be read/);
-  // Single sign-on and email read their secrets, trimmed.
   const sso = readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH_KEY_FILE: key, STUDIO_OIDC_ISSUER: 'https://id.example.test/application/o/studio/', STUDIO_OIDC_CLIENT_ID: 'studio', STUDIO_OIDC_CLIENT_SECRET_FILE: client, STUDIO_SMTP_HOST: 'smtp.example.test', STUDIO_SMTP_FROM_ADDRESS: 'studio@example.test', STUDIO_SMTP_USER: 'studio', STUDIO_SMTP_PASSWORD_FILE: mail });
   assert.equal(sso.oidc.clientSecret, 'client-secret');
   assert.equal(sso.smtp.password, 'mail-password');
-  // Email without a password (an unauthenticated relay) is allowed.
   assert.equal(readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_SMTP_HOST: 'smtp.example.test', STUDIO_SMTP_FROM_ADDRESS: 'studio@example.test', STUDIO_SMTP_PASSWORD_FILE: off }).smtp.password, undefined);
-  // Single sign-on set up while its secret still says off names the secret.
   assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_OIDC_ISSUER: 'https://id.example.test/', STUDIO_OIDC_CLIENT_ID: 'studio', STUDIO_OIDC_CLIENT_SECRET_FILE: off }), /STUDIO_OIDC_CLIENT_SECRET_FILE .*says off/);
-  // With sign-in off no secret is read at all.
   assert.deepEqual(readAuthConfig({}, { STUDIO_AUTH: 'off', STUDIO_AUTH_KEY_FILE: path.join(directory, 'missing') }), { enabled: false });
 });
 
 test('the [hidden] attribute always hides, whatever a component class sets', async () => {
-  // A badge or action row with its own display rule used to stay visible when
-  // hidden, so Dashboard access always said "Unsaved changes".
   const { readFile } = await import('node:fs/promises');
   const css = await readFile(new URL('./ui/app.css', import.meta.url), 'utf8');
   assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
@@ -237,7 +221,6 @@ test('the sign-in page only follows an address on this site', async () => {
   const script = await readFile(new URL('./ui/app.js', import.meta.url), 'utf8');
   const safeNext = new Function(/function safeNext\(value\) \{[\s\S]*?\n  \}/.exec(script)[0] + '; return safeNext;')();
   const page = 'https://studio.example.test/studio/auth/sign-in';
-  // Browsers drop tabs and newlines from an address, and read \ as /.
   for (const query of ['/%09/evil.example', '/%0a/evil.example', '/%0D/evil.example', '%09//evil.example', '/%00/evil.example', '/%1f/evil.example', '/home%09', '//evil.example', '/%2Fevil.example', '%2F%2Fevil.example', '/%5Cevil.example', '%5C%5Cevil.example', '/%09%5Cevil.example', 'https://evil.example', '/studio/auth/sign-in']) {
     assert.equal(safeNext(new URLSearchParams('next=' + query).get('next')), '/', query);
   }

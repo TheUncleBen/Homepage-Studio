@@ -1,19 +1,3 @@
-// Saved items (owner feedback T8/T28/T30 on 65f724c, 6 Nov 2026): one place
-// for everything a person has saved, and one for administrators to see what
-// everyone has saved and who saved it.
-//
-// - My account › Saved: this person's own (Just me) saved widgets, looks,
-//   connections, logos and backgrounds, with rename, delete and the
-//   dashboards that use a copy (a connection or an image used on a dashboard
-//   is copied there under the same id, so deleting yours never breaks it).
-// - Administration › Saved items: every person's own, each dashboard's and
-//   Everyone's. Dashboard connections and images are managed in that
-//   dashboard's settings, where Studio checks what uses them first, so they
-//   are listed here without actions.
-//
-// Nothing secret is listed: a widget shows its name and type, a connection
-// its name and host, never keys.
-
 export class SavedItemsError extends Error {
   constructor(message, code = 'INVALID_SAVED_ITEM', status = 400) {
     super(message); this.name = 'SavedItemsError'; this.code = code; this.status = status;
@@ -25,7 +9,6 @@ export const SAVED_KINDS = Object.freeze(['widget', 'look', 'connection', 'logo'
 const host = (url) => { try { return new URL(url).host; } catch { return ''; } };
 const kb = (size) => (Number.isSafeInteger(size) ? `${Math.max(1, Math.round(size / 1024))} KB` : '');
 
-// Everything one place keeps, in the shape the pages show.
 async function itemsOf({ library, connections, images }, widgetName = async (type) => type) {
   const items = [];
   for (const entry of library ? await library.list() : []) {
@@ -37,7 +20,6 @@ async function itemsOf({ library, connections, images }, widgetName = async (typ
   return items.map((item) => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)));
 }
 
-// Rename or delete one item in one place's stores.
 async function change(stores, { action, kind, id, name }) {
   if (!['rename', 'delete'].includes(action)) fail('Choose rename or delete.');
   if (!SAVED_KINDS.includes(kind) || typeof id !== 'string' || !id) fail('Choose a saved item.');
@@ -53,12 +35,7 @@ async function change(stores, { action, kind, id, name }) {
   return action === 'rename' ? stores.images.rename(id, name) : stores.images.remove(id);
 }
 
-// personal: server/personal.mjs; sharedLibrary: Everyone's saved widgets;
-// dashboards(): [{ id, name, archived, stores: { library, connections, images } }];
-// users(): [{ id, username, displayName }].
-// widgetName: a widget type's name as the catalog lists it (Custom API, not customapi).
 export function createSavedItems({ personal, sharedLibrary, dashboards, users, widgetName }) {
-  // Which dashboards hold a copy of each connection or image id.
   async function copies(canSee = () => true) {
     const where = new Map();
     for (const dashboard of (await dashboards()).filter(canSee)) {
@@ -74,7 +51,6 @@ export function createSavedItems({ personal, sharedLibrary, dashboards, users, w
   const personStores = (userId) => personal.forUser(userId);
 
   return {
-    // canSee(dashboard): only those dashboards are named as using a copy.
     async mine(userId, canSee) {
       return { items: withCopies(await itemsOf(personStores(userId), widgetName), await copies(canSee)) };
     },

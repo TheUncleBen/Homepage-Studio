@@ -12,7 +12,6 @@ const channels = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at
 const hex = (rgb) => `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
 const over = (top, share, under) =>
   hex(channels(top).map((channel, at) => channel * share + channels(under)[at] * (1 - share)));
-// The palette colours of Homepage's level classes, as a browser paints them.
 const PALETTE = {
   "emerald-500": "#00bc7d",
   "emerald-900": "#004f3b",
@@ -22,7 +21,6 @@ const PALETTE = {
   "rose-950": "#4d0218",
 };
 
-// The colour a rule gives its text, with the theme's tokens put in.
 function colour(rule, tokens) {
   const value = /color: ([^;]+);/
     .exec(css.slice(css.indexOf(rule)))[1]
@@ -31,8 +29,6 @@ function colour(rule, tokens) {
   const mix = /^color-mix\(in srgb, (#\w{6}) (\d+)%, (#\w{6})\)$/.exec(value);
   return mix ? over(mix[1], mix[2] / 100, mix[3]) : value;
 }
-// What the text sits on: the level's own tint over the card, or in a grid of
-// numbers 5% of the text colour (studio.css), which replaces the tint.
 function backgrounds(level, mode, tokens) {
   const tint = getDefaultHighlightLevels()[level].match(mode === "dark" ? /dark:bg-(\S+)\/(\d+)/ : /^bg-(\S+)\/(\d+)/);
   return [tokens.surface, tokens.raised].flatMap((card) => [

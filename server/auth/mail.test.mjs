@@ -103,7 +103,6 @@ test("a sign-in code shows as a code, and an unreadable accent falls back to the
   assert.match(sent[0].html, />654321<\/td>/);
   assert.doesNotMatch(sent[0].html, /<a href/);
   assert.match(sent[0].text, /code is 654321/);
-  // Only a button uses the accent.
   await mailer.send({
     to: "ann@example.test",
     ...mailMessages("Family Hub").recovery({

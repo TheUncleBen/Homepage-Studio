@@ -164,8 +164,6 @@ test('a real ENOTEMPTY during profile removal is retried and the full directory 
   let calls = 0;
   const result = await removeBrowserProfile(profile, { retryDelayMs: 5, remove: async (path, options) => {
     calls += 1;
-    // A real nonempty directory supplies the error Chromium's shutdown race
-    // produced, then the next attempt performs the actual recursive removal.
     if (calls === 1) await rmdir(join(path, 'Default'));
     await rm(path, options);
   } });

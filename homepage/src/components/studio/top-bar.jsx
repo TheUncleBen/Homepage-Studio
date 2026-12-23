@@ -3,15 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import StudioIcon from "./icons";
 import { MENU_ITEMS, menuKeyDown } from "./menu";
 
-// The Studio pages served by the controller (Dashboards, account and
-// administration) draw the same bar from server/auth/ui/app.js. Keep the two
-// in step: same items, same order, same sizes.
 export const DASHBOARDS_PAGE = "/studio/dashboards";
 const ACCOUNT_PAGE = "/studio/account";
 const ADMIN_PAGE = "/studio/admin";
 const OVERVIEW = "/studio/api/overview";
 export const STUDIO_LOGO = "/studio/brand/logo.svg";
-// Studio pages, not pages of this Next.js app, so they load in full.
 const SIGNED_OUT_PAGE = "/studio/auth/sign-in?signedOut=1";
 
 async function signOut() {
@@ -24,16 +20,11 @@ async function signOut() {
       body: "{}",
     });
     const result = await response.json().catch(() => ({}));
-    // An identity provider sign-out page ends that session too.
     if (result.logoutUrl) next = result.logoutUrl;
-  } catch {
-    // Signed out locally or not, the sign-in page shows where things stand.
-  }
+  } catch {}
   window.location.assign(next);
 }
 
-// Closes a popover on an outside press or Escape, returning focus to its button.
-// Returns the popover's own handlers: it takes focus and keys like any menu.
 function useDismiss(open, setOpen, holder) {
   useEffect(() => {
     if (!open) return undefined;
@@ -66,9 +57,6 @@ function useDismiss(open, setOpen, holder) {
   };
 }
 
-// The name at the top left opens Studio's one navigation menu: All
-// dashboards, Administration for administrators, then the dashboards this
-// person can open.
 function DashboardSwitcher({ name, currentId, isAdmin }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState(null);
@@ -111,7 +99,6 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
               <span>Administration</span>
             </a>
           )}
-          {/* Monitoring and logs, for administrators and anyone given them on a dashboard. */}
           {operations && (
             <a role="menuitem" href="/studio/operations">
               <StudioIcon name="pulse" size={16} />
@@ -152,10 +139,8 @@ export default function StudioTopBar({ title, dashboardId, logo, access, onSearc
           <img className="studio-brand-logo" src={logo || STUDIO_LOGO} alt="" width={30} height={30} />
         </a>
         <DashboardSwitcher name={title} currentId={dashboardId} isAdmin={isAdmin} />
-        {/* A dashboard's page tabs. Studio's own pages have none. */}
         {children}
       </div>
-      {/* Search (F2): a centred bar on wider screens, the icon on phones. */}
       {onSearch && (
         <button
           type="button"
