@@ -122,10 +122,10 @@ on a phone the page opens on that list, a section opens on its own, and
   groups).
 - **Default dashboards.** Each person can pick their own (**Dashboards → ⋯ →
   Make my default**), and an administrator can set one for other people and for
-  groups there too (**Dashboards → ⋯ → Set as default for others**), for those
-  who can open that dashboard. Select someone under **People**, or a group under
-  **Groups**, to see their default; **Remove** clears one that is archived or
-  that they can no longer open. The bare address opens the
+  groups there too (**Dashboards → ⋯ → Set as default for others**). It only
+  opens for those who can see that dashboard. Select someone under **People**,
+  or a group under **Groups**, to see their default; **Remove** clears one that
+  is archived. The bare address opens the
   person's own default, else the first of their groups (in the order on the
   Groups page, changed by dragging a group by its handle or with **Move up**
   and **Move down**) that has a default

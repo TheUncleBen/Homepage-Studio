@@ -344,3 +344,14 @@ test('changing the type in a widget\'s settings is refused and changes nothing',
     assert.deepEqual([saved.serviceWidgets[0].type, saved.serviceWidgets[0].config.key], ['plex', 'k']);
   }
 });
+
+test('changing the type of an information widget is refused and changes nothing', async (t) => {
+  const { store } = await fixture(t);
+  const current = await store.mutateInfoWidget({ revision: (await store.load()).revision, action: 'add', type: 'search', config: { provider: 'google' } });
+  const { id } = current.infoWidgets.find((entry) => entry.type === 'search');
+  const change = (more) => store.mutateInfoWidget({ revision: current.revision, action: 'update', id, config: { provider: 'duckduckgo' }, ...more });
+  await assert.rejects(change({ type: 'datetime' }), { code: 'WIDGET_TYPE_FIXED', status: 422, message: "A widget's type can't be changed. Add a new widget instead." });
+  assert.equal((await store.load()).widgetsYaml, current.widgetsYaml);
+  const saved = (await change({ type: 'search' })).infoWidgets.find((entry) => entry.id === id);
+  assert.deepEqual([saved.type, saved.config.provider], ['search', 'duckduckgo']);
+});

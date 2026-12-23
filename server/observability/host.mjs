@@ -12,7 +12,7 @@ export function createQueryHost({ dir, ...rest }) {
   return createWorkerHost({ entry: new URL('./query-worker.mjs', import.meta.url), name: 'log search', workerData: { dir }, resourceLimits: { maxOldGenerationSizeMb: 192 }, ...rest });
 }
 
-export function createWorkerHost({ entry, name, workerData, extraCaFile = null, onLog = () => {}, resourceLimits = { maxOldGenerationSizeMb: 256 } }) {
+export function createWorkerHost({ entry, name, workerData, extraCaFile = null, onLog = () => {}, handlers = {}, resourceLimits = { maxOldGenerationSizeMb: 256 } }) {
   let worker = null, port = null, caughtUp = false, failures = 0, stopped = false, restartTimer = null, ready = null;
   const replay = new Map();
   const queued = [];
@@ -25,7 +25,7 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
     if (file) env.NODE_EXTRA_CA_CERTS = file;
     worker = new Worker(entry, { workerData, resourceLimits, env, stdout: false, stderr: false });
     const current = worker;
-    port = createPort(worker, {});
+    port = createPort(worker, handlers);
     caughtUp = false;
     const own = port;
     const startedAt = Date.now();

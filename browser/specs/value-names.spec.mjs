@@ -27,7 +27,7 @@ const WIDTHS = { 240: 4, 354: 6, 600: 10 };
 const WHOLE = 'Transcodes waiting for hardware decoders';
 
 function cutNames(panel) {
-  const names = [...panel.querySelectorAll('.studio-value-label, .studio-bar-label, .studio-chart-name')];
+  const names = [...panel.querySelectorAll('.studio-value-label, .studio-bar-label, .studio-chart-name, .studio-chart-hole .studio-chart-centre')];
   const drawn = names.filter(name => name.checkVisibility());
   const hidden = names.filter(name => !drawn.includes(name) && !name.closest('.studio-chart-legend') && !drawn.some(other => other.textContent === name.textContent));
   return [...hidden.map(name => `${name.textContent}: not drawn`), ...drawn.flatMap(name => {

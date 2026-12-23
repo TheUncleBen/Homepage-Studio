@@ -13,7 +13,8 @@ import { pathToFileURL } from 'node:url';
 import { createEngineHost, createWorkerHost } from './host.mjs';
 import { createObservability } from './controller.mjs';
 import { hashToken } from './definitions.mjs';
-import { openMain } from './storage.mjs';
+import { createStorage, openMain } from './storage.mjs';
+import { normalizeEvent } from './model.mjs';
 import { checkContainer, createDockerClient } from './docker.mjs';
 import { openDatabase } from './sqlite.mjs';
 
@@ -814,6 +815,15 @@ test('events are written as often as "Write every" says, also when it changes wh
   assert.equal(await written(), before, 'not written after three seconds');
   await define(1);
   assert.ok(await until(async () => (await written()) > before));
+  for (const stored of [0, -5, 'fast', 2.5, 31, 3000000]) {
+    await define(30);
+    host.cast('log', { message: `waits with ${stored}` });
+    const held = await written();
+    await define(stored);
+    await wait(600);
+    assert.equal(await written(), held, `${stored}: not written at once`);
+    assert.ok(await until(async () => (await written()) > held), `${stored}: written after two seconds`);
+  }
 });
 
 const enginePath = JSON.stringify(new URL('./engine.mjs', import.meta.url).href);
@@ -1026,6 +1036,64 @@ test('a damaged log file of today or this month is set aside at the next event, 
   assert.deepEqual((await view()).attention, [{ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${aside[0]} and started a new one. Delete that folder to clear this notice.` }]);
   rmSync(join(dir, aside[0]), { recursive: true });
   assert.deepEqual((await view()).attention, []);
+});
+
+test('every set-aside folder has its notice, also when the history database is damaged after a log file; one from a newer version has none', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  const start = async () => { const host = createEngineHost({ dir, stateRoot: root }); host.start(); await host.call('health'); return host; };
+  const folders = () => readdirSync(dir).filter(item => item.startsWith('set-aside-')).sort();
+  const notices = names => names.map(name => ({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${name} and started a new one. Delete that folder to clear this notice.` }));
+  const shown = async () => (await host.call('overview', { scopes: null, admin: true })).attention;
+  let host = await start();
+  t.after(() => host.stop());
+  await host.stop();
+  const newer = openDatabase(join(dir, 'main.db'));
+  newer.run("UPDATE meta SET value = '99' WHERE key = 'schema'");
+  newer.close();
+  host = await start();
+  await host.call('forgetUser', { userId: 'u1', names: [] });
+  await host.stop();
+  const [untouched] = folders();
+  writeFileSync(join(dir, 'logs', '000001.db'), 'not a database at all '.repeat(500));
+  host = await start();
+  await host.call('forgetUser', { userId: 'u1', names: [] });
+  const first = folders().filter(name => name !== untouched);
+  assert.deepEqual(await shown(), notices(first));
+  await host.stop();
+  writeFileSync(join(dir, 'main.db'), 'not a database at all '.repeat(500));
+  host = await start();
+  const both = folders().filter(name => name !== untouched);
+  assert.equal(both.length, 2);
+  assert.deepEqual(await shown(), notices(both));
+  rmSync(join(dir, first[0]), { recursive: true });
+  assert.deepEqual(await shown(), notices(both.filter(name => name !== first[0])));
+});
+
+test('removing a person clears the name from every healthy log file and the sign-in log when an older file is damaged', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  mkdirSync(dir);
+  const storage = createStorage({ dir });
+  const event = (message, ts, sensitivity = 'normal') => ({ ...normalizeEvent({ message, actor: 'ann', ts }, { redact: text => text, now: ts }), sensitivity });
+  storage.streams.logs.write([event('ann did an old thing', Date.now() - 3 * 86400e3)]);
+  storage.streams.logs.write([event('ann did a thing', Date.now())]);
+  storage.streams.audit.write([event('ann signed in', Date.now(), 'restricted')]);
+  storage.close();
+  const file = join(dir, 'logs', '000001.db');
+  writeFileSync(file, readFileSync(file).fill(0x5a, 4096));
+  const host = createEngineHost({ dir, stateRoot: root });
+  t.after(() => host.stop());
+  host.start();
+  let removed;
+  await assert.doesNotReject(async () => { removed = await host.call('forgetUser', { userId: 'u1', names: ['ann'] }); });
+  assert.equal(removed.changed, 2);
+  const view = await host.call('overview', { scopes: null, admin: true });
+  const [aside] = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+  assert.ok(existsSync(join(dir, aside, 'logs', '000001.db')));
+  assert.deepEqual(view.attention.map(item => item.text), [`The history database was damaged. Studio kept it in observability/${aside} and started a new one. Delete that folder to clear this notice.`]);
+  for (const [healthy, message] of [['logs/000002.db', 'removed person did a thing'], ['audit/000001.db', 'removed person signed in']]) {
+    const db = openDatabase(join(dir, healthy), { readOnly: true });
+    try { assert.deepEqual(db.all('SELECT actor, message FROM event WHERE actor IS NOT NULL').map(row => ({ ...row })), [{ actor: 'removed person', message }]); } finally { db.close(); }
+  }
 });
 
 test('started on a full disk, history and logs begin by themselves once there is space, with the outage that began meanwhile', async t => {

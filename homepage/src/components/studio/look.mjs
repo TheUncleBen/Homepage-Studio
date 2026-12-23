@@ -492,6 +492,14 @@ export function contrast(a, b) {
   return (y + 0.05) / (x + 0.05);
 }
 
+const BOX_SHARE = 0.055;
+export function valueBox(ink, fill) {
+  const [text, card] = [hexRgb(ink), hexRgb(fill)];
+  const box = card.map((v, i) => Math.round((text[i] * BOX_SHARE + v * (1 - BOX_SHARE)) * 255));
+  return `#${box.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+const boxedContrast = (ink, fill) => contrast(ink, valueBox(ink, fill));
+
 const BANDS = {
   dark: { soft: [0.26, 0.32, 0.05], medium: [0.36, 0.48, 0.09], strong: [0.7, 0.86, 0.15] },
   light: { soft: [0.94, 0.97, 0.035], medium: [0.85, 0.92, 0.07], strong: [0.45, 0.58, 0.14] },
@@ -526,10 +534,10 @@ export function fitColour(
   const chroma = C > 0.02 ? Math.min(C, cap) : Math.min(C, 0.01);
   let fill = fromOklch(tL, chroma, hue);
   const pickInk = (f) =>
-    contrast(text, f) >= 4.5 ? text : contrast(inkDark, f) >= contrast("#ffffff", f) ? inkDark : "#ffffff";
+    boxedContrast(text, f) >= 4.5 ? text : contrast(inkDark, f) >= contrast("#ffffff", f) ? inkDark : "#ffffff";
   let ink = pickInk(fill);
   const step = luminance(ink) < 0.2 ? 0.01 : -0.01;
-  while (contrast(ink, fill) < 4.5 && tL > 0.05 && tL < 0.98) {
+  while (boxedContrast(ink, fill) < 4.5 && tL > 0.05 && tL < 0.98) {
     tL += step;
     fill = fromOklch(tL, chroma, hue);
   }

@@ -54,6 +54,8 @@ export function openDatabase(file, { readOnly = false, journal = 'WAL' } = {}) {
   };
 }
 
+export const isDamaged = error => [11, 26].includes(error.errcode & 255);
+
 export function hasFts5() {
   const Db = Database();
   const db = new Db(':memory:');

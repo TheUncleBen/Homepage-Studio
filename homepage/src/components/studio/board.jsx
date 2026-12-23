@@ -823,11 +823,11 @@ export default function StudioBoard({
   const saveArrangement = useCallback(() => {
     if (pendingSave.current) return pendingSave.current;
     const settled = (saved, left) => {
-      editedStacks.current.clear();
       if (left.length) {
         startFrom(saved);
         setSaveState("held");
       } else {
+        editedStacks.current.clear();
         draftPending.current = false;
         setDraft(null);
         setDraftSource(null);
@@ -2806,7 +2806,7 @@ export default function StudioBoard({
                   canDeleteWidgets={isAdmin}
                   onMove={(target) => deletePage(modal.page, target)}
                   onDeleteAll={async () => {
-                    if (!(await flushArrangement())) return;
+                    if (!(await flushArrangement())) return false;
                     const { revision } = latestEnvelope.current;
                     const removedPage = modal.page.id;
                     const state = heldPages.current.length
@@ -2819,6 +2819,7 @@ export default function StudioBoard({
                     showPage(pages.find((page) => page.id !== removedPage).id, { replace: true });
                     await savedContent(state, { removedPage });
                     showToast(`Deleted “${modal.page.name}” and its widgets`);
+                    return true;
                   }}
                   onClose={closeModal}
                 />

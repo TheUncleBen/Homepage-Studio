@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TAG_PAGES = 50;
+const START_AGAIN = 'If this stopped a promotion, start the workflow again with the same inputs: a re-run skips its jobs.';
 
 export async function outsideActions(directory = path.join(repositoryRoot, '.github/workflows')) {
   const actions = new Map();
@@ -24,13 +25,19 @@ export function unpinnedActions(actions) {
 
 export async function actionAdvisories(actions, { token, fetcher = fetch } = {}) {
   const api = async route => {
-    const response = await fetcher(`https://api.github.com${route}`, {
-      redirect: 'error', signal: AbortSignal.timeout(20000),
-      headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2026-03-10', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    });
-    if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${route}.`);
-    const value = await response.json();
-    if (!Array.isArray(value)) throw new Error(`GitHub sent an unexpected answer for ${route}.`);
+    let response;
+    let value;
+    try {
+      response = await fetcher(`https://api.github.com${route}`, {
+        redirect: 'error', signal: AbortSignal.timeout(20000),
+        headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2026-03-10', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      });
+      if (response.ok) value = await response.json();
+    } catch (error) {
+      throw new Error(`The request to GitHub for ${route} failed: ${error.message.replace(/\.$/, '')}. ${START_AGAIN}`);
+    }
+    if (!response.ok) throw new Error(`GitHub answered ${response.status} for ${route}. ${START_AGAIN}`);
+    if (!Array.isArray(value)) throw new Error(`GitHub sent an unexpected answer for ${route}. ${START_AGAIN}`);
     return value;
   };
   const versionsAt = async (repository, commit) => {

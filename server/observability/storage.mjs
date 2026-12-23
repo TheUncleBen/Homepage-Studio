@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { constants } from 'node:fs';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { openDatabase } from './sqlite.mjs';
+import { isDamaged, openDatabase } from './sqlite.mjs';
 import { MAIN_SCHEMA, SCHEMA_STEPS, SCHEMA_VERSION, SEGMENT_SCHEMA } from './schema.mjs';
 import { searchText } from './model.mjs';
 
@@ -40,14 +40,12 @@ function removeDatabaseFiles(path) {
   for (const suffix of ['', '-wal', '-shm', '-journal']) { try { fs.unlinkSync(path + suffix); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
 }
 
-function setAside(dir) {
-  const aside = join(dir, `set-aside-${Date.now()}`);
+function setAside(dir, prefix = 'set-aside-') {
+  const aside = join(dir, `${prefix}${Date.now()}`);
   fs.mkdirSync(aside, { mode: 0o700 });
   for (const name of fs.readdirSync(dir)) if (!name.startsWith('set-aside-') && !name.startsWith('.')) fs.renameSync(join(dir, name), join(aside, name));
   return basename(aside);
 }
-
-const isDamaged = error => [11, 26].includes(error.errcode & 255);
 
 function openWith(file, journal, schema) {
   const db = openDatabase(file, { journal });
@@ -84,7 +82,7 @@ export function openMain(dir, { journal = 'WAL' } = {}) {
       } catch (error) { db.exec('ROLLBACK'); throw error; }
     } else if (version && Number(version) !== SCHEMA_VERSION) {
       db.close();
-      setAside(dir);
+      setAside(dir, 'set-aside-newer-');
       db = openWith(file, journal, MAIN_SCHEMA);
     }
     db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)", String(SCHEMA_VERSION));
@@ -101,6 +99,7 @@ function createStream(dir, main, stream, journal) {
     for (const table of ['segment', 'event_repeat', 'event_repeat_time']) main.run(`DELETE FROM ${table} WHERE stream = ? AND seq = ?`, stream, seq);
   }
   function setFileAside(seq, file, db) {
+    if (current?.seq === seq) { db = current.db; current = null; }
     try {
       main.transaction(() => {
         const noted = main.get("SELECT value FROM meta WHERE key = 'damaged'")?.value;
@@ -112,8 +111,8 @@ function createStream(dir, main, stream, journal) {
         fs.mkdirSync(target, { recursive: true, mode: 0o700 });
         for (const suffix of ['', '-wal', '-shm', '-journal']) if (fs.existsSync(join(folder, file + suffix))) fs.renameSync(join(folder, file + suffix), join(target, file + suffix));
       });
-      gone = seq;
-    } finally { db.close?.(); }
+      gone = Math.max(gone, seq);
+    } finally { db?.close?.(); }
   }
   function open(day) {
     const last = main.get('SELECT seq, file, day, closed FROM segment WHERE stream = ? ORDER BY seq DESC LIMIT 1', stream);
@@ -176,11 +175,21 @@ function createStream(dir, main, stream, journal) {
       forget(seq);
       return true;
     },
+    setAside(seq) {
+      const row = main.get('SELECT file FROM segment WHERE stream = ? AND seq = ?', stream, seq);
+      if (row) setFileAside(seq, row.file);
+    },
     mergeStep(seq) {
       const row = main.get('SELECT file FROM segment WHERE stream = ? AND seq = ? AND closed = 1', stream, seq);
       if (!row) return;
-      const db = openDatabase(join(folder, row.file), { journal });
-      try { db.run("INSERT INTO event_fts (event_fts, rank) VALUES ('merge', 64)"); } finally { db.close(); }
+      let db;
+      try {
+        db = openDatabase(join(folder, row.file), { journal });
+        db.run("INSERT INTO event_fts (event_fts, rank) VALUES ('merge', 64)");
+      } catch (error) {
+        if (!isDamaged(error)) throw error;
+        setFileAside(seq, row.file, db ?? error);
+      } finally { db?.close(); }
     },
     forgetNames(names, replacement) {
       if (!names.length) return 0;
@@ -190,8 +199,9 @@ function createStream(dir, main, stream, journal) {
       for (const row of main.all('SELECT seq, file FROM segment WHERE stream = ? ORDER BY seq', stream)) {
         const own = current?.seq === row.seq;
         if (!own && !fs.existsSync(join(folder, row.file))) continue;
-        const db = own ? current.db : openDatabase(join(folder, row.file), { journal });
+        let db;
         try {
+          db = own ? current.db : openDatabase(join(folder, row.file), { journal });
           const rows = db.all(`SELECT rid, message, event_type, error_class, resource, fields, actor FROM event WHERE actor IN (${names.map(() => '?').join(', ')})`, ...names);
           if (!rows.length) continue;
           db.transaction(() => {
@@ -201,10 +211,13 @@ function createStream(dir, main, stream, journal) {
               db.run("INSERT INTO event_fts (event_fts, rowid, text) VALUES ('delete', ?, ?)", event.rid, searchText(before));
               db.run('UPDATE event SET message = ?, actor = ? WHERE rid = ?', after.message, after.actor, event.rid);
               db.run('INSERT INTO event_fts (rowid, text) VALUES (?, ?)', event.rid, searchText(after));
-              changed++;
             }
           });
-        } finally { if (!own) db.close(); }
+          changed += rows.length;
+        } catch (error) {
+          if (!isDamaged(error)) throw error;
+          setFileAside(row.seq, row.file, db ?? error);
+        } finally { if (!own) db?.close(); }
       }
       return changed;
     },

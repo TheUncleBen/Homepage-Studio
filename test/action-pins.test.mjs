@@ -78,6 +78,20 @@ test('a commit that no release tag points at fails', async t => {
   assert.deepEqual([result.code, result.lines], [1, [`actions/checkout@${pin} matches no release tag, so its version cannot be checked.`]]);
 });
 
+test('a request that fails is named, with what to do about a stopped promotion', async t => {
+  const route = '/repos/actions/checkout/tags?per_page=100&page=1';
+  const broken = new Response(new ReadableStream({ pull(controller) { controller.error(new Error('synthetic cut-off')); } }));
+  for (const [fetcher, problem] of [
+    [async () => { throw new TypeError('fetch failed'); }, `The request to GitHub for ${route} failed: fetch failed.`],
+    [async () => broken, `The request to GitHub for ${route} failed: synthetic cut-off.`],
+    [async () => new Response('{}', { status: 503 }), `GitHub answered 503 for ${route}.`],
+    [async () => Response.json({ message: 'no' }), `GitHub sent an unexpected answer for ${route}.`],
+  ]) {
+    const error = await run(t, { 'a.yml': step(`actions/checkout@${pin}`) }, { args: ['--advisories'], fetcher }).then(() => assert.fail('passed'), reason => reason);
+    assert.equal(error.message, `${problem} If this stopped a promotion, start the workflow again with the same inputs: a re-run skips its jobs.`);
+  }
+});
+
 test('a refused or unexpected GitHub answer fails instead of passing', async t => {
   for (const answer of [() => new Response('{}', { status: 403 }), () => Response.json({ message: 'no' })]) {
     await assert.rejects(run(t, { 'a.yml': step(`actions/checkout@${pin}`) }, { args: ['--advisories'], fetcher: async () => answer() }), /GitHub (?:answered 403|sent an unexpected answer)/);

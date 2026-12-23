@@ -1016,6 +1016,16 @@ test('the outside-call recorder sees a process and a connection however they are
     ["import { get } from 'node:http'; get('http://127.0.0.1:9')", 'http.get'],
     ["import { request } from 'node:https'; request('https://127.0.0.1:9')", 'https.request'],
     ["await globalThis['fetch']('http://127.0.0.1:9')", 'global.fetch'],
+    ["new WebSocket('ws://127.0.0.1:9')", 'global.WebSocket'],
+    ["import { Worker } from 'node:worker_threads'; new Worker('require(\"child_process\").spawnSync(process.execPath, [\"-e\", \"0\"])', { eval: true })", 'worker_threads.Worker'],
+    ["new (await import(['node:worker', 'threads'].join('_'))).default.Worker('fetch(\"http://127.0.0.1:9\").catch(() => {})', { eval: true })", 'worker_threads.Worker'],
+    ["import cluster from 'node:cluster'; cluster.setupPrimary({ exec: '/nonexistent' }); cluster.fork()", 'cluster.fork'],
+    ["import { lookup } from 'node:dns'; lookup('localhost', () => {})", 'dns.lookup'],
+    ["import { resolve4 } from 'node:dns'; resolve4('localhost', () => {})", 'dns.resolve4'],
+    ["import { lookup } from 'node:dns/promises'; await lookup('localhost')", 'dns.promises.lookup'],
+    ["import dns from 'node:dns'; await dns.promises.resolve('localhost').catch(() => {})", 'dns.promises.resolve'],
+    ["import { Resolver } from 'node:dns/promises'; new Resolver()", 'dns.promises.Resolver'],
+    ["import net from 'node:net'; new net.Server().listen(0, '127.0.0.1', function () { this.close(); })", 'Server.listen'],
   ]) {
     const run = await outsideCalls(t, ['--input-type=module', '--eval', source]);
     assert.deepEqual([run.code, run.calls], [1, [call]], source);

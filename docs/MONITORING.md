@@ -163,8 +163,11 @@ recorded once there is space. If Studio starts on a full disk, it tries every
 five minutes to use the history folder again. A damaged history database is
 moved, with the log files, to a `set-aside-…` folder inside the history folder;
 history starts fresh and Overview says so until you delete that folder. When only
-the log file being written is damaged, that file alone is moved there and the
-next event starts a new one.
+a log file is damaged, that file alone is moved there as soon as Studio meets
+the damage: when it writes, searches or cleans up the logs, or removes a person's
+name from them. Later searches cover the other files, and when the file
+was the one being written, the next event starts a new one. An export that meets
+the damage is cut off; the next one covers the other files.
 
 Checks run in their own worker thread, so a slow check never slows a
 dashboard. If that worker stops, Studio starts it again after a short pause

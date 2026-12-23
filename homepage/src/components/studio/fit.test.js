@@ -224,6 +224,34 @@ describe("whether everything on a card shows in full", () => {
   });
 });
 
+describe("the percentage inside a donut", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it.each([
+    [48, true],
+    [40, false],
+  ])("fits a ring of %i px at its smallest size: %s", (ring, fitted) => {
+    const root = card([{}]);
+    root.style.setProperty("--s", "0.5");
+    const block = root.querySelector(".studio-block");
+    block.innerHTML =
+      '<div class="studio-chart-round" data-tiny=""><div class="studio-chart-hole"><span class="studio-chart-centre">100%</span><span class="studio-chart-name">Queue</span></div></div>';
+    block.firstChild.getBoundingClientRect = () => ({
+      left: 0,
+      right: ring,
+      top: 0,
+      bottom: ring,
+      width: ring,
+      height: ring,
+    });
+    const middle = ring / 2;
+    vi.spyOn(document, "createRange").mockReturnValue({
+      selectNodeContents: () => {},
+      getClientRects: () => [{ left: middle - 14, right: middle + 14, top: middle - 6, bottom: middle + 6 }],
+    });
+    expect(fits(root)).toBe(fitted);
+  });
+});
+
 describe("the name inside a donut", () => {
   beforeEach(() => vi.stubGlobal("CSS", { escape: String }));
   afterEach(() => {

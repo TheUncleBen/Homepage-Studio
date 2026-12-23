@@ -23,7 +23,9 @@ Monitoring is described in [MONITORING.md](MONITORING.md).
 - Events name the person who acted for as long as the events are kept. A
   person's network address is kept apart and removed after 30 days. When an
   administrator removes a person, their events and incident notes name them
-  as "removed person" instead.
+  as "removed person" instead. A damaged log file that was set aside
+  ([MONITORING.md](MONITORING.md#storage-and-retention)) keeps the names until
+  you delete its folder.
 
 ## Searching
 

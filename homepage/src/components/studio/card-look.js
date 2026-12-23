@@ -2,7 +2,15 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { appearanceTokens, contrastRatio } from "./appearance.mjs";
 import { builtInIcon, builtInIconUrl, setIcon } from "./icon-source.mjs";
-import { exactColour, fitColour, inheritedBehaviour, inheritedLook, readBehaviour, readLook } from "./look.mjs";
+import {
+  exactColour,
+  fitColour,
+  inheritedBehaviour,
+  inheritedLook,
+  readBehaviour,
+  readLook,
+  valueBox,
+} from "./look.mjs";
 import useSystemTheme from "./use-system-theme";
 
 import { SettingsContext } from "utils/contexts/settings";
@@ -176,7 +184,7 @@ export function fillColours(look, logoColour, theme) {
     const fitted = exact ? exactColour(source, theme) : fitColour(source, theme, look.strength);
     if (!fitted) return null;
     const muted =
-      contrastRatio(mixHex(fitted.ink, fitted.fill, 0.3), fitted.fill) >= 4.5
+      contrastRatio(mixHex(fitted.ink, fitted.fill, 0.3), valueBox(fitted.ink, fitted.fill)) >= 4.5
         ? mixHex(fitted.ink, fitted.fill, 0.3)
         : fitted.ink;
     return { fill: fitted.fill, ink: fitted.ink, muted, source };

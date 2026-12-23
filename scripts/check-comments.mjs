@@ -24,8 +24,11 @@ const directivePattern = /^(?:\/\/|\/\*+|#)\s*(?:eslint|c8\b|v8\b|istanbul\b|pre
 export const outOfScope = {
   folders: ['third-party/', 'docs/', 'homepage/docs/', 'homepage/public/studio-icons/mdi/', 'homepage/public/studio-icons/si/'],
   files: ['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'],
-  names: ['LICENSE', 'VERSION', '.python-version', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
-  extensions: ['.md', '.txt', '.webp', '.png', '.jpg', '.ico', '.woff2', '.ttf', '.pem', '.key'],
+  names: ['LICENSE', 'COPYING', 'NOTICE', 'CODEOWNERS', 'VERSION', '.python-version', '.nvmrc', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
+  extensions: [
+    '.md', '.txt', '.webp', '.png', '.apng', '.jpg', '.jpeg', '.gif', '.avif', '.bmp', '.tif', '.tiff', '.heic', '.ico', '.icns',
+    '.woff', '.woff2', '.ttf', '.otf', '.eot', '.pdf', '.mp4', '.webm', '.zip', '.gz', '.pem', '.key',
+  ],
 };
 const kindsByExtension = {
   '.js': 'script', '.jsx': 'script', '.mjs': 'script', '.cjs': 'script', '.ts': 'script', '.tsx': 'script', '.mts': 'script', '.cts': 'script',
@@ -49,7 +52,8 @@ function typescript() {
 function isOutOfScope(file) {
   const name = path.posix.basename(file);
   return outOfScope.folders.some(folder => file.startsWith(folder)) || outOfScope.files.includes(file)
-    || outOfScope.names.includes(name) || outOfScope.extensions.includes(path.posix.extname(name));
+    || outOfScope.names.includes(name) || outOfScope.extensions.includes(path.posix.extname(name))
+    || (name.startsWith('LICENSE.') && !Object.hasOwn(kindsByExtension, path.posix.extname(name)));
 }
 
 function interpreterKind(text) {
@@ -123,15 +127,22 @@ function tomlRanges(text) {
 }
 
 function jsonRanges(text) {
-  return matchRanges(text, /"(?:\\.|[^"\\\n])*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => value.startsWith('/'));
+  return matchRanges(text, /"\/\/"\s*:(?:\s*"(?:\\.|[^"\\\n])*")?|"(?:\\.|[^"\\\n])*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => /^(?:\/|"\/\/"\s*:)/.test(value));
 }
 
 function markupRanges(text) {
-  return matchRanges(text, /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)/g, value => value.startsWith('<!--'));
+  const isComment = value => value.startsWith('<!--');
+  const inScript = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^\\`])*`/g;
+  const ranges = [];
+  for (const { 0: value, index } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|<script\b[^>]*(?<!\/)>[\s\S]*?<\/script/gi)) {
+    if (isComment(value)) ranges.push([index, index + value.length]);
+    if (/^<script/i.test(value)) ranges.push(...matchRanges(value, inScript, isComment).map(([start, end]) => [start + index, end + index]));
+  }
+  return ranges;
 }
 
 function sqlRanges(text) {
-  return matchRanges(text, /'[^']*'|"[^"]*"|--.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => /^(?:--|\/\*)/.test(value));
+  return matchRanges(text, /'[^']*'|"[^"]*"|(?<![\w$])\$((?:[A-Za-z_]\w*)?)\$[\s\S]*?\$\1\$|--.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => /^(?:--|\/\*)/.test(value));
 }
 
 function lineRanges(text) {
@@ -167,10 +178,13 @@ function pythonRanges(text) {
   let index = 0;
   while (index < tokens.length) {
     if (tokens[index].type === 'newline') { index += 1; continue; }
-    if (tokens[index].type === 'string') {
-      let after = index;
+    let after = index;
+    while (tokens[after]?.value === '(') after += 1;
+    if (tokens[after]?.type === 'string') {
+      let open = after - index;
       while (tokens[after]?.type === 'string') after += 1;
-      if (endsStatement(tokens[after])) ranges.push([tokens[index].start, tokens[after - 1].end]);
+      while (open && tokens[after]?.value === ')') { after += 1; open -= 1; }
+      if (!open && endsStatement(tokens[after])) ranges.push([tokens[index].start, tokens[after - 1].end]);
     }
     const header = pythonBlocks.has(tokens[index].value);
     let opensBody = false;
@@ -454,7 +468,7 @@ function main() {
       console.log(`${file}:${line}: ${text.replace(/\s*\n\s*/g, ' ')}${note ? ` (${note})` : ''}`);
     }
     if (findings.length) process.exitCode = 1;
-    else console.log(`No comments found: ${checked} files checked, ${skipped} skipped as identical to upstream Homepage.`);
+    else console.log(`No comments found: ${checked} files checked, ${skipped} skipped as unchanged since the import of upstream Homepage.`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;

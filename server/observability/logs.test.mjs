@@ -671,6 +671,64 @@ test('a log file damaged again is set aside beside the first, never over it', as
   for (const text of damaged) assert.ok(kept.includes(text), text.slice(0, 6));
 });
 
+const damagedOlder = async (t, damage) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
+  const now = Date.now(), day = 86400e3;
+  const event = (message, ts) => ({ ...normalizeEvent({ message, actor: 'ann', ts }, { redact: text => text, now: ts }), sensitivity: 'normal' });
+  let storage = createStorage({ dir });
+  storage.streams.logs.write(Array.from({ length: 300 }, (_, i) => event(`ann did old thing ${i}`, now - 3 * day + i)));
+  storage.streams.logs.write([event('ann did middle thing', now - 2 * day)]);
+  storage.streams.logs.write([event('ann did new thing', now - 1000)]);
+  storage.close();
+  const file = path.join(dir, 'logs', '000001.db');
+  await fs.writeFile(file, damage(readFileSync(file)));
+  storage = createStorage({ dir });
+  const reported = [];
+  const query = createQueryRunner({ dir, onDamaged: found => { reported.push(found); storage.streams[found.stream].setAside(found.seq); } });
+  t.after(async () => { query.close(); storage.close(); await fs.rm(dir, { recursive: true, force: true }); });
+  const aside = () => readdirSync(dir).filter(item => item.startsWith('set-aside-')).flatMap(item => readdirSync(path.join(dir, item, 'logs')));
+  const files = () => storage.main.all('SELECT seq FROM segment ORDER BY seq').map(row => row.seq);
+  return { storage, query, reported, aside, files, all: { query: '', from: now - 4 * day, to: now + 1000, scopes: null } };
+};
+const DAMAGES = [['not a database', bytes => bytes.fill(0x41)], ['damaged pages', bytes => bytes.fill(0x5a, 4096)]];
+
+test('a search that meets a damaged older log file answers from the others, and the file is set aside', async t => {
+  for (const [name, damage] of DAMAGES) for (const [method, read] of [
+    ['search', result => result.events.length], ['facets', result => result.total], ['groups', result => result.groups.length],
+    ['histogram', result => result.bars.reduce((sum, bar) => sum + bar.n, 0)], ['count', result => result], ['busiest', result => result],
+  ]) await t.test(`${name}: ${method}`, async t => {
+    const { query, reported, aside, files, all } = await damagedOlder(t, damage);
+    const ask = () => query[method]({ ...all, span: 5 * 86400e3 });
+    let answer;
+    assert.doesNotThrow(() => { answer = ask(); });
+    assert.equal(read(answer), 2);
+    if (typeof answer === 'object') assert.equal(answer.partial, true);
+    assert.deepEqual(reported, [{ stream: 'logs', seq: 1 }]);
+    assert.deepEqual([aside().filter(item => item.endsWith('.db')), files()], [['000001.db'], [2, 3]]);
+    const again = ask();
+    assert.equal(read(again), 2);
+    if (typeof again === 'object') assert.equal(again.partial, false);
+    assert.equal(reported.length, 1);
+  });
+});
+
+test('the clean-up of old logs sets a damaged older log file aside', async t => {
+  const { storage, aside, files } = await damagedOlder(t, DAMAGES[0][1]);
+  assert.doesNotThrow(() => storage.streams.logs.mergeStep(1));
+  assert.deepEqual([aside(), files()], [['000001.db'], [2, 3]]);
+});
+
+test('removing a name goes on past a damaged log file, which is set aside', async t => {
+  for (const [name, damage] of DAMAGES) await t.test(name, async t => {
+    const { storage, query, aside, files, all } = await damagedOlder(t, damage);
+    let changed;
+    assert.doesNotThrow(() => { changed = storage.streams.logs.forgetNames(['ann'], 'removed person'); });
+    assert.equal(changed, 2);
+    assert.deepEqual(query.search(all).events.map(event => `${event.actor}: ${event.message}`), ['removed person: removed person did new thing', 'removed person: removed person did middle thing']);
+    assert.deepEqual([aside().filter(item => item.endsWith('.db')), files()], [['000001.db'], [2, 3]]);
+  });
+});
+
 test('a group whose entry began before the chosen range opens with that entry, and Events, the bars and the total show it too', async t => {
   const env = await setup(t);
   const began = env.now;

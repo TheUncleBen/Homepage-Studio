@@ -566,7 +566,7 @@ describe("Administration", () => {
     for (const { body } of bodies) expect(body).not.toHaveProperty("defaultDashboardId");
   });
 
-  it("a default that is archived, or that they can't see, is removed in one save", async () => {
+  it("only a default that is archived is removed there, in one save, and focus goes on to the next control", async () => {
     const one = { kind: "local", memberCount: 1 };
     const view = admins({
       users: [person("sam", { defaultDashboardId: "old" }), person("kim", { defaultDashboardId: "one" })],
@@ -585,22 +585,43 @@ describe("Administration", () => {
     const remove = async (name, request, before, after) => {
       openRow(page, name);
       expect(dialogDefault(page), name).toEqual({ ...before, controls: ["Remove"], links: ONLY_THERE });
-      page.one("dialog button", "Remove").click();
+      page.one("dialog button", "Remove").focus();
+      page.active().click();
       expect(dialogDefault(page), name).toEqual({ value: after, note: null, controls: [], links: ONLY_THERE });
-      expect(page.dialog().contains(page.active())).toBe(true);
+      expect(page.active().textContent).toBe("Choose on the Dashboards page");
       await saveDialog(page);
       const { defaultDashboardId, loaded } = page.sent(request).at(-1).body;
       return [defaultDashboardId, loaded];
     };
+    const kept = async (name) => {
+      openRow(page, name);
+      expect(dialogDefault(page), name).toEqual({ value: "One", note: null, controls: [], links: ONLY_THERE });
+      await saveDialog(page);
+    };
     const old = { value: "Old", note: "Archived" };
-    const hidden = { value: "One", note: null };
     const PERSON = "POST /studio/auth/admin/update";
     const GROUP = "POST /studio/auth/admin/group";
     expect(await remove("sam", PERSON, old, "Their group’s default")).toEqual([null, { defaultDashboardId: "old" }]);
-    expect(await remove("kim", PERSON, hidden, "Their group’s default")).toEqual([null, { defaultDashboardId: "one" }]);
+    await kept("kim");
     page.one(".admin-section", "Groups").click();
     expect(await remove("Family", GROUP, old, "None")).toEqual([null, { defaultDashboardId: "old" }]);
-    expect(await remove("Staff", GROUP, hidden, "None")).toEqual([null, { defaultDashboardId: "one" }]);
+    await kept("Staff");
+  });
+
+  it("leaving the page from a person or group dialog asks only while something typed there isn't saved", async () => {
+    const view = admins({ groups: [{ id: "family", name: "Family", kind: "local", memberCount: 1 }] });
+    const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": view });
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    for (const name of ["sam", "Family"]) {
+      if (name === "Family") page.one(".admin-section", "Groups").click();
+      openRow(page, name);
+      expect(asks(), name).toBe(false);
+      page.type(page.field("Name", page.dialog()), "Mine");
+      expect(asks(), name).toBe(true);
+      page.one("dialog button", "Cancel").click();
+      expect(asks(), name).toBe(false);
+      await settle();
+    }
   });
 
   it("every page and Administration section has its own tab title, ending in the deployment's name", async () => {
@@ -1055,13 +1076,14 @@ describe("the default dashboard for others, on the Dashboards page", () => {
       dashboard("one", { name: "One" }),
       dashboard("two", { name: "Two" }),
       dashboard("old", { name: "Old", archived: true, path: null }),
+      dashboard("bare", { name: "Bare", path: null }),
     ],
   });
   const menu = (page) => page.all("[role=menuitem]", page.one(".more-menu")).map((node) => node.textContent);
   const openDefaults = async (page) => {
     expect(menu(page)).toContain(ENTRY);
     page.one("[role=menuitem]", ENTRY).click();
-    await vi.waitFor(() => expect(page.dialog()).toBeTruthy());
+    await vi.waitFor(() => expect(page.has("dialog .group-head h2", "Groups")).toBe(true));
   };
   const shown = (page, title) =>
     page
@@ -1080,22 +1102,110 @@ describe("the default dashboard for others, on the Dashboards page", () => {
     page.requests.filter((item) => item.method === "POST").map((item) => [item.path.split("/").at(-1), item.body]);
   const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
 
-  it("an administrator finds it after Make my default, with the people and groups who can open the dashboard", async () => {
+  it("an administrator finds it after Make my default, with every person and group, shared with or not", async () => {
     const page = await openDashboards(board, server().answers);
     expect(menu(page).slice(0, 3)).toEqual(["Make my default", ENTRY, "Rename or change address"]);
-    expect(page.all("[role=menuitem]").filter((node) => node.textContent === ENTRY)).toHaveLength(2);
+    expect(page.all("[role=menuitem]").filter((node) => node.textContent === ENTRY)).toHaveLength(3);
     await openDefaults(page);
     expect(page.dialog().getAttribute("aria-label")).toBe("One");
     expect(page.all("dialog .group-head h2").map((node) => node.textContent)).toEqual(["People", "Groups"]);
     expect(shown(page, "People")).toEqual([
       ["ada", false, null],
       ["kim", false, "Two"],
+      ["lee", false, null],
       ["sam", true, null],
     ]);
     expect(shown(page, "Groups")).toEqual([
       ["family", true, null],
+      ["guests", false, null],
       ["staff", false, null],
     ]);
+    expect(page.all("dialog .info-callout").map((node) => node.textContent)).toEqual([
+      "What this site’s address opens for them. They can change it on the Dashboards page. It only opens if they can see that dashboard.",
+      "What this site’s address opens for members of the group who haven’t chosen their own. It only opens if they can see that dashboard.",
+    ]);
+  });
+
+  it("a dashboard shared with nobody, or without an address yet, can be set for a person and a group", async () => {
+    const { answers } = server();
+    const page = await openDashboards(board, answers);
+    const bare = page.one(".dashboard-title h2", "Bare").closest("article");
+    expect(page.all("[role=menuitem]", bare).map((node) => node.textContent)).toContain(ENTRY);
+    page.one("[role=menuitem]", ENTRY, bare).click();
+    await vi.waitFor(() => expect(page.has("dialog .group-head h2", "Groups")).toBe(true));
+    press(page, "lee");
+    press(page, "guests");
+    await save(page);
+    expect(sent(page).map(([, body]) => [body.id, body.defaultDashboardId])).toEqual([
+      ["lee", "bare"],
+      ["guests", "bare"],
+    ]);
+  });
+
+  it("people and groups with one name are told apart, also in the notices", async () => {
+    const { data, answers } = server(
+      view({
+        users: [
+          person("robin", { role: "admin", manualRole: "admin" }),
+          person("alex1", { displayName: "Alex Kim" }),
+          person("alex2", { displayName: "Alex Kim", defaultDashboardId: "two" }),
+          person("bo", { displayName: "Bo" }),
+        ],
+        groups: [team("g1", { name: "Family" }), team("g2", { name: "Family", kind: "idp" })],
+        oidc: { name: "Authentik" },
+      }),
+    );
+    const page = await openDashboards(board, answers);
+    await openDefaults(page);
+    expect(shown(page, "People")).toEqual([
+      ["Alex Kim", false, "alex1"],
+      ["Alex Kim", false, "alex2 · Two"],
+      ["Bo", false, "bo"],
+    ]);
+    expect(shown(page, "Groups")).toEqual([
+      ["Family", false, null],
+      ["Family", false, "Authentik"],
+    ]);
+    const switches = page.all("dialog [role=switch]").map((node) => node.getAttribute("aria-label"));
+    expect(switches).toEqual(["Alex Kim (alex1)", "Alex Kim (alex2)", "Bo", "Family", "Family (Authentik)"]);
+    data.users[1].defaultDashboardId = "two";
+    data.users[2].defaultDashboardId = null;
+    page
+      .all("dialog [role=switch]")
+      .slice(0, 2)
+      .forEach((node) => node.click());
+    await save(page);
+    expect(bars(page).map((text) => text.match(/“(.*)”/)[1])).toEqual(["Alex Kim (alex1)", "Alex Kim (alex2)"]);
+  });
+
+  it("the dialog opens at once with Loading…, then puts focus on its first switch", async () => {
+    const { data, answers } = server();
+    const loading = deferred();
+    const page = await openDashboards(board, {
+      ...answers,
+      "GET /studio/auth/admin/overview": () => loading.promise,
+    });
+    page.one("[role=menuitem]", ENTRY).click();
+    await settle();
+    expect(page.all("dialog[open] .empty-row").map((node) => node.textContent)).toEqual(["Loading…"]);
+    loading.resolve(data);
+    await vi.waitFor(() => expect(page.has("dialog .group-head h2", "Groups")).toBe(true));
+    expect(page.has("dialog .empty-row")).toBe(false);
+    expect(page.active().getAttribute("aria-label")).toBe("ada");
+    page.one("dialog button", "Cancel").click();
+    await settle();
+    expect(page.active().getAttribute("aria-label")).toBe("More for One");
+  });
+
+  it("a list that can't be loaded says so in the dialog, which still closes", async () => {
+    const page = await openDashboards(board, {
+      "GET /studio/auth/admin/overview": new Refused(503, "UNAVAILABLE", "Studio is busy."),
+    });
+    page.one("[role=menuitem]", ENTRY).click();
+    await settle();
+    expect(page.all("dialog[open] .notice").map((node) => node.textContent)).toEqual(["Studio is busy."]);
+    page.one("dialog button", "Cancel").click();
+    expect(page.dialog()).toBeUndefined();
   });
 
   it("sets and clears it for a person and for a group", async () => {
@@ -1115,8 +1225,8 @@ describe("the default dashboard for others, on the Dashboards page", () => {
     expect(page.active().getAttribute("aria-label")).toBe("More for One");
     expect(data.users.map((user) => user.defaultDashboardId ?? null)).toEqual([null, null, null, "one", null]);
     await openDefaults(page);
-    expect(shown(page, "People").map(([, on]) => on)).toEqual([false, true, false]);
-    expect(shown(page, "Groups").map(([, on]) => on)).toEqual([false, true]);
+    expect(shown(page, "People").map(([, on]) => on)).toEqual([false, true, false, false]);
+    expect(shown(page, "Groups").map(([, on]) => on)).toEqual([false, false, true]);
   });
 
   it("nothing changed sends nothing and claims nothing", async () => {
@@ -1178,6 +1288,35 @@ describe("the default dashboard for others, on the Dashboards page", () => {
     await save(page);
     expect(page.dialog()).toBeUndefined();
     expect(sent(page).map(([, body]) => body.id)).toEqual(["kim", "staff", "staff"]);
+  });
+
+  it("after a save that stops half way, each row shows what is stored and what isn't saved, with the notice in the dialog", async () => {
+    const { data, answers } = server();
+    const page = await openDashboards(board, {
+      ...answers,
+      "POST /studio/auth/admin/group": new Refused(503, "UNAVAILABLE", "Studio is busy."),
+    });
+    await openDefaults(page);
+    data.users.find((user) => user.id === "sam").defaultDashboardId = "two";
+    for (const name of ["kim", "sam", "family", "staff"]) press(page, name);
+    await save(page);
+    expect(shown(page, "People")).toEqual([
+      ["ada", false, null],
+      ["kim", true, null],
+      ["lee", false, null],
+      ["sam", false, "Two"],
+    ]);
+    expect(shown(page, "Groups")).toEqual([
+      ["family", false, "Unsaved"],
+      ["guests", false, null],
+      ["staff", true, "Unsaved"],
+    ]);
+    const inside = page.all(".notices .notice > span", page.dialog()).map((node) => node.textContent);
+    expect(inside).toEqual([expect.stringMatching(/^Saved, except “sam”\. /)]);
+    expect(bars(page)).toEqual(inside);
+    press(page, "staff");
+    expect(shown(page, "Groups")[2]).toEqual(["staff", false, null]);
+    expect(page.active()).not.toBe(page.document.body);
   });
 });
 
@@ -1262,13 +1401,14 @@ describe("someone else changed the same setting while the page was open", () => 
           storage: { health },
         },
       });
-      return defaultRow(page, "Status").querySelector(".row-value").textContent;
+      const row = defaultRow(page, "Status");
+      return [row.querySelector(".row-value").textContent, row.querySelector(".info-callout")?.textContent ?? null];
     };
     const reason = "History and logs are paused: the disk is full. Monitoring keeps running.";
-    expect(await status({ storage: "full", reason })).toBe(reason);
-    expect(await status({ storage: "failed", reason: null })).toBe("Paused: unavailable");
-    expect(await status({ storage: "ok", reason: null })).toBe("Working");
-    expect(await status({ storage: "ok", reason: "Slower." })).toBe("Working (slower mode)");
+    expect(await status({ storage: "full", reason })).toEqual([reason, null]);
+    expect(await status({ storage: "failed", reason: null })).toEqual(["Paused: unavailable", null]);
+    expect(await status({ storage: "ok", reason: null })).toEqual(["Working", null]);
+    expect(await status({ storage: "ok", reason: "Slower." })).toEqual(["Working (slower mode)", "Slower."]);
   });
 
   it("Storage and Syslog name every field that was left out", async () => {

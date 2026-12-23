@@ -175,6 +175,35 @@ test('an export that fails part-way is cut off, so it never looks like a complet
   assert.deepEqual([res.rows, res.destroyed, res.ended], [500, true, false]);
 });
 
+test('a log file damaged while Studio runs is set aside by the first search or export that meets it, with a notice, and logging goes on', async t => {
+  for (const first of ['search', 'export']) await t.test(first, async t => {
+    const { dir, studio, api, search } = setup(t);
+    await studio.start();
+    for (let i = 0; i < 50; i++) studio.log({ source_type: 'renderer', message: `early line ${i}` });
+    assert.ok(await until(async () => (await search('early')).length === 50));
+    const file = join(dir, 'logs', '000001.db');
+    const db = openDatabase(file);
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.exec('VACUUM');
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.close();
+    writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
+    const attention = async () => (await api('overview')).value.attention.map(item => item.text);
+    const download = async () => {
+      const seen = { destroyed: false, ended: false };
+      await api('logs/export?range=1h&format=ndjson', { res: { writeHead() {}, write() { return true; }, end() { seen.ended = true; }, destroy() { seen.destroyed = true; }, on() {}, off() {} } });
+      return seen;
+    };
+    if (first === 'search') assert.equal((await api('logs/search?range=1h&q=early')).status, 200);
+    else assert.deepEqual(await download(), { destroyed: true, ended: false });
+    const notice = await until(async () => (await attention())[0]);
+    assert.match(notice, /^The history database was damaged\. Studio kept it in observability\/set-aside-\d+ and started a new one\. Delete that folder to clear this notice\.$/);
+    studio.log({ source_type: 'renderer', message: 'later line' });
+    assert.ok(await until(async () => (await search('later')).length === 1));
+    assert.deepEqual(await download(), { destroyed: false, ended: true });
+  });
+});
+
 test('log intake takes 60 requests a minute from one address, and other addresses are not held up', async t => {
   let clock = Date.now();
   const { root, studio } = setup(t, { now: () => clock });

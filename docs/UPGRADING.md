@@ -111,6 +111,11 @@ most of them, and its server downloads any other once
 server may not reach that address, `sh-` icons and logos newer than Studio show no
 picture, also when the viewers' browsers could reach it.
 
+### Expired sessions
+
+After this update, sessions that expired earlier are removed once and each shows
+as "expired" in Activity.
+
 ### Services with self-signed certificates
 
 Since candidate 53ebc3b, Studio checks the certificate of every `https://`

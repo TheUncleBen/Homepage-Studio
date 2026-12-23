@@ -3131,6 +3131,9 @@ body {
   --studio-warn-text: inherit;
   --studio-problem-text: inherit;
 }
+.dark .studio-panel:has(.studio-card[data-alert], .studio-card-error-compact) {
+  --studio-problem-text: color-mix(in srgb, var(--studio-danger-text) 40%, var(--studio-text));
+}
 .studio-card-name .studio-card-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -3566,7 +3569,7 @@ body {
 }
 .studio-chart-hole .studio-chart-centre {
   color: var(--card-text);
-  font-size: 16cqmin;
+  font-size: max(10px, 16cqmin);
   line-height: 1.1;
 }
 .studio-card .studio-chart-hole .studio-chart-name {

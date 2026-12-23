@@ -276,6 +276,10 @@ npm test                       # controller (server/*.test.mjs), Node 22.16 or l
 node --test test/*.test.mjs    # packaging, provenance and release tooling
 ```
 
+Two of the packaging tests compare the list of unchanged Homepage files with
+the commit that brought Homepage in, so they need a clone with the full git
+history. In a shallow clone, run `git fetch --unshallow` first.
+
 Native lint and tests run from `homepage/` with the pinned pnpm; the browser
 and container acceptance suites need a Docker daemon.
 [VERIFICATION.md](VERIFICATION.md) has every command and what CI runs.

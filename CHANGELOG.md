@@ -49,7 +49,8 @@ build is identified by its source commit and image digest
 - Before you link accounts, Studio says when your name will change. The security
   alert says so too.
 - When Studio refuses a change to the administrator or allowed groups because no
-  administrator would be left, it says how to change them safely.
+  administrator would be left, it says how to change them safely, and no longer
+  asks you to sign in again after listing the group.
 - **Activity** also lists devices Studio signed out, with the reason, and backups
   created, downloaded, uploaded and deleted, and certificates trusted.
 - One name for each thing: **Session policy** and **Devices**, on every page and
@@ -63,16 +64,20 @@ build is identified by its source commit and image digest
   Monitoring and logs.
 - With sign-in on, `robots.txt` no longer names any dashboard's address.
 - Administrators set the default dashboard for other people and groups on the
-  Dashboards page (**⋯**, **Set as default for others**). The person and group
-  dialogs show it, and can remove one that is archived or no longer visible.
+  Dashboards page (**⋯**, **Set as default for others**), on any dashboard that is
+  not archived and for every person and group. People with the same name are told
+  apart, and a save that stops half way shows what was saved. The person and group
+  dialogs show the default, and can remove one that is archived.
 - Saving the administrator groups changes the role of people already signed in at
   once; before, it took until their next sign-in or provider check.
 - Expired devices disappear from **Devices** and from the device count within the
   hour, also when their browser never returns.
 - **Activity** lists a device signed out by **Devices at once** or by the
   5,000-device limit, with the reason `device-limit`.
-- Buttons, row details and group titles on Studio pages wrap on phones instead of
-  being cut off.
+- Buttons, row details, group titles, long names, addresses and log messages wrap
+  on Studio pages and in Operations instead of being cut off.
+- Leaving the page from a person's or group's dialog with unsaved changes asks
+  first.
 - A notice about someone else's change stays when another setting with the same
   name is left out.
 - <kbd>Enter</kbd> in Profile or the site's name with nothing changed no longer
@@ -94,7 +99,10 @@ build is identified by its source commit and image digest
   browser fetched these from an outside address. `sh-` names ending in `.svg` or
   `.png` show the WebP picture ([docs/USING.md](docs/USING.md#icons)).
 - A new page over the 20-page limit, and the widgets on it, stay in your tab until
-  a page is deleted; everything else is saved.
+  a page is deleted; everything else is saved. A stack taken apart onto that page
+  that someone else moves is named in the notice.
+- When the save before **Delete page** with its widgets fails, the dialog no longer
+  stays on *Deleting…*; **Cancel** and **Delete page** work again.
 - **Size**, **Create stack** and **Edit stack** no longer undo what someone else
   just saved without saying so. There is no message when both people made the same
   change to a stack.
@@ -109,10 +117,13 @@ build is identified by its source commit and image digest
   plain plate with a strip in the level's colour, so it can be read. So does a
   value past one of its own **Rules**.
 - A **Solid** card in your own colour stays readable while it shows an alert.
+- Values and names on **Solid** cards in a Grid are easier to read; some **Strong**
+  colours are slightly darker or lighter for it in light mode. In dark mode, so is
+  a problem number on a **Plain** or **Tint** card in alert.
 - **Glass** cards no longer show when the page background is **None**.
 - The name under a gauge and in a donut is shown in full; a donut with its legend
   off shows a long name under it. A pie's or donut's total stands beside it, not
-  over it.
+  over it. The percentage inside a small donut is never smaller than 10 px.
 - A gauge past a warning or problem level keeps its coloured arc.
 - A card with only a name and the logo set above is drawn at normal size.
 - *Last value* on a card uses the dashboard's language and your clock.
@@ -123,8 +134,8 @@ build is identified by its source commit and image digest
 - An address a widget can't work without is marked *(required)*, and saving waits
   for it. Hoarder, Jellyseerr, Overseerr and Pi.Alert now have an address field.
 - Changing a widget's `type` in its YAML is refused; before, the save went
-  through and changed nothing. A widget update sent by hand can no longer change
-  the type either.
+  through and changed nothing. A widget update sent by hand, for a service or an
+  information widget, can no longer change the type either.
 - `true`, `false` and numbers typed in a new name and value row are saved as on,
   off and numbers.
 - **Export dashboard** is under **Snapshots & restore**, beside the import.
@@ -162,12 +173,16 @@ build is identified by its source commit and image digest
   history and logs start by themselves once there is space, also when Studio
   started on a full disk.
 - **A damaged history database** is set aside whole and history starts fresh.
-  Overview says where the old one is.
-- **A damaged current log or sign-in log file** is set aside and a new one starts,
-  instead of losing every event until the next day or month.
+  Overview says where the old one is, with a notice for each set-aside folder.
+- **A damaged log or sign-in log file** is set aside and logging goes on in a new
+  one, instead of losing every event until the next day or month. Searches answer
+  from the other files, also when the damage is in an older file.
+- Removing a person clears their name from every healthy log file, also when one
+  file is damaged.
 - Opening a **Similar together** group shows its events also when they began
   before the chosen time.
-- The stored *Write every* setting is now applied.
+- The stored *Write every* setting is now applied. One that is not a whole number
+  from 1 to 30 counts as 2 seconds.
 - Each Operations section has its own browser tab title, and the storage status
   shows its reason once.
 - A monitor that comes back during maintenance is announced when the window ends.

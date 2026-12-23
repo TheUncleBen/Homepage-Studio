@@ -51,6 +51,10 @@ const failing = {
   'Python strings that stand alone in the middle of code': ['a.py', 'x = 1\n\'\'\'one\'\'\'\ny = 2; "two"\n\ndef f():\n    z = 3\n    "three" "four"\n    if z: "five"\n    else:\n        f"six"\n    return z\n', [[2, "'''one'''"], [3, '"two"'], [7, '"three" "four"'], [8, '"five"'], [10, 'f"six"']]],
   'JSON comments': ['a.json', '{\n  // one\n  "a": "b", /* two */\n  "c": 1 // three\n}\n', [[2, '// one'], [3, '/* two */'], [4, '// three']]],
   'HTML comments': ['a.html', '<p>\n<!-- one\n--> text <!-- two --></p>\n', [[2, '<!-- one\n-->'], [3, '<!-- two -->']]],
+  'a comment in HTML beside a script string that holds a comment mark': ['a.html', '<script>const a = "<!-- one -->";</script>\n<!-- two -->\n<script src="a.js"></script><!-- three -->\n', [[2, '<!-- two -->'], [3, '<!-- three -->']]],
+  'a JSON key that is a comment mark': ['a.json', '{\n  "//": "one",\n  "a": { "//" : ["two"] }\n}\n', [[2, '"//": "one"'], [3, '"//" :']]],
+  'Python strings in brackets that stand alone': ['a.py', 'x = 1\n("one")\n((\n    "two"\n    "three"\n))\nif x: ("four")\n', [[2, '("one")'], [3, '((\n    "two"\n    "three"\n))'], [7, '("four")']]],
+  'SQL comments around a dollar-quoted string': ['a.sql', 'SELECT $$ -- one $$; -- two\nSELECT $1, $2; -- three\n', [[1, '-- two'], [2, '-- three']]],
   'SVG comments': ['a.svg', '<svg xmlns="http://www.w3.org/2000/svg"><!-- one --></svg>\n', [[1, '<!-- one -->']]],
   'SQL comments': ['a.sql', '-- one\nSELECT 1; -- two\n/* three\n*/\n', [[1, '-- one'], [2, '-- two'], [3, '/* three\n*/']]],
   'shell comments': ['a.sh', 'echo a # one\n# two\nif true; then echo "$(date # three\n)"; fi;# four\n', [[1, '# one'], [2, '# two'], [3, '# three'], [4, '# four']]],
@@ -82,9 +86,12 @@ const passing = {
   'hash marks in workflow scripts': ['a.yml', 'steps:\n  - run: |\n      test "$#" = ${#var} && echo "# a" \'# b\' ${var#c} "${{ github.sha }} # d"\n  - name: "e # f"\n'],
   'hash marks in TOML strings': ['a.toml', 'a = "#fff"\nb = \'x # y\'\nc = """\n# text\n"""\n'],
   'hash marks in a Dockerfile': ['Dockerfile', 'FROM a\nLABEL b="# c"\nRUN test "$#" = 0 \\\n  && echo \'# d\' ${e#f}\n'],
-  'Python strings that are part of a statement': ['a.py', 'a = (\n    "b"\n    "c"\n)\nd = {\n    "e": "f",\n    "g": [\n        "h",\n    ],\n}\ncall(\n    "i",\n)\nk = "l" if a else "m"\nn = d["e"]\nfor o in d: "p".join(o)\n'],
-  'comment marks in JSON strings': ['a.json', '{ "a": "https://example.com", "//": "/* b */", "c": "\\"// d" }\n'],
+  'Python strings that are part of a statement': ['a.py', 'a = (\n    "b"\n    "c"\n)\nd = {\n    "e": "f",\n    "g": [\n        "h",\n    ],\n}\ncall(\n    "i",\n)\nk = "l" if a else "m"\nn = d["e"]\nfor o in d: "p".join(o)\n("q").join(o)\n("r",)\n("s") + a\nt("u")\n'],
+  'comment marks in JSON strings': ['a.json', '{ "a": "https://example.com", "b": ["//", "/* b */"], "//cdn.example": "//", "c": "\\"// d" }\n'],
   'comment marks in SVG data sections': ['a.svg', '<svg><style><![CDATA[a { content: "<!-- b -->" }]]></style></svg>\n'],
+  'comment marks in script strings in HTML': ['a.html', '<script type="module">const a = "<!--", b = \'<!-- c -->\', d = `\n<!-- e -->\n`;</script>\n<p>text</p>\n'],
+  'comment marks in script strings in SVG': ['a.svg', '<svg><script>var a = "<!-- b -->";</script><script><![CDATA[var c = "<!--";]]></script></svg>\n'],
+  'comment marks in dollar-quoted SQL strings': ['a.sql', 'SELECT $$ -- a \' /* b $$, $tag$ -- c $$ /* d */ $tag$, 1;\n'],
   'comment marks in SQL strings': ['a.sql', 'SELECT \'-- a\', "/* b */", \'it\'\'s -- c\', 3 - 1;\n'],
   'escaped and inner hash marks in an ignore file': ['.gitignore', '\\#a\nb#c\n'],
 };
@@ -99,8 +106,11 @@ test('leaves documentation, licences, lock files, binaries and user settings fil
   assert.deepEqual(commentCheck.outOfScope, {
     folders: ['third-party/', 'docs/', 'homepage/docs/', 'homepage/public/studio-icons/mdi/', 'homepage/public/studio-icons/si/'],
     files: ['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'],
-    names: ['LICENSE', 'VERSION', '.python-version', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
-    extensions: ['.md', '.txt', '.webp', '.png', '.jpg', '.ico', '.woff2', '.ttf', '.pem', '.key'],
+    names: ['LICENSE', 'COPYING', 'NOTICE', 'CODEOWNERS', 'VERSION', '.python-version', '.nvmrc', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
+    extensions: [
+      '.md', '.txt', '.webp', '.png', '.apng', '.jpg', '.jpeg', '.gif', '.avif', '.bmp', '.tif', '.tiff', '.heic', '.ico', '.icns',
+      '.woff', '.woff2', '.ttf', '.otf', '.eot', '.pdf', '.mp4', '.webm', '.zip', '.gz', '.pem', '.key',
+    ],
   });
   const text = '# text\n// text\n/* text */\n';
   const files = ['README.md', 'a.txt', 'a.webp', 'server/a.key', 'LICENSE', 'VERSION', 'homepage/LICENSE', 'homepage/pnpm-lock.yaml', 'package-lock.json', 'browser/package-lock.json', 'homepage/uv.lock', 'third-party/a.js', 'docs/a.yml', 'homepage/docs/a.css', 'homepage/docs/a.html', 'homepage/public/studio-icons/mdi/a.svg', 'homepage/public/studio-icons/si/a.svg', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'];
@@ -110,13 +120,19 @@ test('leaves documentation, licences, lock files, binaries and user settings fil
   assert.equal((await check(t, { 'scripts/docs/a.yml': '# text\n' })).length, 1);
 });
 
+test('leaves ordinary binary, licence and settings files without comment rules alone', async t => {
+  const files = ['a.jpeg', 'a.gif', 'a.avif', 'a.bmp', 'a.tiff', 'a.woff', 'a.otf', 'a.eot', 'a.pdf', 'a.mp4', 'a.webm', 'a.zip', 'a.tar.gz', '.github/CODEOWNERS', 'NOTICE', 'COPYING', '.nvmrc', 'LICENSE.MIT', 'homepage/LICENSE.apache-2.0'];
+  assert.deepEqual(await check(t, Object.fromEntries(files.map(file => [file, '# text\n']))), []);
+  assert.deepEqual(brief(await check(t, { 'LICENSE.py': '# note\n' })), [[1, '# note']]);
+});
+
 test('reads a script without an extension by its interpreter line', needsTypescript, async t => {
   const contents = { 'bin/a': '#!/bin/sh\n# one\n', 'bin/b': '#!/usr/bin/env python3\n# two\n', 'bin/c': '#!/usr/bin/env node\n// three\n', 'bin/d': '#!/usr/bin/env bash\necho "# four"\n' };
   assert.deepEqual((await check(t, contents, Object.keys(contents))).map(({ file, line, text }) => [file, line, text]), [['bin/a', 2, '# one'], ['bin/b', 2, '# two'], ['bin/c', 2, '// three']]);
 });
 
 test('fails on a file whose kind it does not know', async t => {
-  for (const file of ['a.scss', 'a.ini', 'Makefile', 'bin/a']) {
+  for (const file of ['a.scss', 'a.ini', 'a.csv', 'Makefile', 'bin/a', 'NOTICE.d/a', 'my-LICENSE.a']) {
     const findings = await check(t, { [file]: 'text\n' });
     assert.deepEqual(brief(findings), [[1, 'unknown kind of file']], file);
     assert.match(findings[0].note, /kindsByExtension or list it in outOfScope/);
@@ -196,6 +212,12 @@ test('every listed upstream file has the hash it had when Homepage was brought i
   assert.deepEqual(wrong.map(([file]) => file), []);
 });
 
+test('no file of Studio\'s own is on the upstream list', () => {
+  const studio = file => /(?:^|[/._-])studio(?:[/._-]|$)/i.test(file);
+  assert.ok(studio('homepage/src/components/studio/dashboard-path.mjs'));
+  assert.deepEqual(Object.keys(readUpstreamList(root)).filter(studio), []);
+});
+
 test('no listed upstream file has been changed since', () => {
   const listed = readUpstreamList(root);
   const changed = execFileSync('git', ['diff', '--name-only', '-z', HOMEPAGE_IMPORT, '--', 'homepage'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
@@ -213,7 +235,7 @@ test('the command scans tracked files and reports through its exit code', async 
   git('update-index', '--chmod=+x', 'run.sh');
   const clean = run();
   assert.equal(clean.status, 0, clean.stderr);
-  assert.match(clean.stdout, /^No comments found: 2 files checked, 0 skipped[^\n]*\n$/);
+  assert.match(clean.stdout, /^No comments found: 2 files checked, 0 skipped as unchanged since the import of upstream Homepage\.\n$/);
   await fs.writeFile(path.join(directory, 'a.yml'), 'a: b\nc: d # noqa\n');
   git('update-index', '--chmod=-x', 'run.sh');
   const failed = run();

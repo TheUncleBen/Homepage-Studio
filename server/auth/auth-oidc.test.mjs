@@ -1079,7 +1079,7 @@ test('a refused group list says how to change it safely, and that way works', as
   const first = (await ctx.request('/studio/auth/admin/overview', { cookie: sso.cookie })).json.users.find(user => user.username === 'admin');
   assert.equal((await ctx.post('/studio/auth/admin/update', { id: first.id, role: 'member' }, { cookie: sso.cookie })).status, 200);
 
-  assert.deepEqual(answer(await settings({ adminGroups: ['studio-admins'] }, sso.cookie)), refusal('Add that group under Groups, sign in once as a member of it, then list it here and sign in again. Or make someone with a local account an administrator first.'));
+  assert.deepEqual(answer(await settings({ adminGroups: ['studio-admins'] }, sso.cookie)), refusal('Add that group under Groups, sign in once as a member of it, then list it here. Or make someone with a local account an administrator first.'));
   assert.equal((await ctx.post('/studio/auth/admin/group', { action: 'create', kind: 'idp', name: 'studio-admins' }, { cookie: sso.cookie })).status, 200);
   sso = await oidcSignIn(ctx);
   assert.equal((await settings({ adminGroups: ['studio-admins'] }, sso.cookie)).status, 200);

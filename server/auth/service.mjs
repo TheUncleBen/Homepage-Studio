@@ -1349,7 +1349,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           const key = ['adminGroups', 'allowedGroups'].find(item => next.oidc[item].length && !sameNames(next.oidc[item], before[item]));
           const way = !key ? undefined : before[key].length
             ? 'Add the new group beside the old one, sign in again as a member of it, then remove the old one.'
-            : 'Add that group under Groups, sign in once as a member of it, then list it here and sign in again. Or make someone with a local account an administrator first.';
+            : 'Add that group under Groups, sign in once as a member of it, then list it here. Or make someone with a local account an administrator first.';
           guardAdmins({ ...after, users: data.users.map(user => {
             if (!user.oidc) return user;
             const applied = applyProviderGroups(after, user, user.oidcGroups ?? []);

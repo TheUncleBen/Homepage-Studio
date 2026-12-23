@@ -1671,3 +1671,130 @@ test('an administrator sets a dashboard as the default for others by keyboard, w
   await expect(more).toBeFocused();
   expect(sent).toEqual([{ id: 'sam', defaultDashboardId: 'one', loaded: { defaultDashboardId: 'two' } }]);
 });
+
+const problems = (page, scope) => page.evaluate(scope => {
+  const root = document.querySelector(scope);
+  const seen = [];
+  const found = [];
+  const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) {
+    const node = words.currentNode, parent = node.parentElement;
+    if (!node.textContent.trim() || !parent.getClientRects().length || parent.closest('.visually-hidden, .preview, option')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const boxes = [...range.getClientRects()];
+    if (getComputedStyle(parent).webkitLineClamp !== 'none') found.push('clamped: ' + node.textContent);
+    if (boxes.some(box => box.left < -1 || box.right > innerWidth + 1)) found.push('off the screen: ' + node.textContent);
+    for (let outer = parent; outer && outer !== document.body; outer = outer.parentElement) {
+      const { overflowX, textOverflow } = getComputedStyle(outer);
+      if (overflowX !== 'hidden' && textOverflow === 'clip') continue;
+      const edge = outer.getBoundingClientRect();
+      if (outer.scrollWidth > outer.clientWidth || boxes.some(box => box.right > edge.right + 1 || box.bottom > edge.bottom + 3)) found.push('cut: ' + node.textContent);
+    }
+    seen.push({ parent, boxes, name: node.textContent });
+  }
+  for (const control of root.querySelectorAll('button:not(:has(span, h2)), .avatar, input')) if (control.getClientRects().length && !control.textContent.trim()) seen.push({ parent: control, boxes: [control.getBoundingClientRect()], name: control.getAttribute('aria-label') ?? control.className });
+  seen.forEach((one, index) => seen.slice(index + 1).forEach(other => {
+    if (one.boxes.some(a => other.boxes.some(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 5))) found.push(`over each other: ${one.name} / ${other.name}`);
+  }));
+  return found;
+}, scope);
+
+for (const colorScheme of ['light', 'dark']) for (const width of [320, 360, 390, 770, 1100]) test(`long names and reading text are whole on a ${width} px screen in ${colorScheme} mode`, async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ colorScheme });
+  await page.setViewportSize({ width, height: 700 });
+  const words = 'Kitchen display for everybody in the whole house, upstairs too';
+  const me = { username: 'robin', displayName: words + ' ' + LONG.slice(0, 30), role: 'admin', defaultDashboardId: null };
+  const board = dashboard('one', { name: words + ' and garden ' + LONG.slice(0, 20), path: '/' + 'k'.repeat(64), lastChanged: 1, audience: { groups: ['Family and friends of the house', 'Neighbours across the road', 'People from the football club', 'Guests in the summer'], people: ['Alexandra Kim the elder', 'Bernadette of the third floor', LONG.slice(0, 40)] } });
+  const view = { ...admins(), dashboards: [{ id: 'one', name: board.name, slug: 'k'.repeat(64), archived: false }], groups: [{ id: 'g1', kind: 'local', name: words, memberCount: 1 }], grants: { one: [{ subject: 'user:sam', level: 'view' }, { subject: 'group:g1', level: 'arrange' }] } };
+  view.users[1].displayName = LONG;
+  const event = { id: 1, seq: 1, stream: 's', ts: Date.now(), severity: 3, scope: 'one', source_type: 'studio', event_type: 'test', resource: 'resource ' + LONG, message: 'the whole message is read here '.repeat(12), repeat: 1, fields: {} };
+  const named = shell('dashboards').replace('data-deployment-name="Studio"', `data-deployment-name="${words}"`);
+  await open(page, '/studio/dashboards', 'dashboards', {
+    ...operations(), 'GET /studio/api/overview': overview({ operations: true, user: me, dashboards: [board] }), 'GET /studio/auth/state': { user: me }, 'GET /studio/auth/admin/overview': view,
+    'GET /studio/api/ops/access': { admin: true, monitoring: true, logs: true, dashboards: [{ id: 'one', name: board.name }] },
+    'GET /studio/api/ops/logs/facets': { facets: { resource: [{ value: words + words, count: 3 }] }, total: 1 }, 'GET /studio/api/ops/logs/search': { next: null, events: [event] },
+  });
+  await page.route('**/studio/*', (route, request) => request.resourceType() === 'document' ? route.fulfill({ contentType: 'text/html', body: named.replace('data-page="dashboards"', `data-page="${new URL(request.url()).pathname.split('/').at(-1)}"`) }) : route.fallback());
+  await page.goto('/studio/dashboards');
+  const check = async (text, scope) => {
+    await expect(page.locator(scope).getByText(text).first()).toBeVisible();
+    expect.soft(await problems(page, scope), scope).toEqual([]);
+    expect.soft(await widerThanPage(page), scope).toBeLessThanOrEqual(0);
+  };
+  await check(words, '.top-bar .switcher-button');
+  await check(board.name, '.dashboard-row');
+  const bar = await page.evaluate(() => [document.querySelector('.top-bar').getBoundingClientRect().bottom, document.querySelector('.switcher-button').getBoundingClientRect().bottom, document.querySelector('.page-body').getBoundingClientRect().top]);
+  expect(bar[1]).toBeLessThanOrEqual(bar[0]);
+  expect(bar[0]).toBeLessThanOrEqual(bar[2]);
+  await page.locator('.switcher-button').click();
+  await check(board.name, '.switcher-popover');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Account: / }).click();
+  await check(me.displayName, '.account-popover');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: 'Set as default for others' }).click();
+  await check(LONG, 'dialog form');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: 'Rename or change address' }).click();
+  await page.locator('.address-prefix').evaluate(node => { node.textContent = 'a-long-host-name.of-a-long-network.example.test/'; });
+  await check('a-long-host-name', 'dialog form');
+  await page.goto('/studio/admin#access');
+  await check(words, '#admin-panel');
+  await page.goto('/studio/operations#logs');
+  await check('the whole message', '.ops-event-row');
+  await check(words, '.ops-facets');
+});
+
+for (const width of [320, 570]) test(`a long provider name is whole on a ${width} px screen`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 700 });
+  const name = 'The identity provider of the whole big house and all of its many gardens and neighbours too';
+  await open(page, '/studio/admin#groups', 'admin', { 'GET /studio/auth/admin/overview': { ...admins(), oidc: { name }, groups: [{ id: 'g1', kind: 'idp', name: 'Family', memberCount: 1 }] } });
+  await expect(page.locator('.nav-title', { hasText: name })).toBeVisible();
+  expect.soft(await problems(page, '.nav-title')).toEqual([]);
+  await page.getByRole('button', { name: 'New group' }).click();
+  await expect(page.getByRole('radio', { name })).toBeVisible();
+  expect(await problems(page, 'dialog form')).toEqual([]);
+});
+
+test('a notice for a skipped person is in sight while the dialog for others stays open, and a dashboard shared with nobody can be set', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const view = { ...admins(), dashboards: [{ id: 'one', name: 'One', archived: false }, { id: 'two', name: 'Two', archived: false }] };
+  view.users.push(...Array.from({ length: 30 }, (_, index) => person('p' + index)), person('zed'));
+  await open(page, '/studio/dashboards', 'dashboards', {
+    'GET /studio/api/overview': overview({ dashboards: [dashboard('one', { name: 'One', path: null })] }),
+    'GET /studio/auth/admin/overview': view,
+    'POST /studio/auth/admin/update': body => {
+      if (body.id === 'zed') return BROKEN;
+      view.users.find(user => user.id === body.id).defaultDashboardId = body.id === 'p1' ? 'two' : body.defaultDashboardId;
+      return { ...view, changedElsewhere: body.id === 'p1' ? ['defaultDashboardId'] : [] };
+    },
+  });
+  await page.getByRole('button', { name: 'More for One' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Set as default for others' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Set as default for others' }).press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('switch').first()).toBeFocused();
+  for (const name of ['p0', 'p1', 'zed']) await dialog.getByRole('switch', { name, exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  const skipped = dialog.locator('.notice', { hasText: 'Saved, except “p1”.' });
+  await expect(skipped).toBeVisible();
+  await expect.poll(() => skipped.evaluate(node => { const box = node.getBoundingClientRect(); return [box.top + 4, box.bottom - 4].every(y => node.contains(document.elementFromPoint(box.left + 20, y))); })).toBe(true);
+  await expect(dialog.locator('.row-item', { hasText: 'p1Two' })).toHaveCount(1);
+  await expect(dialog.locator('.row-item', { hasText: 'zed' })).toContainText('Unsaved');
+});
+
+test('“Choose on the Dashboards page” asks before typed changes in a person’s dialog are lost', async ({ page }) => {
+  await open(page, '/studio/admin#people', 'admin', {});
+  await page.locator('.nav-row', { hasText: 'sam' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Sam the second');
+  const questions = [];
+  page.on('dialog', question => { questions.push(question.type()); return question.dismiss(); });
+  await dialog.getByRole('link', { name: 'Choose on the Dashboards page' }).click({ noWaitAfter: true });
+  await expect.poll(() => questions).toEqual(['beforeunload']);
+  await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Sam the second');
+});

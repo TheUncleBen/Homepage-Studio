@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { GROUP_MAX_MS } from './ingest.mjs';
-import { openDatabase } from './sqlite.mjs';
+import { isDamaged, openDatabase } from './sqlite.mjs';
 
 const SEVERITY_WORDS = { __proto__: null, critical: 2, crit: 2, error: 3, err: 3, errors: 3, warning: 4, warn: 4, warnings: 4, notice: 5, info: 6, debug: 7 };
 const FIELD_ALIASES = { __proto__: null, sev: 'severity', severity: 'severity', level: 'severity', source: 'source', src: 'source', resource: 'resource', res: 'resource', type: 'type', event: 'type', class: 'class', error: 'class', dashboard: 'dashboard', scope: 'dashboard', category: 'category', cat: 'category', group: 'group', panel: 'panel', id: 'id', actor: 'actor' };
@@ -96,7 +96,7 @@ function rowToEvent(row, where) {
   return { ...row, fields, restricted: Boolean(row.restricted), stream: where.stream, seq: where.seq };
 }
 
-export function createQueryRunner({ dir }) {
+export function createQueryRunner({ dir, onDamaged = () => {} }) {
   let main = null, mainFile = null;
   const segments = new Map();
   function close() { for (const db of segments.values()) db.close(); segments.clear(); main?.close(); main = null; }
@@ -112,6 +112,17 @@ export function createQueryRunner({ dir }) {
     let db = segments.get(path);
     if (!db) { db = openDatabase(path, { readOnly: true }); segments.set(path, db); }
     return db;
+  }
+  function readSegment({ stream, seq, file }, read) {
+    let db;
+    try { db = segmentDb(stream, file); return read(db); }
+    catch (error) {
+      if (!isDamaged(error)) { if (db) throw error; return undefined; }
+      (db ?? error).close?.();
+      segments.delete(join(dir, stream, file));
+      try { onDamaged({ stream, seq }); } catch {}
+      return null;
+    }
   }
   function listSegments(from, to) {
     const live = new Set(mainDb().all('SELECT stream, file FROM segment').map(row => join(dir, row.stream, row.file)));
@@ -141,11 +152,12 @@ export function createQueryRunner({ dir }) {
         AND NOT EXISTS (SELECT 1 FROM event_repeat_time t WHERE t.stream = r.stream AND t.seq = r.seq AND t.second = r.last_ts / 1000 AND t.id = r.id))`,
     stream, seq, Math.floor(from / 1000), Math.floor(to / 1000), from, to, from, stream, seq, from, to).list;
   }
-  function counted(db, segment, columns, tail, { from, to, filter, each }) {
-    return db.all(`WITH e AS MATERIALIZED (SELECT e.fingerprint AS f, e.severity, e.id, e.ts FROM event e WHERE ${filter.sql}),
+  function counted(segment, columns, tail, { from, to, filter, each }) {
+    const repeats = repeatsIn(segment, from, to, each);
+    return readSegment(segment, db => db.all(`WITH e AS MATERIALIZED (SELECT e.fingerprint AS f, e.severity, e.id, e.ts FROM event e WHERE ${filter.sql}),
       hit AS (SELECT f, severity, id, ts AS first, ts AS last, 1 AS n FROM e WHERE ts >= ?
         UNION ALL SELECT e.f, e.severity, e.id, COALESCE(r.value ->> 2, e.ts), r.value ->> 3, r.value ->> 4 FROM json_each(?) r CROSS JOIN e ON e.id = r.value ->> 0 AND e.ts >= r.value ->> 1)
-      SELECT ${columns} FROM hit ${tail}`, ...filter.args, from, repeatsIn(segment, from, to, each));
+      SELECT ${columns} FROM hit ${tail}`, ...filter.args, from, repeats));
   }
   function entriesIn(segment, filter, from, to) {
     return {
@@ -161,22 +173,22 @@ export function createQueryRunner({ dir }) {
       const filter = buildFilter(terms, { from: from - GROUP_MAX_MS, to, scopes, restricted });
       const late = deadlineFor(budgetMs);
       let results = [];
-      let partial = false;
+      let partial = false, damaged = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (results.length >= limit && segment.last_ts < results[limit - 1].ts) break;
         if (late()) { partial = true; break; }
-        let db;
-        try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
         const shown = entriesIn(segment, filter, from, to);
         const cursor = before ? ' AND (e.ts < ? OR (e.ts = ? AND e.id < ?))' : '';
-        const rows = db.all(`SELECT ${COLUMNS} FROM event e WHERE ${shown.sql}${cursor} ORDER BY e.ts DESC, e.id DESC LIMIT ?`, ...shown.args, ...(before ? [before.ts, before.ts, before.id] : []), limit + 1);
+        const rows = readSegment(segment, db => db.all(`SELECT ${COLUMNS} FROM event e WHERE ${shown.sql}${cursor} ORDER BY e.ts DESC, e.id DESC LIMIT ?`, ...shown.args, ...(before ? [before.ts, before.ts, before.id] : []), limit + 1));
+        if (!rows) { damaged ||= rows === null; continue; }
         results.push(...rows.map(row => rowToEvent(row, segment)));
         results.sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
         if (results.length > limit) results = results.slice(0, limit + 1);
       }
+      partial ||= damaged;
       const more = results.length > limit;
       const events = withPersonal(withRepeats(results.slice(0, limit)));
-      return { events, next: more || partial ? (events.length ? { ts: events.at(-1).ts, id: events.at(-1).id } : null) : null, partial, terms: terms.length };
+      return { events, next: more || partial ? (events.length ? { ts: events.at(-1).ts, id: events.at(-1).id } : null) : null, partial, damaged, terms: terms.length };
     },
     facets({ query = '', from, to, scopes, restricted = false, budgetMs = 8000 }) {
       const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
@@ -186,16 +198,19 @@ export function createQueryRunner({ dir }) {
       let total = 0, partial = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) { partial = true; break; }
-        let db;
-        try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
         const shown = entriesIn(segment, filter, from, to);
-        for (const column of columns) {
-          for (const row of db.all(`SELECT e.${column} AS v, COUNT(*) AS n FROM event e WHERE ${shown.sql} GROUP BY e.${column} ORDER BY n DESC LIMIT 25`, ...shown.args)) {
+        const found = readSegment(segment, db => ({
+          values: columns.map(column => db.all(`SELECT e.${column} AS v, COUNT(*) AS n FROM event e WHERE ${shown.sql} GROUP BY e.${column} ORDER BY n DESC LIMIT 25`, ...shown.args)),
+          count: db.get(`SELECT COUNT(*) AS n FROM event e WHERE ${shown.sql}`, ...shown.args).n,
+        }));
+        if (!found) { partial ||= found === null; continue; }
+        for (const [index, column] of columns.entries()) {
+          for (const row of found.values[index]) {
             if (row.v === null) continue;
             out[column].set(row.v, (out[column].get(row.v) ?? 0) + row.n);
           }
         }
-        total += db.get(`SELECT COUNT(*) AS n FROM event e WHERE ${shown.sql}`, ...shown.args).n;
+        total += found.count;
       }
       const top = map => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([value, count]) => ({ value, count }));
       return { total, partial, facets: Object.fromEntries(columns.map(column => [column, top(out[column])])) };
@@ -208,10 +223,10 @@ export function createQueryRunner({ dir }) {
       let partial = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) { partial = true; break; }
-        let db;
-        try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
         const shown = entriesIn(segment, filter, from, to);
-        for (const row of db.all(`SELECT MAX(e.ts - ?, 0) / ? AS b, MIN(e.severity) AS worst, COUNT(*) AS n, SUM(e.severity <= 3) AS errors, SUM(e.severity = 4) AS warnings FROM event e WHERE ${shown.sql} GROUP BY b`, from, step, ...shown.args)) {
+        const rows = readSegment(segment, db => db.all(`SELECT MAX(e.ts - ?, 0) / ? AS b, MIN(e.severity) AS worst, COUNT(*) AS n, SUM(e.severity <= 3) AS errors, SUM(e.severity = 4) AS warnings FROM event e WHERE ${shown.sql} GROUP BY b`, from, step, ...shown.args));
+        if (!rows) { partial ||= rows === null; continue; }
+        for (const row of rows) {
           const index = Math.floor(row.b);
           const prior = counts.get(index) ?? { n: 0, errors: 0, warnings: 0 };
           counts.set(index, { n: prior.n + row.n, errors: prior.errors + row.errors, warnings: prior.warnings + row.warnings });
@@ -224,15 +239,18 @@ export function createQueryRunner({ dir }) {
     context({ id, stream, seq, scopes, restricted = false, span = 50 }) {
       const segment = mainDb().get('SELECT stream, seq, file FROM segment WHERE stream = ? AND seq = ?', stream, seq);
       if (!segment) return null;
-      const db = segmentDb(segment.stream, segment.file);
-      const pivot = db.get(`SELECT ${COLUMNS} FROM event e WHERE e.id = ?`, id);
-      if (!pivot) return null;
-      const visible = filter => buildFilter([], { from: 0, to: Number.MAX_SAFE_INTEGER, scopes, restricted }).sql + filter;
-      const base = buildFilter([], { from: 0, to: Number.MAX_SAFE_INTEGER, scopes, restricted });
-      if (!db.get(`SELECT 1 AS ok FROM event e WHERE ${base.sql} AND e.id = ?`, ...base.args, id)) return null;
-      const before = db.all(`SELECT ${COLUMNS} FROM event e WHERE ${visible(' AND e.source_id = ? AND (e.ts < ? OR (e.ts = ? AND e.id < ?))')} ORDER BY e.ts DESC, e.id DESC LIMIT ?`, ...base.args, pivot.source_id, pivot.ts, pivot.ts, pivot.id, span);
-      const after = db.all(`SELECT ${COLUMNS} FROM event e WHERE ${visible(' AND e.source_id = ? AND (e.ts > ? OR (e.ts = ? AND e.id > ?))')} ORDER BY e.ts ASC, e.id ASC LIMIT ?`, ...base.args, pivot.source_id, pivot.ts, pivot.ts, pivot.id, span);
-      const events = [...after.reverse(), pivot, ...before].map(row => rowToEvent(row, segment));
+      const rows = readSegment(segment, db => {
+        const pivot = db.get(`SELECT ${COLUMNS} FROM event e WHERE e.id = ?`, id);
+        if (!pivot) return null;
+        const visible = filter => buildFilter([], { from: 0, to: Number.MAX_SAFE_INTEGER, scopes, restricted }).sql + filter;
+        const base = buildFilter([], { from: 0, to: Number.MAX_SAFE_INTEGER, scopes, restricted });
+        if (!db.get(`SELECT 1 AS ok FROM event e WHERE ${base.sql} AND e.id = ?`, ...base.args, id)) return null;
+        const before = db.all(`SELECT ${COLUMNS} FROM event e WHERE ${visible(' AND e.source_id = ? AND (e.ts < ? OR (e.ts = ? AND e.id < ?))')} ORDER BY e.ts DESC, e.id DESC LIMIT ?`, ...base.args, pivot.source_id, pivot.ts, pivot.ts, pivot.id, span);
+        const after = db.all(`SELECT ${COLUMNS} FROM event e WHERE ${visible(' AND e.source_id = ? AND (e.ts > ? OR (e.ts = ? AND e.id > ?))')} ORDER BY e.ts ASC, e.id ASC LIMIT ?`, ...base.args, pivot.source_id, pivot.ts, pivot.ts, pivot.id, span);
+        return [...after.reverse(), pivot, ...before];
+      });
+      if (!rows) return null;
+      const events = rows.map(row => rowToEvent(row, segment));
       return { pivot: id, events: withPersonal(withRepeats(events)) };
     },
     groups({ query = '', from, to, scopes, restricted = false, budgetMs = 8000 }) {
@@ -242,9 +260,9 @@ export function createQueryRunner({ dir }) {
       let partial = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) { partial = true; break; }
-        let db;
-        try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
-        for (const row of counted(db, segment, 'f, SUM(n) AS n, MIN(first) AS first, MAX(last) AS last, MIN(severity) AS severity, MAX(id) AS sample', 'GROUP BY f ORDER BY SUM(n) DESC LIMIT 200', { from, to, filter })) {
+        const rows = counted(segment, 'f, SUM(n) AS n, MIN(first) AS first, MAX(last) AS last, MIN(severity) AS severity, MAX(id) AS sample', 'GROUP BY f ORDER BY SUM(n) DESC LIMIT 200', { from, to, filter });
+        if (!rows) { partial ||= rows === null; continue; }
+        for (const row of rows) {
           const prior = groups.get(row.f);
           if (!prior) groups.set(row.f, { fingerprint: row.f, count: row.n, first: row.first, last: row.last, severity: row.severity, sample: row.sample, stream: segment.stream, seq: segment.seq });
           else { prior.count += row.n; prior.first = Math.min(prior.first, row.first); if (row.last > prior.last) { prior.last = row.last; prior.sample = row.sample; prior.stream = segment.stream; prior.seq = segment.seq; } prior.severity = Math.min(prior.severity, row.severity); }
@@ -254,7 +272,8 @@ export function createQueryRunner({ dir }) {
       for (const group of list) {
         const segment = mainDb().get('SELECT stream, seq, file FROM segment WHERE stream = ? AND seq = ?', group.stream, group.seq);
         if (!segment) continue;
-        const row = segmentDb(segment.stream, segment.file).get(`SELECT ${COLUMNS} FROM event e WHERE e.id = ?`, group.sample);
+        const row = readSegment(segment, db => db.get(`SELECT ${COLUMNS} FROM event e WHERE e.id = ?`, group.sample) ?? undefined);
+        partial ||= row === null;
         if (row) group.event = rowToEvent(row, segment);
       }
       withRepeats(list.map(group => group.event).filter(Boolean));
@@ -266,9 +285,7 @@ export function createQueryRunner({ dir }) {
       let total = 0;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) break;
-        let db;
-        try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
-        total += counted(db, segment, 'SUM(n) AS n', '', { from, to, filter })[0].n ?? 0;
+        total += counted(segment, 'SUM(n) AS n', '', { from, to, filter })?.[0].n ?? 0;
       }
       return total;
     },
@@ -278,9 +295,7 @@ export function createQueryRunner({ dir }) {
       const times = [];
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) break;
-        let db;
-        try { db = segmentDb(segment.stream, segment.file); } catch { continue; }
-        for (const row of counted(db, segment, 'first, last, n', '', { from, to, filter, each: true })) times.push(row);
+        for (const row of counted(segment, 'first, last, n', '', { from, to, filter, each: true }) ?? []) times.push(row);
       }
       const short = times.filter(({ first, last }) => last - first <= span).sort((a, b) => a.first - b.first);
       let most = 0, sum = 0, end = 0;

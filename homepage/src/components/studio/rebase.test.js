@@ -16,6 +16,8 @@ import {
 import { mergeSizeView, setPageGrid, sizeView } from "./layouts.mjs";
 import { leftOutNotices, rebaseBoard, withinPageLimit } from "./rebase.mjs";
 
+import { validateBoardChange } from "../../../../server/board.mjs";
+
 const panel = (id, x, extra = {}) => ({ id, kind: "service", pageId: "home", rect: { x, y: 0, w: 4, h: 2 }, ...extra });
 const board = (panels, extra = {}) => ({
   version: 1,
@@ -387,6 +389,25 @@ describe("a new page past the most allowed", () => {
       ["made", "garden", ["c", "d"]],
     ]);
     expect(merged.layouts.tablet.pair.y).toBe(30);
+  });
+  it("leaves a board the server takes when a widget went to where a waiting one is saved", () => {
+    const full = { ...base, version: 3, pages: [...nineteen, { id: "shed", name: "Shed" }] };
+    const accepted = (saved) =>
+      validateBoardChange(
+        structuredClone(saved),
+        saved.panels.map(({ id, kind }) => ({ id, kind, title: id })),
+      );
+    const saved = accepted(full);
+    const mine = moveToPage({ ...saved, pages: [...saved.pages, { id: "garden", name: "Garden" }] }, "a", "garden");
+    const draft = mergePage(mine, moveUnit(pageBoard(mine, "home"), "b", places.a));
+    const { board: sent, left } = withinPageLimit(saved, draft);
+    expect(left).toEqual([{ kind: "page", id: "garden", name: "Garden" }]);
+    const stored = accepted(sent);
+    expect(stored.panels.slice(0, 2).map(({ id, pageId, rect }) => [id, pageId, rect.x, rect.y])).toEqual([
+      ["a", "home", 0, 4],
+      ["b", "home", 0, 0],
+    ]);
+    expect(withinPageLimit(stored, draft).board).toEqual(stored);
   });
   it("is each named when several do not fit, while those that fit are sent", () => {
     const from = { ...base, pages: nineteen.slice(0, 17) };

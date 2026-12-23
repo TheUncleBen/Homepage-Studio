@@ -120,7 +120,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   const definitions = createDefinitions({ stateRoot });
   const engineLog = event => console.error(`Monitoring and logs: ${event.message}`);
   const engine = createEngineHost({ dir, stateRoot, smtp, siteName: siteName(), publicOrigin, signIn, onLog: engineLog });
-  const queries = createQueryHost({ dir, onLog: engineLog });
+  const queries = createQueryHost({ dir, onLog: engineLog, handlers: { damaged: file => engine.cast('damaged', file) } });
   let started = false;
   const cardTargets = new Map();
 
@@ -461,6 +461,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     try {
       while (sent < EXPORT_MAX && !res.destroyed) {
         const page = await queries.call('search', { ...params, limit: 500, before, budgetMs: 20000 }, 30000);
+        if (page?.damaged) throw new Error('a log file is damaged');
         if (!page?.events?.length) break;
         for (const event of page.events) {
           if (format === 'csv') res.write([new Date(event.ts).toISOString(), severityLabel(event.severity), event.scope, event.source_type, event.resource, event.event_type, event.error_class, event.message, event.actor, event.fields].map(cell).join(',') + '\n');

@@ -1631,8 +1631,10 @@
     const unsavedAccess = new Set();
     const changedBars = changedNotices();
     const keep = unsavedFields();
+    let typed = null;
+    const unsavedTyped = () => typed?.save.isConnected && JSON.stringify(typed.read()) !== JSON.stringify(typed.built);
     let look = null, savedChoice;
-    window.addEventListener('beforeunload', event => { if (unsavedAccess.size) event.preventDefault(); });
+    window.addEventListener('beforeunload', event => { if (unsavedAccess.size || unsavedTyped()) event.preventDefault(); });
     function select(key, fromList = false) {
       const opening = listing && narrow.matches && fromList;
       if (key !== tab && unsavedAccess.size && !window.confirm('Dashboard access has unsaved changes. Leave without saving?')) return;
@@ -1740,7 +1742,7 @@
         const email = h('input', { type: 'email', maxlength: 254, value: user.email ?? '', disabled: user.source === 'oidc' });
         const role = segmented({ value: user.manualRole === 'admin' ? 'admin' : 'member', label: 'Role', disabled: roleFromProvider, options: [['member', 'Member'], ['admin', 'Administrator']] });
         const policy = h('select', {}, h('option', { value: '', text: 'From groups' }), view.policies.map(item => h('option', { value: item.id, text: item.name, selected: user.policyId === item.id })));
-        const defaultDashboard = defaultDashboardRows(user, user.role === 'admin' ? 'Dashboards page' : 'Their group’s default', id => personSees(view, user, id), self ? null : 'What this site’s address opens for them. You and they can change it on the Dashboards page. It only opens if they can see that dashboard.');
+        const defaultDashboard = defaultDashboardRows(user, user.role === 'admin' ? 'Dashboards page' : 'Their group’s default', self ? null : 'What this site’s address opens for them. You and they can change it on the Dashboards page. It only opens if they can see that dashboard.');
         const localGroups = view.groups.filter(group => group.kind === 'local');
         const groupToggles = localGroups.map(item => ({ group: item, input: toggle({ checked: user.groupIds.includes(item.id), label: item.name }) }));
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
@@ -1750,6 +1752,7 @@
           read: () => ({ displayName: displayName.value, username: username.value, email: email.value || null, role: role.value, policyId: policy.value || null, defaultDashboardId: defaultDashboard.value(), groupIds: groupToggles.filter(item => item.input.checked).map(item => item.group.id) }),
         };
         fields.built = fields.read();
+        typed = fields;
         const accountActions = [];
         if (user.source === 'local') {
           const invited = user.status === 'invited';
@@ -1793,14 +1796,13 @@
       });
     }
 
-    function defaultDashboardRows({ defaultDashboardId }, noneLabel, sees, info) {
+    function defaultDashboardRows({ defaultDashboardId }, noneLabel, info) {
       let chosen = defaultDashboardId ?? null;
       const node = h('div', {});
       function draw() {
         const entry = view.dashboards.find(item => item.id === chosen);
         const text = value(entry?.name ?? noneLabel);
-        const unusable = entry && (entry.archived || !sees(entry.id));
-        put(node, row('Default dashboard', unusable ? h('div', { class: 'pills' }, text, pill('Remove', { onclick: () => { chosen = null; draw(); } })) : text, { info, detail: entry?.archived ? 'Archived' : null }), dashboardsPageRow());
+        put(node, row('Default dashboard', entry?.archived ? h('div', { class: 'pills' }, text, pill('Remove', { onclick: () => { chosen = null; draw(); node.querySelector('a.action-row').focus(); } })) : text, { info, detail: entry?.archived ? 'Archived' : null }), dashboardsPageRow());
       }
       draw();
       return { node, value: () => chosen };
@@ -1827,7 +1829,7 @@
         const box = notice();
         const name = h('input', { type: 'text', maxlength: 60, value: item.name, required: true, disabled: item.kind === 'idp' });
         const policy = h('select', {}, h('option', { value: '', text: 'None' }), view.policies.map(entry => h('option', { value: entry.id, text: entry.name, selected: item.policyId === entry.id })));
-        const defaultDashboard = defaultDashboardRows(item, 'None', id => groupSees(view, item, id), 'What this site’s address opens for members of this group, if they can see it and haven’t chosen their own. Change it on the Dashboards page.');
+        const defaultDashboard = defaultDashboardRows(item, 'None', 'What this site’s address opens for members of this group, if they can see it and haven’t chosen their own. Change it on the Dashboards page.');
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
         const fields = {
           save,
@@ -1835,6 +1837,7 @@
           read: () => ({ name: name.value, defaultDashboardId: defaultDashboard.value(), policyId: policy.value || null }),
         };
         fields.built = fields.read();
+        typed = fields;
         const remove = actionRow('Delete group', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, item.kind === 'idp' ? 'It is added again if someone signs in with this provider group or it is listed in Sign-in settings. Dashboard access given to it is removed.' : 'Members leave the group and dashboard access given to it is removed.', 'Delete', box => act(() => api('admin/group', { action: 'delete', id: item.id }), box, 'Group deleted.')); } });
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
@@ -2132,9 +2135,6 @@
   }
 
   const LEVEL_LABELS = { view: 'Can view', arrange: 'Can arrange', admin: 'Administrator' };
-  const sharedWith = (data, id, subjects) => (data.grants[id] ?? []).some(grant => subjects.includes(grant.subject));
-  const personSees = (data, user, id) => user.role === 'admin' || sharedWith(data, id, ['user:' + user.id, ...user.effectiveGroups.map(group => 'group:' + group)]);
-  const groupSees = (data, group, id) => sharedWith(data, id, ['group:' + group.id]);
   const pagePath = (path, page) => path + '/studio/' + page;
   const listNames = names => names.length < 3 ? names.join(' and ') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
   function audienceText(audience) {
@@ -2205,43 +2205,64 @@
         catch (error) { failure(message, error); }
       });
     }
-    async function setDefaultForOthers(entry, button) {
-      await busy(button, 'Loading…', async () => {
-        try { const data = await api('admin/overview'); openDialog(entry.name, close => defaultForOthers(entry, data, close)); }
-        catch (error) { failure(message, error); }
-      });
+    async function setDefaultForOthers(entry) {
+      let close;
+      const actions = dialogActions(h('button', { type: 'button', onclick: () => close(), text: 'Cancel' }));
+      const body = h('div', { class: 'stack' }, h('p', { class: 'empty-row', text: 'Loading…' }), actions);
+      const dialog = openDialog(entry.name, done => { close = done; return body; });
+      try {
+        put(body, defaultForOthers(entry, await api('admin/overview'), close));
+        if (!dialog.hasAttribute('tabindex')) body.querySelector('[role=switch], button.primary').focus();
+      } catch (error) { const box = notice(); put(body, box, actions); failure(box, error); }
     }
     function defaultForOthers(entry, data, close) {
       const box = notice();
-      const choice = (list, path, item, label, more) => ({ list, label, id: item.id, stored: item.defaultDashboardId ?? null, input: toggle({ checked: item.defaultDashboardId === entry.id, label }), send: values => api(path, { id: item.id, ...more, ...values }) });
-      const people = data.users.filter(user => user.id !== data.currentUserId && personSees(data, user, entry.id))
-        .map(user => choice('users', 'admin/update', user, user.displayName || user.username)).sort((a, b) => a.label.localeCompare(b.label));
-      const groups = data.groups.filter(item => groupSees(data, item, entry.id)).map(item => choice('groups', 'admin/group', item, item.name, { action: 'update' }));
-      const rows = items => items.length ? items.map(item => row(item.label, item.input, { detail: item.stored === entry.id ? null : data.dashboards.find(other => other.id === item.stored)?.name })) : h('p', { class: 'empty-row', text: 'None yet.' });
+      const bars = changedNotices();
+      const provider = data.oidc?.name ?? 'Single sign-on';
+      let failed = false;
+      const items = [
+        ...data.users.filter(user => user.id !== data.currentUserId).map(user => ({ list: 'users', path: 'admin/update', id: user.id, name: user.displayName || user.username, apart: user.username, stored: user.defaultDashboardId ?? null })).sort((a, b) => a.name.localeCompare(b.name)),
+        ...data.groups.map(item => ({ list: 'groups', path: 'admin/group', more: { action: 'update' }, id: item.id, name: item.name, apart: item.kind === 'idp' ? provider : null, stored: item.defaultDashboardId ?? null })),
+      ];
+      for (const item of items) {
+        if (item.apart === item.name) item.apart = null;
+        item.label = item.apart && items.some(other => other !== item && other.name === item.name) ? `${item.name} (${item.apart})` : item.name;
+        item.input = toggle({ checked: item.stored === entry.id, label: item.label, onChange: () => { if (failed) draw(); } });
+      }
+      const differs = item => item.input.checked !== (item.stored === entry.id);
+      const lists = { users: h('div', {}), groups: h('div', {}) };
+      function draw() {
+        for (const [list, holder] of Object.entries(lists)) {
+          const listed = items.filter(item => item.list === list);
+          put(holder, listed.length ? listed.map(item => row(item.name, item.input, { detail: [item.apart, item.stored === entry.id ? null : data.dashboards.find(other => other.id === item.stored)?.name, failed && differs(item) ? 'Unsaved' : null].filter(Boolean).join(' · ') })) : h('p', { class: 'empty-row', text: 'None yet.' }));
+        }
+      }
+      draw();
       const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
       return h('form', { class: 'stack', onsubmit: event => {
         event.preventDefault(); say(box, '');
         return busy(save, 'Saving…', async () => {
-          const changed = [...people, ...groups].filter(item => item.input.checked !== (item.stored === entry.id));
+          const changed = items.filter(differs);
           const theirs = [];
           let answered = 0;
           try {
             for (const item of changed) {
-              const result = await item.send({ defaultDashboardId: item.input.checked ? entry.id : null, loaded: { defaultDashboardId: item.stored } });
+              const result = await api(item.path, { id: item.id, ...item.more, defaultDashboardId: item.input.checked ? entry.id : null, loaded: { defaultDashboardId: item.stored } });
               answered++;
+              data = result;
               item.stored = result[item.list].find(other => other.id === item.id)?.defaultDashboardId ?? null;
               item.input.checked = item.stored === entry.id;
               if (result.changedElsewhere?.length) theirs.push(item.label);
             }
             close();
             say(message, changed.length && !theirs.length ? 'Saved.' : '', 'ok');
-          } catch (error) { failure(box, error); }
-          if (theirs.length) sayChanged(changedBars, { names: theirs, rest: answered > theirs.length });
+          } catch (error) { failed = true; draw(); failure(box, error); }
+          if (theirs.length) sayChanged(box.isConnected ? bars : changedBars, { names: theirs, rest: answered > theirs.length });
         });
       } },
-        group({ title: 'People', info: 'What this site’s address opens for them. They can change it on the Dashboards page. Only people who can open this dashboard are listed.' }, rows(people)),
-        group({ title: 'Groups', info: 'What this site’s address opens for members of the group who haven’t chosen their own. Only groups this dashboard is shared with are listed.' }, rows(groups)),
-        box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
+        group({ title: 'People', info: 'What this site’s address opens for them. They can change it on the Dashboards page. It only opens if they can see that dashboard.' }, lists.users),
+        group({ title: 'Groups', info: 'What this site’s address opens for members of the group who haven’t chosen their own. It only opens if they can see that dashboard.' }, lists.groups),
+        bars, box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
     }
     function card(entry) {
       const mine = view.user?.defaultDashboardId === entry.id;
@@ -2263,8 +2284,8 @@
         const button = h('button', { type: 'button', role: 'menuitem', text: mine ? 'Stop using as my default' : 'Make my default' });
         button.addEventListener('click', () => setDefault(mine ? null : entry.id, button));
         more.push(button);
-        if (isAdmin) more.push(h('button', { type: 'button', role: 'menuitem', text: 'Set as default for others', onclick: event => setDefaultForOthers(entry, event.currentTarget) }));
       }
+      if (isAdmin && view.authEnabled && !entry.archived) more.push(h('button', { type: 'button', role: 'menuitem', text: 'Set as default for others', onclick: () => setDefaultForOthers(entry) }));
       if (isAdmin && !entry.archived) {
         more.push(h('button', { type: 'button', role: 'menuitem', text: 'Rename or change address', onclick: () => openDialog(`Rename ${entry.name}`, close => nameAndAddress(close, { entry })) }));
         more.push(h('button', { type: 'button', role: 'menuitem', text: 'Duplicate', onclick: () => openDialog(`Duplicate ${entry.name}`, close => nameAndAddress(close, { source: entry })) }));

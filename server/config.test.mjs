@@ -154,7 +154,7 @@ test('new groups can be created; duplicate names and IDs fail without overwritin
   assert.equal((await store.load()).revision, result.revision);
 });
 
-test('information widget add/edit/type change/delete preserve identity across restart and exact reordering', async (t) => {
+test('information widget add/edit/delete preserve identity across restart and exact reordering', async (t) => {
   const { store, options } = await fixture(t);
   let result = await store.load();
   const clock = result.infoWidgets.find((entry) => entry.type === 'datetime');
@@ -165,15 +165,15 @@ test('information widget add/edit/type change/delete preserve identity across re
   result = await store.mutateInfoWidget({ revision: result.revision, action: 'add', type: 'customapi', config: { url: 'http://metrics.example.test', mappings: [{ field: 'count', label: 'Count' }] } });
   const added = result.infoWidgets.find((entry) => entry.type === 'customapi');
   assert.match(added.id, /^info-[a-f\d-]{36}$/);
-  result = await store.mutateInfoWidget({ revision: result.revision, action: 'update', id: added.id, type: 'search', config: { url: null, mappings: null, provider: 'duckduckgo' } });
-  const changed = result.infoWidgets.find((entry) => entry.type === 'search');
+  result = await store.mutateInfoWidget({ revision: result.revision, action: 'update', id: added.id, type: 'customapi', config: { url: null, mappings: null, method: 'POST' } });
+  const changed = result.infoWidgets.find((entry) => entry.type === 'customapi');
   assert.equal(changed.id, added.id);
-  assert.deepEqual(changed.config, { provider: 'duckduckgo' });
+  assert.deepEqual(changed.config, { method: 'POST' });
   const restarted = createConfigStore(options);
   assert.deepEqual((await restarted.load()).infoWidgets, result.infoWidgets);
   result = await restarted.mutateInfoWidget({ revision: result.revision, action: 'delete', id: clock.id });
   assert.ok(!result.infoWidgets.some((entry) => entry.id === clock.id));
-  assert.equal(result.infoWidgets.find((entry) => entry.type === 'search').id, added.id);
+  assert.equal(result.infoWidgets.find((entry) => entry.type === 'customapi').id, added.id);
 });
 
 test('information widgets use readable native names, numbered by configuration order without changing identities', async (t) => {

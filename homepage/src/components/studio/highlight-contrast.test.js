@@ -6,7 +6,7 @@ import { createElement } from "react";
 import useSWR from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { appearanceStyles, appearanceTokens, BASES, contrastRatio } from "./appearance.mjs";
+import { ACCENT_PRESETS, appearanceStyles, appearanceTokens, BASES, contrastRatio } from "./appearance.mjs";
 import { STATUS_COLOURS } from "./look.mjs";
 import { CardPreview } from "./panel-host";
 import { ServiceCard } from "./studio-card";
@@ -109,6 +109,7 @@ describe("cards as they are drawn", () => {
 
   function draw(look, { mode = "light", base = "graphite", highlight, names, child, statusColours } = {}) {
     const settings = { studioTheme: { mode, base }, studioDefaults: { statusColours } };
+    document.documentElement.className = mode;
     useSWR.mockImplementation((key) => ({
       data: String(key).startsWith("/studio/api/history") ? historyOf(names) : undefined,
     }));
@@ -130,6 +131,8 @@ describe("cards as they are drawn", () => {
         }),
       ),
     );
+    for (const { id, arrange } of look.blocks ?? [])
+      if (arrange) container.querySelector(`[data-block="${id}"]`).dataset.arrange = arrange;
     return container.querySelector(".studio-panel");
   }
 
@@ -233,6 +236,42 @@ describe("cards as they are drawn", () => {
           expect(texts(panel).length).toBeGreaterThan(12);
           for (const node of texts(panel))
             expect(contrast(node, panel), `${base} ${colour} ${node.textContent}`).toBeGreaterThanOrEqual(4.5);
+          cleanup();
+        }
+    },
+    60000,
+  );
+
+  const STOCK = ["#d9a33b", "#3355aa", "#c4554d", "#ffffff", "#000000", ...ACCENT_PRESETS.map(({ color }) => color)];
+  it.each(MODES.flatMap((mode) => STRENGTHS.map((strength) => [strength, mode])))(
+    "a Solid card of every stock colour, %s, reads at 4.5:1 in full, also in a Grid value's box, in %s mode",
+    (strength, mode) => {
+      for (const colour of STOCK) {
+        const panel = draw({ fill: "solid", colour, strength, blocks: NUMBERS("grid") }, { mode });
+        expect(texts(panel).length).toBeGreaterThan(9);
+        for (const node of texts(panel))
+          expect(contrast(node, panel), `${colour} ${node.textContent}`).toBeGreaterThanOrEqual(4.5);
+        cleanup();
+      }
+    },
+    60000,
+  );
+
+  it.each(ARRANGED)(
+    "a problem number on a Plain or Tint card in alert reads at 4.5:1 in dark mode: %s",
+    (_, blocks) => {
+      const values = [rule("problem", "problem"), rule("warn", "warn")];
+      for (const base of Object.keys(BASES))
+        for (const look of [{}, { fill: "tint" }, { fill: "tint", colour: "#d9a33b", strength: "strong" }]) {
+          const at = `${base} ${look.fill} ${look.colour}`;
+          const numberOf = (panel, key) => valueOf(panel, key).querySelector(".studio-value-number");
+          const panel = draw({ ...look, blocks, values }, { mode: "dark", base });
+          expect(panel.querySelector("[data-alert]")).not.toBeNull();
+          expect(contrast(numberOf(panel, "problem"), panel), at).toBeGreaterThanOrEqual(4.5);
+          expect(drawnColour(numberOf(panel, "warn")), at).toBe("#d9a33b");
+          cleanup();
+          const light = draw({ ...look, blocks, values }, { mode: "light", base });
+          expect(drawnColour(numberOf(light, "problem")), at).toBe("#8a2a20");
           cleanup();
         }
     },
@@ -359,6 +398,15 @@ describe("cards as they are drawn", () => {
     expect(drawn(name, "overflow-wrap")).toBe("anywhere");
     const [, least = drawn(name, "font-size")] = /^max\((\d+px)/.exec(drawn(name, "font-size")) ?? [];
     expect(Number.parseFloat(least)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("never draws the percentage inside a donut under 10 px, however small the ring", () => {
+    const panel = draw({ blocks: [{ id: "a", type: "pie", legend: "off", values: ["problem", "warn"] }] });
+    const size = drawn(panel.querySelector(".studio-chart-hole .studio-chart-centre"), "font-size");
+    const least = split(/^max\((.+)\)$/.exec(size)?.[1] ?? size);
+    const px = (ring) =>
+      Math.max(...least.map((part) => Number.parseFloat(part) * (part.endsWith("cqmin") ? ring / 100 : 1)));
+    expect([48, 62, 124].map(px)).toEqual([10, 10, 19.84]);
   });
 
   it("gives a pie its own place in the row beside its total, instead of the whole row under it", () => {

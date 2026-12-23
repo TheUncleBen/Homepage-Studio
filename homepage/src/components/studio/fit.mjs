@@ -45,13 +45,15 @@ const nameInHole = (round) => {
 
 function holeHolds(round) {
   const name = nameInHole(round);
-  if (!name) return true;
-  if (drawnSize(round) < 110 || breaksWord(name)) return false;
+  if (name && (drawnSize(round) < 110 || breaksWord(name))) return false;
+  const parts = name
+    ? name.parentElement.children
+    : round.querySelectorAll(".studio-chart-hole > .studio-chart-centre");
   const box = round.getBoundingClientRect();
   const x = (box.left + box.right) / 2;
   const y = (box.top + box.bottom) / 2;
   const range = document.createRange();
-  return [...name.parentElement.children].every((part) => {
+  return [...parts].every((part) => {
     range.selectNodeContents(part);
     return [...range.getClientRects()].every(
       ({ left, right, top, bottom }) =>

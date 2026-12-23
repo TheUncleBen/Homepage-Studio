@@ -2,6 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { appearanceTokens, contrastRatio } from "./appearance.mjs";
 import { dashboardBehaviour, dominantColour, fillColours, iconImageUrl, useLogoColour } from "./card-look";
 
 afterEach(() => {
@@ -24,6 +25,17 @@ describe("where a card's links open", () => {
     expect(dashboardBehaviour({ target: "_self", studioDefaults: { target: "new" } }).target).toBe("same");
     expect(dashboardBehaviour({ target: "_blank", studioDefaults: { target: "same" } }).target).toBe("new");
     expect(dashboardBehaviour({ studioDefaults: { target: "same" } }).target).toBe("same");
+  });
+});
+
+describe("a Solid card's colours", () => {
+  it("read at 4.5:1 on the value box as the browser paints it", () => {
+    const light = appearanceTokens({ studioTheme: { mode: "light" } }).tokens;
+    const drawn = (colour, strength) =>
+      fillColours({ fill: "solid", colour, strength }, null, { ...light, mode: "light", inkDark: "#141414" });
+    const red = drawn("#c4554d", "medium");
+    expect(red.fill).toBe("#f9bcba");
+    expect(contrastRatio(red.muted, "#edb3b1")).toBeGreaterThanOrEqual(4.5);
   });
 });
 

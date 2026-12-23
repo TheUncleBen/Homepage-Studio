@@ -864,6 +864,10 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     return saveCurrent(current, { ...withBoard(change), revision: change.revision, pageId: change.pageId, servicesYaml: parsed.text() }, `service-${CONTENT_ACTIONS[change.action]}`);
   }
 
+  function keepType(existing, ...types) {
+    if (types.some((type) => type != null && type !== existing.type)) fail('A widget\'s type can\'t be changed. Add a new widget instead.', 'WIDGET_TYPE_FIXED');
+  }
+
   async function mutateInfoInner(change, internal = {}) {
     const current = await readCurrent();
     checkRevision(change.revision, current);
@@ -888,6 +892,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         identities.push({ id: `info-${randomUUID()}` });
         if (internal.placed) internal.placed.id = identities.at(-1).id;
       } else {
+        keepType(existing, change.type);
         const entry = doc.contents.items[existing.index];
         if (!isMap(entry)) fail('This information widget uses an unsupported YAML alias. Edit its YAML directly.');
         entry.set(existing.type, patchMap(doc, entry.get(existing.type, true), config, parsed));
@@ -1005,14 +1010,14 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         list.add(doc.createNode({ ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== null)), type }));
         identities.splice(position, 0, { id: `widget-${randomUUID()}` });
         if (internal.placed) internal.placed.id = identities[position].id;
-      } else if ([change.type, patch.type].some((value) => value != null && value !== existing.type)) {
-        fail('A widget\'s type can\'t be changed. Add a new widget instead.', 'WIDGET_TYPE_FIXED');
-      } else if (existing.sourceKey === 'widget') {
-        options.set('widget', patchMap(doc, options.get('widget', true), { ...patch, type }, parsed));
       } else {
-        const list = options.get('widgets', true);
-        if (!isSeq(list)) fail('These widgets use an unsupported YAML alias. Edit their YAML directly.');
-        list.items[existing.sourceIndex] = patchMap(doc, list.items[existing.sourceIndex], { ...patch, type }, parsed);
+        keepType(existing, change.type, patch.type);
+        if (existing.sourceKey === 'widget') options.set('widget', patchMap(doc, options.get('widget', true), { ...patch, type }, parsed));
+        else {
+          const list = options.get('widgets', true);
+          if (!isSeq(list)) fail('These widgets use an unsupported YAML alias. Edit their YAML directly.');
+          list.items[existing.sourceIndex] = patchMap(doc, list.items[existing.sourceIndex], { ...patch, type }, parsed);
+        }
       }
     }
     const text = parsed.text();

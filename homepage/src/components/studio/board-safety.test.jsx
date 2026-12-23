@@ -1505,6 +1505,7 @@ describe("Native board save and draft safety", () => {
     });
     const write = vi.fn(async (path, body) => {
       if (server.down) throw Object.assign(new Error("Down"), { status: 503 });
+      if (server.conflict) throw Object.assign(new Error("Changed"), { status: 409 });
       if (body.revision !== server.revision)
         throw Object.assign(new Error("Changed"), { status: 409, details: { code: "REVISION_CONFLICT" } });
       if (path !== "/studio/api/board") {
@@ -1588,6 +1589,8 @@ describe("Native board save and draft safety", () => {
       moveClockHere();
       await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden")]));
       const saves = server.saves.length;
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+      expect(server.saves).toHaveLength(saves);
       await elsewhere((board) => board.pages.splice(1, 1));
       await waitFor(() => expect(server.saves).toHaveLength(saves + 1));
       const garden = server.saves.at(-1).pages.find((page) => page.name === "Garden");
@@ -1666,6 +1669,93 @@ describe("Native board save and draft safety", () => {
       expect(stored.pages.map((page) => page.name)).not.toContain("Page 2");
       expect(stored.panels.map((panel) => panel.id)).toEqual(["clock"]);
       expect(panelIn(stored, "clock").pageId).toBe(stored.pages.find((page) => page.name === "Garden").id);
+    });
+
+    it("says so when a stack taken apart onto it is moved by someone else, long after the change", async () => {
+      const { server, elsewhere } = await twentyPagesElsewhere({
+        before: (board) => {
+          Object.assign(board, stackBoard(board, ["clock", "search"], "pair"));
+          for (const unit of [...board.panels, ...board.stacks]) unit.pageId = "p2";
+        },
+      });
+      press("Page 2")();
+      press("Edit stack")();
+      fireEvent.click(await screen.findByRole("button", { name: "Unstack all" }));
+      await addGarden();
+      press("Move widgets here")();
+      for (const name of ["Clock", "Search"]) fireEvent.click(screen.getByRole("checkbox", { name }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Move/ }));
+      await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden")]));
+      await screen.findByText("Not saved", { exact: true });
+      await elsewhere((board) => {
+        board.pages = board.pages.filter((page) => page.id !== "p2");
+        for (const unit of [...board.panels, ...board.stacks]) unit.pageId = "home";
+      });
+      await waitFor(() => expect(server.saves.at(-1)?.pages.map((page) => page.name)).toContain("Garden"));
+      expect(server.board.stacks).toMatchObject([{ id: "pair", pageId: "home", panelIds: ["clock", "search"] }]);
+      await waitFor(() =>
+        expect(leftOut()).toEqual([
+          "Saved, except 1 change. Someone else changed “Stack: Clock, Search” first. Check it and make your change again.",
+        ]),
+      );
+    });
+
+    it("says so again after each later save", async () => {
+      const { server } = await twentyPagesElsewhere();
+      await addGarden();
+      await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden")]));
+      press("Home")();
+      for (const saves of [1, 2]) {
+        press("Close message")();
+        expect(leftOut()).toEqual([]);
+        fireEvent.keyDown(handleOf("Clock"), { key: "ArrowDown" });
+        await waitFor(() => expect(server.saves).toHaveLength(saves));
+        await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden")]));
+      }
+    });
+
+    it("stays with its widgets through Undo and Redo of what was saved", async () => {
+      const { server } = await twentyPagesElsewhere({
+        content: (board, path) => {
+          const undone = path === "/studio/api/undo";
+          panelIn(board, "search").rect.x = undone ? 8 : 9;
+          return { canUndo: !undone, canRedo: undone };
+        },
+      });
+      await addGarden();
+      moveClockHere();
+      await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden")]));
+      press("Home")();
+      fireEvent.keyDown(handleOf("Search"), { key: "ArrowRight" });
+      await waitFor(() => expect(server.saves).toHaveLength(1));
+      for (const [name, x] of [
+        ["Undo", 8],
+        ["Redo", 9],
+      ]) {
+        press("Home")();
+        const bar = within(screen.getByRole("toolbar", { name: "Editing" }));
+        await waitFor(() => expect(bar.getByRole("button", { name, exact: true })).toBeEnabled());
+        fireEvent.click(bar.getByRole("button", { name, exact: true }));
+        await waitFor(() => expect(server.asked.at(-1)[0]).toBe(`/studio/api/${name.toLowerCase()}`));
+        await waitFor(() => expect(screen.getByRole("button", { name: "Done", exact: true })).toBeEnabled());
+        expect(panelIn(server.board, "search").rect.x).toBe(x);
+        press("Garden")();
+        expect(screen.getByLabelText("Native state clock")).toBeInTheDocument();
+        expect(leaveIsAsked()).toBe(true);
+      }
+    });
+
+    it("leaves with its notice when the current configuration is reloaded", async () => {
+      const { server } = await twentyPagesElsewhere();
+      await addGarden();
+      await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden")]));
+      server.conflict = true;
+      press("Home")();
+      fireEvent.keyDown(handleOf("Clock"), { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("button", { name: "Reload current configuration" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Garden", exact: true })).toBeNull());
+      expect(leftOut()).toEqual([]);
+      expect(leaveIsAsked()).toBe(false);
     });
   });
 
@@ -3204,8 +3294,15 @@ describe("Rules the board keeps while it is arranged", () => {
     await waitFor(() => expect(write).toHaveBeenCalledTimes(refused ? 1 : 2));
     expect(write.mock.calls[0]).toEqual(["/studio/api/board", expect.objectContaining({ revision: "before" })]);
     expect(write.mock.calls[0][1].board.panels[0].rect.y).toBe(1);
-    if (refused) await screen.findByText("Not saved", { exact: true });
-    else {
+    if (refused) {
+      await screen.findByText("Not saved", { exact: true });
+      expect(screen.getByText("This change could not be saved")).toBeInTheDocument();
+      const dialog = within(screen.getByRole("dialog"));
+      await waitFor(() => expect(dialog.getByRole("button", { name: "Delete page" })).toBeEnabled());
+      expect(dialog.queryByText("Deleting…")).toBeNull();
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } else {
       expect(write.mock.calls[1]).toEqual([
         "/studio/api/page-delete",
         expect.objectContaining({ revision: "after-1", pageId: "home" }),
@@ -3213,6 +3310,34 @@ describe("Rules the board keeps while it is arranged", () => {
       await screen.findByText("Deleted “Home” and its widgets");
     }
     expect(write).toHaveBeenCalledTimes(refused ? 1 : 2);
+  });
+
+  it("deletes a page with its widgets when asked again after its save could not reach Studio", async () => {
+    const initial = withPages("Home", "Two");
+    let down = true;
+    const write = vi.fn(async (path, body) => {
+      if (down) throw Object.assign(new Error("Down"), { status: 503 });
+      const left = { ...initial.board, pages: initial.board.pages.slice(1), panels: [] };
+      return { ...saved(body, `after-${write.mock.calls.length}`), board: body.board ?? left };
+    });
+    await mountBoard({ write, initial });
+    fireEvent.keyDown(moveHandle("Clock"), { key: "ArrowDown" });
+    press("Home page options");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete page…" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Delete the widgets too/ }));
+    press("Delete page");
+    await screen.findByText("Not saved yet, retrying");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete page" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    down = false;
+    press("Delete page");
+    await screen.findByText("Deleted “Home” and its widgets");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(write.mock.calls.map(([path]) => path)).toEqual([
+      "/studio/api/board",
+      "/studio/api/board",
+      "/studio/api/page-delete",
+    ]);
   });
 
   it("applies the bulk Look, Duplicate and Delete of a stack to its widgets", async () => {

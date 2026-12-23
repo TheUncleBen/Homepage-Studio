@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createPort } from './rpc.mjs';
 import { createStorage, openMain, selfTest } from './storage.mjs';
@@ -14,7 +14,7 @@ import { createDockerClient, checkContainer, statsSummary } from './docker.mjs';
 import { createMetrics, createHostSampler } from './metrics.mjs';
 import { canonicalAddress, createSyslogServer } from './syslog.mjs';
 import { createQueryRunner } from './query.mjs';
-import { DEFAULT_SETTINGS } from './definitions.mjs';
+import { cleanSettings, DEFAULT_SETTINGS } from './definitions.mjs';
 import { STUDIO_SCOPE, plural, serverTimeZone } from './model.mjs';
 
 const config = workerData ?? {};
@@ -58,7 +58,10 @@ try {
 try { health.sqlite = sqliteVersion(); } catch {}
 
 const redactor = createRedactor();
-const batchMs = () => (defs.settings.batchSeconds ?? 2) * 1000;
+function batchMs() {
+  try { return cleanSettings({ batchSeconds: defs.settings.batchSeconds }, DEFAULT_SETTINGS).batchSeconds * 1000; }
+  catch { return DEFAULT_SETTINGS.batchSeconds * 1000; }
+}
 const newIngest = () => createIngest({ storage, redactor, batchMs: batchMs(), onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${plural(count, 'log event')} ${count === 1 ? 'was' : 'were'} not kept in the last minute (rate limit, full queue or too large).`, fields: { count } }) });
 let ingest = storage ? newIngest() : null;
 let droppedWithoutStorage = 0;
@@ -67,7 +70,9 @@ function log(event) {
   droppedWithoutStorage++;
   return null;
 }
-let queries = storage ? createQueryRunner({ dir }) : null;
+const setFileAside = ({ stream, seq }) => storage?.streams[stream].setAside(seq);
+const newQueries = () => createQueryRunner({ dir, onDamaged: setFileAside });
+let queries = storage ? newQueries() : null;
 
 let metrics = createMetrics({ db, onEvent: log });
 const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
@@ -355,7 +360,7 @@ function resumeHistory() {
   ingest = newIngest();
   ingest.leftOut(droppedWithoutStorage);
   ingest.start();
-  queries = createQueryRunner({ dir });
+  queries = newQueries();
   monitoring.closeOrphans();
 }
 let unsaved = null, failuresSeen = 0;
@@ -438,6 +443,7 @@ const handlers = {
   secrets({ list }) { redactor.setSecrets(new Map(list)); return { count: redactor.secretCount }; },
   ca({ pem }) { ca = Array.isArray(pem) && pem.length ? [...pem] : undefined; return { ok: true }; },
   log(events) { for (const event of Array.isArray(events) ? events : [events]) log(event); },
+  damaged: setFileAside,
   notKept({ count }) { if (ingest) ingest.leftOut(count); else droppedWithoutStorage += count; },
   mainMetrics(values) { mainMetrics = values ?? {}; },
   bound({ dashboardId, monitors }) { boundRaw.set(dashboardId, monitors); monitoring.setBound(dashboardId, monitors.map(effective)); return { count: monitors.length }; },
@@ -477,8 +483,7 @@ const handlers = {
       for (const id of notifier.failing()) { const channel = defs.channels.find(item => item.id === id); if (channel) attention.push({ kind: 'channel', name: channel.name, text: 'Notifications are failing to send' }); }
       const { storage: saving, reason } = studioHealth();
       if (saving !== 'ok' || reason) attention.push({ kind: 'storage', name: 'Studio', text: reason });
-      const damaged = db.get("SELECT value FROM meta WHERE key = 'damaged'")?.value;
-      if (damaged && existsSync(join(dir, damaged))) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
+      if (storage && existsSync(dir)) for (const damaged of readdirSync(dir).filter(name => /^set-aside-\d+$/.test(name)).sort()) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
       if (health.syslog) attention.push({ kind: 'syslog', name: 'Syslog', text: health.syslog });
     }
     return { counts, total: list.length, incidents: open.map(incident => ({ ...cleanIncident(incident), monitorState: monitoring.state(incident.monitor_id)?.state ?? null })), attention: attention.slice(0, 20), health: admin ? studioHealth() : undefined };

@@ -479,7 +479,7 @@ export function DeletePageDialog({ page, pages, count, canDeleteWidgets, onMove,
     setPending(true);
     setError(null);
     try {
-      await onDeleteAll();
+      if ((await onDeleteAll()) === false) setPending(false);
     } catch (err) {
       setError(err);
       setPending(false);
