@@ -17,7 +17,7 @@ the change that removes it.
 
 | Area | Surfaces |
 | --- | --- |
-| Dashboards | Live dashboard at every window size (phone 320 px to wide desktop), stacks and stack transport, page dots, search and web search, card status, bookmarks, information widgets, service widgets |
+| Dashboards | Live dashboard at every window size (phone 320 px to wide desktop), stacks and stack transport, page dots, search and web search, card status, the Investigate button on cards, bookmarks, information widgets, service widgets |
 | Editor | Arrange, add, resize and move on desktop, tablet and phone layouts; widget dialog and live preview; stacks; pages; Undo and Redo; Done and autosave; saved widgets library; image library |
 | Dashboards page | Create, duplicate, rename or change address, archive, restore, permanent delete after retention |
 | Dashboard settings | Appearance (mode, accent, base colours, backgrounds, card styles), logo, layout, search engine, custom CSS and JavaScript, raw files, import and export |
@@ -38,7 +38,7 @@ the change that removes it.
 | Native workers | Worker start, idle, drain, crash recovery, per-dashboard request context and cookies, readiness endpoints |
 | Observability | Checks, monitors, maintenance, metrics, log intake (HTTPS and syslog), redaction, query worker, notifications, storage and retention |
 | Upgrades | Data versioning, automatic migrations, pre-upgrade backup, in-place update from the previous candidate |
-| Packaging and release | Dockerfile, deployment templates, candidate delivery, promotion, release guard, private-term check, pinned-action check |
+| Packaging and release | Dockerfile, deployment templates, candidate delivery, promotion, release guard, private-term check, pinned-action check, no-comments check |
 
 ## Hostile data
 

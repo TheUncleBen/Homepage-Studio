@@ -1107,6 +1107,21 @@ describe("editing a widget that is on the board", () => {
     cardFits.clear();
     vi.unstubAllGlobals();
   });
+  it("previews the usual set of values as soon as the saved choice of values is taken out", () => {
+    const [widget] = app.state.serviceWidgets;
+    const chosen = { ...widget, config: { ...widget.config, fields: ["load"] } };
+    const item = { ...app, state: { ...app.state, serviceWidgets: [chosen] } };
+    const renderPreview = vi.fn(() => null);
+    render(<Open item={item} renderPreview={renderPreview} />);
+    const shown = () => renderPreview.mock.lastCall[1];
+    expect(shown().fields).toEqual(["load"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Data" }));
+    fireEvent.click(screen.getByRole("radio", { name: "YAML" }));
+    const yaml = screen.getByLabelText("Item configuration YAML");
+    fireEvent.change(yaml, { target: { value: "url: https://api.example.org\n" } });
+    expect(Object.entries(shown())).toContainEqual(["fields", undefined]);
+  });
+
   function Open({ item, board = boardOf(item.panel), report, ...props }) {
     return (
       <SWRConfig value={{ provider: () => new Map() }}>

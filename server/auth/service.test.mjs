@@ -5,7 +5,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createAuthService } from './service.mjs';
+import { createAuthService, effectiveRole } from './service.mjs';
+import { MAX_SESSIONS } from './store.mjs';
 import { readAuthConfig } from './config.mjs';
 import { backupCodeHash, base32Decode, hashPassword, hotp, randomToken, sealSecret, tokenHash, totpStep, verifyPassword } from './primitives.mjs';
 
@@ -344,6 +345,64 @@ test('a session Studio ends leaves one Activity entry with the reason', async t 
   assert.deepEqual(ended(), [['id-ann', 'disabled'], ['id-ann', 'disabled']]);
   await service.admin.update(current, { id: 'id-ann', disabled: true });
   assert.equal(ended().length, 2);
+});
+
+test('expired sessions go without their browser returning, each with one Activity entry; the others stay', async t => {
+  const events = [];
+  const { service, clock, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann'), person('bob', { policyId: 'long' })], onAudit: event => events.push(event) });
+  await service.store.mutate(data => { data.policies.push({ ...data.policies[0], id: 'long', name: 'Long', idleMinutes: null, absoluteMinutes: null }); });
+  for (const username of ['ann', 'ann', 'bob']) await open(username);
+  clock.time += 31 * 24 * HOUR;
+  const { current } = await open('admin');
+  await service.expireSessions?.();
+  await service.expireSessions?.();
+  const { users } = await service.admin.overview(current);
+  assert.deepEqual(users.map(user => [user.username, user.sessionCount]), [['admin', 1], ['ann', 0], ['bob', 1]]);
+  assert.deepEqual(events.map(event => [event.type, event.userId, event.reason]), [['session-ended', 'id-ann', 'expired'], ['session-ended', 'id-ann', 'expired']]);
+  assert.equal(service.account.view((await open('ann')).current).sessions.length, 1);
+});
+
+test('a session ended by a device limit leaves one Activity entry with the reason', async t => {
+  const events = [];
+  const onAudit = event => events.push(event);
+  const { service, clock, stateRoot } = await setup(t, { users: [person('ann', { password: await hashPassword(PASSWORD) }), person('bob')], onAudit });
+  const signIn = async (code, service) => {
+    const res = response();
+    const step = await service.passwordStep(request(), { username: 'ann', password: PASSWORD });
+    await service.secondFactorStep(request(), res, { token: step.token, method: 'backup', code });
+    return res.cookie;
+  };
+  const ended = () => events.splice(0).filter(event => event.type === 'session-ended').map(event => [event.userId, event.reason]);
+  await service.store.mutate(data => { data.policies[0].maxSessions = 1; });
+  const first = await signIn(BACKUP_CODES[0], service);
+  assert.deepEqual(ended(), []);
+  await signIn(BACKUP_CODES[1], service);
+  assert.deepEqual(ended(), [['id-ann', 'device-limit']]);
+  assert.equal(await service.principal(request(first)), null);
+  assert.deepEqual(ended(), []);
+
+  await service.store.mutate(data => { data.policies[0].maxSessions = null; data.users[0].backupCodes = BACKUP_CODES.map(code => ({ hash: backupCodeHash(code), used: false })); });
+  await service.close();
+  const sessions = Array.from({ length: MAX_SESSIONS }, (_, index) => ({ id: 's' + index, userId: index === 1234 ? 'id-bob' : 'id-ann', createdAt: clock.time, lastSeenAt: clock.time - (index === 1234 ? 1000 : 0), method: 'local' }));
+  await fs.writeFile(path.join(stateRoot, 'auth', 'sessions.json'), JSON.stringify({ version: 1, sessions }));
+  const full = createAuthService({ config: service.config, stateRoot, now: () => clock.time, onAudit });
+  await full.initialize();
+  t.after(() => full.close());
+  await signIn(BACKUP_CODES[0], full);
+  assert.deepEqual(ended(), [['id-bob', 'device-limit']]);
+  assert.equal(full.store.sessions.get('s1234'), null);
+});
+
+test('roles follow administrator groups the deployment changed, from the start', async t => {
+  const provider = { oidcIssuer: 'https://id.example.test', oidcClientId: 'studio', oidcClientSecret: 'secret' };
+  const member = (username, group, providerAdmin) => person(username, { source: 'oidc', oidc: { issuer: provider.oidcIssuer, subject: username }, oidcGroups: [group], providerAdmin });
+  const { service, stateRoot } = await setup(t, { users: [member('old', 'old-admins', true), member('new', 'new-admins', false)], config: { ...provider, oidcAdminGroups: 'old-admins' } });
+  await service.close();
+  const next = createAuthService({ config: readAuthConfig({ publicOrigin: ORIGIN, ...provider, oidcAdminGroups: 'new-admins' }, {}), stateRoot });
+  await next.initialize();
+  t.after(() => next.close());
+  const data = next.store.read();
+  assert.deepEqual(data.users.map(user => [user.username, effectiveRole(data, user, 'oidc')]), [['old', 'member'], ['new', 'admin']]);
 });
 
 test('a disabled account cannot sign in with its password', async t => {

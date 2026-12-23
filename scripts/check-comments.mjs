@@ -18,13 +18,19 @@ export const allowedDirectives = [
 ];
 
 const directiveNote = 'a tool directive needs an entry in allowedDirectives in scripts/check-comments.mjs and a written justification in VERIFICATION.md';
+const unknownKindNote = 'give it a scanner in kindsByExtension or list it in outOfScope in scripts/check-comments.mjs';
 const directivePattern = /^(?:\/\/|\/\*+|#)\s*(?:eslint|c8\b|v8\b|istanbul\b|prettier-ignore|biome-|@ts-|@vitest-|@jest-|[@#]__PURE__|webpack[A-Z]|@vite-ignore|turbopack|stylelint-|noqa|type:\s*ignore|pragma:|pylint:|ruff:|mypy:|fmt:|isort:|shellcheck\b|hadolint\b|yamllint\b|syntax=|escape=|check=|-\*-)/;
 
-const excludedFolders = ['third-party/', 'docs/', 'homepage/docs/'];
-const excludedFiles = new Set(['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example', 'pnpm-lock.yaml', 'homepage/pnpm-lock.yaml']);
+export const outOfScope = {
+  folders: ['third-party/', 'docs/', 'homepage/docs/'],
+  files: ['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'],
+  names: ['LICENSE', 'VERSION', '.python-version', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
+  extensions: ['.md', '.txt', '.webp', '.png', '.jpg', '.ico', '.woff2', '.ttf', '.pem', '.key'],
+};
 const kindsByExtension = {
   '.js': 'script', '.jsx': 'script', '.mjs': 'script', '.cjs': 'script', '.ts': 'script', '.tsx': 'script', '.mts': 'script', '.cts': 'script',
   '.css': 'css', '.py': 'python', '.sh': 'shell', '.bash': 'shell', '.yml': 'yaml', '.yaml': 'yaml', '.toml': 'toml',
+  '.json': 'json', '.jsonc': 'json', '.html': 'markup', '.svg': 'markup', '.xml': 'markup', '.sql': 'sql',
 };
 
 export class ParserUnavailableError extends Error {}
@@ -40,14 +46,27 @@ function typescript() {
   return loadedTypescript;
 }
 
-export function fileKind(file) {
-  if (excludedFiles.has(file) || excludedFolders.some(folder => file.startsWith(folder))) return null;
+function isOutOfScope(file) {
   const name = path.posix.basename(file);
-  if (/^(?:pnpm-lock\.yaml|LICENSE(?:\..*)?)$/.test(name)) return null;
+  return outOfScope.folders.some(folder => file.startsWith(folder)) || outOfScope.files.includes(file)
+    || outOfScope.names.includes(name) || outOfScope.extensions.includes(path.posix.extname(name));
+}
+
+function interpreterKind(text) {
+  const [line] = /^#!.*/.exec(text) || [''];
+  if (/\bpython/.test(line)) return 'python';
+  if (/\bnode\b/.test(line)) return 'script';
+  return /\b(?:ba|da|k|z)?sh\b/.test(line) ? 'shell' : null;
+}
+
+export function fileKind(file, text = '') {
+  if (isOutOfScope(file)) return null;
+  const name = path.posix.basename(file);
   if (/^(?:Dockerfile(?:\..+)?|.+\.Dockerfile)$/.test(name) && !name.endsWith('.dockerignore')) return 'dockerfile';
   if (/^\..*ignore$/.test(name) || name.endsWith('.dockerignore') || name === '.gitattributes') return 'ignore';
   if (name === '.editorconfig') return 'editorconfig';
-  return kindsByExtension[path.posix.extname(name)] || null;
+  if (name === '.all-contributorsrc') return 'json';
+  return kindsByExtension[path.posix.extname(name)] || interpreterKind(text);
 }
 
 function matchRanges(text, pattern, isComment) {
@@ -103,6 +122,18 @@ function tomlRanges(text) {
   return matchRanges(text, /"""(?:\\[\s\S]|[^\\])*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|#.*/g, value => value.startsWith('#'));
 }
 
+function jsonRanges(text) {
+  return matchRanges(text, /"(?:\\.|[^"\\\n])*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => value.startsWith('/'));
+}
+
+function markupRanges(text) {
+  return matchRanges(text, /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)/g, value => value.startsWith('<!--'));
+}
+
+function sqlRanges(text) {
+  return matchRanges(text, /'[^']*'|"[^"]*"|--.*|\/\*[\s\S]*?(?:\*\/|$)/g, value => /^(?:--|\/\*)/.test(value));
+}
+
 function lineRanges(text) {
   return matchRanges(text, /'[^'\n]*'|"(?:\\.|[^"\\\n])*"|(?<=^|\s)#.*/gm, value => value.startsWith('#'));
 }
@@ -114,6 +145,8 @@ function ignoreRanges(text) {
 function editorconfigRanges(text) {
   return matchRanges(text, /(?<=^|\s)[#;].*/gm, () => true);
 }
+
+const pythonBlocks = new Set(['async', 'case', 'class', 'def', 'elif', 'else', 'except', 'finally', 'for', 'if', 'match', 'try', 'while', 'with']);
 
 function pythonRanges(text) {
   const ranges = [];
@@ -131,24 +164,21 @@ function pythonRanges(text) {
     if (type === 'mark' && '([{'.includes(match[0])) depth += 1;
   }
   const endsStatement = token => !token || token.type === 'newline' || (token.value === ';' && token.depth === 0);
-  let first = true;
   let index = 0;
   while (index < tokens.length) {
     if (tokens[index].type === 'newline') { index += 1; continue; }
-    if (first && tokens[index].type === 'string') {
+    if (tokens[index].type === 'string') {
       let after = index;
       while (tokens[after]?.type === 'string') after += 1;
       if (endsStatement(tokens[after])) ranges.push([tokens[index].start, tokens[after - 1].end]);
     }
-    const keyword = tokens[index].value === 'async' ? tokens[index + 1]?.value : tokens[index].value;
-    const header = keyword === 'def' || keyword === 'class';
-    first = false;
-    while (!endsStatement(tokens[index])) {
-      const opensBody = header && tokens[index].value === ':' && tokens[index].depth === 0;
+    const header = pythonBlocks.has(tokens[index].value);
+    let opensBody = false;
+    while (!opensBody && !endsStatement(tokens[index])) {
+      opensBody = header && tokens[index].value === ':' && tokens[index].depth === 0;
       index += 1;
-      if (opensBody) { first = true; break; }
     }
-    if (!first) index += 1;
+    if (!opensBody) index += 1;
   }
   return ranges;
 }
@@ -338,10 +368,11 @@ function blockRanges(content) {
 const scanners = {
   script: scriptRanges, css: cssRanges, python: pythonRanges, shell: shellRanges, yaml: yamlRanges,
   toml: tomlRanges, dockerfile: dockerfileRanges, ignore: ignoreRanges, editorconfig: editorconfigRanges,
+  json: jsonRanges, markup: markupRanges, sql: sqlRanges,
 };
 
 export function findComments(file, source) {
-  const kind = fileKind(file);
+  const kind = fileKind(file, source);
   if (!kind) return [];
   const text = source.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
   const ranges = scanners[kind](text, file).sort((left, right) => left[0] - right[0]);
@@ -358,10 +389,10 @@ export function findComments(file, source) {
 function isAllowed(comment, executable, directives) {
   const { kind, line, text, start } = comment;
   if (start === 0 && text.startsWith('#!')) return executable;
-  const prefix = kind === 'script' ? '//' : kind === 'css' ? null : '#';
-  if (prefix && text.startsWith(prefix) && /^ SPDX-License-Identifier: [A-Za-z0-9.+-]+$/.test(text.slice(prefix.length))) return true;
-  if (kind === 'script' && line === 1 && start === 0 && /^\/\/ @vitest-environment [\w-]+$/.test(text)) return true;
-  if (kind === 'dockerfile' && line === 1 && start === 0 && /^# syntax=\S+$/.test(text)) return true;
+  const prefix = kind === 'script' ? '//' : ['css', 'json', 'markup', 'sql'].includes(kind) ? null : '#';
+  if (prefix && start === 0 && /^ SPDX-License-Identifier: (?:AGPL-3\.0-or-later|GPL-3\.0-or-later|GPL-3\.0-only|MIT)$/.test(text.slice(prefix.length)) && text.startsWith(prefix)) return true;
+  if (kind === 'script' && line === 1 && start === 0 && /^\/\/ @vitest-environment (?:jsdom|node|happy-dom|edge-runtime)$/.test(text)) return true;
+  if (kind === 'dockerfile' && line === 1 && start === 0 && /^# syntax=docker\/dockerfile:\d+(?:\.\d+)*(?:-labs)?(?:@sha256:[a-f0-9]{64})?$/.test(text)) return true;
   const entry = directives.findIndex(directive => directive.file === comment.file && directive.text === text);
   if (entry < 0) return false;
   directives.splice(entry, 1);
@@ -389,8 +420,12 @@ export function inspectTree({ root = repositoryRoot, files = trackedFiles(root),
   for (const item of files) {
     const file = typeof item === 'string' ? item : item.file;
     const location = path.join(root, file);
-    if (!fileKind(file) || !fs.existsSync(location)) continue;
+    if (isOutOfScope(file) || !fs.existsSync(location)) continue;
     const bytes = fs.readFileSync(location);
+    if (!fileKind(file, bytes.toString('utf8'))) {
+      result.findings.push({ file, line: 1, text: 'unknown kind of file', note: unknownKindNote });
+      continue;
+    }
     if (Object.hasOwn(upstream, file) && createHash('sha256').update(bytes).digest('hex') === upstream[file]) {
       result.skipped += 1;
       continue;

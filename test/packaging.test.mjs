@@ -468,6 +468,35 @@ test('every outside action in the workflows is pinned to a full commit', async (
   assert.deepEqual(unpinnedActions(actions), []);
 });
 
+test('every workflow checks its pinned actions against the advisories before its other work, with read access only', async () => {
+  const directory = path.join(root, '.github/workflows');
+  const jobs = { 'candidate-approved.yml': 'native-checks', 'promote-approved.yml': 'review', 'validate.yml': 'native-checks' };
+  assert.deepEqual((await fs.readdir(directory)).sort(), Object.keys(jobs));
+  for (const [name, jobName] of Object.entries(jobs)) {
+    const workflow = parse(await fs.readFile(path.join(directory, name), 'utf8'));
+    const job = workflow.jobs[jobName];
+    const step = job.steps.find(item => item.run === 'node scripts/check-action-pins.mjs --advisories');
+    assert.ok(step, `${name}: ${jobName} must check the pinned actions`);
+    assert.deepEqual(step, { name: "Check the pinned actions against GitHub's security advisories", env: { GITHUB_TOKEN: '${{ github.token }}' }, run: step.run });
+    assert.deepEqual(job.permissions ?? workflow.permissions, { contents: 'read' });
+    assert.equal(job['continue-on-error'], undefined);
+    for (const [other, { needs }] of Object.entries(workflow.jobs)) if (other !== jobName) assert.ok([needs].flat().includes(jobName) || [needs].flat().some(item => [workflow.jobs[item].needs].flat().includes(jobName)), `${name}: ${other} must wait for ${jobName}`);
+  }
+  const { review } = parse(await fs.readFile(path.join(directory, 'promote-approved.yml'), 'utf8')).jobs;
+  assert.deepEqual(review.steps.slice(2).map(step => step.run), ['node scripts/check-action-pins.mjs --advisories', 'node scripts/prepare-promotion-inputs.mjs review-inputs']);
+});
+
+test('the update guide gives the lines each template uses for its read-only file system', async () => {
+  const guide = await fs.readFile(path.join(root, 'docs/UPGRADING.md'), 'utf8');
+  const section = guide.split('### The read-only file system\n')[1]?.split('\n### ')[0] || '';
+  const [compose, swarm] = [...section.matchAll(/```yaml\n([\s\S]*?)```/g)].map(match => parse(match[1]).services.studio);
+  const template = async name => parse(await fs.readFile(path.join(root, name), 'utf8')).services.studio;
+  const { read_only, tmpfs } = await template('portainer-compose.yml');
+  assert.deepEqual(compose, { read_only, tmpfs });
+  const stack = await template('portainer-swarm.yml');
+  assert.deepEqual(swarm, { volumes: stack.volumes.filter(item => item.type === 'tmpfs'), read_only: stack.read_only });
+});
+
 const NATIVE_GATES = [
   ['install', 'node scripts/install-pinned-pnpm.mjs upstream.lock.json\npnpm --dir homepage install --frozen-lockfile'],
   ['redirect', 'STUDIO_NATIVE_SOURCE=homepage node --test test/native-redirect-security.mjs'],

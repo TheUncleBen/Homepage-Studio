@@ -58,7 +58,8 @@ try {
 try { health.sqlite = sqliteVersion(); } catch {}
 
 const redactor = createRedactor();
-const newIngest = () => createIngest({ storage, redactor, batchMs: (defs.settings.batchSeconds ?? 2) * 1000, onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${plural(count, 'log event')} ${count === 1 ? 'was' : 'were'} not kept in the last minute (rate limit, full queue or too large).`, fields: { count } }) });
+const batchMs = () => (defs.settings.batchSeconds ?? 2) * 1000;
+const newIngest = () => createIngest({ storage, redactor, batchMs: batchMs(), onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${plural(count, 'log event')} ${count === 1 ? 'was' : 'were'} not kept in the last minute (rate limit, full queue or too large).`, fields: { count } }) });
 let ingest = storage ? newIngest() : null;
 let droppedWithoutStorage = 0;
 function log(event) {
@@ -425,6 +426,7 @@ const handlers = {
   definitions({ definitions, dashboards: list, docker: servers }) {
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
     definitionsLoaded = true;
+    ingest?.setBatch(batchMs());
     if (list) dashboards = new Map(list.map(item => [item.id, item]));
     dockerServers = servers ?? {};
     if (list) for (const id of [...boundRaw.keys()]) if (!dashboards.has(id)) { boundRaw.delete(id); monitoring.dropDashboard(id); }

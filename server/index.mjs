@@ -561,13 +561,13 @@ function createDashboardHandlers(options = {}) {
           response.on('end', () => {
             try {
               const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-              if (response.statusCode !== 200 || !value || typeof value[field] !== 'object') return rejectCollect(Object.assign(new Error('Collection failed'), { code: 'HISTORY_COLLECT_FAILED' }));
+              if (response.statusCode !== 200 || !value || typeof value[field] !== 'object') return rejectCollect(new RendererError('Collection failed', 'HISTORY_COLLECT_FAILED', 502));
               resolveCollect(value[field]);
-            } catch { rejectCollect(Object.assign(new Error('Collection failed'), { code: 'HISTORY_COLLECT_FAILED' })); }
+            } catch { rejectCollect(new RendererError('Collection failed', 'HISTORY_COLLECT_FAILED', 502)); }
           });
         });
         request.on('timeout', () => request.destroy(new Error('timeout')));
-        request.on('error', () => rejectCollect(Object.assign(new Error('Collection failed'), { code: 'HISTORY_COLLECT_FAILED' })));
+        request.on('error', () => rejectCollect(new RendererError('Collection failed', 'HISTORY_COLLECT_FAILED', 502)));
         request.end(body);
       });
     } finally { lease.release(); }
@@ -1586,6 +1586,7 @@ export function createStudioServer(options = {}) {
   if (observability) void observability.start().catch(error => console.error('Monitoring and logs could not start:', error.code || error.message));
   const expireArchives = async () => {
     if (applicationClosing) return;
+    if (auth?.ready) await auth.expireSessions().catch(error => console.error('Expired session clean-up failed:', error.code || error.name));
     try {
       const manifest = await prepareRegistry();
       const result = await registry.mutate({ revision: manifest.revision, action: 'expire' });

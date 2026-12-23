@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addPage,
+  mergePage,
   movePage,
   moveToPage,
   moveUnit,
@@ -13,7 +14,7 @@ import {
   updatePage,
 } from "./geometry.mjs";
 import { mergeSizeView, setPageGrid, sizeView } from "./layouts.mjs";
-import { rebaseBoard } from "./rebase.mjs";
+import { leftOutNotices, rebaseBoard, withinPageLimit } from "./rebase.mjs";
 
 const panel = (id, x, extra = {}) => ({ id, kind: "service", pageId: "home", rect: { x, y: 0, w: 4, h: 2 }, ...extra });
 const board = (panels, extra = {}) => ({
@@ -314,17 +315,89 @@ describe("what rebaseBoard leaves out", () => {
     expect(pushed.merged.stacks[0].playback.intervalMs).toBe(5000);
     expect(pushed.left).toEqual([]);
   });
-  it("an empty new page past the most allowed, and never one with widgets on it", () => {
-    const pages = Array.from({ length: 19 }, (_, index) => ({ id: index ? `p${index}` : "home", name: `P${index}` }));
-    const from = { ...base, pages };
-    const mine = addPage(from, "Garden", "home", "mine").board;
-    const theirs = addPage(from, "Shed", "home", "theirs").board;
-    const { merged, left } = merge(from, mine, theirs);
-    expect(merged.pages).toEqual(theirs.pages);
-    expect(left).toEqual(["page: Garden"]);
-    const used = merge(from, moveToPage(mine, "a", "mine"), theirs);
-    expect(used.merged.pages).toHaveLength(21);
-    expect(used.merged.panels[0].pageId).toBe("mine");
-    expect(used.left).toEqual([]);
+  it("nothing when both sides made the same change to a stack, even next to a move that pushes it", () => {
+    const from = stackBoard(base, ["a", "b"], "s");
+    const timed = (saved) => ({
+      ...saved,
+      stacks: [{ ...saved.stacks[0], playback: { ...saved.stacks[0].playback, intervalMs: 20000 } }],
+    });
+    const reversed = (saved) => ({ ...saved, stacks: [{ ...saved.stacks[0], panelIds: ["b", "a"] }] });
+    for (const change of [timed, reversed, (saved) => unstackBoard(saved, "s")]) {
+      const { merged, left } = merge(from, change(from), change(from), new Set(["s"]));
+      expect(merged.stacks).toMatchObject(change(from).stacks);
+      expect(left).toEqual([]);
+    }
+    const pushed = merge(from, timed(move(from, "c", 8, 0)), timed(from), new Set(["s"]));
+    expect(pushed.merged.stacks[0]).toMatchObject({ playback: { intervalMs: 20000 }, rect: { y: 4 } });
+    expect(pushed.left).toEqual([]);
+  });
+});
+
+describe("a new page past the most allowed", () => {
+  const nineteen = Array.from({ length: 19 }, (_, index) => ({ id: index ? `p${index}` : "home", name: `P${index}` }));
+  const places = { a: { x: 0, y: 0, w: 8, h: 4 }, b: { x: 8, y: 0, w: 8, h: 4 }, c: { x: 0, y: 4, w: 8, h: 4 } };
+  const base = board(
+    ["a", "b", "c", "d"].map((id, index) => ({ ...panel(id, 0), rect: { x: (index % 3) * 8, y: 0, w: 8, h: 4 } })),
+    { pages: nineteen },
+  );
+  base.panels[3].pageId = "p1";
+  const theirs = addPage(base, "Shed", "home", "shed").board;
+  const garden = addPage(base, "Garden", "home", "garden").board;
+  const send = (mine, from = base, saved = theirs) => {
+    const merged = rebaseBoard(from, mine, saved);
+    return { merged, ...withinPageLimit(saved, merged) };
+  };
+
+  it("stays in the draft with its widgets, while everything else is sent as theirs has those widgets", () => {
+    const mine = updatePage(moveToPage(garden, "a", "garden"), "home", { name: "Start" });
+    mine.panels[0] = { ...mine.panels[0], rect: { x: 3, y: 7, w: 9, h: 5 } };
+    mine.panels[1] = { ...mine.panels[1], look: { header: "hidden" } };
+    const { merged, board: sent, left } = send(mine);
+    expect(left).toEqual([{ kind: "page", id: "garden", name: "Garden" }]);
+    expect(sent.pages.map((page) => page.name)).toEqual(["Start", "Shed", ...theirs.pages.slice(2).map((p) => p.name)]);
+    expect(sent.panels[0]).toEqual(theirs.panels[0]);
+    expect(sent.panels[1].look).toEqual({ header: "hidden" });
+    expect(merged.pages).toHaveLength(21);
+    expect(merged.panels[0]).toMatchObject({ pageId: "garden", rect: mine.panels[0].rect });
+    expect(withinPageLimit(sent, merged).board).toEqual(sent);
+  });
+  it("is sent with its widgets once either side deleted another page", () => {
+    const { merged, board: saved } = send(moveToPage(garden, "a", "garden"));
+    const here = removePage(merged, "p5", "home");
+    expect(withinPageLimit(saved, here)).toEqual({ board: here, left: [] });
+    const there = send(merged, saved, removePage(saved, "p5", "home"));
+    expect(there.left).toEqual([]);
+    expect(there.board.pages).toHaveLength(20);
+    expect(there.board.panels[0].pageId).toBe("garden");
+  });
+  it("keeps to itself a stack moved to it, a stack made on it and their tablet places", () => {
+    const paired = { ...stackBoard({ ...base, panels: base.panels.slice(0, 3) }, ["a", "b"], "pair"), pages: nineteen };
+    paired.panels.push(base.panels[3]);
+    paired.stacks[0].pageId = "home";
+    paired.layouts = { tablet: { pair: places.a, c: places.b, d: places.a } };
+    const saved = addPage(paired, "Shed", "home", "shed").board;
+    let mine = addPage(paired, "Garden", "home", "garden").board;
+    mine = moveToPage(moveToPage(moveToPage(mine, "pair", "garden"), "c", "garden"), "d", "garden");
+    mine = mergePage(mine, stackBoard(pageBoard(mine, "garden"), ["c", "d"], "made"));
+    mine.layouts = { tablet: { ...mine.layouts.tablet, pair: { ...places.a, y: 30 } } };
+    const { merged, board: sent } = send(mine, paired, saved);
+    expect(sent).toEqual(saved);
+    expect(merged.stacks.map(({ id, pageId, panelIds }) => [id, pageId, panelIds])).toEqual([
+      ["pair", "garden", ["a", "b"]],
+      ["made", "garden", ["c", "d"]],
+    ]);
+    expect(merged.layouts.tablet.pair.y).toBe(30);
+  });
+  it("is each named when several do not fit, while those that fit are sent", () => {
+    const from = { ...base, pages: nineteen.slice(0, 17) };
+    const added = (saved, names) => names.reduce((next, name) => addPage(next, name, undefined, name).board, saved);
+    const { board: sent, left } = send(added(from, ["Garden", "Pond", "Lawn"]), from, added(from, ["Shed", "Barn"]));
+    expect(sent.pages.some((page) => page.id === "Garden")).toBe(true);
+    expect(leftOutNotices(left)).toEqual(
+      ["Pond", "Lawn"].map(
+        (name) =>
+          `Saved, except the new page “${name}”. This dashboard already has 20 pages, the most allowed. Delete a page, then save again.`,
+      ),
+    );
   });
 });

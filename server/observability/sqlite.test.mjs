@@ -1,14 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hasFts5, openDatabase } from './sqlite.mjs';
 
-test('only sqlite.mjs loads node:sqlite', () => {
+test('only sqlite.mjs loads node:sqlite', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sqlite-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const seen = join(dir, 'seen'), preload = join(dir, 'preload.mjs'), entry = join(dir, 'entry.mjs');
+  writeFileSync(preload, `
+    import { appendFileSync } from 'node:fs';
+    import { registerHooks } from 'node:module';
+    import { threadId } from 'node:worker_threads';
+    const note = (name, by) => { if (/^(node:)?sqlite$/.test(name)) appendFileSync(${JSON.stringify(seen)}, threadId + ' ' + by + '\\n'); };
+    registerHooks({ resolve(name, context, next) { note(name, context.parentURL); return next(name, context); } });
+    const load = process.getBuiltinModule;
+    process.getBuiltinModule = name => { note(name, new Error().stack.split('\\n')[2].match(/file:[^)]*?\\.m?js/)?.[0]); return load.call(process, name); };
+  `);
+  writeFileSync(entry, `
+    const { createEngineHost, createQueryHost } = await import(${JSON.stringify(new URL('./host.mjs', import.meta.url).href)});
+    const dir = ${JSON.stringify(join(dir, 'observability'))};
+    const engine = createEngineHost({ dir, stateRoot: ${JSON.stringify(dir)} }), queries = createQueryHost({ dir });
+    engine.start();
+    const { storage } = await engine.call('health');
+    queries.start();
+    await queries.call('search', { from: 0, to: Date.now(), scopes: null });
+    await Promise.all([engine.stop(), queries.stop()]);
+    process.stdout.write(storage);
+  `);
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, entry], { encoding: 'utf8', timeout: 30000 });
+  assert.deepEqual([status, stdout], [0, 'ok'], stderr);
+  const loads = readFileSync(seen, 'utf8').trim().split('\n').map(line => line.split(' '));
+  assert.equal(new Set(loads.map(([thread]) => thread)).size, 2, 'in the engine and in the log search');
+  assert.deepEqual([...new Set(loads.map(([, by]) => by))], [new URL('./sqlite.mjs', import.meta.url).href]);
   const server = fileURLToPath(new URL('../', import.meta.url));
   const files = readdirSync(server, { recursive: true }).filter(name => /\.m?js$/.test(name) && !/\.test\.mjs$/.test(name) && !name.includes('node_modules'));
   assert.ok(files.length > 20);

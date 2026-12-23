@@ -9,7 +9,7 @@ import { SettingsContext } from "utils/contexts/settings";
 
 vi.mock("components/widgets/widget", () => ({ default: () => <div>native widget</div> }));
 vi.mock("components/services/widget", () => ({
-  default: ({ widget }) => <div>{`fields ${widget.fields.join(" ")}`}</div>,
+  default: ({ widget }) => <div>{`fields ${widget.fields?.join(" ") ?? "as usual"}`}</div>,
 }));
 vi.mock("components/resolvedicon", () => ({ default: ({ icon }) => <span>{`icon ${icon}`}</span> }));
 vi.mock("./preferences", () => ({ usePreferences: () => ({}), withDisplayPreferences: (widget) => widget }));
@@ -83,6 +83,9 @@ describe("Unsaved changes on a card", () => {
     const { unmount } = view(panel, data);
     expect(screen.getByText("fields movies")).toBeInTheDocument();
     unmount();
+    const usual = view(panel, data, { icon: "saved.png", description: "Saved words", fields: undefined });
+    expect(screen.queryByText("fields as usual")).toBeInTheDocument();
+    usual.unmount();
     view(panel, data, { icon: "typed.png", description: "Typed words", fields: ["movies", "series"] });
     expect(screen.getByText("fields movies series")).toBeInTheDocument();
     expect(screen.getByText("Typed words")).toBeInTheDocument();

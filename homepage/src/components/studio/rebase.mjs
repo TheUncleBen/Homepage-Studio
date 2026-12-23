@@ -41,12 +41,12 @@ export function leftOutNotices(list) {
     ),
     ...named("page").map(
       (name) =>
-        `Saved, except the new page ${name}. This dashboard already has ${MAX_PAGES} pages, the most allowed. Delete a page, then add it again.`,
+        `Saved, except the new page ${name}. This dashboard already has ${MAX_PAGES} pages, the most allowed. Delete a page, then save again.`,
     ),
   ].filter(Boolean);
 }
 
-export function stackChanged(from, to, id) {
+function stackChanged(from, to, id) {
   const was = from.stacks.find((stack) => stack.id === id);
   const now = to.stacks.find((stack) => stack.id === id);
   if (!was || !now) return was !== now;
@@ -107,7 +107,12 @@ export function rebaseBoard(base, mine, theirs, leftOut = [], editedStacks = [])
   const theirStacks = byId(theirs.stacks);
   const held = new Set(
     [...editedStacks].filter(
-      (id) => baseStacks.has(id) && stackChanged(base, mine, id) && stackChanged(base, theirs, id),
+      (id) =>
+        baseStacks.has(id) &&
+        stackChanged(base, mine, id) &&
+        stackChanged(base, theirs, id) &&
+        stackChanged(mine, theirs, id) &&
+        stackChanged(theirs, mine, id),
     ),
   );
   held.forEach((id) => leaveUnit(id));
@@ -214,13 +219,52 @@ export function rebaseBoard(base, mine, theirs, leftOut = [], editedStacks = [])
   return next;
 }
 
+export function withinPageLimit(saved, board) {
+  const pages = pagesOf(board);
+  const known = byId(pagesOf(saved));
+  const added = pages.filter((page) => !known.has(page.id));
+  const extra = pages.length > MAX_PAGES ? added.slice(MAX_PAGES - pages.length) : [];
+  if (!extra.length) return { board, left: [] };
+  const left = byId(extra);
+  const waits = (unit) => left.has(pageOf(board, unit));
+  const before = byId(saved.panels);
+  const waiting = new Set(board.panels.filter(waits).map((panel) => panel.id));
+  const stacks = board.stacks.filter((stack) => !waits(stack));
+  const kept = byId(stacks);
+  const restored = saved.stacks
+    .filter((stack) => !kept.has(stack.id))
+    .map((stack) => ({ ...stack, panelIds: stack.panelIds.filter((id) => waiting.has(id)) }))
+    .filter((stack) => stack.panelIds.length > 1);
+  const units = new Set([...waiting, ...[...board.stacks.filter(waits), ...restored].map((stack) => stack.id)]);
+  const sent = {
+    ...board,
+    pages: pages.filter((page) => !left.has(page.id)),
+    panels: board.panels.map((panel) => (waiting.has(panel.id) ? (before.get(panel.id) ?? panel) : panel)),
+    stacks: [...stacks, ...restored],
+  };
+  if (board.layouts)
+    sent.layouts = Object.fromEntries(
+      Object.entries(board.layouts).map(([size, rects]) => [
+        size,
+        Object.fromEntries([
+          ...Object.entries(rects).filter(([id]) => !units.has(id)),
+          ...Object.entries(saved.layouts?.[size] ?? {}).filter(([id]) => units.has(id)),
+        ]),
+      ]),
+    );
+  return {
+    board: rebaseBoard(saved, sent, saved),
+    left: extra.map(({ id, name }) => ({ kind: "page", id, name })),
+  };
+}
+
 function mergePages(base, mine, theirs, leave) {
   if (same(mine.pages, base.pages)) return pagesOf(theirs);
   const before = byId(pagesOf(base));
   const own = byId(pagesOf(mine));
   const their = byId(pagesOf(theirs));
   const shared = (keys, other) => [...keys].filter((id) => other.has(id));
-  let ids = new Set([...own.keys(), ...their.keys()]);
+  let ids = [...new Set([...own.keys(), ...their.keys()])];
   if (same(shared(own.keys(), before), shared(before.keys(), own))) {
     ids = [...their.keys()];
     [...own.keys()].forEach((id, index, list) => {
@@ -231,15 +275,8 @@ function mergePages(base, mine, theirs, leave) {
   }
   for (const [id, was] of before)
     if (own.has(id) && !their.has(id) && !same(own.get(id), was)) leave("changed", id, was.name);
-  const used = new Set([...mine.panels, ...mine.stacks].map((unit) => pageOf(mine, unit)));
   const kept = (id) => !before.has(id) || (own.has(id) && their.has(id));
-  for (const id of [...own.keys()].reverse()) {
-    if ([...ids].filter(kept).length <= MAX_PAGES) break;
-    if (before.has(id) || their.has(id) || used.has(id)) continue;
-    ids = new Set([...ids].filter((item) => item !== id));
-    leave("page", id, own.get(id).name);
-  }
-  const pages = [...ids].filter(kept).map((id) => {
+  const pages = ids.filter(kept).map((id) => {
     const [was, page, now] = [before.get(id), own.get(id), their.get(id)];
     if (!was || !page || !now) return page ?? now;
     const keys = Object.keys({ ...now, ...page });

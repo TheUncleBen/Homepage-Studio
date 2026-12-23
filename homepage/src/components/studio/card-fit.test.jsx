@@ -201,6 +201,21 @@ describe("when a card is fitted again", () => {
     expect(fitCard).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["data-rule", "data-highlight-level"])(
+    "fits again when a value gets a plate or loses it, though no text changes (%s)",
+    async (level) => {
+      content = (scale) => ({ height: 50 * scale });
+      const { container } = show();
+      const value = container.querySelector("p");
+      fitCard.mockClear();
+      content = (scale) => ({ height: 90 * scale });
+      await change(() => value.setAttribute(level, "warn"));
+      await frame();
+      expect(fitCard).toHaveBeenCalledTimes(1);
+      expect(cardFits.get("w").fits).toBe(true);
+    },
+  );
+
   it("fits again once the web font has loaded", async () => {
     content = (scale) => ({ height: 50 * scale });
     show();
@@ -208,5 +223,13 @@ describe("when a card is fitted again", () => {
     content = (scale) => ({ height: 90 * scale });
     await act(async () => fontsReady());
     expect(fitCard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a card whose content stands at no height that is tried", () => {
+  it("asks for the tallest height tried, not for nothing more", () => {
+    content = () => ({ height: 10_000_000 });
+    show({ baseHeight: 100 });
+    expect(need()).toBe(100 * 6 * 2 ** 10);
   });
 });

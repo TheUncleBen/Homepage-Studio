@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { studioRequest } from "./api.mjs";
 import { dashboardPath } from "./dashboard-path.mjs";
 import StudioDialog from "./dialog";
-import { allBlocks, needsHistory, ruleLevel } from "./look.mjs";
+import { STATUS_COLOURS, allBlocks, needsHistory, ruleLevel } from "./look.mjs";
 import { Segmented } from "./ui";
 
 export const RANGE_LABELS = {
@@ -340,31 +340,27 @@ function Parts({ series, latest, hole, centre }) {
     return `M${50 + r * Math.cos(start)},${50 + r * Math.sin(start)}A${r},${r} 0 ${large} 1 ${50 + r * Math.cos(end)},${50 + r * Math.sin(end)}`;
   };
   return (
-    <svg className="studio-chart-round" viewBox="0 0 100 100" aria-hidden="true">
-      {hole && <circle cx="50" cy="50" r="40" fill="none" className="studio-chart-track" strokeWidth="12" />}
-      {parts.map((entry, i) => {
-        const start = starts[i];
-        const sweep = (entry.value / total) * Math.PI * 2;
-        const end = start + Math.min(sweep, Math.PI * 2 - 0.0001);
-        return hole ? (
-          <path key={entry.field.field} d={arc(start, end, 40)} fill="none" stroke={entry.colour} strokeWidth="12" />
-        ) : (
-          <path key={entry.field.field} d={`M50,50L${arc(start, end, 48).slice(1)}Z`} fill={entry.colour} />
-        );
-      })}
+    <div className="studio-chart-round" aria-hidden="true">
+      <svg viewBox="0 0 100 100">
+        {hole && <circle cx="50" cy="50" r="40" fill="none" className="studio-chart-track" strokeWidth="12" />}
+        {parts.map((entry, i) => {
+          const start = starts[i];
+          const sweep = (entry.value / total) * Math.PI * 2;
+          const end = start + Math.min(sweep, Math.PI * 2 - 0.0001);
+          return hole ? (
+            <path key={entry.field.field} d={arc(start, end, 40)} fill="none" stroke={entry.colour} strokeWidth="12" />
+          ) : (
+            <path key={entry.field.field} d={`M50,50L${arc(start, end, 48).slice(1)}Z`} fill={entry.colour} />
+          );
+        })}
+      </svg>
       {hole && centre && (
-        <>
-          <text x="50" y={centre.label ? 52 : 56} textAnchor="middle" className="studio-chart-centre">
-            {centre.value}
-          </text>
-          {centre.label && (
-            <text x="50" y="65" textAnchor="middle" className="studio-chart-centre-label">
-              {centre.label}
-            </text>
-          )}
-        </>
+        <div className="studio-chart-hole">
+          <span className="studio-chart-centre">{centre.value}</span>
+          <span className="studio-chart-name">{centre.label}</span>
+        </div>
       )}
-    </svg>
+    </div>
   );
 }
 
@@ -373,32 +369,32 @@ function Gauge({ entry, value, text, level }) {
   const start = Math.PI;
   const end = Math.PI + share * Math.PI;
   const point = (a) => `${50 + 40 * Math.cos(a)},${52 + 40 * Math.sin(a)}`;
-  const colour = level ? `var(--studio-status-${level})` : entry.colour;
+  const colour = level ? `var(--studio-status-${level}, ${STATUS_COLOURS[level]})` : entry.colour;
   return (
-    <svg className="studio-chart-gauge" viewBox="0 0 100 60" aria-hidden="true">
-      <path
-        d={`M${point(Math.PI)}A40,40 0 0 1 ${point(0)}`}
-        fill="none"
-        className="studio-chart-track"
-        strokeWidth="9"
-        strokeLinecap="round"
-      />
-      {share > 0 && (
+    <>
+      <svg className="studio-chart-gauge" viewBox="0 0 100 57" aria-hidden="true">
         <path
-          d={`M${point(start)}A40,40 0 0 1 ${point(end)}`}
+          d={`M${point(Math.PI)}A40,40 0 0 1 ${point(0)}`}
           fill="none"
-          stroke={colour}
+          className="studio-chart-track"
           strokeWidth="9"
           strokeLinecap="round"
         />
-      )}
-      <text x="50" y="46" textAnchor="middle" className="studio-chart-centre">
-        {text}
-      </text>
-      <text x="50" y="56" textAnchor="middle" className="studio-chart-centre-label">
-        {entry.name}
-      </text>
-    </svg>
+        {share > 0 && (
+          <path
+            d={`M${point(start)}A40,40 0 0 1 ${point(end)}`}
+            fill="none"
+            stroke={colour}
+            strokeWidth="9"
+            strokeLinecap="round"
+          />
+        )}
+        <text x="50" y="48" textAnchor="middle" className="studio-chart-centre">
+          {text}
+        </text>
+      </svg>
+      <span className="studio-chart-name studio-chart-under">{entry.name}</span>
+    </>
   );
 }
 
@@ -508,6 +504,7 @@ export function CardChart({ card, onOpen }) {
     body = (
       <div className="studio-chart-parts">
         <Parts series={parts} latest={history.latest} hole={show === "donut"} centre={centre} />
+        {centre && <span className="studio-chart-name studio-chart-under">{centre.label}</span>}
         <Legend series={parts} latest={history.latest} format={format} share={show === "pie"} />
       </div>
     );
@@ -527,7 +524,7 @@ export function CardChart({ card, onOpen }) {
           <dl className="studio-chart-numbers">
             {beside.map((entry) => (
               <div key={entry.field.field}>
-                <dt>{entry.name}</dt>
+                <dt className="studio-chart-name">{entry.name}</dt>
                 <dd>{format(entry.field, history.latest.values?.[entry.field.field])}</dd>
               </div>
             ))}

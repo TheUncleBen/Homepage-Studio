@@ -48,13 +48,13 @@ test('the board exposes independently addressable native content without raw wid
   assert.equal(current.settingsConfig.constructor, Object);
 });
 
-test('mixed single and multiple service widgets retain identities through type changes, removal, insertion and restart', async (t) => {
+test('mixed single and multiple service widgets retain identities through edits, removal, insertion and restart', async (t) => {
   const { store, options } = await fixture(t);
   let current = await store.save({ revision: (await store.load()).revision, servicesYaml: sample });
   const [first, second, single] = current.serviceWidgets;
-  current = await store.mutateServiceWidget({ revision: current.revision, action: 'update', id: second.id, type: 'customapi', config: { metric: null, mappings: [{ field: 'value', label: 'Value' }] } });
+  current = await store.mutateServiceWidget({ revision: current.revision, action: 'update', id: second.id, config: { metric: null, mappings: [{ field: 'value', label: 'Value' }] } });
   assert.equal(current.serviceWidgets[1].id, second.id);
-  assert.equal(current.serviceWidgets[1].type, 'customapi');
+  assert.equal(current.serviceWidgets[1].type, 'glances');
   assert.equal(current.serviceWidgets[1].config.metric, undefined);
   assert.equal(current.serviceWidgets[1].config.url, second.config.url);
   current = await store.mutateServiceWidget({ revision: current.revision, action: 'delete', id: first.id });
@@ -337,8 +337,8 @@ test('changing the type in a widget\'s settings is refused and changes nothing',
   for (const key of ['widget:\n          type: plex', 'widgets:\n          - type: plex']) {
     const current = await store.save({ revision: (await store.load()).revision, servicesYaml: `- Lab:\n    - Films:\n        ${key}\n`, bookmarksYaml: '[]\n' });
     const [widget] = current.serviceWidgets;
-    const change = (config) => ({ revision: current.revision, action: 'update', id: widget.id, type: 'plex', config });
-    await assert.rejects(store.mutateServiceWidget(change({ type: 'jellyfin', key: 'k' })), { code: 'WIDGET_TYPE_FIXED', status: 422, message: "A widget's type can't be changed. Add a new widget instead." });
+    const change = (config, type = 'plex') => ({ revision: current.revision, action: 'update', id: widget.id, type, config });
+    for (const refused of [change({ type: 'jellyfin', key: 'k' }), change({ key: 'k' }, 'jellyfin'), change({ type: 'plex', key: 'k' }, 'jellyfin')]) await assert.rejects(store.mutateServiceWidget(refused), { code: 'WIDGET_TYPE_FIXED', status: 422, message: "A widget's type can't be changed. Add a new widget instead." });
     assert.equal((await store.load()).servicesYaml, current.servicesYaml);
     const saved = await store.mutateServiceWidget(change({ type: 'plex', key: 'k' }));
     assert.deepEqual([saved.serviceWidgets[0].type, saved.serviceWidgets[0].config.key], ['plex', 'k']);

@@ -1,15 +1,40 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLASS_SENTENCES } from "../../utils/studio/error-classes.mjs";
 
 import CardError, { errorClassOf, errorSummary } from "./card-error";
+import { lastValues } from "./card-values";
 import { reportClientError } from "./client-errors.mjs";
+import { PreferencesContext } from "./preferences";
 
 vi.mock("./client-errors.mjs", () => ({ reportClientError: vi.fn() }));
 
-vi.mock("next-i18next/pages", () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock("next-i18next/pages", () => ({
+  useTranslation: () => ({ t: (key) => key, i18n: { language: "fi" } }),
+}));
+
+describe("the time of a card's last value", () => {
+  const card = { id: "last", errors: "hide" };
+  const failed = <CardError card={card} service={{ name: "NAS" }} error={{ message: "HTTP 503" }} />;
+  const at = new Date(2026, 11, 23, 15, 4);
+  const time = (options) =>
+    at.toLocaleTimeString("fi", { hour: "2-digit", minute: "2-digit", ...options }).replace(/\s/g, " ");
+  beforeEach(() => lastValues.set("last", { items: [<p key="a">7 TB</p>], at: at.getTime() }));
+  afterEach(() => lastValues.clear());
+
+  it("is written in the dashboard's language", () => {
+    render(failed);
+    expect(time()).toBe("15.04");
+    expect(screen.getByText(/^Last value/)).toHaveTextContent("Last value · 15.04");
+  });
+
+  it("follows the viewer's own clock", () => {
+    render(<PreferencesContext.Provider value={{ clock: "12" }}>{failed}</PreferencesContext.Provider>);
+    expect(screen.getByText(/^Last value/)).toHaveTextContent(`Last value · ${time({ hour12: true })}`);
+  });
+});
 
 describe("card states", () => {
   it("says a new widget is not set up yet and opens its settings", () => {

@@ -114,6 +114,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
     flush,
     leftOut(count) { dropped += count; },
     start() { timer ??= setInterval(flush, batchMs); timer.unref?.(); },
+    setBatch(ms) { if (ms === batchMs) return; batchMs = ms; if (timer) { clearInterval(timer); timer = null; this.start(); } },
     stop() { if (timer) clearInterval(timer); timer = null; flush(); },
     stats: () => ({ queued: queue.length, dropped, written, writeFailures, lastFailure, groups: recent.size }),
   };

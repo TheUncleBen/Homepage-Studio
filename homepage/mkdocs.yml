@@ -1,9 +1,7 @@
 site_name: Homepage
 
-# Project information
 site_url: https://gethomepage.dev/
 
-# Repository
 repo_name: gethomepage/homepage
 repo_url: https://github.com/gethomepage/homepage
 edit_uri: https://github.com/gethomepage/homepage/tree/main/docs/

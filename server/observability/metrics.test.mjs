@@ -29,11 +29,12 @@ test('a chart gets about 300 points at most, fine ones up to 48 hours and 15-min
   const { db, metrics, now } = setup(t);
   const MINUTE = 60e3, HOUR = 60 * MINUTE;
   const gap = ts => ts > now - 12 * HOUR && ts < now - 6 * HOUR;
-  db.transaction(() => { for (let ts = now - 7 * 24 * HOUR; ts <= now; ts += 5 * MINUTE) if (!gap(ts)) metrics.record('default', 'host', 'cpu', (ts / MINUTE) % 7, {}, ts); });
+  db.transaction(() => { for (let ts = now - 7 * 24 * HOUR; ts <= now; ts += ts < now - 24 * HOUR ? 5 * MINUTE : MINUTE) if (!gap(ts)) metrics.record('default', 'host', 'cpu', (ts / MINUTE) % 7, {}, ts); });
   const read = range => metrics.read({ scope: 'default', resource: 'host', name: 'cpu', range }).points;
   const recorded = new Set(db.all('SELECT ts FROM metric_point').map(row => row.ts));
   const steps = new Set(db.all('SELECT ts FROM metric_15m').map(row => row.ts));
   assert.ok(recorded.size > 1800 && steps.size > 600);
+  assert.ok([...recorded].filter(ts => ts >= now - 24 * HOUR).length > 1000);
   const day = read('24h'), week = read('7d');
   assert.deepEqual([day[0].length, week[0].length], [2, 4]);
   for (const [points, source] of [[day, recorded], [week, steps]]) {

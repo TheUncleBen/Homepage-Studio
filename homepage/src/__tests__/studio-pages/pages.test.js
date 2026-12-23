@@ -483,36 +483,124 @@ describe("Administration", () => {
       person("robin", { role: "admin", manualRole: "admin" }),
       person("sam", { sessionCount: 0 }),
       person("alex", { sessionCount: 2 }),
+      person("kim", { source: "oidc", sessionCount: 0 }),
+      person("lee", { source: "oidc", sessionCount: 1 }),
     ];
     const actions = async (name) => {
       const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": admins({ users }) });
       page.one(".nav-title > span", name).closest("button").click();
       expect(page.all("dialog .group-body").every((body) => body.childElementCount)).toBe(true);
+      titles[name] = page.all("dialog .group-head h2").map((node) => node.textContent);
       return page.all("dialog button.action-row").map((button) => button.textContent);
     };
+    const titles = {};
     expect(await actions("robin")).toEqual([]);
     expect(await actions("sam")).toEqual(["Reset sign-in", "Disable account", "Delete"]);
     expect(await actions("alex")).toEqual(["Reset sign-in", "Sign out everywhere (2)", "Disable account", "Delete"]);
+    expect(await actions("kim")).toEqual(["Disable account", "Delete"]);
+    expect(await actions("lee")).toEqual(["Sign out everywhere (1)", "Disable account", "Delete"]);
+    expect(titles.kim).toEqual(["Access"]);
+    expect(titles.lee).toEqual(["Access", "Sign-in"]);
   });
 
-  it("your own default dashboard is chosen on the Dashboards page, another person's in their dialog", async () => {
-    const users = [person("robin", { role: "admin", manualRole: "admin", defaultDashboardId: "one" }), person("sam")];
-    const page = await openAdmin("#people", {
-      "GET /studio/auth/admin/overview": admins({ users, dashboards: [dashboard("one", { name: "One" })] }),
-      "POST /studio/auth/admin/update": admins({ users, dashboards: [dashboard("one", { name: "One" })] }),
-    });
-    const edit = async (name) => {
-      page.one(".nav-title > span", name).closest("button").click();
-      const row = defaultRow(page, "Default dashboard");
-      const links = page.all("dialog a[href='/studio/dashboards']").map((link) => link.textContent);
-      if (row.querySelector("select")) page.type(row.querySelector("select"), "one");
-      const seen = [row.querySelector("select") ? "select" : row.querySelector(".row-value").textContent, links];
-      page.one("dialog form").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
-      await vi.waitFor(() => expect(page.dialog()).toBeUndefined());
-      return [...seen, "defaultDashboardId" in page.sent("POST /studio/auth/admin/update").at(-1).body];
+  const dialogDefault = (page) => {
+    const row = defaultRow(page, "Default dashboard");
+    return {
+      value: row.querySelector(".row-value")?.textContent ?? null,
+      note: row.querySelector(".row-detail")?.textContent ?? null,
+      controls: page.all("select, input, button:not(.info-button)", row).map((node) => node.textContent),
+      links: page.all("a", row.parentElement).map((link) => [link.textContent, link.getAttribute("href")]),
     };
-    expect(await edit("robin")).toEqual(["One", ["Choose on the Dashboards page"], false]);
-    expect(await edit("sam")).toEqual(["select", [], true]);
+  };
+  const ONLY_THERE = [["Choose on the Dashboards page", "/studio/dashboards"]];
+  const saveDialog = async (page) => {
+    page.one("dialog form").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(page.dialog()).toBeUndefined());
+  };
+  const openRow = (page, name) => page.one(".nav-title > span", name).closest("button").click();
+
+  it("the person and group dialogs show the default dashboard, and it is changed on the Dashboards page", async () => {
+    const grants = {
+      one: [
+        { subject: "user:sam", level: "view" },
+        { subject: "group:family", level: "view" },
+      ],
+    };
+    const view = admins({
+      users: [
+        person("robin", { role: "admin", manualRole: "admin", defaultDashboardId: "one" }),
+        person("ada", { role: "admin", manualRole: "admin" }),
+        person("sam", { defaultDashboardId: "one" }),
+        person("kim", { defaultDashboardId: "one", effectiveGroups: ["family"] }),
+        person("lee"),
+      ],
+      groups: [
+        { id: "family", name: "Family", kind: "local", memberCount: 1, defaultDashboardId: "one" },
+        { id: "staff", name: "Staff", kind: "local", memberCount: 0 },
+      ],
+      dashboards: [dashboard("one", { name: "One" })],
+      grants,
+    });
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/update": view,
+      "POST /studio/auth/admin/group": view,
+    });
+    const expected = {
+      robin: "One",
+      ada: "Dashboards page",
+      sam: "One",
+      kim: "One",
+      lee: "Their group’s default",
+      Family: "One",
+      Staff: "None",
+    };
+    for (const [name, value] of Object.entries(expected)) {
+      if (name === "Family") page.one(".admin-section", "Groups").click();
+      openRow(page, name);
+      expect(dialogDefault(page), name).toEqual({ value, note: null, controls: [], links: ONLY_THERE });
+      await saveDialog(page);
+    }
+    const bodies = [...page.sent("POST /studio/auth/admin/update"), ...page.sent("POST /studio/auth/admin/group")];
+    expect(bodies).toHaveLength(7);
+    for (const { body } of bodies) expect(body).not.toHaveProperty("defaultDashboardId");
+  });
+
+  it("a default that is archived, or that they can't see, is removed in one save", async () => {
+    const one = { kind: "local", memberCount: 1 };
+    const view = admins({
+      users: [person("sam", { defaultDashboardId: "old" }), person("kim", { defaultDashboardId: "one" })],
+      groups: [
+        { ...one, id: "family", name: "Family", defaultDashboardId: "old" },
+        { ...one, id: "staff", name: "Staff", defaultDashboardId: "one" },
+      ],
+      dashboards: [dashboard("one", { name: "One" }), dashboard("old", { name: "Old", archived: true })],
+      grants: { old: [{ subject: "user:sam", level: "view" }] },
+    });
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/update": view,
+      "POST /studio/auth/admin/group": view,
+    });
+    const remove = async (name, request, before, after) => {
+      openRow(page, name);
+      expect(dialogDefault(page), name).toEqual({ ...before, controls: ["Remove"], links: ONLY_THERE });
+      page.one("dialog button", "Remove").click();
+      expect(dialogDefault(page), name).toEqual({ value: after, note: null, controls: [], links: ONLY_THERE });
+      expect(page.dialog().contains(page.active())).toBe(true);
+      await saveDialog(page);
+      const { defaultDashboardId, loaded } = page.sent(request).at(-1).body;
+      return [defaultDashboardId, loaded];
+    };
+    const old = { value: "Old", note: "Archived" };
+    const hidden = { value: "One", note: null };
+    const PERSON = "POST /studio/auth/admin/update";
+    const GROUP = "POST /studio/auth/admin/group";
+    expect(await remove("sam", PERSON, old, "Their group’s default")).toEqual([null, { defaultDashboardId: "old" }]);
+    expect(await remove("kim", PERSON, hidden, "Their group’s default")).toEqual([null, { defaultDashboardId: "one" }]);
+    page.one(".admin-section", "Groups").click();
+    expect(await remove("Family", GROUP, old, "None")).toEqual([null, { defaultDashboardId: "old" }]);
+    expect(await remove("Staff", GROUP, hidden, "None")).toEqual([null, { defaultDashboardId: "one" }]);
   });
 
   it("every page and Administration section has its own tab title, ending in the deployment's name", async () => {
@@ -548,6 +636,23 @@ describe("Administration", () => {
     page.field("Name").form.requestSubmit();
     await vi.waitFor(() => page.one(".notice", "Name saved."));
     expect(page.document.title).toBe("Sign-in settings · Administration · Home");
+  });
+
+  it("Enter with nothing changed in Profile or the site's name sends nothing and claims nothing", async () => {
+    const enter = async (page, request, said) => {
+      page.field("Name").form.requestSubmit();
+      await settle();
+      expect(page.sent(request)).toEqual([]);
+      expect(page.has(".notice", said)).toBe(false);
+      page.type(page.field("Name"), "Changed");
+      page.field("Name").form.requestSubmit();
+      await vi.waitFor(() => page.one(".notice", said));
+      expect(page.sent(request)).toHaveLength(1);
+    };
+    const profile = "POST /studio/auth/account/profile";
+    await enter(await openAccount({ [profile]: account() }), profile, "Profile saved.");
+    const settings = "POST /studio/auth/admin/settings";
+    await enter(await openAdmin("#sign-in", { [settings]: admins() }), settings, "Name saved.");
   });
 
   it("Enter saves a changed Storage or Syslog field, and nothing when nothing changed", async () => {
@@ -754,6 +859,29 @@ describe("Administration", () => {
     expect(policies.has("button", "Save session policy")).toBe(true);
   });
 
+  it("Activity shows the name of a backup or certificate beside who did it", async () => {
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/overview": admins({ users: [person("sam")] }),
+      "GET /studio/auth/admin/audit": {
+        events: [
+          {
+            type: "backup-created",
+            name: "studio-example.tar.gz",
+            by: "sam",
+            ip: "192.0.2.1",
+            at: "2026-01-01T00:00:01Z",
+          },
+          { type: "certificate-trusted", name: "Example CA", by: "sam", ip: "192.0.2.1", at: "2026-01-01T00:00:00Z" },
+        ],
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(page.all(".mono-detail").map((node) => node.textContent)).toEqual([
+      "studio-example.tar.gz · by sam · 192.0.2.1",
+      "Example CA · by sam · 192.0.2.1",
+    ]);
+  });
+
   it("only events Studio or the provider record by themselves say Studio itself", async () => {
     const at = (second) => `2026-01-01T00:00:0${second}Z`;
     const page = await openAdmin("#activity", {
@@ -879,6 +1007,180 @@ describe("Dashboards page", () => {
   });
 });
 
+describe("the default dashboard for others, on the Dashboards page", () => {
+  const ENTRY = "Set as default for others";
+  const users = (defaults = {}) => [
+    person("robin", { role: "admin", manualRole: "admin" }),
+    person("ada", { role: "admin", manualRole: "admin" }),
+    person("sam", { defaultDashboardId: "one" }),
+    person("kim", { defaultDashboardId: "two", effectiveGroups: ["family"] }),
+    person("lee"),
+    ...Object.entries(defaults).map(([id, more]) => person(id, more)),
+  ];
+  const team = (id, more) => ({ id, name: id, kind: "local", policyId: null, memberCount: 1, ...more });
+  const view = (more = {}) =>
+    admins({
+      users: users(),
+      groups: [team("family", { defaultDashboardId: "one" }), team("guests"), team("staff")],
+      grants: {
+        one: [
+          { subject: "user:sam", level: "view" },
+          { subject: "group:family", level: "view" },
+          { subject: "group:staff", level: "arrange" },
+        ],
+      },
+      dashboards: [dashboard("one", { name: "One" }), dashboard("two", { name: "Two" })],
+      ...more,
+    });
+  const server = (data = view()) => {
+    const update =
+      (list) =>
+      ({ body: { id, action, loaded, defaultDashboardId } }) => {
+        const item = data[list].find((entry) => entry.id === id);
+        const theirs = (item.defaultDashboardId ?? null) !== loaded.defaultDashboardId;
+        if (!theirs) item.defaultDashboardId = defaultDashboardId;
+        return { ...data, changedElsewhere: theirs ? ["defaultDashboardId"] : [] };
+      };
+    return {
+      data,
+      answers: {
+        "GET /studio/auth/admin/overview": () => data,
+        "POST /studio/auth/admin/update": update("users"),
+        "POST /studio/auth/admin/group": update("groups"),
+      },
+    };
+  };
+  const board = overview({
+    dashboards: [
+      dashboard("one", { name: "One" }),
+      dashboard("two", { name: "Two" }),
+      dashboard("old", { name: "Old", archived: true, path: null }),
+    ],
+  });
+  const menu = (page) => page.all("[role=menuitem]", page.one(".more-menu")).map((node) => node.textContent);
+  const openDefaults = async (page) => {
+    expect(menu(page)).toContain(ENTRY);
+    page.one("[role=menuitem]", ENTRY).click();
+    await vi.waitFor(() => expect(page.dialog()).toBeTruthy());
+  };
+  const shown = (page, title) =>
+    page
+      .all(".row-item", page.one("dialog .group-head h2", title).closest(".group"))
+      .map((item) => [
+        item.querySelector(".row-title > span").textContent,
+        item.querySelector("[role=switch]").checked,
+        item.querySelector(".row-detail")?.textContent ?? null,
+      ]);
+  const press = (page, name) => page.one("dialog button[role=switch]", name).click();
+  const save = async (page) => {
+    page.one("dialog form").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+    await settle();
+  };
+  const sent = (page) =>
+    page.requests.filter((item) => item.method === "POST").map((item) => [item.path.split("/").at(-1), item.body]);
+  const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
+
+  it("an administrator finds it after Make my default, with the people and groups who can open the dashboard", async () => {
+    const page = await openDashboards(board, server().answers);
+    expect(menu(page).slice(0, 3)).toEqual(["Make my default", ENTRY, "Rename or change address"]);
+    expect(page.all("[role=menuitem]").filter((node) => node.textContent === ENTRY)).toHaveLength(2);
+    await openDefaults(page);
+    expect(page.dialog().getAttribute("aria-label")).toBe("One");
+    expect(page.all("dialog .group-head h2").map((node) => node.textContent)).toEqual(["People", "Groups"]);
+    expect(shown(page, "People")).toEqual([
+      ["ada", false, null],
+      ["kim", false, "Two"],
+      ["sam", true, null],
+    ]);
+    expect(shown(page, "Groups")).toEqual([
+      ["family", true, null],
+      ["staff", false, null],
+    ]);
+  });
+
+  it("sets and clears it for a person and for a group", async () => {
+    const { data, answers } = server();
+    const page = await openDashboards(board, answers);
+    await openDefaults(page);
+    for (const name of ["kim", "sam", "family", "staff"]) press(page, name);
+    await save(page);
+    expect(sent(page)).toEqual([
+      ["update", { id: "kim", defaultDashboardId: "one", loaded: { defaultDashboardId: "two" } }],
+      ["update", { id: "sam", defaultDashboardId: null, loaded: { defaultDashboardId: "one" } }],
+      ["group", { id: "family", action: "update", defaultDashboardId: null, loaded: { defaultDashboardId: "one" } }],
+      ["group", { id: "staff", action: "update", defaultDashboardId: "one", loaded: { defaultDashboardId: null } }],
+    ]);
+    expect(page.dialog()).toBeUndefined();
+    expect(page.has(".notice", "Saved.")).toBe(true);
+    expect(page.active().getAttribute("aria-label")).toBe("More for One");
+    expect(data.users.map((user) => user.defaultDashboardId ?? null)).toEqual([null, null, null, "one", null]);
+    await openDefaults(page);
+    expect(shown(page, "People").map(([, on]) => on)).toEqual([false, true, false]);
+    expect(shown(page, "Groups").map(([, on]) => on)).toEqual([false, true]);
+  });
+
+  it("nothing changed sends nothing and claims nothing", async () => {
+    const page = await openDashboards(board, server().answers);
+    await openDefaults(page);
+    await save(page);
+    expect(page.dialog()).toBeUndefined();
+    expect(sent(page)).toEqual([]);
+    expect(page.has(".notice", "Saved.")).toBe(false);
+  });
+
+  it("someone who isn't an administrator, or a Studio without sign-in, has no such entry", async () => {
+    const member = overview({
+      user: { username: "sam", displayName: "Sam", role: "member", defaultDashboardId: null },
+      dashboards: [dashboard("one", { name: "One", level: "arrange" })],
+    });
+    expect(menu(await openDashboards(member))).toEqual(["Make my default"]);
+    const open = overview({ authEnabled: false, user: null, dashboards: board.dashboards });
+    expect(menu(await openDashboards(open))).not.toContain(ENTRY);
+  });
+
+  it("the first of two administrators wins, and the second is told whose default was left out", async () => {
+    const { data, answers } = server();
+    const page = await openDashboards(board, answers);
+    await openDefaults(page);
+    data.users.find((user) => user.id === "sam").defaultDashboardId = "two";
+    data.groups[0].defaultDashboardId = null;
+    press(page, "sam");
+    await save(page);
+    const rest = " while this page was open. It now shows their value. Change it again if you still want yours.";
+    const nothing = (name) => `Not saved. Someone else changed “${name}”${rest}`;
+    expect(bars(page)).toEqual([nothing("sam")]);
+    expect(page.has(".notice", "Saved.")).toBe(false);
+    await openDefaults(page);
+    expect(shown(page, "People").at(-1)).toEqual(["sam", false, "Two"]);
+
+    data.groups[2].defaultDashboardId = "two";
+    press(page, "staff");
+    press(page, "kim");
+    await save(page);
+    expect(bars(page)).toEqual([nothing("sam"), `Saved, except “staff”. Someone else changed it${rest}`]);
+    expect(data.users.find((user) => user.id === "kim").defaultDashboardId).toBe("one");
+  });
+
+  it("a save that stops half way keeps the dialog, and Save again sends only what is left", async () => {
+    const { answers } = server();
+    let refuse = true;
+    const page = await openDashboards(board, {
+      ...answers,
+      "POST /studio/auth/admin/group": (request) =>
+        refuse ? new Refused(503, "UNAVAILABLE", "Studio is busy.") : answers["POST /studio/auth/admin/group"](request),
+    });
+    await openDefaults(page);
+    press(page, "kim");
+    press(page, "staff");
+    await save(page);
+    expect(page.one("dialog .notice").textContent).toBe("Studio is busy.");
+    refuse = false;
+    await save(page);
+    expect(page.dialog()).toBeUndefined();
+    expect(sent(page).map(([, body]) => body.id)).toEqual(["kim", "staff", "staff"]);
+  });
+});
+
 describe("someone else changed the same setting while the page was open", () => {
   const except = (name) =>
     `Saved, except “${name}”. Someone else changed it while this page was open. It now shows their value. Change it again if you still want yours.`;
@@ -947,6 +1249,28 @@ describe("someone else changed the same setting while the page was open", () => 
     expect(page.all(".chip").map((node) => node.textContent)).toEqual(["theirs", "typed later"]);
   });
 
+  it("the storage status shows its reason once, and says Paused only without one", async () => {
+    const settings = { logDays: 30, auditDays: 90, metricDays: 30, budgetMB: 1024, syslog: { enabled: false } };
+    const status = async (health) => {
+      const page = await openAdmin("#monitoring", {
+        "GET /studio/api/ops/config": {
+          dashboards: [],
+          channels: [],
+          alerts: [],
+          sources: [],
+          settings,
+          storage: { health },
+        },
+      });
+      return defaultRow(page, "Status").querySelector(".row-value").textContent;
+    };
+    const reason = "History and logs are paused: the disk is full. Monitoring keeps running.";
+    expect(await status({ storage: "full", reason })).toBe(reason);
+    expect(await status({ storage: "failed", reason: null })).toBe("Paused: unavailable");
+    expect(await status({ storage: "ok", reason: null })).toBe("Working");
+    expect(await status({ storage: "ok", reason: "Slower." })).toBe("Working (slower mode)");
+  });
+
   it("Storage and Syslog name every field that was left out", async () => {
     const settings = {
       logDays: 30,
@@ -985,6 +1309,27 @@ describe("someone else changed the same setting while the page was open", () => 
     await vi.waitFor(() => expect(bars(page)).toEqual([...storage, nothing("Port")]));
     expect(page.sent("POST /studio/api/ops/config")[1].body.loaded.syslog).toEqual({ port: "5514" });
     await vi.waitFor(() => expect(field("Port").value).toBe("6000"));
+  });
+
+  it("a notice still open stays when another conflict has the same label", async () => {
+    const group = { id: "family", name: "Family", kind: "local", policyId: null, memberCount: 0 };
+    const view = admins({ groups: [group] });
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/update": { ...view, changedElsewhere: ["displayName"] },
+      "POST /studio/auth/admin/group": { ...view, changedElsewhere: ["name"] },
+    });
+    await openEntry(page, "sam");
+    page.type(page.field("Name"), "Mine");
+    page.type(page.field("Username"), "mine");
+    await submit(page);
+    page.one(".admin-section", "Groups").click();
+    for (const _ of [1, 2]) {
+      await openEntry(page, "Family");
+      page.type(page.field("Name"), "Mine");
+      await submit(page);
+    }
+    expect(bars(page)).toEqual([except("Name"), nothing("Name")]);
   });
 
   it("My account keeps the stored name and saves the rest", async () => {
@@ -1065,7 +1410,8 @@ describe("someone else changed the same setting while the page was open", () => 
     page.type(page.field("Email"), "mine@example.com");
     page.one("dialog [role=radio]", "Administrator").click();
     page.type(defaultRow(page, "Session policy").querySelector("select"), "default");
-    page.type(defaultRow(page, "Default dashboard").querySelector("select"), "one");
+    expect(page.has("dialog button", "Remove")).toBe(true);
+    page.one("dialog button", "Remove").click();
     page.one("dialog button[role=switch]", "Family").click();
     await submit(page);
     expect(page.sent("POST /studio/auth/admin/update")[0].body).toEqual({
@@ -1075,7 +1421,7 @@ describe("someone else changed the same setting while the page was open", () => 
       email: "mine@example.com",
       role: "admin",
       policyId: "default",
-      defaultDashboardId: "one",
+      defaultDashboardId: null,
       groupIds: ["family"],
       loaded: {
         displayName: "sam",
@@ -1102,22 +1448,22 @@ describe("someone else changed the same setting while the page was open", () => 
 
   it("the group dialog sends only what was changed and names each field left out", async () => {
     const group = { id: "family", name: "Family", kind: "local", policyId: null, memberCount: 0 };
-    const view = admins({ groups: [group], dashboards: [dashboard("one", { name: "One" })] });
-    const theirs = { ...group, name: "Theirs", defaultDashboardId: "one" };
+    const view = admins({ groups: [group] });
+    const theirs = { ...group, name: "Theirs", policyId: "default" };
     const page = await openAdmin("#groups", {
       "GET /studio/auth/admin/overview": view,
       "POST /studio/auth/admin/group": { ...view, groups: [theirs], changedElsewhere: ["name"] },
     });
     await openEntry(page, "Family");
     page.type(page.field("Name"), "Mine");
-    page.type(defaultRow(page, "Default dashboard").querySelector("select"), "one");
+    page.type(defaultRow(page, "Session policy").querySelector("select"), "default");
     await submit(page);
     expect(page.sent("POST /studio/auth/admin/group")[0].body).toEqual({
       action: "update",
       id: "family",
       name: "Mine",
-      defaultDashboardId: "one",
-      loaded: { name: "Family", defaultDashboardId: null },
+      policyId: "default",
+      loaded: { name: "Family", policyId: null },
     });
     expect(bars(page)).toEqual([except("Name")]);
     expect(page.has(".notice", "Group saved.")).toBe(false);

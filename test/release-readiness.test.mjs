@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { UPSTREAM_COMMIT } from '../scripts/healthcheck.mjs';
@@ -996,22 +996,67 @@ test('an image descriptor whose digest holds a path is refused before a file out
   await assert.rejects(inspectImageDirectory(path.join(temp, 'index.json'), path.join(temp, 'blobs'), { imageName: 'studio', sourceCommit: commit }), /Invalid image metadata descriptor/);
 });
 
-for (const [name, purpose, commands] of [
-  ['candidate-manifest', 'checks and renders local files', [['publish', 'x'], ['approve', 'x'], ['push', 'x']]],
-  ['release-manifest', 'checks and renders local files', [['publish', 'x'], ['approve', 'x'], ['push', 'x']]],
-  ['inspect-image-set', 'only reads image bytes', [['run', 'x'], ['publish', 'x'], ['push', 'x']]],
+async function outsideCalls(t, args) {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-outside-calls-')); t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const log = path.join(temp, 'log');
+  const preload = pathToFileURL(path.join(root, 'test/acceptance/outside-calls.mjs')).href;
+  const result = await promisify(execFile)(process.execPath, ['--import', preload, ...args], { timeout: 10000, env: { PATH: process.env.PATH, STUDIO_OUTSIDE_CALLS_LOG: log } }).catch(error => error);
+  const [started, ...calls] = (await fs.readFile(log, 'utf8')).trim().split('\n');
+  assert.equal(started, 'started');
+  return { code: result.code ?? 0, stderr: result.stderr, calls };
+}
+
+test('the outside-call recorder sees a process and a connection however they are reached', async t => {
+  for (const [source, call] of [
+    ["(await import(['node:child', 'process'].join('_'))).execFileSync(process.execPath, ['-e', '0'])", 'child_process.execFileSync'],
+    ["import { spawn } from 'node:child_process'; spawn(process.execPath)", 'child_process.spawn'],
+    ["(await import(['node', 'net'].join(':'))).createConnection({ port: 9, host: '127.0.0.1' })", 'net.createConnection'],
+    ["new (await import('node:net')).Socket().connect(9)", 'Socket.connect'],
+    ["import { connect } from 'node:tls'; connect(9)", 'tls.connect'],
+    ["import { get } from 'node:http'; get('http://127.0.0.1:9')", 'http.get'],
+    ["import { request } from 'node:https'; request('https://127.0.0.1:9')", 'https.request'],
+    ["await globalThis['fetch']('http://127.0.0.1:9')", 'global.fetch'],
+  ]) {
+    const run = await outsideCalls(t, ['--input-type=module', '--eval', source]);
+    assert.deepEqual([run.code, run.calls], [1, [call]], source);
+  }
+});
+
+for (const [name, purpose, prepare] of [
+  ['candidate-manifest', 'checks and renders local files', async temp => {
+    const { candidate, files } = await fixture();
+    await fs.writeFile(path.join(temp, 'manifest.json'), json(candidate));
+    for (const [file, bytes] of Object.entries(files)) await fs.writeFile(path.join(temp, file), bytes);
+    const materialize = ['materialize', path.join(temp, 'manifest.json'), temp, root, path.join(temp, 'bundle')];
+    return { runs: [['validate', path.join(temp, 'manifest.json')], materialize], renamed: word => [word, ...materialize.slice(1)] };
+  }],
+  ['release-manifest', 'checks and renders local files', async temp => {
+    const { release } = await fixture();
+    await fs.writeFile(path.join(temp, 'manifest.json'), json(release));
+    const materialize = ['materialize', path.join(temp, 'manifest.json'), path.join(temp, 'bundle')];
+    return { runs: [['validate', path.join(temp, 'manifest.json')], materialize], renamed: word => [word, ...materialize.slice(1)] };
+  }],
+  ['inspect-image-set', 'only reads image bytes', async temp => {
+    const { indexBytes, blobs } = imageFixture('studio');
+    await fs.writeFile(path.join(temp, 'index.json'), indexBytes);
+    for (const [digest, bytes] of blobs) await fs.writeFile(path.join(temp, digest.slice(7)), bytes);
+    const inspect = [path.join(temp, 'index.json'), temp, 'studio', commit];
+    return { runs: [inspect], renamed: word => [word, ...inspect] };
+  }],
 ]) {
-  test(`${name} ${purpose}: it starts no process, opens no connection and has no publish or approve command`, async () => {
+  test(`${name} ${purpose}: it starts no process, opens no connection and has no publish or approve command`, async t => {
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-local-only-')); t.after(() => fs.rm(temp, { recursive: true, force: true }));
     const script = path.join(root, 'scripts', `${name}.mjs`);
-    const source = await fs.readFile(script, 'utf8');
-    const imported = [...source.matchAll(/(?:\bfrom|\bimport\(?)\s*['"]([^'"]+)['"]/g)].map(match => match[1]);
-    const allowed = new Set(['node:crypto', 'node:fs/promises', 'node:path', 'node:url', './healthcheck.mjs', './candidate-manifest.mjs', './release-manifest.mjs']);
-    assert.deepEqual(imported.filter(item => !allowed.has(item)), []);
-    assert.doesNotMatch(source, /\bfetch\s*\(|\bWebSocket\b|\bcheckHealth\b|\brequire\s*\(/);
-    for (const args of commands) await assert.rejects(promisify(execFile)(process.execPath, [script, ...args], { timeout: 10000 }), error => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /^Usage: /);
-      return true;
-    });
+    const { runs, renamed } = await prepare(temp);
+    for (const args of runs) {
+      const run = await outsideCalls(t, [script, ...args]);
+      assert.deepEqual(run.calls, []);
+      assert.equal(run.code, 0, run.stderr);
+    }
+    for (const word of ['publish', 'approve', 'push', 'run']) {
+      const run = await outsideCalls(t, [script, ...renamed(word)]);
+      assert.deepEqual([run.code, run.calls], [1, []]);
+      assert.match(run.stderr, /^Usage: /);
+    }
   });
 }

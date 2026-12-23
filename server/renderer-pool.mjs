@@ -176,7 +176,7 @@ export function createRendererPool({
         let result;
         try { result = await health(record.origin, host, Math.min(1000, Math.max(1, deadline - Date.now()))); }
         catch { }
-        if (result?.status === 200) {
+        if (result?.status === 200 && result.body !== undefined) {
           const body = result.body;
           if (body?.protocolVersion !== PROTOCOL || body?.upstreamCommit !== UPSTREAM_COMMIT || body?.buildRevision !== buildRevision) throw new RendererError('The dashboard renderer does not match this application build. Replace it with the complete qualified image.', 'RENDERER_BUILD_MISMATCH');
           if (body.dashboardId !== record.id || body.dashboardBasePath !== record.basePath || body.rendererInstance !== record.instance) throw new RendererError('The native renderer does not match the requested dashboard instance.', 'RENDERER_CONTEXT_MISMATCH');
@@ -199,8 +199,8 @@ export function createRendererPool({
     const host = String(requestHost || '').toLowerCase();
     if (!hosts.includes(host)) throw new RendererError('This dashboard address is not approved.', 'RENDERER_HOST_REJECTED', 403);
     const configDir = dashboardConfigDir(configRoot, entry.id);
-    await realDirectory(configRoot);
-    await realDirectory(configDir);
+    try { await realDirectory(configRoot); await realDirectory(configDir); }
+    catch (error) { throw error instanceof RendererError ? error : new RendererError('The dashboard renderer could not start. Check the application logs, configuration directory and runtime files.'); }
     let record;
     while (!record) {
       const slot = await serial(() => {

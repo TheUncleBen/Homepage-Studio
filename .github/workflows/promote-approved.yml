@@ -39,6 +39,10 @@ jobs:
         with:
           node-version: 24.19.0
           package-manager-cache: false
+      - name: Check the pinned actions against GitHub's security advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-action-pins.mjs --advisories
       - name: Prepare the exact review statement
         id: inputs
         env:

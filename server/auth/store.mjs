@@ -166,12 +166,14 @@ export function createAuthStore({ stateRoot }) {
     all: () => { available(); return [...sessions.values()].map(value => structuredClone(value)); },
     put: session => serial(async () => {
       available();
+      let oldest;
       if (!sessions.has(session.id) && sessions.size >= MAX_SESSIONS) {
-        const oldest = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt)[0];
+        oldest = [...sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt)[0];
         sessions.delete(oldest.id);
       }
       sessions.set(session.id, structuredClone(session));
       await persistSessions();
+      return oldest;
     }),
     touch: (id, fields) => {
       const current = sessions.get(id);

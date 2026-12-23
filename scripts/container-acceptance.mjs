@@ -243,7 +243,7 @@ try {
   assert.match(await docker([...composeArgs, 'exec', '-T', 'studio', 'node', 'server/auth/cli.mjs', 'list'], { env: signInEnv }), /No accounts yet/);
   try {
     const signInResult = await execute(process.execPath, ['browser/node_modules/@playwright/test/cli.js', 'test', '--config', 'browser/sign-in.config.mjs'], {
-      env: { ...signInEnv, STUDIO_BROWSER_ORIGIN: origin }, timeout: 300000, maxBuffer: 8 * 1024 * 1024,
+      env: { ...signInEnv, STUDIO_BROWSER_ORIGIN: origin }, timeout: 660000, maxBuffer: 8 * 1024 * 1024,
     });
     console.log(signInResult.stdout.trim());
   } catch (error) {

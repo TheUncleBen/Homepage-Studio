@@ -85,7 +85,7 @@ function withOverride(resolved, override) {
     return {
       ...resolved,
       service: { ...resolved.service, ...service },
-      widget: fields ? { ...resolved.widget, fields } : resolved.widget,
+      widget: "fields" in override ? { ...resolved.widget, fields } : resolved.widget,
     };
   }
   if (resolved.kind === "informationWidget" && override.options)

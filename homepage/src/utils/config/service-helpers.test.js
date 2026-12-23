@@ -79,7 +79,6 @@ vi.mock("utils/config/kubernetes", () => kubeCfg);
 vi.mock("utils/kubernetes/export", () => ({ default: kubeApi }));
 
 vi.mock("utils/logger", () => ({
-  // Keep a stable logger instance so tests don't depend on module re-imports.
   default: vi.fn(() => state.logger),
 }));
 
@@ -253,7 +252,6 @@ describe("utils/config/service-helpers", () => {
     expect(groups[0].name).toBe("Main");
     expect(groups[0].type).toBe("group");
 
-    // Root services live on the group; child groups are nested.
     expect(groups[0].services.map((s) => ({ name: s.name, weight: s.weight }))).toEqual([
       { name: "SvcRoot", weight: 100 },
     ]);
@@ -280,13 +278,10 @@ describe("utils/config/service-helpers", () => {
             showStats: "true",
             weight: "not-a-number",
             widgets: [
-              // Invalid fields/highlight should be dropped with a log message.
               { type: "iframe", fields: "{bad}", highlight: "{bad}", src: "https://example.com" },
-              // Type-specific boolean parsing.
               { type: "portainer", kubernetes: "true" },
               { type: "deluge", enableLeechProgress: "true", enableLeechSize: "false" },
             ],
-            // `widget` is appended after the `widgets` array.
             widget: {
               type: "glances",
               metric: "cpu",
@@ -324,8 +319,14 @@ describe("utils/config/service-helpers", () => {
     expect(svc.showStats).toBe(true);
     expect(svc.weight).toBe(0);
     expect(svc.widgets).toHaveLength(4);
+    expect(svc.widgets[0].fields).toBeNull();
+    expect(svc.widgets[0].highlight).toBeUndefined();
+    expect(state.logger.error).toHaveBeenCalledWith("Invalid fields list detected in config for service '%s'", "svc");
+    expect(state.logger.error).toHaveBeenCalledWith(
+      "Invalid highlight configuration detected in config for service '%s'",
+      "svc",
+    );
 
-    // The last widget is the appended `widget` entry; it should carry service metadata.
     const glancesWidget = svc.widgets[3];
     expect(glancesWidget.type).toBe("glances");
     expect(glancesWidget.service_group).toBe("Group");
@@ -337,7 +338,6 @@ describe("utils/config/service-helpers", () => {
     expect(glancesWidget.chart).toBe(false);
     expect(glancesWidget.version).toBe(3);
 
-    // Type-specific parsing for other widgets.
     expect(svc.widgets[1].kubernetes).toBe(true);
     expect(svc.widgets[2].enableLeechProgress).toBe(true);
     expect(svc.widgets[2].enableLeechSize).toBe(false);
@@ -576,7 +576,6 @@ describe("utils/config/service-helpers", () => {
   });
 
   it("getServiceItem prefers configured services over docker/kubernetes", async () => {
-    // Service present in config -> should return early (no Docker init).
     state.servicesYaml = [{ G: [{ S: { icon: "x" } }] }];
 
     const mod = await import("./service-helpers");
@@ -590,7 +589,6 @@ describe("utils/config/service-helpers", () => {
   it("getServiceItem falls back to docker then kubernetes", async () => {
     const mod = await import("./service-helpers");
 
-    // Miss in config, hit in Docker.
     state.servicesYaml = [{ G: [{ Other: { icon: "nope" } }] }];
     state.dockerYaml = { "docker-local": {} };
     state.dockerContainers = [
@@ -607,12 +605,11 @@ describe("utils/config/service-helpers", () => {
       expect.objectContaining({ name: "S", server: "docker-local", container: "c1" }),
     );
 
-    // Miss in config, miss in Docker, hit in Kubernetes.
     vi.resetModules();
     state.servicesYaml = [{ G: [{ Other: { icon: "nope" } }] }];
     state.dockerYaml = { "docker-local": {} };
     state.dockerContainers = [];
-    state.kubeConfig = {}; // truthy => proceed
+    state.kubeConfig = {};
     state.kubeServices = [{ name: "S", group: "G", type: "service" }];
     kubeApi.listIngress.mockResolvedValueOnce([{}]);
 
@@ -675,7 +672,6 @@ describe("utils/config/service-helpers", () => {
           "homepage.instance.bar.description": "Ignore",
         },
       },
-      // Missing required labels -> should be skipped with an error.
       {
         Names: ["/bad"],
         Labels: {
@@ -685,7 +681,6 @@ describe("utils/config/service-helpers", () => {
     ];
 
     state.dockerServicesByServer["docker-swarm"] = [
-      // Swarm service label format.
       {
         Spec: {
           Name: "swarm1",
@@ -730,7 +725,6 @@ describe("utils/config/service-helpers", () => {
       ]),
     );
 
-    // The instance.bar.* labels should be ignored when instanceName=foo.
     expect(JSON.stringify(discoveredGroups)).not.toContain("Ignore");
     expect(state.logger.error).toHaveBeenCalled();
   });
@@ -763,7 +757,7 @@ describe("utils/config/service-helpers", () => {
 
   it("servicesFromKubernetes maps discoverable resources into service groups", async () => {
     config.getSettings.mockReturnValue({ instanceName: "foo" });
-    state.kubeConfig = {}; // truthy
+    state.kubeConfig = {};
     kubeApi.listIngress.mockResolvedValueOnce([{ kind: "Ingress" }]);
     kubeApi.isDiscoverable.mockReturnValueOnce(true);
     state.kubeServices = [{ name: "S", group: "G", type: "service", href: "http://k" }];
@@ -781,7 +775,7 @@ describe("utils/config/service-helpers", () => {
   });
 
   it("servicesFromKubernetes logs and rethrows unexpected errors", async () => {
-    state.kubeConfig = {}; // truthy
+    state.kubeConfig = {};
     kubeApi.listIngress.mockRejectedValueOnce(new Error("boom"));
 
     const mod = await import("./service-helpers");

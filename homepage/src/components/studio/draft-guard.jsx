@@ -1,6 +1,7 @@
 import { createContext, useContext, useId, useLayoutEffect } from "react";
 
 export const EditorDraftContext = createContext(null);
+export const EditorLeaveContext = createContext((action) => action());
 
 export function editorDraftChanged(original, draft) {
   try {

@@ -65,7 +65,9 @@ administrators.
 
 An event repeated word for word is stored once with a count (×12) while the
 repeats come less than 30 seconds apart, for up to five minutes. After that a
-new entry starts. So a noisy service does not bury everything else. Events that
+new entry starts. So a noisy service does not bury everything else. An entry that
+began before the time you look at is listed too when it repeated during that
+time. Events that
 differ in any way, even only a number, are each kept.
 
 ## Secrets

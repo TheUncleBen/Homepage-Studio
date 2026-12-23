@@ -178,6 +178,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       await store.mutate(draft => {
         if (adminGroups) draft.settings.oidc.adminGroups = [...adminGroups];
         if (allowedGroups) draft.settings.oidc.allowedGroups = [...allowedGroups];
+        storeProviderRoles(draft);
         if (oidc) for (const name of listed) ensureIdpGroup(draft, name);
       });
       if (groupsDiffer) await audit('settings-changed', { by: 'deployment', fields: ['oidc'] });
@@ -270,9 +271,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (policy.maxSessions) {
       const mine = store.sessions.all().filter(item => item.userId === user.id).sort((a, b) => a.lastSeenAt - b.lastSeenAt);
       const excess = mine.length - policy.maxSessions + 1;
-      if (excess > 0) { const remove = new Set(mine.slice(0, excess).map(item => item.id)); await store.sessions.remove(item => remove.has(item.id)); }
+      if (excess > 0) { const remove = new Set(mine.slice(0, excess).map(item => item.id)); await endSessions(item => remove.has(item.id), 'device-limit', req); }
     }
-    await store.sessions.put(session);
+    const dropped = await store.sessions.put(session);
+    if (dropped) await audit('session-ended', { userId: dropped.userId, reason: 'device-limit' });
     const maxAge = persistent ? Math.min(COOKIE_MAX_SECONDS, policy.absoluteMinutes ? policy.absoluteMinutes * 60 : COOKIE_MAX_SECONDS) : undefined;
     appendCookie(res, cookie(config.cookieName, token, { maxAge }));
     return session;
@@ -295,6 +297,19 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (policy.absoluteMinutes && session.createdAt + policy.absoluteMinutes * MINUTE <= time) return true;
     if (policy.idleMinutes && session.lastSeenAt + policy.idleMinutes * MINUTE <= time) return true;
     return false;
+  }
+
+  async function endSessions(predicate, reason, source) {
+    const ended = [];
+    await store.sessions.remove(item => predicate(item) && ended.push(item));
+    for (const item of ended) await audit('session-ended', { userId: item.userId, reason }, source);
+  }
+  async function expireSessions() {
+    const data = store.read(), time = now();
+    await endSessions(item => {
+      const user = findUser(data, item.userId);
+      return user && sessionExpired(item, effectivePolicy(data, user), time);
+    }, 'expired');
   }
 
   const rechecks = new Map();
@@ -390,6 +405,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const providerAdmin = settings.adminGroups.some(name => set.has(name));
     const allowed = !settings.allowedGroups.length || settings.allowedGroups.some(name => set.has(name)) || providerAdmin;
     return { allowed, user: { ...user, oidcGroups: knownProviderGroups(data, groups), providerAdmin } };
+  }
+  function storeProviderRoles(data) {
+    for (const user of data.users) if (user.oidc) user.providerAdmin = applyProviderGroups(data, user, user.oidcGroups ?? []).user.providerAdmin;
   }
   function knownProviderGroups(data, groups) {
     const settings = data.settings.oidc;
@@ -1337,6 +1355,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
             const applied = applyProviderGroups(after, user, user.oidcGroups ?? []);
             return applied.allowed ? applied.user : { ...user, oidc: null };
           }) }, way);
+          storeProviderRoles(after);
         }
         changed = Object.keys(next).filter(key => JSON.stringify(next[key] ?? null) !== JSON.stringify(data.settings[key] ?? null));
         data.settings = next;
@@ -1625,7 +1644,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     config, store, initialize, close: async () => { await Promise.allSettled([...background]); return store.close(); },
     get ready() { return store.ready; },
     setupRequired: () => store.ready && store.read().users.length === 0 && !config.adminSeed,
-    principal, requireFresh, clientIp, audit, state, safeNext, readCookie, clearSessionCookie,
+    principal, expireSessions, requireFresh, clientIp, audit, state, safeNext, readCookie, clearSessionCookie,
     passwordStep, secondFactorStep, secondFactorPasskeyOptions, sendEmailCode, passkeyOptions, passkeyStep, signOut,
     settled: () => Promise.all([...background]),
     startSetup, resumeSetup, inviteDetails, startInvite, enrollTotpStart, enrollTotpConfirm, enrollPasskeyOptions, enrollPasskeyVerify, finishEnrollment,

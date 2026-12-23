@@ -162,7 +162,9 @@ monitoring goes on: notices and reminders are still sent, and incidents are
 recorded once there is space. If Studio starts on a full disk, it tries every
 five minutes to use the history folder again. A damaged history database is
 moved, with the log files, to a `set-aside-…` folder inside the history folder;
-history starts fresh and Overview says so until you delete that folder.
+history starts fresh and Overview says so until you delete that folder. When only
+the log file being written is damaged, that file alone is moved there and the
+next event starts a new one.
 
 Checks run in their own worker thread, so a slow check never slows a
 dashboard. If that worker stops, Studio starts it again after a short pause

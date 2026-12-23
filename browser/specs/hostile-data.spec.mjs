@@ -7,6 +7,7 @@ const LONG = 'W'.repeat(240);
 const RTL = 'مرحبا بالعالم ‮abc‬ שלום';
 const EMOJI = '🧪 👩🏽‍💻 🏳️‍🌈 Ζ̸̢̛a̵l̴g̷o̶';
 const SCRIPT_LINKS = { 'Script link': 'javascript:window.__studioHostile=1', 'Data link': 'data:text/html,<script>opener.__studioHostile=1</script>' };
+const DIRECTION_MARKS = /[\u202A-\u202E\u2066-\u2069]/g;
 
 async function expectNoScriptRan(page) {
   expect(await page.evaluate(() => window.__studioHostile), 'Hostile markup never runs').toBeUndefined();
@@ -66,7 +67,8 @@ test('hostile names and text show as plain text without running or widening the 
     await expectNoHorizontalOverflow(page, 'The editor');
 
     await page.goto(DASHBOARDS);
-    for (const name of names) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    for (const name of names) await expect(page.getByRole('heading', { name: name.replace(DIRECTION_MARKS, ''), exact: true })).toBeVisible();
+    expect((await page.evaluate(() => document.body.textContent)).match(DIRECTION_MARKS), 'The Dashboards page shows no hidden direction mark').toBeNull();
     await expectNoScriptRan(page);
     await expectNoHorizontalOverflow(page, 'The Dashboards page');
 

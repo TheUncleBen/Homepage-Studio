@@ -461,16 +461,7 @@ export default function PageTabs({ editing, pages, ...props }) {
   return <LiveTabs pages={pages} {...props} />;
 }
 
-export function DeletePageDialog({
-  page,
-  pages,
-  count,
-  canDeleteWidgets,
-  deleteBlocked,
-  onMove,
-  onDeleteAll,
-  onClose,
-}) {
+export function DeletePageDialog({ page, pages, count, canDeleteWidgets, onMove, onDeleteAll, onClose }) {
   const others = pages.filter((item) => item.id !== page.id);
   const [choice, setChoice] = useState("move");
   const [target, setTarget] = useState(others[0]?.id);
@@ -521,16 +512,11 @@ export function DeletePageDialog({
                 type="radio"
                 name="delete-page"
                 checked={choice === "delete"}
-                disabled={deleteBlocked}
                 onChange={() => setChoice("delete")}
               />
               <span>
                 <strong>Delete the widgets too</strong>
-                <small>
-                  {deleteBlocked
-                    ? "Save or cancel the current arrangement first."
-                    : "Saved straight away. A snapshot is kept, so Snapshots & restore can bring them back."}
-                </small>
+                <small>Saved straight away. A snapshot is kept, so Snapshots &amp; restore can bring them back.</small>
               </span>
             </label>
           )}

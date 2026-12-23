@@ -1114,7 +1114,7 @@ export default function ContentEditor({
     kind === "service" || kind === "bookmark"
       ? { name: name || boardPanel?.title, href: draft.href, description: draft.description, icon: draft.icon }
       : kind === "serviceWidget"
-        ? { icon: service.icon, description: service.description, ...(draftFields ? { fields: draftFields } : {}) }
+        ? { icon: service.icon, description: service.description, fields: draftFields }
         : kind === "informationWidget" && isFiller(source?.type || entry?.type)
           ? { options: draft }
           : null;

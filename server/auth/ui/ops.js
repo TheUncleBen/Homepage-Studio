@@ -2,7 +2,7 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, infoToggle, plain, saveFields, sayChanged } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, infoToggle, plain, titlePage, saveFields, sayChanged } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
@@ -166,7 +166,9 @@
         h('span', { class: 'admin-section-icon' }, icon(iconName)), h('span', { class: 'admin-section-label', text: label }), icon('chevron', 15))));
       layout.classList.toggle('listing', listing);
       pageTitle.classList.toggle('in-section', !listing);
-      sectionTitle.textContent = detailTitle || tabs.find(([key]) => key === tab)[1];
+      const section = tabs.find(([key]) => key === tab)[1];
+      sectionTitle.textContent = detailTitle || section;
+      titlePage(showing && section, pageTitle.textContent);
       if (layout.contains(document.activeElement)) refocus(listing ? tabList.children[tabs.findIndex(([key]) => key === tab)] : back);
     }
     narrow.addEventListener('change', drawTabs);
@@ -811,9 +813,9 @@
       });
     }
 
-    drawTabs();
     put(layout, tabList, h('div', { class: 'admin-content' }, back, sectionTitle, message, panel));
     render(...pageChrome('/studio/operations', me, pageTitle, layout));
+    drawTabs();
     route();
     if (!location.hash.slice(1) || !panel.childElementCount) drawPanel();
   }
@@ -852,7 +854,7 @@
       const saveSettings = (fields, change) => busy(fields.save, 'Saving…', async () => { try { const { theirs } = await saveFields(fields, (values, loaded) => ops('config', { kind: 'settings', settings: change(values), loaded: change(loaded) })); say(message, theirs ? '' : 'Saved.', 'ok'); if (theirs) sayChanged(changedBars, theirs); load(); } catch (error) { failure(message, error); } });
       const settingsForm = (fields, change, content) => h('form', { novalidate: true, onsubmit: event => { event.preventDefault(); if (!fields.save.hidden) saveSettings(fields, change); } }, content);
       const storage = settingsForm(stored, values => values, group({ title: 'Storage', aside: saveStorage, info: 'Monitoring history and logs live in the state volume under observability/. They aren’t part of backups. When the budget is reached the oldest log files go first.' },
-        row('Status', value(health ? (health.storage === 'ok' ? (health.reason ? 'Working (slower mode)' : 'Working') : 'Paused: ' + (health.reason ?? 'unavailable')) : 'Starting'), { info: health?.reason ?? undefined }),
+        row('Status', value(health ? (health.storage === 'ok' ? (health.reason ? 'Working (slower mode)' : 'Working') : health.reason ?? 'Paused: unavailable') : 'Starting'), { info: health?.reason ?? undefined }),
         usage ? row('Used', value(`${bytes(usage.total)} of ${s.budgetMB >= 1024 ? num(s.budgetMB / 1024, s.budgetMB % 1024 ? 1 : 0) + ' GB' : num(s.budgetMB) + ' MB'}`)) : null,
         usage?.oldest ? row('Oldest event', value(new Date(usage.oldest).toLocaleDateString())) : null,
         row('Keep logs for (days)', logDays), row('Keep sign-in and audit events for (days)', auditDays), row('Keep metrics for (days)', metricDays), row('Disk budget (MB)', budget)));

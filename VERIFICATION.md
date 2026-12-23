@@ -94,18 +94,34 @@ code 0 passes, 1 means a comment was found, 2 is an error):
 node scripts/check-comments.mjs
 ```
 
-It checks every tracked script, stylesheet, Python, shell, YAML, TOML, Docker,
-ignore and editor settings file, including Python docstrings and shell text in
-workflows. It leaves out documentation, JSON, lock files, licenses,
-`third-party/`, and the Portainer templates and example environment file, whose
-comments are instructions for the user. A file listed in
-`scripts/upstream-unchanged.json` is skipped only while it is byte-identical to
-upstream Homepage v2.7.0. Only these comments are allowed:
+It checks every tracked script, stylesheet, Python, shell, YAML, TOML, JSON,
+HTML, SVG, XML, SQL, Docker, ignore and editor settings file, including Python
+docstrings, Python strings that stand alone as a statement, shell text in
+workflows, and scripts without an extension (read by their `#!` line). What it
+leaves out is listed in `outOfScope` in the script and pinned by a test:
+documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses,
+`third-party/`, lock files, images, fonts, keys and certificates, and the
+Portainer templates and example environment file, whose comments are
+instructions for the user. A tracked file of any other kind fails the check
+until it gets a scanner or an entry there. Not seen: comments inside a script or
+stylesheet that is itself text in another file, such as a heredoc in a workflow
+or a `<style>` element in an SVG.
+
+A file listed in `scripts/upstream-unchanged.json` is skipped only while its
+bytes match its listed hash. `test/comment-check.test.mjs` compares every hash
+with the file in commit `3087719`, which brought Homepage into this repository,
+and fails when a listed file has changed since; it needs the full git history.
+That commit is not an untouched copy of upstream (it already held Studio's
+changes), so the list proves that a file is unchanged since the import, not that
+it equals upstream. Files that came or changed with the v2.7.0 merge are not
+listed. Only these comments are allowed:
 
 - a `#!` line at the top of an executable file;
-- `SPDX-License-Identifier: <id>` as the whole comment;
-- `// @vitest-environment <name>` on line 1;
-- `# syntax=...` on line 1 of a Dockerfile;
+- `SPDX-License-Identifier: <id>` as the whole first line, with `AGPL-3.0-or-later`,
+  `GPL-3.0-or-later`, `GPL-3.0-only` or `MIT`;
+- `// @vitest-environment` with `jsdom`, `node`, `happy-dom` or `edge-runtime` on
+  line 1;
+- `# syntax=docker/dockerfile:<version>` on line 1 of a Dockerfile;
 - the tool directives listed in `allowedDirectives` in the script, each at its
   listed path only. A new one needs an entry there and a written justification
   in this section.
@@ -195,7 +211,8 @@ pushes and for an explicitly requested candidate. It then keeps the tested
 images under unique build tags, assembles the multi-architecture image, and
 saves the digest-pinned templates, corresponding source and verification report.
 [`promote-approved.yml`](.github/workflows/promote-approved.yml) promotes an
-owner-approved candidate without rebuilding it. See [releases](docs/RELEASES.md).
+owner-approved candidate without rebuilding it, after the same pinned-action check
+with GitHub's advisories. See [releases](docs/RELEASES.md).
 
 ### What the acceptance fixtures cover
 
@@ -223,9 +240,9 @@ Which surfaces each review must cover, and when a review loop ends, are listed
 in [review coverage](docs/REVIEW-COVERAGE.md).
 Firefox and WebKit run the `@cross-engine` desktop scenarios. A headed browser
 checks real hidden-document timer suspension. The full suite has a 15-minute
-aggregate budget and a 16-minute parent deadline, individual test and action
-bounds are unchanged, and retries are zero. A cleanup failure fails
-qualification. No real external integrations or owner host deployment are
+aggregate budget and a 16-minute parent deadline; the sign-in suite has 10 and 11
+minutes. Individual test and action bounds are unchanged, and retries are zero.
+A cleanup failure fails qualification. No real external integrations or owner host deployment are
 implied by these fixtures.
 
 ## Image build

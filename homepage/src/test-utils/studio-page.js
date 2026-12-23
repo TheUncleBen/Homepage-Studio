@@ -25,6 +25,7 @@ export const person = (id, more = {}) => ({
   status: "active",
   groupIds: [],
   oidcGroups: [],
+  effectiveGroups: [],
   sessionCount: 1,
   createdAt: 1,
   factors: { password: true, totp: true, passkeys: [], backupCodesLeft: 10 },

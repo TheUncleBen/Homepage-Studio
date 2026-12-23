@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync, readdirSync, statSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
@@ -70,6 +71,8 @@ let stackNumber = 0;
 let stackReads = 0;
 let containerNumber = 0;
 const removing = new Set();
+const tagged = new Map();
+const pushed = new Map();
 
 function inspectContainer(name) {
   const environment = Object.fromEntries((stack?.Env || []).map(item => [item.name, item.value]));
@@ -104,6 +107,8 @@ function docker(args, env) {
   record('docker', detail);
   if (line.includes('{{.Swarm.LocalNodeState}}')) return swarmState;
   if (line.includes('{{json .Swarm}}')) return JSON.stringify({ LocalNodeState: 'active', ControlAvailable: true, Cluster: { ID: 'cluster' } });
+  if (args[0] === 'tag') tagged.set(args[2], args[1]);
+  if (args[0] === 'push') pushed.set(args[1], tagged.get(args[1]));
   if (args[0] === 'node') return 'fixture-node';
   if (args[0] === 'image' && args[1] === 'inspect') return JSON.stringify(inspectContainer('image').map(item => ({ ...item, Id: 'sha256:fixture' })));
   if (args[0] === 'service' && args[1] === 'inspect') return JSON.stringify(service());
@@ -124,7 +129,7 @@ function docker(args, env) {
 function execFile() { throw new Error('The dry run answers only the promise form.'); }
 execFile[promisify.custom] = async (command, args, options = {}) => {
   if (command === 'docker') return { stdout: docker(args, options.env || process.env), stderr: '' };
-  record('command', { command, args });
+  record('command', { command, args, timeout: options.timeout });
   return { stdout: '', stderr: '' };
 };
 
@@ -169,7 +174,7 @@ globalThis.studioDryRun = {
   createDashboardFixture: () => fixture,
   eventually,
   execFile,
-  inspectFixtureManifest: async ({ repository }) => ({ reference: `127.0.0.1:15000/${repository}@sha256:${'a'.repeat(64)}` }),
+  inspectFixtureManifest: async ({ repository }) => ({ reference: `127.0.0.1:15000/${repository}@sha256:${createHash('sha256').update(pushed.get(`127.0.0.1:15000/${repository}:source`)).digest('hex')}` }),
   networkInterfaces: () => ({ fixture: [{ family: 'IPv4', internal: false, address: '192.0.2.1' }] }),
 };
 

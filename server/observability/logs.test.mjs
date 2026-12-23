@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -609,4 +609,112 @@ test('events are accepted when the clock is set back', async t => {
   env.tick(-3600e3);
   assert.equal(add(3), 3);
   assert.equal(add(2000), 994, 'the limit itself still holds');
+});
+
+test('a damaged current log file is set aside whole, and events go on in a new one', async t => {
+  const garbage = bytes => bytes.fill(0x41);
+  const pages = bytes => bytes.fill(0x5a, 4096, 4096 * 6);
+  for (const stream of ['logs', 'audit']) for (const [name, damage] of [['not a database', garbage], ['damaged pages', pages]]) await t.test(`${stream}: ${name}`, async t => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
+    let storage, query;
+    t.after(async () => { query?.close(); storage.close(); await fs.rm(dir, { recursive: true, force: true }); });
+    const session = (message, count) => {
+      storage = createStorage({ dir });
+      const ingest = createIngest({ storage, redactor: createRedactor() });
+      for (let i = 0; i < count; i++) ingest.add(stream === 'audit' ? { message: `${message} ${i}`, source_type: 'audit', category: 'security' } : { message: `${message} ${i}` });
+      if (stream === 'logs') ingest.add({ message: `${message} 0` });
+      ingest.flush();
+      return ingest.stats();
+    };
+    session('before', 300);
+    storage.close();
+    const file = path.join(dir, stream, '000001.db');
+    const bytes = damage(readFileSync(file));
+    await fs.writeFile(file, bytes);
+    const { written, dropped, writeFailures } = session('after', 5);
+    assert.deepEqual({ written, dropped, writeFailures }, { written: 5, dropped: 0, writeFailures: 0 });
+    const aside = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+    assert.equal(aside.length, 1);
+    const kept = readFileSync(path.join(dir, aside[0], stream, '000001.db'));
+    assert.equal(kept.length, bytes.length);
+    if (name === 'not a database') assert.ok(kept.equals(bytes));
+    assert.equal(storage.main.get("SELECT value FROM meta WHERE key = 'damaged'").value, aside[0]);
+    assert.deepEqual(storage.main.all('SELECT stream, seq, events FROM segment').map(row => ({ ...row })), [{ stream, seq: 2, events: 5 }]);
+    assert.deepEqual(storage.main.all('SELECT DISTINCT seq FROM event_repeat').map(row => row.seq), stream === 'logs' ? [2] : []);
+    query = createQueryRunner({ dir });
+    assert.equal(query.search({ query: '', ...range(Date.now()), scopes: null, restricted: true }).events.length, 5);
+    storage.close();
+    session('later', 5);
+    assert.equal(storage.main.get('SELECT events FROM segment').events, 10, 'the new file goes on after another start');
+  });
+});
+
+test('a log file damaged again is set aside beside the first, never over it', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
+  let storage;
+  t.after(async () => { storage.close(); await fs.rm(dir, { recursive: true, force: true }); });
+  const event = message => ({ ...normalizeEvent({ message }, { redact: text => text }), sensitivity: 'normal' });
+  const damaged = [];
+  for (const [name, file] of [['first', 'main.db'], ['second', 'logs/000001.db'], ['third', 'logs/000002.db']]) {
+    storage = createStorage({ dir });
+    assert.doesNotThrow(() => storage.streams.logs.write([event(name)]), name);
+    storage.close();
+    damaged.push(`${name} `.repeat(1000));
+    await fs.writeFile(path.join(dir, file), damaged.at(-1));
+  }
+  storage = createStorage({ dir });
+  assert.equal(storage.streams.logs.write([event('fourth')]).seq, 3);
+  const aside = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+  assert.deepEqual(aside, [storage.main.get("SELECT value FROM meta WHERE key = 'damaged'").value]);
+  const kept = readdirSync(path.join(dir, aside[0]), { recursive: true }).filter(item => item.endsWith('.db')).map(item => readFileSync(path.join(dir, aside[0], item), 'latin1'));
+  assert.equal(kept.length, 4);
+  for (const text of damaged) assert.ok(kept.includes(text), text.slice(0, 6));
+});
+
+test('a group whose entry began before the chosen range opens with that entry, and Events, the bars and the total show it too', async t => {
+  const env = await setup(t);
+  const began = env.now;
+  steady(env, 'Plex: connection refused', 10000, 21);
+  const search = (query, from, to = env.now, more = {}) => env.query.search({ query, from, to, scopes: null, ...more }).events.map(event => event.ts - began);
+  const during = { from: began + 60e3, to: env.now, scopes: null };
+  const [group] = env.query.groups(during).groups;
+  assert.equal(group.count, 15);
+  assert.deepEqual(search(`group:${group.fingerprint}`, during.from), [0]);
+  assert.deepEqual(search('', during.from), [0]);
+  assert.equal(env.query.facets(during).total, 1);
+  const { bars } = env.query.histogram(during);
+  assert.deepEqual([bars[0].n, bars.reduce((sum, bar) => sum + bar.n, 0)], [1, 1]);
+  assert.deepEqual(search('', began + 1000, began + 9000), [], 'not when no repeat is inside the range');
+  assert.deepEqual(search('', env.now + 1, env.now + 1000), []);
+  for (let i = 0; i < 5; i++) env.ingest.add({ message: `one ${i}` });
+  env.ingest.flush();
+  env.tick(1000);
+  assert.deepEqual(search('', env.now - 500), []);
+  const pages = [];
+  for (let before = null, page; ; before = page.next) {
+    page = env.query.search({ query: '', ...during, limit: 2, before });
+    pages.push(...page.events.map(event => event.ts - began));
+    if (!page.next) break;
+  }
+  assert.deepEqual(pages, [200000, 200000, 200000, 200000, 200000, 0]);
+});
+
+test('a start or a write that fails leaves no database open, however often it is tried again', { skip: !existsSync('/proc/self/fd') }, async t => {
+  const event = { ...normalizeEvent({ message: 'line' }, { redact: text => text }), sensitivity: 'normal' };
+  const full = table => `CREATE TRIGGER full BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`;
+  for (const [name, prepare] of [
+    ['the disk is full at the first write', (dir, storage) => { storage.main.exec(full('meta')); storage.close(); return () => createStorage({ dir }); }],
+    ['the log folder can\'t be made', async (dir, storage) => { storage.close(); await fs.rm(path.join(dir, 'logs'), { recursive: true }); await fs.writeFile(path.join(dir, 'logs'), ''); return () => createStorage({ dir }); }],
+    ['a new log file can\'t be noted', (dir, storage) => { storage.main.exec(full('segment')); return () => storage.streams.logs.write([event]); }],
+  ]) await t.test(name, async t => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-obs-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const storage = createStorage({ dir });
+    t.after(() => { try { storage.close(); } catch {} });
+    const attempt = await prepare(dir, storage);
+    const open = () => readdirSync('/proc/self/fd').filter(fd => { try { return readlinkSync(`/proc/self/fd/${fd}`).startsWith(dir); } catch { return false; } }).length;
+    const before = open();
+    for (let i = 0; i < 5; i++) assert.throws(attempt);
+    assert.equal(open(), before);
+  });
 });

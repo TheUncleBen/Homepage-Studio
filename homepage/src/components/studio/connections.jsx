@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
 import { ErrorMessage } from "./dialog";
-import { editorDraftChanged, useEditorDraft } from "./draft-guard";
+import { EditorLeaveContext, editorDraftChanged, useEditorDraft } from "./draft-guard";
 import { Group, Row, Segmented, Select, revealForm } from "./ui";
 
 export const CONNECTION_FIELDS = ["url", "key", "username", "password"];
@@ -496,9 +496,11 @@ function ConnectionList({ title, info, entries, place, personal, editing, onEdit
 
 export function ConnectionsEditor({ onClose }) {
   const { personal, dashboard, mine, error: loadError, reload } = useSavedConnections();
+  const leave = useContext(EditorLeaveContext);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const edit = (id) => (id ? leave(() => setEditing(id)) : setEditing(null));
   const done = async () => {
     await reload();
     setEditing(null);
@@ -549,7 +551,7 @@ export function ConnectionsEditor({ onClose }) {
           place="dashboard"
           personal={personal}
           editing={editing}
-          onEdit={setEditing}
+          onEdit={edit}
           onRemove={remove}
           busy={busy}
           onDone={done}
@@ -561,7 +563,7 @@ export function ConnectionsEditor({ onClose }) {
           place="personal"
           personal={personal}
           editing={editing}
-          onEdit={setEditing}
+          onEdit={edit}
           onRemove={remove}
           busy={busy}
           onDone={done}
@@ -574,7 +576,7 @@ export function ConnectionsEditor({ onClose }) {
           !loading &&
           !editing && (
             <div className="studio-inline-actions">
-              <button type="button" className="studio-button" disabled={busy} onClick={() => setEditing("new")}>
+              <button type="button" className="studio-button" disabled={busy} onClick={() => edit("new")}>
                 Add connection
               </button>
             </div>

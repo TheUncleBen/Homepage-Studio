@@ -144,7 +144,13 @@ export function useBlockFit(card) {
         setTick((n) => n + 1);
       });
     });
-    observer.observe(node, { childList: true, characterData: true, subtree: true });
+    observer.observe(node, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-rule", "data-highlight-level"],
+    });
     let live = true;
     document.fonts?.ready?.then(() => live && setTick((n) => n + 1));
     return () => {

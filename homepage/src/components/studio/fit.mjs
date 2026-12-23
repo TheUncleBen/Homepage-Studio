@@ -7,6 +7,7 @@ const NAMES = ".studio-value-label, .studio-bar-label, .studio-chart-name";
 const NAME_LINES = 2;
 const SMALLEST_NAME = 10;
 const LONG_NAME_SCALE = 2 / 3;
+const HOLE = 0.34;
 
 export const floorOf = (look) => (look.text === "fixed" ? FIXED_TEXT : TEXT_FLOOR)[look.textSize] ?? 0.9;
 export const ceilingOf = (look) => (look.text === "fixed" ? floorOf(look) : MAX_SCALE);
@@ -35,6 +36,28 @@ function breaksWord(node) {
   node.style.overflowWrap = overflowWrap;
   node.style.wordBreak = wordBreak;
   return broken;
+}
+
+const nameInHole = (round) => {
+  const name = !round.hasAttribute("data-tiny") && round.querySelector(".studio-chart-name");
+  return name && name.textContent ? name : null;
+};
+
+function holeHolds(round) {
+  const name = nameInHole(round);
+  if (!name) return true;
+  if (drawnSize(round) < 110 || breaksWord(name)) return false;
+  const box = round.getBoundingClientRect();
+  const x = (box.left + box.right) / 2;
+  const y = (box.top + box.bottom) / 2;
+  const range = document.createRange();
+  return [...name.parentElement.children].every((part) => {
+    range.selectNodeContents(part);
+    return [...range.getClientRects()].every(
+      ({ left, right, top, bottom }) =>
+        Math.hypot(Math.max(x - left, right - x), Math.max(y - top, bottom - y)) <= drawnSize(round) * HOLE,
+    );
+  });
 }
 
 function namesFit(card, whole) {
@@ -73,10 +96,11 @@ export function fits(card, whole = false) {
     }
   }
   for (const node of card.querySelectorAll(
-    ".studio-card-head, .studio-value, .studio-value-number, .studio-value-label, .studio-block-legend, .studio-chart-legend, .studio-chart-legend li, .studio-chart-legend li > *, .studio-bar-label, .studio-bar-value, .studio-block-caption",
+    ".studio-card-head, .studio-value, .studio-value-number, .studio-value-label, .studio-block-legend, .studio-chart-parts, .studio-chart-legend, .studio-chart-legend li, .studio-chart-legend li > *, .studio-bar-label, .studio-bar-value, .studio-block-caption",
   ))
     if (node.scrollWidth > node.clientWidth + 1) return false;
   if (!namesFit(card, whole)) return false;
+  for (const round of card.querySelectorAll(".studio-chart-round")) if (!holeHolds(round)) return false;
   const header = Number.parseFloat(card.style.getPropertyValue("--s")) || 1;
   if (header > 0.7)
     for (const node of card.querySelectorAll(".studio-card-name strong, .studio-card-name small, .studio-card-note")) {
@@ -130,6 +154,7 @@ export function blockVariants(block, count, width, height) {
   }
   if (block.type === "pie") {
     const legend = block.legend || "auto";
+    if (legend === "off" && block.style !== "pie") return [{ legend }, { legend, under: true }];
     if (legend !== "auto") return [{ legend }];
     return width / height > 1.3
       ? [{ legend: "beside" }, { legend: "below" }]
@@ -208,7 +233,13 @@ export function apply(card, blocks, pick, scale) {
     if (!node) return;
     if (variant.arrange) node.dataset.arrange = variant.arrange;
     if (variant.columns !== undefined) node.style.setProperty("--columns", String(variant.columns || 1));
-    if (variant.legend) node.dataset.legend = variant.legend;
+    if (variant.legend) {
+      node.dataset.legend = variant.legend;
+      node.toggleAttribute("data-under", Boolean(variant.under));
+      node
+        .querySelector(".studio-chart-round")
+        ?.toggleAttribute("data-tiny", variant.legend !== "off" || Boolean(variant.under));
+    }
   });
 }
 
@@ -275,7 +306,9 @@ export function fitCard(card, look, blocks, counts) {
   }
   const scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
   apply(card, used.blocks, best, scale);
-  for (const node of card.querySelectorAll(".studio-chart-round"))
-    node.toggleAttribute("data-tiny", drawnSize(node) < 110);
+  for (const node of card.querySelectorAll(".studio-chart-round")) {
+    node.toggleAttribute("data-tiny", drawnSize(node) < 110 || Boolean(node.closest("[data-under]")));
+    if (nameInHole(node) && !fits(card)) node.setAttribute("data-tiny", "");
+  }
   return { pick: best, scale, squeezed, relaxed: relax, fits: true, width, height };
 }

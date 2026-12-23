@@ -133,6 +133,16 @@ describe("whether everything on a card shows in full", () => {
     expect(logs(36, 140)).toBe(false);
   });
 
+  it("fails a pie that is wider than the room its total leaves", () => {
+    const beside = (sizes) => {
+      const root = card([{}]);
+      add(root.querySelector(".studio-block"), "studio-chart-parts", sizes, "div");
+      return fits(root);
+    };
+    expect(beside({})).toBe(true);
+    expect(beside({ sw: 140 })).toBe(false);
+  });
+
   it("never lets a passing chart note make a card too short, only too narrow", () => {
     const noted = (sizes) => {
       const root = card([sizes]);
@@ -211,6 +221,57 @@ describe("whether everything on a card shows in full", () => {
     expect(charted(least / 2, 0.5)).toBe(true);
     expect(charted(least / 2 - 1, 0.5)).toBe(false);
     expect(charted(least, 1.5)).toBe(true);
+  });
+});
+
+describe("the name inside a donut", () => {
+  beforeEach(() => vi.stubGlobal("CSS", { escape: String }));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const INSIDE = { left: 45, right: 95, top: 70, bottom: 83 };
+  const NUMBER = { left: 50, right: 90, top: 48, bottom: 66 };
+  function donut(legend, { size = 140, line = INSIDE } = {}) {
+    const root = card([{}]);
+    const block = root.querySelector(".studio-block");
+    block.dataset.block = "p";
+    block.innerHTML =
+      '<div class="studio-chart-round"><div><span class="studio-chart-centre">70%</span><span class="studio-chart-name">Queue</span></div></div>';
+    const round = block.firstChild;
+    round.getBoundingClientRect = () => ({ left: 0, right: size, top: 0, bottom: size, width: size, height: size });
+    const name = sized(round.querySelector(".studio-chart-name"));
+    name.getBoundingClientRect = () => ({ left: 0, right: size });
+    vi.spyOn(document, "createRange").mockImplementation(() => {
+      let part;
+      return {
+        selectNodeContents: (node) => {
+          part = node;
+        },
+        getClientRects: () => [part === name ? line : NUMBER],
+      };
+    });
+    const { fits: fitted } = fitCard(root, {}, [{ id: "p", type: "pie", legend }], { p: 2 });
+    return {
+      fitted,
+      inside: !round.hasAttribute("data-tiny"),
+      under: block.hasAttribute("data-under"),
+    };
+  }
+
+  it.each(["auto", "beside", "off"])("stays there while all of it is inside the ring (legend %s)", (legend) => {
+    expect(donut(legend)).toEqual({ fitted: true, inside: true, under: false });
+  });
+
+  it.each([
+    ["wider than the hole", { line: { left: 5, right: 135, top: 70, bottom: 83 } }],
+    ["taller than the hole", { line: { left: 45, right: 95, top: 70, bottom: 118 } }],
+    ["in a donut too small for it", { size: 109 }],
+  ])("is left to the legend when it is %s, and goes under the donut where there is no legend", (_, options) => {
+    expect(donut("auto", options)).toEqual({ fitted: true, inside: false, under: false });
+    expect(donut("beside", options)).toEqual({ fitted: true, inside: false, under: false });
+    expect(donut("off", options)).toEqual({ fitted: true, inside: false, under: true });
   });
 });
 

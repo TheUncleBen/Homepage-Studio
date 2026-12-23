@@ -47,65 +47,93 @@ function setAside(dir) {
   return basename(aside);
 }
 
+const isDamaged = error => [11, 26].includes(error.errcode & 255);
+
+function openWith(file, journal, schema) {
+  const db = openDatabase(file, { journal });
+  try { db.exec(schema); return db; } catch (error) { throw Object.assign(error, { close: db.close }); }
+}
+
 function openChecked(dir, file, journal) {
   let db;
   try {
-    db = openDatabase(file, { journal });
-    db.exec(MAIN_SCHEMA);
+    db = openWith(file, journal, MAIN_SCHEMA);
     const { quick_check: found } = db.get('PRAGMA quick_check(1)');
     if (found === 'ok') return db;
     throw Object.assign(new Error(found), { errcode: 11 });
   } catch (error) {
-    const damaged = [11, 26].includes(error.errcode);
+    const damaged = isDamaged(error);
     let aside;
     try { if (damaged) aside = setAside(dir); } finally { (db ?? error).close?.(); }
     if (!damaged) throw error;
-    db = openDatabase(file, { journal });
-    db.exec(MAIN_SCHEMA);
-    db.run("INSERT INTO meta (key, value) VALUES ('damaged', ?)", aside);
-    return db;
+    return openWith(file, journal, `${MAIN_SCHEMA}INSERT INTO meta (key, value) VALUES ('damaged', '${aside}');`);
   }
 }
 
 export function openMain(dir, { journal = 'WAL' } = {}) {
   const file = join(dir, 'main.db');
-  let db = openChecked(dir, file, journal);
-  const version = db.get("SELECT value FROM meta WHERE key = 'schema'")?.value;
-  if (version && Number(version) < SCHEMA_VERSION) {
-    db.exec('BEGIN');
-    try {
-      for (let step = Number(version) + 1; step <= SCHEMA_VERSION; step++) if (SCHEMA_STEPS[step]) db.exec(SCHEMA_STEPS[step]);
-      db.exec('COMMIT');
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
-  } else if (version && Number(version) !== SCHEMA_VERSION) {
-    db.close();
-    setAside(dir);
-    db = openDatabase(file, { journal });
-    db.exec(MAIN_SCHEMA);
-  }
-  db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)", String(SCHEMA_VERSION));
-  return db;
+  let db;
+  try {
+    db = openChecked(dir, file, journal);
+    const version = db.get("SELECT value FROM meta WHERE key = 'schema'")?.value;
+    if (version && Number(version) < SCHEMA_VERSION) {
+      db.exec('BEGIN');
+      try {
+        for (let step = Number(version) + 1; step <= SCHEMA_VERSION; step++) if (SCHEMA_STEPS[step]) db.exec(SCHEMA_STEPS[step]);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    } else if (version && Number(version) !== SCHEMA_VERSION) {
+      db.close();
+      setAside(dir);
+      db = openWith(file, journal, MAIN_SCHEMA);
+    }
+    db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)", String(SCHEMA_VERSION));
+    return db;
+  } catch (error) { error.close?.(); db?.close(); throw error; }
 }
 
 function createStream(dir, main, stream, journal) {
   const folder = join(dir, stream);
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  let current = null;
+  let current = null, gone = 0;
   const insertSql = 'INSERT INTO event (id, ts, received, severity, category, source_type, source_id, scope, resource, panel, event_type, error_class, message, fields, actor, correlation, fingerprint, restricted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+  function forget(seq) {
+    for (const table of ['segment', 'event_repeat', 'event_repeat_time']) main.run(`DELETE FROM ${table} WHERE stream = ? AND seq = ?`, stream, seq);
+  }
+  function setFileAside(seq, file, db) {
+    try {
+      main.transaction(() => {
+        const noted = main.get("SELECT value FROM meta WHERE key = 'damaged'")?.value;
+        const aside = noted && fs.existsSync(join(dir, noted)) ? noted : `set-aside-${Date.now()}`;
+        let target = join(dir, aside, stream);
+        if (fs.existsSync(join(target, file))) target += `-${Date.now()}`;
+        forget(seq);
+        main.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('damaged', ?)", aside);
+        fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+        for (const suffix of ['', '-wal', '-shm', '-journal']) if (fs.existsSync(join(folder, file + suffix))) fs.renameSync(join(folder, file + suffix), join(target, file + suffix));
+      });
+      gone = seq;
+    } finally { db.close?.(); }
+  }
   function open(day) {
     const last = main.get('SELECT seq, file, day, closed FROM segment WHERE stream = ? ORDER BY seq DESC LIMIT 1', stream);
     if (last && !last.closed && last.day === day && fs.existsSync(join(folder, last.file)) && fileSize(join(folder, last.file)) < SEGMENT_MAX_BYTES) {
-      const db = openDatabase(join(folder, last.file), { journal });
-      db.exec(SEGMENT_SCHEMA);
-      return { seq: last.seq, day, db, path: join(folder, last.file) };
+      try { return { seq: last.seq, day, db: openWith(join(folder, last.file), journal, SEGMENT_SCHEMA), path: join(folder, last.file) }; }
+      catch (error) {
+        if (!isDamaged(error)) { error.close?.(); throw error; }
+        setFileAside(last.seq, last.file, error);
+        return open(day);
+      }
     }
     if (last && !last.closed) main.run('UPDATE segment SET closed = 1 WHERE stream = ? AND seq = ?', stream, last.seq);
-    const seq = (last?.seq ?? 0) + 1;
+    const seq = Math.max(last?.seq ?? 0, gone) + 1;
     const file = `${String(seq).padStart(6, '0')}.db`;
-    const db = openDatabase(join(folder, file), { journal });
-    db.exec(SEGMENT_SCHEMA);
-    db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('stream', ?)", stream);
-    main.run('INSERT INTO segment (stream, seq, file, day) VALUES (?, ?, ?, ?)', stream, seq, file, day);
+    let db;
+    try {
+      db = openWith(join(folder, file), journal, SEGMENT_SCHEMA);
+      db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('stream', ?)", stream);
+      main.run('INSERT INTO segment (stream, seq, file, day) VALUES (?, ?, ?, ?)', stream, seq, file, day);
+    } catch (error) { (db ?? error).close?.(); throw error; }
     return { seq, day, db, path: join(folder, file) };
   }
   function ensure(ts) {
@@ -118,14 +146,20 @@ function createStream(dir, main, stream, journal) {
   return {
     write(events) {
       if (!events.length) return null;
-      const segment = ensure(events[0].received);
-      const { db } = segment;
-      db.transaction(() => {
+      let segment = ensure(events[0].received);
+      const insert = ({ db }) => db.transaction(() => {
         for (const event of events) {
           const result = db.run(insertSql, event.id, event.ts, event.received, event.severity, event.category, event.source_type, event.source_id, event.scope, event.resource, event.panel, event.event_type, event.error_class, event.message, JSON.stringify(event.fields ?? {}), event.actor, event.correlation, event.fingerprint, event.sensitivity === 'restricted' ? 1 : 0);
           db.run('INSERT INTO event_fts (rowid, text) VALUES (?, ?)', result.lastInsertRowid, searchText(event));
         }
       });
+      try { insert(segment); } catch (error) {
+        if (!isDamaged(error)) throw error;
+        current = null;
+        setFileAside(segment.seq, basename(segment.path), segment.db);
+        segment = ensure(events[0].received);
+        insert(segment);
+      }
       for (const event of events) { segment.first = Math.min(segment.first, event.ts); segment.last = Math.max(segment.last, event.ts); }
       segment.unsaved += events.length;
       try { main.run('UPDATE segment SET first_ts = MIN(COALESCE(first_ts, ?), ?), last_ts = MAX(COALESCE(last_ts, ?), ?), events = events + ? WHERE stream = ? AND seq = ?', segment.first, segment.first, segment.last, segment.last, segment.unsaved, stream, segment.seq); segment.unsaved = 0; } catch {}
@@ -139,8 +173,7 @@ function createStream(dir, main, stream, journal) {
       if (current?.seq === seq) return false;
       const row = main.get('SELECT file FROM segment WHERE stream = ? AND seq = ?', stream, seq);
       if (row) removeDatabaseFiles(join(folder, row.file));
-      main.run('DELETE FROM segment WHERE stream = ? AND seq = ?', stream, seq);
-      for (const table of ['event_repeat', 'event_repeat_time']) main.run(`DELETE FROM ${table} WHERE stream = ? AND seq = ?`, stream, seq);
+      forget(seq);
       return true;
     },
     mergeStep(seq) {
@@ -181,7 +214,8 @@ function createStream(dir, main, stream, journal) {
 
 export function createStorage({ dir, journal = 'WAL' }) {
   const main = openMain(dir, { journal });
-  const streams = { logs: createStream(dir, main, 'logs', journal), audit: createStream(dir, main, 'audit', journal) };
+  let streams;
+  try { streams = { logs: createStream(dir, main, 'logs', journal), audit: createStream(dir, main, 'audit', journal) }; } catch (error) { main.close(); throw error; }
   return {
     dir, main, streams,
     journalMode: main.journalMode(),

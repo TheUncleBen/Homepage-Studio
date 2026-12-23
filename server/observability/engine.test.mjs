@@ -771,13 +771,15 @@ test('the address and name of a sign-in are deleted after 30 days', async t => {
 
 test('a card whose check is paused, or given a channel, follows that without its dashboard being read again', async t => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
-  const server = http.createServer((req, res) => { res.writeHead(500); res.end(); });
+  let answer = 500;
+  const server = http.createServer((req, res) => { res.writeHead(answer); res.end(); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
-  t.after(async () => { await host.stop(); server.close(); rmSync(root, { recursive: true, force: true }); });
+  const { received, close, channel } = await hook();
+  t.after(async () => { await host.stop(); server.close(); close(); rmSync(root, { recursive: true, force: true }); });
   host.start();
   const id = 'card:default:p1';
-  const define = overrides => host.set('definitions', { definitions: { overrides }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+  const define = overrides => host.set('definitions', { definitions: { overrides, channels: [channel] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
   const state = async () => (await host.call('monitor', { id, scopes: null })).monitor.state;
   await define({});
   await host.set('bound', { dashboardId: 'default', monitors: [{ ...pushMonitor, id, card: true, panel: 'p1', type: 'http', push: undefined, timeout: 5, paused: false, notify: { channels: [] }, http: { url: `http://127.0.0.1:${server.address().port}/`, card: true } }] }, 'bound:default');
@@ -787,6 +789,31 @@ test('a card whose check is paused, or given a channel, follows that without its
   assert.ok(await until(async () => (await state()) === 'paused'));
   await define({});
   assert.ok(await until(async () => (await state()) === 'down'));
+  const checked = async wanted => { answer = wanted === 'up' ? 200 : 500; await host.call('checkNow', { id, scopes: null }); return until(async () => (await state()) === wanted); };
+  assert.ok(await checked('up'));
+  assert.ok(await checked('down'));
+  await wait(200);
+  assert.deepEqual(received, [], 'nothing is sent before the card has a channel');
+  await define({ [id]: { paused: false, notify: { channels: ['c1'] } } });
+  assert.ok(await checked('up'));
+  assert.ok(await checked('down'));
+  assert.ok(await until(() => received.some(item => item.title === 'Router is down')));
+});
+
+test('events are written as often as "Write every" says, also when it changes while Studio runs', async t => {
+  const root = temporary(t);
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
+  t.after(() => host.stop());
+  host.start();
+  const define = batchSeconds => host.set('definitions', { definitions: { settings: { batchSeconds, logDays: 14, auditDays: 90, budgetMB: 1024, metricDays: 30 } }, dashboards: home, docker: {} });
+  const written = async () => (await host.call('storage')).ingest.written;
+  await define(30);
+  const before = await written();
+  host.cast('log', { message: 'waits its turn' });
+  await wait(3000);
+  assert.equal(await written(), before, 'not written after three seconds');
+  await define(1);
+  assert.ok(await until(async () => (await written()) > before));
 });
 
 const enginePath = JSON.stringify(new URL('./engine.mjs', import.meta.url).href);
@@ -978,6 +1005,27 @@ test('a damaged history database is set aside whole, history starts fresh, and a
     rmSync(join(dir, aside[0]), { recursive: true });
     assert.deepEqual((await view()).attention, []);
   });
+});
+
+test('a damaged log file of today or this month is set aside at the next event, and administrators see it until that copy is deleted', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  const start = async () => { const host = createEngineHost({ dir, stateRoot: root }); host.start(); await host.call('health'); return host; };
+  const signIn = { message: 'signed in', event_type: 'auth.signed-in', category: 'security', source_type: 'audit' };
+  let host = await start();
+  t.after(() => host.stop());
+  host.cast('log', signIn);
+  await host.stop();
+  for (const stream of ['logs', 'audit']) writeFileSync(join(dir, stream, '000001.db'), 'not a database at all '.repeat(500));
+  host = await start();
+  host.cast('log', signIn);
+  const view = () => host.call('overview', { scopes: null, admin: true });
+  assert.ok(await until(async () => (await host.call('storage')).ingest.written >= 2));
+  const aside = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+  assert.equal(aside.length, 1);
+  for (const stream of ['logs', 'audit']) assert.match(readFileSync(join(dir, aside[0], stream, '000001.db'), 'latin1'), /^not a database at all/);
+  assert.deepEqual((await view()).attention, [{ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${aside[0]} and started a new one. Delete that folder to clear this notice.` }]);
+  rmSync(join(dir, aside[0]), { recursive: true });
+  assert.deepEqual((await view()).attention, []);
 });
 
 test('started on a full disk, history and logs begin by themselves once there is space, with the outage that began meanwhile', async t => {

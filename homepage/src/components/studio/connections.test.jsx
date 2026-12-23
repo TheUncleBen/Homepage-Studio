@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import StudioBoard from "./board";
 import ConfigForm from "./config-form";
 import {
   certificateRemedy,
@@ -15,6 +16,11 @@ import {
   withoutConnection,
 } from "./connections";
 import { EditorDraftContext } from "./draft-guard";
+
+vi.mock("./native-panel", () => ({ default: () => null }));
+vi.mock("next/link", () => ({
+  default: ({ children, ...props }) => <a {...props}>{children}</a>,
+}));
 
 const ID = "ABCDEF0123456789";
 const MINE = "0123456789ABCDEF";
@@ -421,5 +427,78 @@ describe("closing Saved connections", () => {
     expect(report.mock.lastCall?.[0].dirty ?? false).toBe(false);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Storage" } });
     expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+  });
+});
+
+describe("leaving a saved connection that is being changed", () => {
+  const REVISION = "a".repeat(64);
+  const state = {
+    revision: "before",
+    configurationRevision: REVISION,
+    board: { version: 3, columns: 24, panels: [], stacks: [] },
+    settingsConfig: { title: "My dashboard" },
+    servicesYaml: "[]\n",
+    widgetsYaml: "[]\n",
+    settingsYaml: "title: My dashboard\n",
+    services: [],
+    infoWidgets: [],
+  };
+  const open = async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    stub();
+    const connections = fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path, options) => {
+        if (/access|connections/.test(path)) return connections(path, options);
+        const value = path === "/studio/catalog.json" ? { info: [], service: [] } : /backups/.test(path) ? [] : state;
+        return { ok: true, status: 200, json: async () => value };
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+        <StudioBoard
+          nativeData={{ configurationRevision: REVISION }}
+          settings={{ title: "My dashboard" }}
+          onNativeChange={vi.fn()}
+          onSearch={vi.fn()}
+          onInteractionBlocked={vi.fn()}
+          mode="settings"
+          onLeave={vi.fn()}
+        />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^Saved connections/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change Router" }));
+  };
+  const question = () => screen.queryByRole("heading", { name: "Discard unsaved changes?" });
+
+  it("asks before Change on another one drops what is typed", async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Main router" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change Media" }));
+    expect(question()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(question()).toBeNull();
+    expect(screen.getByRole("form", { name: "Change Router" })).toBeVisible();
+    expect(screen.getByLabelText("Name")).toHaveValue("Main router");
+    fireEvent.click(screen.getByRole("button", { name: "Change Media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByRole("form", { name: "Change Media" })).toBeVisible();
+    expect(screen.getByLabelText("Name")).toHaveValue("Media");
+  });
+
+  it("opens another one at once when nothing is typed", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Change Media" }));
+    expect(question()).toBeNull();
+    expect(screen.getByRole("form", { name: "Change Media" })).toBeVisible();
   });
 });

@@ -250,7 +250,6 @@ describe("pages/auth/signin", () => {
       "homepage-oidc": { id: "homepage-oidc", name: "Homepage OIDC", type: "oauth" },
       credentials: { id: "credentials", name: "Password", type: "credentials" },
     });
-    // These props get serialized into the sign-in page, which is unauthenticated
     expect(JSON.stringify(res.props)).not.toMatch(/canary-client-secret|canary-client-id|oidc\.example/);
   });
 });

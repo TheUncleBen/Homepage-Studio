@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "test-utils/render-with-providers";
 
-// HeadlessUI is hard to test reliably; stub the primitives to simple pass-through components.
 vi.mock("@headlessui/react", async () => {
   const React = await import("react");
   const { Fragment, createContext, useContext } = React;
@@ -26,7 +25,6 @@ vi.mock("@headlessui/react", async () => {
     ),
     ComboboxInput: (props) => {
       const ctx = useContext(ComboboxContext);
-      // real headlessui fires onChange(null) when the input is cleared
       return (
         <input
           {...props}

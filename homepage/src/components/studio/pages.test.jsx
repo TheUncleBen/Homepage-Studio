@@ -94,15 +94,12 @@ describe("deleting a page with widgets", () => {
     );
   const remove = () => screen.queryByRole("radio", { name: /Delete the widgets too/ });
 
-  it("offers deleting them only to administrators, once the arrangement is saved", () => {
+  it("offers deleting them only to administrators", () => {
     const { unmount } = dialog({ canDeleteWidgets: false });
     expect(remove()).toBeNull();
     expect(screen.getByRole("radio", { name: /Move its widgets/ })).toBeChecked();
     unmount();
-    const blocked = dialog({ canDeleteWidgets: true, deleteBlocked: true });
-    expect(remove()).toBeDisabled();
-    blocked.unmount();
-    dialog({ canDeleteWidgets: true, deleteBlocked: false });
+    dialog({ canDeleteWidgets: true });
     expect(remove()).toBeEnabled();
   });
 });

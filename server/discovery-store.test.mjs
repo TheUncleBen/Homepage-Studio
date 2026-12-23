@@ -262,16 +262,16 @@ test('newly discovered widgets are named until the arrangement is saved', async 
   assert.deepEqual((await store.loadBoard()).newDiscoveredIds, []);
 });
 
-test('deleting a page hides its discovered panels, and one shown again lands on the first page', async t => {
+test('deleting a page hides its discovered panels and removes its stacks; showing one again puts it on the first page', async t => {
   const { store } = await fixture(t);
   let current = await refresh(store);
-  const board = { ...clone(current.board), pages: [...current.board.pages, { id: 'lab', name: 'Lab' }] };
+  const board = { ...clone(current.board), pages: [...current.board.pages, { id: 'lab', name: 'Lab' }, { id: 'last', name: 'Last' }] };
   board.panels = board.panels.map(panel => ({ ...panel, pageId: 'lab' }));
   board.stacks = [{ ...withStack(board).stacks[0], pageId: 'lab' }];
   await store.saveBoard({ revision: current.revision, board });
   current = await store.deletePage({ revision: (await store.load()).revision, pageId: 'lab' });
   const [first] = current.board.pages;
-  assert.deepEqual(current.board.pages.map(page => page.id), [first.id]);
+  assert.deepEqual(current.board.pages.map(page => page.id), [first.id, 'last']);
   assert.deepEqual(current.board.panels, []);
   assert.deepEqual(current.board.stacks, []);
   assert.deepEqual([...current.hiddenDiscoveredIds].sort(), [sid(1), wid(1)].sort());

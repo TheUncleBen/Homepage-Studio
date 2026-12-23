@@ -602,12 +602,7 @@ export function removePage(board, pageId, to) {
   const pages = pagesOf(board);
   if (pages.length <= 1 || !pages.some((page) => page.id === pageId)) return board;
   const remaining = pages.filter((page) => page.id !== pageId);
-  const first = firstPageId(board);
-  let next = {
-    ...board,
-    panels: board.panels.map((unit) => (unit.pageId ? unit : { ...unit, pageId: first })),
-    stacks: board.stacks.map((unit) => (unit.pageId ? unit : { ...unit, pageId: first })),
-  };
+  let next = board;
   const leaving = unitsOnPage(next, pageId).sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
   if (to && remaining.some((page) => page.id === to)) {
     const top = Math.max(0, ...unitsOnPage(next, to).map((unit) => unit.rect.y + unit.rect.h));

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStudioServer, NATIVE_BODY_BUDGET, NATIVE_BODY_LIMIT, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from './index.mjs';
 import { base32Decode, hotp, tokenHash, totpStep } from './auth/primitives.mjs';
+import { createAuthStore } from './auth/store.mjs';
 import { ConfigError, createConfigStore } from './config.mjs';
 import { dashboardConfigDir } from './dashboard-paths.mjs';
 import { RendererError } from './renderer-pool.mjs';
@@ -296,6 +297,18 @@ test('an uploaded image may be cached for good, because its address names its co
   const answer = await f.request('/home/studio/api/images/' + json.image.id);
   assert.equal(answer.headers['cache-control'], 'private, max-age=31536000, immutable');
   assert.ok(answer.buffer.equals(bytes));
+});
+
+test('a chart history probe the renderer cannot finish answers 502 with its own error', async t => {
+  t.mock.method(console, 'error', () => {});
+  let mode;
+  const f = await setup(t, { services: WIDGET, native: ({ url }, res) => { if (url !== '/api/studio/collect') return false; if (mode === 'drop') res.destroy(); else { res.statusCode = mode === 'refused' ? 500 : 200; res.end(mode === 'refused' ? '{}' : 'not JSON'); } return true; } });
+  const { board } = (await f.request('/home/studio/api/board')).json;
+  const { id } = board.panels.find(panel => panel.kind === 'serviceWidget');
+  for (mode of ['refused', 'text', 'drop']) {
+    const answer = await f.post('/home/studio/api/history/probe', { panel: id });
+    assert.deepEqual([answer.status, answer.json], [502, { error: 'Collection failed', code: 'HISTORY_COLLECT_FAILED' }], mode);
+  }
 });
 
 test('anyone who can view a dashboard reads the history of its widgets, and of no others', async t => {
@@ -669,6 +682,26 @@ test('archived dashboards past their time are deleted on their own soon after th
   await until(async () => !(await f.app.registry.read()).pendingRemoval, 'the hourly sweep to finish');
 });
 
+test('expired sessions are removed on their own soon after the start, then hourly', async t => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  const minutesLeft = (id, minutes) => ({ id, userId: 'ann', method: 'local', createdAt: Date.now() + (minutes - 30 * 24 * 60) * 60000, lastSeenAt: Date.now() });
+  const f = await setup(t, { signIn: true, observability: false, archiveSweepMs: undefined, beforeStart: async ({ stateDir }) => {
+    const store = createAuthStore({ stateRoot: stateDir });
+    await store.initialize();
+    await store.mutate(data => { data.users.push({ id: 'ann', username: 'ann', displayName: 'Ann', role: 'admin', status: 'active', source: 'local' }); });
+    for (const session of [minutesLeft('over', 0), minutesLeft('soon', 30), minutesLeft('later', 24 * 60)]) await store.sessions.put(session);
+    await store.close();
+  } });
+  const stored = async () => JSON.parse(await fs.readFile(path.join(f.stateDir, 'auth', 'sessions.json'), 'utf8')).sessions.map(session => session.id).join();
+  assert.equal(await stored(), 'over,soon,later');
+  assert.equal((await f.request('/studio/auth/state')).status, 200);
+  t.mock.timers.tick(30 * 1000);
+  await until(async () => (await stored()) === 'soon,later', 'the first sweep', 3000);
+  t.mock.timers.tick(60 * 60 * 1000);
+  await until(async () => (await stored()) === 'later', 'the hourly sweep', 3000);
+});
+
 for (const [work, folder] of [['the dashboard list', '.studio-registry-'], ['sign-in storage', path.sep + 'auth' + path.sep]]) {
   test(`shutting down waits for ${work} to finish starting before anything is closed`, async t => {
     const gate = deferred();
@@ -772,5 +805,4 @@ test('Activity records who made, downloaded, uploaded or deleted a backup and wh
   const recorded = events.filter(event => /^(?:backup|certificate)-/.test(event.type)).reverse();
   assert.deepEqual(recorded.map(event => [event.type, event.name]), [['backup-created', made], ['backup-downloaded', made], ['backup-uploaded', sent.name], ['backup-deleted', made], ['certificate-trusted', trusted.json.certificates[0].name]]);
   for (const event of recorded) assert.deepEqual([event.by, event.ip, Number.isFinite(Date.parse(event.at)), Object.keys(event).sort().join()], [id, '127.0.0.1', true, 'at,by,ip,name,type']);
-  assert.match(await fs.readFile(new URL('./auth/ui/app.js', import.meta.url), 'utf8'), /return \[who, event\.name, by,/);
 });

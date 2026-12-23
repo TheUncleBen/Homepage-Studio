@@ -43,12 +43,12 @@ describe("pages/api/widgets/glances", () => {
     getPrivateWidgetOptions.mockResolvedValueOnce({ url: "http://glances", username: "u", password: "p" });
 
     httpProxy
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ total: 1 }))]) // cpu
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ avg: 2 }))]) // load
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ available: 3 }))]) // mem
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify("1 days"))]) // uptime
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify([{ label: "cpu_thermal", value: 50 }]))]) // sensors
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify([{ mnt_point: "/", percent: 1 }]))]); // fs
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ total: 1 }))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ avg: 2 }))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ available: 3 }))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify("1 days"))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify([{ label: "cpu_thermal", value: 50 }]))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify([{ mnt_point: "/", percent: 1 }]))]);
 
     const req = { query: { index: "0", uptime: "1", cputemp: "1", disk: "1", version: "4" } };
     const res = createMockRes();
@@ -78,9 +78,9 @@ describe("pages/api/widgets/glances", () => {
     getPrivateWidgetOptions.mockResolvedValueOnce({ url: "http://glances" });
 
     httpProxy
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ total: 1 }))]) // cpu
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ avg: 2 }))]) // load
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ available: 3 }))]); // mem
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ total: 1 }))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ avg: 2 }))])
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ available: 3 }))]);
 
     const req = { query: { index: "0" } };
     const res = createMockRes();
@@ -126,8 +126,8 @@ describe("pages/api/widgets/glances", () => {
     getPrivateWidgetOptions.mockResolvedValueOnce({ url: "http://glances" });
 
     httpProxy
-      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ total: 1 }))]) // cpu
-      .mockResolvedValueOnce([500, null, Buffer.from("nope")]); // load
+      .mockResolvedValueOnce([200, null, Buffer.from(JSON.stringify({ total: 1 }))])
+      .mockResolvedValueOnce([500, null, Buffer.from("nope")]);
 
     const req = { query: { index: "0" } };
     const res = createMockRes();

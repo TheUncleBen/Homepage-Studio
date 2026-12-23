@@ -30,7 +30,7 @@ export function openDatabase(file, { readOnly = false, journal = 'WAL' } = {}) {
       } else db.exec('PRAGMA journal_mode = DELETE');
       db.exec('PRAGMA synchronous = NORMAL');
     }
-  } catch (error) { throw Object.assign(error, { close: () => db.close() }); }
+  } catch (error) { throw Object.assign(error, { close: () => { try { db.close(); } catch {} } }); }
   const cache = new Map();
   const statement = sql => {
     let prepared = cache.get(sql);

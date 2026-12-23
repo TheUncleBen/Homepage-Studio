@@ -118,10 +118,11 @@ function BuiltInIcons({ value, onPick }) {
 }
 
 function OtherIcon({ value, onPick, addresses }) {
+  const [stored] = useState(value);
   const [text, setText] = useState(tabOf(value) === "other" ? value : "");
   const id = useId();
   const trimmed = text.trim();
-  const refused = !addresses && trimmed !== value && /^https?:/i.test(trimmed);
+  const refused = !addresses && trimmed !== stored && /^https?:/i.test(trimmed);
   useEditorDraft(Boolean(trimmed) && trimmed !== value);
   return (
     <div className="studio-icon-other">

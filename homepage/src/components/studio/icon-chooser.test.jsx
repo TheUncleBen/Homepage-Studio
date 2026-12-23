@@ -123,6 +123,18 @@ describe("icon chooser", () => {
     expect(input).toHaveFocus();
   });
 
+  it("does not refuse the address a page already has once No icon is chosen, only a new one", () => {
+    const refusal = "A page icon is a built-in or an uploaded image, not an outside address.";
+    const chooser = (value) => <IconChooser value={value} onPick={vi.fn()} addresses={false} />;
+    const { rerender } = render(chooser("https://icons.example.com/a.png"));
+    rerender(chooser(""));
+    const input = screen.getByLabelText("Icon name");
+    expect(screen.queryByText(refusal)).toBeNull();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    fireEvent.change(input, { target: { value: "https://icons.example.com/b.png" } });
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+  });
+
   it("reports a typed icon name that is not used yet, so the dialog asks before it closes", () => {
     const report = vi.fn();
     render(

@@ -1005,7 +1005,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         list.add(doc.createNode({ ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== null)), type }));
         identities.splice(position, 0, { id: `widget-${randomUUID()}` });
         if (internal.placed) internal.placed.id = identities[position].id;
-      } else if (patch.type != null && patch.type !== existing.type) {
+      } else if ([change.type, patch.type].some((value) => value != null && value !== existing.type)) {
         fail('A widget\'s type can\'t be changed. Add a new widget instead.', 'WIDGET_TYPE_FIXED');
       } else if (existing.sourceKey === 'widget') {
         options.set('widget', patchMap(doc, options.get('widget', true), { ...patch, type }, parsed));
@@ -1090,11 +1090,10 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const { servicesText, widgetsText, bookmarksText, forced, hidden } = removeSources(current, ids);
     const state = decodeState(current.raw['state.json']);
     const pages = board.pages.filter((page) => page.id !== change.pageId);
-    const keep = (unit) => (unit.pageId === change.pageId ? { ...unit, pageId: pages[0].id } : unit);
     state.board = {
       ...board,
       pages,
-      panels: board.panels.filter((panel) => !ids.has(panel.id)).map(keep),
+      panels: board.panels.filter((panel) => !ids.has(panel.id)),
       stacks: board.stacks.filter((stack) => stack.pageId !== change.pageId),
     };
     return saveCurrent(current, { revision: change.revision, servicesYaml: servicesText, widgetsYaml: widgetsText, bookmarksYaml: bookmarksText, hiddenDiscoveredIds: hidden }, 'page-deleted', forced, state);

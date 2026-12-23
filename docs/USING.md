@@ -43,9 +43,9 @@ start the dashboard. Icons Homepage loads from its icon CDN appear there too;
 icons given as a full address or a file of the dashboard show as the name
 only. **Open** is on every row, and **Edit** and **Settings** when you may
 arrange it. The row's **⋯** menu has **Make my default** and, for
-administrators, **Rename or change address**, **Duplicate**, **Who can open
-it** and **Archive**. Administrators also get **New dashboard** and the
-archived list.
+administrators, **Set as default for others**, **Rename or change address**,
+**Duplicate**, **Who can open it** and **Archive**. Administrators also get
+**New dashboard** and the archived list.
 
 Previews are drawn as their rows come near the screen, and can't be
 clicked or typed into. Administrators and members see the same page, filtered
@@ -56,8 +56,8 @@ The bare address (`https://homepage.example.test/`) opens:
 - your own **default dashboard**, if you chose one (**Make my default** in its
   row’s **⋯** menu on the Dashboards page);
 - otherwise, for a member, the default dashboard of the first of their groups
-  that has one (administrators set the order under **Administration →
-  Groups**);
+  that has one (administrators set it with **Set as default for others** in the
+  dashboard's **⋯** menu, and the order under **Administration → Groups**);
 - otherwise the Dashboards page. Administrators get the Dashboards page unless
   they choose a default of their own.
 
@@ -295,10 +295,16 @@ This happens when:
 - you changed a stack in its editor and they changed that stack too;
 - your new size would push a widget they moved;
 - they just gave another page the name you chose; or
-- they added the 20th page before your new, still empty page was saved.
+- they added the 20th page before your new page was saved.
+
+A new page that is over the limit stays in your tab, with the widgets you put
+on it, and the bar says *Not saved*; everything else is saved. The page is
+saved as soon as you or someone else deletes another page. Until then
+**Done** keeps the editor open, and leaving the page asks first. Reloading
+loses the new page; its widgets are then where they were last saved.
 
 If **Done** leaves something out, the editor stays open so you can read the
-message. Press **Done** again to go back.
+message. Press **Done** again to go back, unless a new page is still waiting.
 
 ## Stacks and slideshows
 
@@ -495,15 +501,18 @@ yet adds it to the widget's own `fields` list.
 
 Wherever a choice says **Auto**, it also says what Auto picked at the
 widget's current size (for example *Auto · Row*). Text scales with the widget
-down to the smallest size you set. A value's name in numbers, bars and legends
-is never cut: a long one
+down to the smallest size you set. A value's name in numbers, bars, legends
+and under a gauge is never cut: a long one
 wraps onto two lines, then the widget's text gets smaller, and once the name
 is at 10 px it takes as many lines as it needs. A word longer than its line
-breaks inside the word.
+breaks inside the word. A donut shows its first value's name in the middle
+while it fits there; otherwise the legend shows it, or the line under the donut
+when the legend is off.
 
 On a widget with a **Solid** background, a value that a Homepage `highlight`
-rule marks sits on a plain plate with a strip in the level's colour down its
-left side.
+rule or one of its own **Rules** marks sits on a plain plate with a strip in the
+level's colour down its left side. Where both mark a value, the strip shows the
+level of its own rule.
 
 **Settings for** at the top of **Show** and **Look** chooses **All sizes** or
 one kind of size (**Small**, **Wide**, **Tall**, **Regular**, **Large**; the
@@ -519,7 +528,8 @@ Auto**, **Pie legend: Auto** or **Numbers as quiet**.
 **More: each value's name, number style, colour and rules**, under **Show**,
 renames a value, changes how its number reads, picks its colour in charts and
 sets **Rules**: a **Warning from** and **Problem from** level (**Lower is
-worse**, shown once a level is set, turns them round); past a level the value takes that colour and the
+worse**, shown once a level is set, turns them round); past a level the value takes that colour (on a
+**Solid** background, its plate does) and the
 card shows its alert edge. Inside a Studio card Homepage's limit of four
 values doesn't apply, and a pie never uses a total as a slice.
 

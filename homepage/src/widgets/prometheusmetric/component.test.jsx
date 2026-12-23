@@ -32,7 +32,6 @@ describe("widgets/prometheusmetric/component", () => {
 
     const { container } = renderWithProviders(<Component service={service} />, { settings: { hideErrors: false } });
 
-    // Component renders one Block per metric; with no widget.fields, Container does not filter.
     expect(container.querySelectorAll(".service-block")).toHaveLength(2);
     expect(screen.getByText("prometheusmetric.metricA")).toBeInTheDocument();
     expect(screen.getByText("prometheusmetric.metricB")).toBeInTheDocument();
@@ -90,9 +89,7 @@ describe("widgets/prometheusmetric/component", () => {
 
     const { container } = renderWithProviders(<Component service={service} />, { settings: { hideErrors: false } });
 
-    // scalar "5" * 2 => 10 => "~10x"
     expectBlockValue(container, "prometheusmetric.scalar", "~10x");
-    // vector "3" * (1/2) => 1.5
     expectBlockValue(container, "prometheusmetric.vector", 1.5);
   });
 

@@ -121,8 +121,11 @@ on a phone the page opens on that list, a section opens on its own, and
   turn on **Share it with the same people** to copy its access list (people and
   groups).
 - **Default dashboards.** Each person can pick their own (**Dashboards → ⋯ →
-  Make my default**), and an administrator can set one for a person (select them under
-  **People**) or a group (select it under **Groups**). The bare address opens the
+  Make my default**), and an administrator can set one for other people and for
+  groups there too (**Dashboards → ⋯ → Set as default for others**), for those
+  who can open that dashboard. Select someone under **People**, or a group under
+  **Groups**, to see their default; **Remove** clears one that is archived or
+  that they can no longer open. The bare address opens the
   person's own default, else the first of their groups (in the order on the
   Groups page, changed by dragging a group by its handle or with **Move up**
   and **Move down**) that has a default
@@ -252,7 +255,7 @@ Studio refuses a change to either group list that would leave it without an
 administrator who can sign in. To replace a group, add the new one beside the
 old one, sign in again as a member of it, then remove the old one. To list a
 first group, add it by name under **Groups**, sign in once as a member of it,
-then list it and sign in again; or make someone with a local account an
+then list it; or make someone with a local account an
 administrator first.
 
 **Set by the deployment.** `STUDIO_OIDC_ADMIN_GROUPS` and
@@ -266,7 +269,8 @@ else changed a setting after you opened the page, your save leaves that one
 setting out, saves the rest, shows their value and says so in a notice that
 stays until you close it. This covers Sign-in settings, people, groups, session
 policies, Storage and Syslog under **Monitoring and logs**, each dashboard's
-access list, and the profile on **My account**. A page opened before an update
+access list, default dashboards set for others, and the profile on
+**My account**. A page opened before an update
 of Studio has to be reloaded before it can save these.
 
 **Which provider groups Studio keeps.** Only the groups in the two lists, and
@@ -451,7 +455,10 @@ time is up, run the recovery command again and open the new link.
 events: sign-ins and failures, setups, invitations, changes to people,
 groups, session policies, sharing and settings, recovery and sign-outs. When
 Studio itself signs a device out, the entry says why: `expired`, `disabled`,
-`local-sign-in-off`, `single-sign-on-only` or `provider`. It also lists
+`local-sign-in-off`, `single-sign-on-only`, `provider` or `device-limit` (one
+more sign-in than **Devices at once**, or than the 5,000 devices Studio keeps,
+allows). Expired devices are removed within the hour, also when their browser
+never returns. It also lists
 backups created, downloaded, uploaded and deleted, and certificates trusted,
 with who did it and the name of the backup or certificate. Each event is
 also written to the container log as a line starting with `studio-auth`, so

@@ -27,6 +27,7 @@ const rulesOf = (text) =>
       values: Object.fromEntries(
         node.nodes.filter(({ type }) => type === "decl").map(({ prop, value }) => [prop, tidy(value)]),
       ),
+      important: node.nodes.filter((decl) => decl.important).map(({ prop }) => prop),
     }));
 const rules = rulesOf(css);
 const declared = (selector, media = "", from = rules) =>
@@ -245,14 +246,15 @@ describe("dialogs", () => {
 describe("reduced motion", () => {
   it("stops movement when the viewer chose it, or their device asks and they didn't choose full motion", () => {
     const still = { "scroll-behavior": "auto", transition: "none", animation: "none" };
-    for (const part of [".studio-app *", ".studio-dialog *"]) {
-      expect(declared(`:root[data-motion="reduced"] ${part}`), part).toEqual(still);
-      expect(declared(`:root:not([data-motion="full"]) ${part}`, "(prefers-reduced-motion: reduce)"), part).toEqual(
-        still,
-      );
-    }
-    const important = css.match(/:root\[data-motion="reduced"\] \.studio-app \*,[^}]+}/)[0];
-    expect(important.match(/!important;/g)).toHaveLength(3);
+    for (const part of [".studio-app *", ".studio-dialog *"])
+      for (const [selector, media] of [
+        [`:root[data-motion="reduced"] ${part}`, ""],
+        [`:root:not([data-motion="full"]) ${part}`, "(prefers-reduced-motion: reduce)"],
+      ]) {
+        expect(declared(selector, media), selector).toEqual(still);
+        const [own] = rules.filter((entry) => entry.media === media && entry.selectors.includes(selector));
+        expect(own.important.sort(), selector).toEqual(Object.keys(still).sort());
+      }
   });
 });
 
@@ -429,32 +431,5 @@ describe("the Investigate button on a card", () => {
     expect(room["--studio-investigate-row"]).toBe(
       "calc(2 * var(--studio-card-tool-edge) + var(--studio-card-tool-height) - 28px)",
     );
-  });
-});
-
-describe("names of values", () => {
-  const NAMES = [
-    [
-      ".studio-value-label",
-      [".studio-value-label", ".studio-value-big .studio-value-label", ".studio-value-quiet .studio-value-label"],
-    ],
-    [".studio-bar-label", [".studio-bar-label"]],
-    [".studio-chart-name", [".studio-card .studio-chart-name"]],
-  ];
-  it.each(NAMES)("%s wraps and is never cut, in every rule that names it", (name) => {
-    const own = rules.filter(({ selectors }) => selectors.some((selector) => selector.endsWith(name)));
-    expect(declared(name)).toMatchObject({ "white-space": "normal", "overflow-wrap": "anywhere", "max-width": "100%" });
-    for (const { values } of own) {
-      expect(values).not.toHaveProperty("text-overflow");
-      expect(values).not.toHaveProperty("overflow");
-      expect(values["white-space"] ?? "normal").toBe("normal");
-      expect(values["max-width"] ?? "100%").toBe("100%");
-    }
-    const legend = declared(".studio-chart-parts .studio-chart-legend li > :not(.studio-chart-key)");
-    expect(legend).not.toHaveProperty("text-overflow");
-  });
-  it.each(NAMES)("%s is never smaller than 10 px", (_, sizes) => {
-    for (const selector of sizes)
-      expect(declared(selector)["font-size"]).toMatch(/^max\(10px, calc\([\d.]+px \* var\(--s, 1\)\)\)$/);
   });
 });

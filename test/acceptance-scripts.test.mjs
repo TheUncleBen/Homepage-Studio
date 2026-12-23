@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -81,6 +82,24 @@ test('the real document visibility check runs under its own display', async t =>
   const run = await rehearse(t, 'container-acceptance.mjs');
   const visibility = run.events.find(item => item.event === 'command' && item.args.includes('browser/visibility/hidden-document.mjs'));
   assert.equal(visibility.command, 'xvfb-run');
+});
+
+test('each browser suite ends by its own limit, a minute before container acceptance would stop it', async t => {
+  registerHooks({
+    resolve: (specifier, context, next) => specifier === '@playwright/test'
+      ? { url: 'data:text/javascript,export const defineConfig = value => value;', shortCircuit: true }
+      : next(specifier, context),
+  });
+  const saved = { ...process.env };
+  t.after(() => { process.env = saved; });
+  Object.assign(process.env, { STUDIO_BROWSER_ORIGIN: 'http://127.0.0.1:9', STUDIO_DISPOSABLE_BROWSER_TEST: '1' });
+  const run = await rehearse(t, 'container-acceptance.mjs');
+  assert.equal(run.code, 0, run.stderr);
+  for (const [name, minutes] of [['playwright.config.mjs', 15], ['sign-in.config.mjs', 10]]) {
+    const { default: config } = await import(`../browser/${name}`);
+    const suite = run.events.find(item => item.event === 'command' && item.args.includes(`browser/${name}`));
+    assert.deepEqual([name, config.globalTimeout, suite.timeout], [name, minutes * 60000, (minutes + 1) * 60000]);
+  }
 });
 
 test('container acceptance removes the stack volumes only after its last stopped task container is gone', async t => {

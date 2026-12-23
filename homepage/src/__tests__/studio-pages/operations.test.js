@@ -50,20 +50,25 @@ const event = (more = {}) => ({
   ...more,
 });
 
-const open = async (hash, answers = {}) => {
-  const page = openStudioPage(`/studio/operations${hash}`, "operations", {
-    "GET /studio/api/overview": overview({ operations: true }),
-    "GET /studio/api/ops/access": access(),
-    "GET /studio/api/ops/overview": { total: 0, counts: {}, incidents: [], attention: [], health: null },
-    "GET /studio/api/ops/monitors": { monitors: [] },
-    "GET /studio/api/ops/monitors/m": detail(),
-    "GET /studio/api/ops/metrics": { points: [] },
-    "GET /studio/api/ops/views": { views: [] },
-    "GET /studio/api/ops/logs/histogram": { bars: [], step: 60000 },
-    "GET /studio/api/ops/logs/facets": { facets: {}, total: 0 },
-    "GET /studio/api/ops/logs/search": { next: null, events: [] },
-    ...answers,
-  });
+const open = async (hash, answers = {}, options) => {
+  const page = openStudioPage(
+    `/studio/operations${hash}`,
+    "operations",
+    {
+      "GET /studio/api/overview": overview({ operations: true }),
+      "GET /studio/api/ops/access": access(),
+      "GET /studio/api/ops/overview": { total: 0, counts: {}, incidents: [], attention: [], health: null },
+      "GET /studio/api/ops/monitors": { monitors: [] },
+      "GET /studio/api/ops/monitors/m": detail(),
+      "GET /studio/api/ops/metrics": { points: [] },
+      "GET /studio/api/ops/views": { views: [] },
+      "GET /studio/api/ops/logs/histogram": { bars: [], step: 60000 },
+      "GET /studio/api/ops/logs/facets": { facets: {}, total: 0 },
+      "GET /studio/api/ops/logs/search": { next: null, events: [] },
+      ...answers,
+    },
+    options,
+  );
   await vi.waitFor(() => page.one("h1", "Operations"));
   await settle();
   return page;
@@ -77,6 +82,28 @@ const incident = (more = {}) => ({
   incident: { id: "i", name: "Router", scope: "one", monitor_id: "m", opened: Date.now() - HOUR, ...more },
   monitor: monitor({ card: true }),
   timeline: [],
+});
+
+describe("tab titles", () => {
+  it("each Operations section has its own, ending in the deployment's name", async () => {
+    const page = await open("");
+    expect(page.document.title).toBe("Overview · Operations · Studio");
+    const titles = page.all(".admin-section").map((_, index) => {
+      page.all(".admin-section")[index].click();
+      return page.document.title;
+    });
+    const names = ["Overview", "Monitors", "Incidents", "Logs"];
+    expect(titles).toEqual(names.map((name) => `${name} · Operations · Studio`));
+    expect((await open("#monitor/m")).document.title).toBe("Monitors · Operations · Studio");
+    expect((await open("#logs")).document.title).toBe("Logs · Operations · Studio");
+  });
+
+  it("on a phone the list of sections is Operations, and a section opened from it has its own", async () => {
+    const page = await open("", {}, { media: ["(max-width: 760px)"] });
+    expect(page.document.title).toBe("Operations · Studio");
+    page.one(".admin-section", "Incidents").click();
+    expect(page.document.title).toBe("Incidents · Operations · Studio");
+  });
 });
 
 describe("monitors and incidents", () => {

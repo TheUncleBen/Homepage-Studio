@@ -68,6 +68,41 @@ and start it again; or go back to the previous image.
    [backup of the volumes](OPERATIONS.md#backing-up-the-volumes) is still good
    practice before any change.
 
+### The read-only file system
+
+The templates now make the container's own file system read-only and add an
+in-memory `/tmp`. A stack file from before that keeps working with the new
+image, but without this protection. To get it, take the new bundle's template,
+or add these lines to the `studio` service of your own file.
+
+In `portainer-compose.yml`:
+
+```yaml
+services:
+  studio:
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+```
+
+In `portainer-swarm.yml`, where the `/tmp` entry joins the `volumes:` already
+there:
+
+```yaml
+services:
+  studio:
+    volumes:
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 268435456
+    read_only: true
+```
+
+Add both parts together: with `read_only: true` alone, Studio can't write
+to `/tmp`, which large monitoring sorts need. If you set a memory limit, what is
+in `/tmp` counts towards it.
+
 ### Services with self-signed certificates
 
 Since candidate 53ebc3b, Studio checks the certificate of every `https://`

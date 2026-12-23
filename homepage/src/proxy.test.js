@@ -246,4 +246,24 @@ describe("proxy", () => {
     expect(NextResponse.next).toHaveBeenCalled();
     expect(res.type).toBe("next");
   });
+
+  it("runs on every app and API route, and on no asset, sign-in page or NextAuth address", async () => {
+    vi.resetModules();
+    const { config } = await import("./proxy");
+    const covered = (path) => config.matcher.some((source) => new RegExp(`^${source}$`).test(path));
+
+    expect(
+      ["/", "/family", "/api/services", "/api/mcp", "/api/config/custom.js"].filter((path) => !covered(path)),
+    ).toEqual([]);
+    expect(
+      [
+        "/_next/static/a.js",
+        "/_next/image",
+        "/favicon.ico",
+        "/icons/a.png",
+        "/auth/signin",
+        "/api/auth/session",
+      ].filter(covered),
+    ).toEqual([]);
+  });
 });

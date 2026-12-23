@@ -1093,6 +1093,26 @@ test('a refused group list says how to change it safely, and that way works', as
   assert.equal(await role(ctx, sso.cookie), 'admin');
 });
 
+test('saving the administrator groups changes the role of open sessions at once, both ways', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  const settings = (oidc, cookie) => ctx.post('/studio/auth/admin/settings', { oidc }, { cookie });
+  const overview = async cookie => (await ctx.request('/studio/auth/admin/overview', { cookie })).status;
+  assert.equal((await settings({ allowedGroups: ['studio-users'] }, admin.cookie)).status, 200);
+  assert.equal((await ctx.post('/studio/auth/admin/group', { action: 'create', kind: 'idp', name: 'studio-admins' }, { cookie: admin.cookie })).status, 200);
+  ctx.provider.state.user.groups = ['studio-users', 'studio-admins'];
+  const { cookie } = await oidcSignIn(ctx);
+  const { id } = (await ctx.request('/studio/auth/account', { cookie })).json.user;
+  assert.equal((await ctx.post('/studio/auth/admin/update', { id, role: 'admin' }, { cookie: admin.cookie })).status, 200);
+
+  assert.equal((await settings({ adminGroups: ['studio-admins'] }, cookie)).status, 200);
+  assert.deepEqual([await role(ctx, cookie), await overview(cookie)], ['admin', 200]);
+
+  assert.equal((await settings({ adminGroups: ['other-admins'] }, admin.cookie)).status, 200);
+  assert.deepEqual([await role(ctx, cookie), await overview(cookie)], ['member', 403]);
+  assert.equal(await overview(admin.cookie), 200);
+});
+
 test('linking announces a replaced display name before it happens and in the security alert', async t => {
   const ctx = await setup(t);
   const admin = await createAdmin(ctx);

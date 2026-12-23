@@ -139,8 +139,12 @@ test('a message scrolled into view in a dialog stops above its sticky buttons', 
   assert.ok(parseFloat(style('dialog .notice')['scroll-margin-bottom']) >= top + rows + bottom, 'clears two rows of buttons');
 });
 
-test('a two-word dialog action keeps to one line on a phone', () => {
-  has('.dialog-actions > button', { 'white-space': 'nowrap', 'font-size': '0.9375rem', 'padding-inline': '10px' }, PHONE);
+test('dialog actions, row titles and details, and group titles wrap and are never cut', () => {
+  for (const selector of ['.dialog-actions > button', '.nav-title > span:first-child', '.nav-text > small', '.group-head h2']) {
+    has(selector, { 'white-space': 'normal', 'overflow-wrap': 'anywhere' });
+    for (const { set } of app.filter(rule => listed(rule, selector))) assert.deepEqual([set.overflow, set['text-overflow'], set['white-space'] === 'nowrap'], [undefined, undefined, false], selector);
+  }
+  has('.dialog-actions > button', { 'font-size': '0.9375rem', 'padding-inline': '10px' }, PHONE);
 });
 
 test('with three buttons on a phone the last one takes the whole second row', () => {

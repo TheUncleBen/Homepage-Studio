@@ -302,6 +302,9 @@ on a dot never starts editing or opens a widget menu. A swipe along that edge ch
 
 Every arrangement change saves by itself. **Done** waits for the last save and
 then leaves; if that save fails, the editor stays open with the change.
+A new page past the 20th is held in the tab with its widgets
+(`rebase.mjs` `withinPageLimit`): the rest is sent with those widgets where the
+server has them, and the page follows once another page is deleted.
 
 While editing, a widget's select, move, edit and resize controls do not cover
 every widget. With a mouse they show on the widget under the pointer, the one

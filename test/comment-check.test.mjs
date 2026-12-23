@@ -7,10 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { allowedDirectives, checkTree, trackedFiles } from '../scripts/check-comments.mjs';
+import * as commentCheck from '../scripts/check-comments.mjs';
 
+const { allowedDirectives, checkTree, readUpstreamList, trackedFiles } = commentCheck;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(root, 'scripts/check-comments.mjs');
+const HOMEPAGE_IMPORT = '308771961057db5e38985a1055b395eedd9d2c19';
 const needsTypescript = { skip: false };
 try { createRequire(import.meta.url).resolve(path.join(root, 'homepage/node_modules/typescript')); }
 catch { needsTypescript.skip = 'homepage/node_modules is not installed'; }
@@ -46,6 +48,11 @@ const failing = {
   'a comment after an unquoted address in a stylesheet': ['a.css', 'a { background: url(a.png) /* one */; }\n', [[1, '/* one */']]],
   'Python comments': ['a.py', '# one\na = 1  # two\n', [[1, '# one'], [2, '# two']]],
   'Python docstrings': ['a.py', '"""Module."""\n\nclass A(B):\n    \'\'\'Class\n    text.\'\'\'\n\n    @wraps(x)\n    async def f(self, a: int = {1: 2}[1]) -> "A":\n        r"Method."\n        return 1\n\ndef g(): "short"\n', [[1, '"""Module."""'], [4, "'''Class\n    text.'''"], [9, 'r"Method."'], [12, '"short"']]],
+  'Python strings that stand alone in the middle of code': ['a.py', 'x = 1\n\'\'\'one\'\'\'\ny = 2; "two"\n\ndef f():\n    z = 3\n    "three" "four"\n    if z: "five"\n    else:\n        f"six"\n    return z\n', [[2, "'''one'''"], [3, '"two"'], [7, '"three" "four"'], [8, '"five"'], [10, 'f"six"']]],
+  'JSON comments': ['a.json', '{\n  // one\n  "a": "b", /* two */\n  "c": 1 // three\n}\n', [[2, '// one'], [3, '/* two */'], [4, '// three']]],
+  'HTML comments': ['a.html', '<p>\n<!-- one\n--> text <!-- two --></p>\n', [[2, '<!-- one\n-->'], [3, '<!-- two -->']]],
+  'SVG comments': ['a.svg', '<svg xmlns="http://www.w3.org/2000/svg"><!-- one --></svg>\n', [[1, '<!-- one -->']]],
+  'SQL comments': ['a.sql', '-- one\nSELECT 1; -- two\n/* three\n*/\n', [[1, '-- one'], [2, '-- two'], [3, '/* three\n*/']]],
   'shell comments': ['a.sh', 'echo a # one\n# two\nif true; then echo "$(date # three\n)"; fi;# four\n', [[1, '# one'], [2, '# two'], [3, '# three'], [4, '# four']]],
   'YAML comments': ['a.yml', '# one\na: b # two\nc:\n  - "x" # three\n', [[1, '# one'], [2, '# two'], [4, '# three']]],
   'a shell comment inside a workflow script': ['.github/workflows/a.yml', 'jobs:\n  a:\n    steps:\n      - run: |\n          echo "x # y"\n          # one\n          echo z # two\n      - run: echo # three\n', [[6, '# one'], [7, '# two'], [8, '# three']]],
@@ -75,6 +82,10 @@ const passing = {
   'hash marks in workflow scripts': ['a.yml', 'steps:\n  - run: |\n      test "$#" = ${#var} && echo "# a" \'# b\' ${var#c} "${{ github.sha }} # d"\n  - name: "e # f"\n'],
   'hash marks in TOML strings': ['a.toml', 'a = "#fff"\nb = \'x # y\'\nc = """\n# text\n"""\n'],
   'hash marks in a Dockerfile': ['Dockerfile', 'FROM a\nLABEL b="# c"\nRUN test "$#" = 0 \\\n  && echo \'# d\' ${e#f}\n'],
+  'Python strings that are part of a statement': ['a.py', 'a = (\n    "b"\n    "c"\n)\nd = {\n    "e": "f",\n    "g": [\n        "h",\n    ],\n}\ncall(\n    "i",\n)\nk = "l" if a else "m"\nn = d["e"]\nfor o in d: "p".join(o)\n'],
+  'comment marks in JSON strings': ['a.json', '{ "a": "https://example.com", "//": "/* b */", "c": "\\"// d" }\n'],
+  'comment marks in SVG data sections': ['a.svg', '<svg><style><![CDATA[a { content: "<!-- b -->" }]]></style></svg>\n'],
+  'comment marks in SQL strings': ['a.sql', 'SELECT \'-- a\', "/* b */", \'it\'\'s -- c\', 3 - 1;\n'],
   'escaped and inner hash marks in an ignore file': ['.gitignore', '\\#a\nb#c\n'],
 };
 
@@ -84,28 +95,53 @@ for (const [name, [file, text, script]] of Object.entries(passing)) {
   });
 }
 
-test('leaves prose, data, lock files, notices and user settings files alone', async t => {
+test('leaves documentation, licences, lock files, binaries and user settings files alone', async t => {
+  assert.deepEqual(commentCheck.outOfScope, {
+    folders: ['third-party/', 'docs/', 'homepage/docs/'],
+    files: ['portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'],
+    names: ['LICENSE', 'VERSION', '.python-version', 'package-lock.json', 'pnpm-lock.yaml', 'uv.lock'],
+    extensions: ['.md', '.txt', '.webp', '.png', '.jpg', '.ico', '.woff2', '.ttf', '.pem', '.key'],
+  });
   const text = '# text\n// text\n/* text */\n';
-  const files = ['README.md', 'a.json', 'a.txt', 'a.svg', 'LICENSE', 'homepage/LICENSE', 'homepage/pnpm-lock.yaml', 'package-lock.json', 'third-party/a.js', 'docs/a.yml', 'homepage/docs/a.css', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'];
+  const files = ['README.md', 'a.txt', 'a.webp', 'server/a.key', 'LICENSE', 'VERSION', 'homepage/LICENSE', 'homepage/pnpm-lock.yaml', 'package-lock.json', 'browser/package-lock.json', 'homepage/uv.lock', 'third-party/a.js', 'docs/a.yml', 'homepage/docs/a.css', 'homepage/docs/a.html', 'portainer-compose.yml', 'portainer-swarm.yml', 'portainer.env.example'];
   assert.deepEqual(await check(t, Object.fromEntries(files.map(file => [file, text]))), []);
   assert.equal((await check(t, { 'test/portainer-compose.yml': '# text\n' })).length, 1);
+  assert.equal((await check(t, { 'scripts/docs/a.yml': '# text\n' })).length, 1);
+});
+
+test('reads a script without an extension by its interpreter line', needsTypescript, async t => {
+  const contents = { 'bin/a': '#!/bin/sh\n# one\n', 'bin/b': '#!/usr/bin/env python3\n# two\n', 'bin/c': '#!/usr/bin/env node\n// three\n', 'bin/d': '#!/usr/bin/env bash\necho "# four"\n' };
+  assert.deepEqual((await check(t, contents, Object.keys(contents))).map(({ file, line, text }) => [file, line, text]), [['bin/a', 2, '# one'], ['bin/b', 2, '# two'], ['bin/c', 2, '// three']]);
+});
+
+test('fails on a file whose kind it does not know', async t => {
+  for (const file of ['a.scss', 'a.ini', 'Makefile', 'bin/a']) {
+    const findings = await check(t, { [file]: 'text\n' });
+    assert.deepEqual(brief(findings), [[1, 'unknown kind of file']], file);
+    assert.match(findings[0].note, /kindsByExtension or list it in outOfScope/);
+  }
 });
 
 test('accepts a licence line only when it is the whole comment', needsTypescript, async t => {
   assert.deepEqual(await check(t, { 'a.js': '// SPDX-License-Identifier: AGPL-3.0-or-later\n', 'a.py': '# SPDX-License-Identifier: MIT\n' }), []);
   const findings = await check(t, { 'a.js': '// SPDX-License-Identifier: MIT and a note\n/* SPDX-License-Identifier: MIT */\n', 'a.py': '# Note SPDX-License-Identifier: MIT\n' });
   assert.equal(findings.length, 3);
+  for (const line of ['// SPDX-License-Identifier: TODO-rewrite-this-later', '// SPDX-License-Identifier: MITnote', 'run(); // SPDX-License-Identifier: MIT']) assert.equal((await check(t, { 'a.js': `${line}\n` })).length, 1, line);
+  assert.equal((await check(t, { 'a.js': 'run();\n// SPDX-License-Identifier: MIT\n' })).length, 1);
 });
 
 test('accepts a test environment only on line 1', needsTypescript, async t => {
   assert.deepEqual(await check(t, { 'a.test.js': '// @vitest-environment jsdom\nrun();\n' }), []);
   assert.equal((await check(t, { 'a.test.js': '\n// @vitest-environment jsdom\n' })).length, 1);
   assert.equal((await check(t, { 'a.test.js': '// @vitest-environment jsdom because\n' })).length, 1);
+  assert.equal((await check(t, { 'a.test.js': '// @vitest-environment note-to-self\n' })).length, 1);
+  assert.deepEqual(await check(t, { 'a.test.js': '// @vitest-environment node\n' }), []);
 });
 
 test('accepts a syntax line only on line 1 of a Dockerfile', async t => {
   assert.deepEqual(await check(t, { Dockerfile: '# syntax=docker/dockerfile:1\nFROM a\n' }), []);
   assert.equal((await check(t, { Dockerfile: 'FROM a\n# syntax=docker/dockerfile:1\n' })).length, 1);
+  for (const line of ['# syntax=any-note', '# syntax=docker/dockerfile:fix-this-later', '# syntax=docker/dockerfile:1-note']) assert.equal((await check(t, { Dockerfile: `${line}\nFROM a\n` })).length, 1, line);
   assert.equal((await check(t, { 'a.yml': '# syntax=docker/dockerfile:1\n' })).length, 1);
 });
 
@@ -138,6 +174,31 @@ test('skips an upstream file only while its bytes are unchanged', async t => {
   assert.deepEqual(checkTree({ root: directory, files: ['homepage/a.yml'] }), []);
   await fs.writeFile(path.join(directory, 'homepage/a.yml'), text.replace('b', 'c'));
   assert.deepEqual(brief(checkTree({ root: directory, files: ['homepage/a.yml'] })), [[1, '# upstream note']]);
+});
+
+test('every listed upstream file has the hash it had when Homepage was brought into this repository', () => {
+  const listed = Object.entries(readUpstreamList(root));
+  assert.ok(listed.length > 1000);
+  assert.equal(spawnSync('git', ['cat-file', '-e', `${HOMEPAGE_IMPORT}^{commit}`], { cwd: root }).status, 0, 'This test needs the full git history: run "git fetch --unshallow", or check out with fetch-depth: 0.');
+  const run = spawnSync('git', ['cat-file', '--batch'], { cwd: root, input: listed.map(([file]) => `${HOMEPAGE_IMPORT}:${file}\n`).join(''), maxBuffer: 256 * 1024 * 1024 });
+  assert.equal(run.status, 0, String(run.stderr));
+  let position = 0;
+  const wrong = listed.filter(([, hash]) => {
+    const end = run.stdout.indexOf('\n', position);
+    const [, type, size] = run.stdout.toString('utf8', position, end).split(' ');
+    position = end + 1;
+    if (type !== 'blob') return true;
+    const bytes = run.stdout.subarray(position, position + Number(size));
+    position += bytes.length + 1;
+    return createHash('sha256').update(bytes).digest('hex') !== hash;
+  });
+  assert.deepEqual(wrong.map(([file]) => file), []);
+});
+
+test('no listed upstream file has been changed since', () => {
+  const listed = readUpstreamList(root);
+  const changed = execFileSync('git', ['diff', '--name-only', '-z', HOMEPAGE_IMPORT, '--', 'homepage'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  assert.deepEqual(changed.split('\0').filter(file => Object.hasOwn(listed, file)), []);
 });
 
 test('the command scans tracked files and reports through its exit code', async t => {

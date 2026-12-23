@@ -23,6 +23,7 @@ import {
   uptimeOf,
   useCardHistory,
 } from "./card-chart";
+import { STATUS_COLOURS } from "./look.mjs";
 
 vi.mock("swr", () => ({ default: vi.fn(() => ({})) }));
 
@@ -191,6 +192,27 @@ describe("status history", () => {
   });
 });
 
+describe("a gauge past a colour rule's level", () => {
+  const card = (rules) => ({ show: "gauge", history, fields: ["queries"], values: [{ field: "queries", rules }] });
+  const strokes = (rules) =>
+    [...render(<CardChart card={card(rules)} />).container.querySelectorAll("path")].map((path) =>
+      path.getAttribute("stroke"),
+    );
+  it.each([
+    ["warn", { warn: 100 }],
+    ["problem", { warn: 100, problem: 200 }],
+  ])("keeps a coloured arc where the dashboard has no status colours of its own: %s", (level, rules) => {
+    expect(strokes(rules)).toEqual([null, `var(--studio-status-${level}, ${STATUS_COLOURS[level]})`]);
+  });
+  it("writes its value's name as text under the arc", () => {
+    const { container } = render(<CardChart card={card({ warn: 100 })} />);
+    const name = container.querySelector(".studio-chart-name");
+    expect(name?.textContent).toBe("pihole.queries");
+    expect(name.closest("svg")).toBeNull();
+    expect(name.previousElementSibling).toBe(container.querySelector("svg.studio-chart-gauge"));
+  });
+});
+
 describe("values beside a chart", () => {
   const portainer = {
     fields: [
@@ -315,10 +337,9 @@ describe("how a chart is drawn", () => {
     expect(partsFormat([{}, { format: "plain" }, { format: "bytes" }])).toBe("plain");
     for (const show of ["pie", "donut"]) {
       const { container, unmount } = render(<CardChart card={{ show, history }} />);
-      expect([...container.querySelectorAll(".studio-chart-name")].map((name) => name.textContent)).toEqual([
-        "pihole.queries",
-        "pihole.blocked",
-      ]);
+      expect(
+        [...container.querySelectorAll(".studio-chart-legend .studio-chart-name")].map((name) => name.textContent),
+      ).toEqual(["pihole.queries", "pihole.blocked"]);
       expect(container.querySelectorAll(".studio-chart-round path")).toHaveLength(2);
       unmount();
     }

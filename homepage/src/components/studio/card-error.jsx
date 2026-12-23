@@ -5,6 +5,7 @@ import { CLASS_SENTENCES, classifyError, STATUS_IN_MESSAGE } from "../../utils/s
 
 import CardValues, { lastValues } from "./card-values";
 import { reportClientError } from "./client-errors.mjs";
+import { usePreferences } from "./preferences";
 
 function errorDetail(error) {
   let detail = error;
@@ -50,7 +51,8 @@ export function errorSummary(error) {
 const isCertificate = (error) => /^tls-/.test(errorClassOf(error) ?? "");
 
 export default function CardError({ card, service, error, title, compact = false }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { clock } = usePreferences();
   const name = service?.name || "this service";
   const summary = error?.code === "WIDGET_NOT_SET_UP" ? null : errorSummary(error);
   const errorClass = errorClassOf(error) ?? undefined;
@@ -83,7 +85,12 @@ export default function CardError({ card, service, error, title, compact = false
         <div className="studio-card-stale" title={t("widget.api_error")}>
           <CardValues card={{ ...card, stale: true, reportFields: undefined }} items={last.items} />
           <span className="studio-card-stale-note">
-            Last value · {new Date(last.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            Last value ·{" "}
+            {new Date(last.at).toLocaleTimeString(i18n?.language || [], {
+              hour: "2-digit",
+              minute: "2-digit",
+              ...(clock !== "dashboard" ? { hour12: clock === "12" } : {}),
+            })}
           </span>
         </div>
       );

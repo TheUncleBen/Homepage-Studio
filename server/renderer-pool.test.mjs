@@ -347,8 +347,19 @@ test('capacity eviction of a slow worker does not stall a concurrent request for
 
 test('a health answer that is not JSON while a worker starts means not ready yet, not a failed start', async t => {
   const f = await fixture(t);
-  await fs.writeFile(f.workerScript, worker.replace("if (cached.silent) return;", "if ((globalThis.asked = (globalThis.asked ?? 0) + 1) <= 3) { res.statusCode = 503; return res.end('<!doctype html><title>Starting</title>'); }"));
-  const lease = await f.pool.acquire(await f.entry('warming'), host);
-  assert.equal((await request(lease.origin)).basePath, '/warming');
-  lease.release();
+  await fs.writeFile(f.workerScript, worker.replace("if (cached.silent) return;", "if ((globalThis.asked = (globalThis.asked ?? 0) + 1) <= 3) { res.statusCode = cached.warming; return res.end('<!doctype html><title>Starting</title>'); }"));
+  for (const warming of [503, 200]) {
+    const lease = await f.pool.acquire(await f.entry('warming-' + warming, { warming }), host).catch(error => error);
+    assert.ok(lease.origin, `${warming}: ${lease.message}`);
+    assert.equal((await request(lease.origin)).basePath, '/warming-' + warming);
+    lease.release();
+  }
+});
+
+test('a missing dashboard configuration folder is a renderer that could not start', async t => {
+  const f = await fixture(t);
+  const entry = await f.entry('gone');
+  await fs.rm(dashboardConfigDir(f.configRoot, entry.id), { recursive: true });
+  await assert.rejects(f.pool.acquire(entry, host), { name: 'RendererError', code: 'RENDERER_UNAVAILABLE', status: 503, message: 'The dashboard renderer could not start. Check the application logs, configuration directory and runtime files.' });
+  assert.equal(f.pool.workerCount, 0);
 });

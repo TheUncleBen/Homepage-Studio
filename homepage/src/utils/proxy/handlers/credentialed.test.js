@@ -19,7 +19,6 @@ vi.mock("utils/proxy/validate-widget-data", () => ({ default: validateWidgetData
 vi.mock("utils/config/service-helpers", () => ({ default: getServiceWidget }));
 vi.mock("utils/config/config", () => ({ getSettings }));
 
-// Keep the widget registry minimal so the test doesn't import the whole widget graph.
 vi.mock("widgets/widgets", () => ({
   default: {
     coinmarketcap: { api: "{url}/{endpoint}" },

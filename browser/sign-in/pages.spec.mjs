@@ -9,7 +9,7 @@ const STEP_UP = new Refused(401, 'REAUTH_REQUIRED', 'Confirm it’s you to conti
 const BROKEN = new Refused(503, 'UNAVAILABLE', 'Studio is busy.');
 const CONFLICT = new Refused(409, 'DASHBOARD_REVISION_CONFLICT', 'The dashboard list changed.');
 
-const person = (id, more = {}) => ({ id, username: id, displayName: id, role: 'member', manualRole: 'member', source: 'local', status: 'active', groupIds: [], oidcGroups: [], sessionCount: 1, createdAt: 1, factors: { password: true, totp: true, passkeys: [], backupCodesLeft: 10 }, ...more });
+const person = (id, more = {}) => ({ id, username: id, displayName: id, role: 'member', manualRole: 'member', source: 'local', status: 'active', groupIds: [], oidcGroups: [], effectiveGroups: [], sessionCount: 1, createdAt: 1, factors: { password: true, totp: true, passkeys: [], backupCodesLeft: 10 }, ...more });
 const admins = () => ({ users: [person('robin', { role: 'admin', manualRole: 'admin' }), person('sam', { sessionCount: 2 })], groups: [], policies: [{ id: 'default', name: 'Default', idleMinutes: 60, absoluteMinutes: null, persistent: true, stepUpMinutes: 15, maxSessions: null }], settings: { localSignIn: true, emailCode: false, deploymentName: '', oidc: { adminGroups: [], allowedGroups: [], autoCreate: false } }, grants: {}, dashboards: [], oidc: null, deploymentNameDefault: 'Studio', email: true, keyConfigured: true, currentUserId: 'robin', canDisableLocal: false });
 const overview = (more = {}) => ({ authEnabled: true, mainNeedsAddress: false, revision: 'r1', archiveRetention: 30, suggestedSlug: 'dashboard', operations: false, landingId: null, user: { username: 'robin', displayName: 'Robin', role: 'admin', defaultDashboardId: null }, dashboards: [], ...more });
 const dashboard = (id, more = {}) => ({ id, name: id, slug: id, path: '/' + id, archived: false, level: 'admin', audience: { groups: [], people: [] }, ...more });
@@ -440,7 +440,7 @@ test('long names wrap at 320 px, and a direction control in one leaves the sente
 
 test('menus open on their first item and move with the arrow keys', async ({ page }) => {
   await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': overview({ dashboards: [dashboard('Live')] }) });
-  for (const [opener, first, second, last] of [['Studio. Open the menu', 'All dashboards', 'Administration', 'Live'], ['Account: Robin', 'My account', 'Sign out', 'Sign out'], ['More for Live', 'Make my default', 'Rename or change address', 'Archive']]) {
+  for (const [opener, first, second, last] of [['Studio. Open the menu', 'All dashboards', 'Administration', 'Live'], ['Account: Robin', 'My account', 'Sign out', 'Sign out'], ['More for Live', 'Make my default', 'Set as default for others', 'Archive']]) {
     const button = page.getByRole('button', { name: opener });
     await button.focus();
     await page.keyboard.press('Enter');
@@ -1610,4 +1610,64 @@ test('the tab’s title has no direction control when a page opens', async ({ pa
   await page.reload();
   await expect(page.locator('#admin-panel')).toBeVisible();
   await expect(page).toHaveTitle('Sign-in settings · Administration · Lab');
+});
+
+const whole = async (page, text, root = page) => {
+  await expect(root.getByText(text, { exact: true }).first()).toBeVisible();
+  expect.soft(await page.evaluate(() => [...document.querySelectorAll('.dialog-actions > button, .nav-text > small, .nav-title > span:first-child, .row-title > :is(label, span), .group-head h2')].filter(node => node.getClientRects().length && node.scrollWidth > node.clientWidth).map(node => node.textContent)), text).toEqual([]);
+  expect(await widerThanPage(page), text).toBeLessThanOrEqual(0);
+};
+for (const width of [320, 360, 390]) test(`no label, detail or button is cut on a ${width} px screen`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 700 });
+  const view = { ...admins(), policies: [...admins().policies, { ...admins().policies[0], id: 'strict', name: 'Strict' }], groups: [{ id: 'g1', kind: 'local', name: 'Family', policyId: 'strict', defaultDashboardId: 'one', memberCount: 1 }], dashboards: [{ id: 'one', name: 'One', archived: false }] };
+  const settings = { logDays: 30, auditDays: 90, metricDays: 30, budgetMB: 1024, syslog: { enabled: false, port: 5514, udp: true, tcp: true } };
+  await open(page, '/studio/admin#policies', 'admin', {
+    'GET /studio/auth/admin/overview': view,
+    'GET /studio/auth/admin/audit': { events: [{ type: 'policy-changed', at: new Date().toISOString(), by: 'robin' }] },
+    'GET /studio/api/ops/config': { dashboards: [], channels: [], alerts: [], sources: [], settings },
+  });
+  await page.getByRole('button', { name: /^Strict/ }).click();
+  await whole(page, 'Save session policy', page.getByRole('dialog'));
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.goto('/studio/admin#groups');
+  await whole(page, '1 person · opens One · session policy Strict');
+  await page.goto('/studio/admin#activity');
+  await whole(page, 'Session policy changed');
+  await page.goto('/studio/admin#monitoring');
+  await whole(page, 'Notification channels');
+  await page.goto('/studio/admin#people');
+  await page.getByRole('button', { name: 'Invite a person' }).click();
+  await whole(page, 'Create invitation', page.getByRole('dialog'));
+});
+
+for (const width of [320, 344]) test(`the Authenticator app row is whole beside two buttons on a ${width} px screen`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 700 });
+  await open(page, '/studio/account', 'account', {
+    'GET /studio/auth/account': account({ user: person('robin', { defaultDashboardId: null, factors: { password: true, totp: true, passkeys: [{ id: 'k1', name: 'Laptop', createdAt: 1, lastUsedAt: null }], backupCodesLeft: 10 } }), sessions: [OTHER_DEVICE] }),
+  });
+  await whole(page, 'Authenticator app');
+});
+
+test('an administrator sets a dashboard as the default for others by keyboard, with long names whole at 320 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const view = { ...admins(), dashboards: [{ id: 'one', name: LONG, archived: false }, { id: 'two', name: LONG + 'b', archived: false }], groups: [{ id: 'g1', kind: 'local', name: LONG, memberCount: 1 }], grants: { one: [{ subject: 'user:sam', level: 'view' }, { subject: 'group:g1', level: 'view' }] } };
+  Object.assign(view.users[1], { displayName: LONG, defaultDashboardId: 'two' });
+  const sent = [];
+  await open(page, '/studio/dashboards', 'dashboards', {
+    'GET /studio/api/overview': overview({ dashboards: [dashboard('one', { name: LONG })] }),
+    'GET /studio/auth/admin/overview': view,
+    'POST /studio/auth/admin/update': body => { sent.push(body); view.users[1].defaultDashboardId = body.defaultDashboardId; return { ...view, changedElsewhere: [] }; },
+  });
+  const more = page.getByRole('button', { name: /^More for/ });
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Set as default for others' }).press('Enter');
+  const dialog = page.getByRole('dialog');
+  await whole(page, 'People', dialog);
+  const person = dialog.getByRole('switch').first();
+  await expect(person).toHaveAttribute('aria-checked', 'false');
+  await person.press('Space');
+  await dialog.getByRole('button', { name: 'Save' }).press('Enter');
+  await expect(page.locator('.notice', { hasText: 'Saved.' })).toBeVisible();
+  await expect(more).toBeFocused();
+  expect(sent).toEqual([{ id: 'sam', defaultDashboardId: 'one', loaded: { defaultDashboardId: 'two' } }]);
 });

@@ -50,7 +50,6 @@ describe("widgets/spoolman/component", () => {
     const service = { widget: { type: "spoolman", spoolIds: [2, 3, 4, 5, 1] } };
     const { container } = renderWithProviders(<Component service={service} />, { settings: { hideErrors: false } });
 
-    // After filtering and capping to 4, we should see 4 blocks.
     expect(container.querySelectorAll(".service-block")).toHaveLength(4);
     expectBlockValue(container, "A", 50);
     expectBlockValue(container, "B", 25);
