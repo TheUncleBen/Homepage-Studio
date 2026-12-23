@@ -7,8 +7,8 @@ confirmed. When a fix touches a surface, that surface and every surface that
 depends on it are reviewed again.
 
 This page is the list of surfaces. It does not record runs: each loop's
-coverage record (which surface was reviewed at which commit, by which model,
-and with what result) is kept in the owner's private project record, as
+coverage record (which surface was reviewed at which commit, and with what
+result) is kept in the owner's private project record, as
 [AGENTS.md](../AGENTS.md#review-loops-fixes-and-attribution) explains. Add a
 surface here in the same change that adds it to the product, and remove it in
 the change that removes it.
@@ -26,7 +26,7 @@ the change that removes it.
 | Sign-in | First administrator setup, password, passkey, authenticator, backup codes, single sign-on, recovery command, step-up confirmation |
 | Operations | Monitors, incidents, metrics, log search and the Investigate sheet, notifications, per-dashboard isolation |
 | When something is wrong | Not-ready and unavailable pages (including an upgrade the data refuses), sign-in errors, not found, Operations needing sign-in |
-| Email | Every template in `server/auth/mail.mjs` (invitation, password reset, sign-in code, monitoring notification, security alert) |
+| Email | Every template in `server/auth/mail.mjs` (invitation, sign-in reset, password reset, sign-in code, monitoring notification, security alert) |
 | Public documentation | README, every page under `docs/`, the two Portainer templates (`portainer-swarm.yml`, `portainer-compose.yml`), `portainer.env.example`, the bundle's READ-ME-FIRST text, CHANGELOG |
 
 ## Backend surfaces
@@ -38,7 +38,7 @@ the change that removes it.
 | Native workers | Worker start, idle, drain, crash recovery, per-dashboard request context and cookies, readiness endpoints |
 | Observability | Checks, monitors, maintenance, metrics, log intake (HTTPS and syslog), redaction, query worker, notifications, storage and retention |
 | Upgrades | Data versioning, automatic migrations, pre-upgrade backup, in-place update from the previous candidate |
-| Packaging and release | Dockerfile, deployment templates, candidate delivery, promotion, release guard, private-term check |
+| Packaging and release | Dockerfile, deployment templates, candidate delivery, promotion, release guard, private-term check, pinned-action check |
 
 ## Hostile data
 

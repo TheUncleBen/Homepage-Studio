@@ -126,13 +126,15 @@ If a required value is missing, Compose stops with its message, for example
 | Secrets folder mounted read-only at `/run/secrets` | Keys and passwords never appear in the environment or `docker inspect` |
 | `cap_drop: [ALL]` | No Linux capabilities. The image needs none: `ping` uses unprivileged ICMP sockets |
 | `security_opt: [no-new-privileges:true]` | Nothing in the container can gain privileges |
+| `read_only: true` | The container's own file system can't be changed |
+| `tmpfs: /tmp`, up to 256 MB | An in-memory folder, emptied at every start, where the monitoring database sorts large results |
 | `init: true` | A small init process reaps stopped worker processes |
 | `restart: unless-stopped` | Comes back after a crash or reboot |
 | `stop_grace_period: 30s` | Time to finish saves and stop workers |
 
 Inside, everything runs as UID/GID 1000, the application files are owned by
-root and read-only, and only `/app/config` and `/app/state` are writable. A
-read-only root filesystem isn't tested yet, so it isn't set.
+root and read-only, and only `/app/config`, `/app/state` and the in-memory
+`/tmp` are writable.
 
 ## 6. Proxy, first sign-in and integrations
 

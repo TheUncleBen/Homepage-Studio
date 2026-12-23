@@ -366,7 +366,7 @@ secret on the failing line is not repeated in a message or log.
 
 Every mutation validates the candidate content and generated state before creating a snapshot. A revision hashes the exact managed bytes. A single serialized writer, revision checks before and during writes, atomic replacement per file, and a durable journal protect against concurrent changes and interrupted saves. The files are not a filesystem-wide atomic transaction: recovery restores the previous coherent snapshot before native requests continue. If unrelated external edits make recovery ambiguous, the writer refuses to overwrite them and retains the recovery data.
 
-Each snapshot file is JSON with `version` 1, `createdAt`, `revision`, `changedFiles`, `before` (the managed files' previous bytes) and `afterHashes`. Snapshots written since this field was added also carry `action`: a fixed code chosen by the server for the endpoint that made the change (`arrangement-saved`, `settings-saved`, `files-saved`, `snapshot-restored`, `dashboard-imported`, `discovered-panel-hidden`/`-shown`, and `service-`, `service-widget-`, `info-widget-` or `bookmark-` followed by `added`, `edited` or `deleted`). It never contains request text. Older files without it still list (with `action: null`), restore, export and import; the editor shows them as "Saved change". Listing and export drop an unrecognized stored value. Import accepts an optional `action` that is a short lowercase code and ignores it; any other value is rejected as unsupported metadata.
+Each snapshot file is JSON with `version` 1, `createdAt`, `revision`, `changedFiles`, `before` (the managed files' previous bytes) and `afterHashes`. Snapshots written since this field was added also carry `action`: a fixed code chosen by the server for the endpoint that made the change (`arrangement-saved`, `settings-saved`, `files-saved`, `snapshot-restored`, `dashboard-imported`, `discovered-panel-hidden`/`-shown`, and `service-`, `service-widget-`, `info-widget-` or `bookmark-` followed by `added`, `edited` or `deleted`). It never contains request text. Files without it, or with a value this version doesn't know, still list (with `action: null`), restore, export and import; the editor shows them as "Saved change", and an export leaves the unknown value out. Import accepts an optional `action` that is a short lowercase code and ignores it; any other value is rejected as unsupported metadata.
 
 Snapshots default to 25, with configurable retention. Their ordering uses a logical timestamp greater than the last retained snapshot, so saves in the same millisecond, a backward wall-clock change, and process restart do not prune a newer save as if it were older. The displayed creation time remains the actual clock time. A live journal's snapshot is never pruned. Read/export operations and playback do not create snapshots.
 
@@ -418,8 +418,8 @@ would preserve. A library rewrite to GET may continue after discarding the
 body. For the rest of that redirect chain, the helper neither reads nor writes
 the cookie jar, so later same-origin hops at the destination cannot resurrect
 source credentials or overwrite the source session. Allowed cookies are
-attributed to their issuing URL and respect path, deletion and shorter expiry;
-invalid cookies are ignored and retention is capped at one hour.
+attributed to their issuing URL and respect path, deletion and their own expiry;
+invalid cookies are ignored, and a cookie is forgotten after an hour without use.
 
 Each shared-helper outbound request enforces a 45-second total deadline across
 connection, the full redirect chain and response chunks. Its final response body
@@ -471,7 +471,8 @@ controller in front of every worker: an anonymous request reaches only the
 sign-in pages and immutable build assets; a member reaches only dashboards
 shared with them, at view or arrange level; everything else under
 `/studio/` needs an administrator (default deny), and raw file saves,
-imports, exports, restores and snapshot reads also need a recent sign-in. The
+imports, exports, restores, snapshot reads and changes to saved connections
+also need a recent sign-in. The
 session cookie is stripped before requests reach a worker, Homepage's own
 authentication stays off, and its MCP endpoint is refused. With
 `STUDIO_AUTH=off`, trusted editor users on this origin can administer the

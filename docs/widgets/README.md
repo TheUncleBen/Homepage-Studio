@@ -59,7 +59,7 @@ Every widget Studio can add, generated from Homepage 2.7.0's own documentation. 
 | [HDHomerun](hdhomerun.md) | Service URL | 3 |
 | [Headscale](headscale.md) | Service URL, API key | 4 |
 | [Healthchecks](healthchecks.md) | Service URL, API key | 4 |
-| [Hoarder](hoarder.md) | — | YAML only |
+| [Hoarder](hoarder.md) | Service URL | 1 |
 | [Home Assistant](homeassistant.md) | Service URL, API key | 4 |
 | [Homebox](homebox.md) | Service URL, Username, Password | 4 |
 | [Homebridge](homebridge.md) | Service URL, Username, Password | 4 |
@@ -68,7 +68,7 @@ Every widget Studio can add, generated from Homepage 2.7.0's own documentation. 
 | [Jackett](jackett.md) | Service URL, Password | 3 |
 | [JDownloader](jdownloader.md) | Username, Password | 4 |
 | [Jellyfin](jellyfin.md) | Service URL, API key | 10 |
-| [Jellyseerr](jellyseerr.md) | — | YAML only |
+| [Jellyseerr](jellyseerr.md) | Service URL | 1 |
 | [Jellystat](jellystat.md) | Service URL, API key | 4 |
 | [Karakeep](karakeep.md) | Service URL, API key | 3 |
 | [Kavita](kavita.md) | Service URL, Username, Password, API key | 5 |
@@ -107,14 +107,14 @@ Every widget Studio can add, generated from Homepage 2.7.0's own documentation. 
 | [OpenMediaVault](openmediavault.md) | Service URL, Username, Password | 5 |
 | [OpenWrt](openwrt.md) | Service URL, Username, Password | 4 |
 | [OPNsense](opnsense.md) | Service URL, Username, Password | 5 |
-| [Overseerr](overseerr.md) | — | YAML only |
+| [Overseerr](overseerr.md) | Service URL | 1 |
 | [Pangolin](pangolin.md) | Service URL, API key | 4 |
 | [Paperless-ngx](paperlessngx.md) | Service URL, Username, Password, API key | 5 |
 | [PeaNUT](peanut.md) | Service URL, UPS name, Username, Password | 5 |
 | [pfSense](pfsense.md) | Service URL, Username, Password | 7 |
 | [PhotoPrism](photoprism.md) | Service URL, Username, Password, App password | 5 |
 | [Pi-hole](pihole.md) | Service URL, API key | 4 |
-| [Pialert](pialert.md) | — | YAML only |
+| [Pialert](pialert.md) | Service URL | 1 |
 | [Plant-it](plantit.md) | Service URL, API key | 3 |
 | [Plex](plex.md) | Service URL, API key | 3 |
 | [Portainer](portainer.md) | Service URL, API key | 5 |

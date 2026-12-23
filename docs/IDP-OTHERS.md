@@ -25,6 +25,7 @@ What Studio needs, whatever the provider calls it:
 | Signed ID token | Signed with a key the provider publishes at its `jwks_uri` |
 | Stable subject | The `sub` claim must never change for a person and never be reused. Studio matches accounts by issuer and `sub` only |
 | Groups | A claim holding a **list of group names**, in the ID token or from the userinfo endpoint. Studio reads `groups` by default; set `STUDIO_OIDC_GROUPS_CLAIM` if your provider uses another name. Without groups, sign-in still works, but administrator and allowed groups can't be used |
+| Sign-in time | The `auth_time` claim in the ID token, saying when the person signed in at the provider. Studio needs it when someone confirms it's them or links accounts; it then asks for a fresh sign-in (`prompt=login`, `max_age=300`). See [Providers that don't state the sign-in time](#providers-that-dont-state-the-sign-in-time) |
 | Issuer | The provider's issuer URL, which Studio loads `<issuer>/.well-known/openid-configuration` from. It must be `https://` and reachable from the Studio container |
 | Optional | Back-channel logout to `https://homepage.example.test/studio/auth/oidc/backchannel-logout`, and an end-session endpoint for signing out of the provider too |
 
@@ -40,6 +41,20 @@ and finish in Studio as in
 [IDP-AUTHENTIK.md section 7](IDP-AUTHENTIK.md#7-finish-in-studio): the
 administrator groups, allowed groups and account creation work the same way
 for every provider.
+
+### Providers that don't state the sign-in time
+
+A provider sign-in counts as recent only when the provider says when the person
+signed in (`auth_time`). Authentik and Keycloak always do. OpenID Connect
+requires it only when it's asked for, so some providers leave it out of an
+ordinary sign-in. With such a provider, each administrator is asked to
+**confirm it's you** once after signing in, before their first protected change.
+Confirming asks the provider for the time. After that, Studio asks again only
+when the confirmation window has passed (15 minutes by default), as with any
+other provider.
+
+A provider that leaves it out even when asked can't be used to confirm or to
+link accounts: Studio says the sign-in didn't complete.
 
 ## Keycloak
 

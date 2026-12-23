@@ -407,11 +407,12 @@ What the stack does, so you don't have to:
 | `stop_grace_period: 30s` | Time to finish saves and stop workers cleanly |
 | `init: true` | A small init process reaps stopped worker processes |
 | `cap_drop: [ALL]` | The application runs as UID 1000 and needs no Linux capabilities |
+| `read_only: true` | The container's own file system can't be changed. Studio writes only to the `config` and `state` volumes and to `/tmp` |
+| A `tmpfs` volume at `/tmp`, up to 256 MB | An in-memory folder, emptied at every start, where the monitoring database sorts large results |
 
 `docker stack deploy` ignores `security_opt`, so the stack can't set
 `no-new-privileges`; the image contains no setuid or file-capability programs
-instead. A read-only root filesystem isn't tested yet, so the stack doesn't
-set one. If you add memory or CPU limits, leave room for the number of workers
+instead. If you add memory or CPU limits, leave room for the number of workers
 you allow ([OPERATIONS.md](OPERATIONS.md#workers-and-limits)).
 
 ### Without Portainer

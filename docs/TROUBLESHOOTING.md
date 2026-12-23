@@ -29,6 +29,7 @@ Then find the symptom below. What the health endpoints mean is in
 | Log: `... _FILE could not be read. Check the secret mount.` | Compose: a file is missing from `STUDIO_SECRETS_DIR`, or UID 1000 can't read it (`chown 1000:1000` the folder and files) |
 | `no basic auth credentials`, `denied` or `unauthorized` pulling from `ghcr.io` | The package isn't public yet: the bundle's `delivery-receipt.json` says `package-access-pending` ([VERSIONS.md](VERSIONS.md#checking-a-bundle)) |
 | The health check stays `unhealthy` (on Swarm the task keeps being replaced) | `/studio/application-ready` fails: the dashboard registry is damaged or missing after initialization, a volume isn't writable by UID 1000, or the volumes don't match. The endpoint's JSON answer names the problem. Restore the volumes from a backup if the registry is gone ([OPERATIONS.md](OPERATIONS.md#restoring-the-volumes)) |
+| `Read-only file system` (`EROFS`) from a command you run in the container | The container's own file system is read-only. Write to `/tmp` (emptied at every start), `/app/config` or `/app/state` instead |
 | Permission errors on `/app/config` or `/app/state` | You replaced a named volume with a bind mount that UID 1000 can't write. `chown -R 1000:1000` that folder; Studio doesn't run as root to fix it |
 
 ## Sign-in

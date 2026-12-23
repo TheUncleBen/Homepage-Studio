@@ -66,6 +66,24 @@ pnpm test
 pnpm run build
 ```
 
+### Pinned GitHub actions
+
+Every action from outside this repository is pinned to a full commit in the
+workflows. Run this from the repository root (exit code 0 passes, 1 means a
+problem or an error):
+
+```sh
+node scripts/check-action-pins.mjs                 # every action is pinned; no network needed
+GITHUB_TOKEN=<token> node scripts/check-action-pins.mjs --advisories
+```
+
+With `--advisories` it also finds the release version of each pinned commit and
+looks it up in GitHub's reviewed security advisories. It fails when an advisory
+applies, when a commit matches no full version tag, and when GitHub refuses or
+can't be reached. The token is optional; without one GitHub allows fewer
+requests. `node --test test/*.test.mjs` covers the script with made-up answers
+and checks the pins, but asks GitHub nothing.
+
 ### No comments in code
 
 Code in this repository carries no comments; explanations belong in the docs.
@@ -129,8 +147,9 @@ on linux/amd64:
 - the verified pinned pnpm and frozen native install;
 - the native redirect security regression check against the installed source;
 - the blocking production dependency audit (`pnpm audit --prod`);
-- native lint, the [no-comments check](#no-comments-in-code) and the complete
-  native unit test suite;
+- native lint, the [no-comments check](#no-comments-in-code), the
+  [pinned-action check](#pinned-github-actions) with GitHub's advisories, and the
+  complete native unit test suite;
 - a guard that the Firefox/WebKit selection still lists exactly the eight
   `@cross-engine` scenarios in each engine.
 
@@ -162,6 +181,9 @@ without a proxy, the Compose and Swarm suites add a port with the test-only
 override files in `test/acceptance/`, and the Portainer suite, which stores
 the templates unchanged, forwards through a small relay container on the
 stack's network.
+
+Both templates set a read-only container file system with an in-memory `/tmp`,
+and the suites use them as they are, so every one of these runs has it.
 
 The editing and browser qualification above runs with `STUDIO_AUTH=off`;
 sign-in itself is covered by `server/auth/*.test.mjs` (in `npm test`), the
@@ -258,8 +280,18 @@ image needs its own scan.
   version. An OS advisory scan is separate from the npm/pnpm audits; see
   [OS packages](#os-packages).
 - The templates drop all capabilities. The Compose template also sets
-  `no-new-privileges`, which `docker stack deploy` does not support. A read-only
-  root filesystem is not yet qualified.
+  `no-new-privileges`, which `docker stack deploy` does not support.
+- Both templates set a read-only root file system. Tried locally, without a
+  container: a production build run as UID 1000 with everything but the two
+  volumes read-only. Starting, dashboard pages, saving through the editor's API,
+  snapshots, restore, readiness and the health check worked, with sign-in off;
+  with sign-in on, starting, the setup page, monitoring storage, the recovery
+  command's account list and the health check. Studio tried to write nowhere
+  else; only a large monitoring sort needs `/tmp`. Both templates were also
+  parsed by the real Docker CLI. Only the hosted container jobs prove it in a
+  real container, under Compose, Swarm and Portainer. `ping`, email, single
+  sign-on, syslog and signed-in Operations pages were not tried this way, and the
+  256 MB size of `/tmp` has not been measured with a large monitoring database.
 - Studio sign-in decides access, enforced in the controller with default deny; see [architecture](docs/ARCHITECTURE.md#address-and-trust-model) and [AUTHENTICATION.md](docs/AUTHENTICATION.md).
 - Monitoring and logs are covered by controller tests (`server/observability/*.test.mjs`: engine restarts, checks, availability, maintenance, incidents, the signed webhook, redaction, search, per-dashboard isolation, the sign-in-off lockdown) and native tests for the Investigate sheet and card status. Notification channels other than the signed webhook, Docker through a real socket proxy, and syslog from real devices need human testing.
 - Deleting an archived dashboard, by hand or after its retention time, removes

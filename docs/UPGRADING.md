@@ -14,8 +14,13 @@ changed do you also take its `portainer-swarm.yml` or `portainer-compose.yml`
 in place of yours. (A bundle's templates use `STUDIO_IMAGE` only to replace the
 pinned digest, for example to follow `latest`, below.)
 
-Any candidate or release updates an existing deployment in place, keeping
-all its data; you don't need to reinstall.
+The oldest version that updates in place is the candidate of 4 November 2026
+(source commit `65f724c`). That candidate and every later one update to a newer
+version with all their data; you don't need to reinstall. Data from an older
+candidate can't be updated in place: after such an update the dashboards may not
+open, even though the log says the upgrade was done. Set Studio up as a fresh
+install ([DEPLOY.md](DEPLOY.md)), or restore a backup made by the 4 November
+candidate or a later one.
 
 ## What happens at the first start
 
@@ -132,6 +137,9 @@ browser. (With sign-in off, `curl` shows the same.)
 
 - `/studio/application-ready`: `buildRevision` is the new bundle's source commit.
 - `/studio/ready`: the main dashboard and its worker.
+
+Reload any Studio page that was already open before the update. A save from such
+a page can be refused with *This page is out of date. Reload it and try again.*
 
 Then open each dashboard you use. The settings dialog shows the build it's
 running (*Studio build* and the start of the source commit).

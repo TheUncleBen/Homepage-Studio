@@ -58,7 +58,8 @@ empty result says so.
 The bars above the results show events over time, coloured by the worst in
 each bar; click one to look only at that time. Open an event to see all its fields, the events around it
 (**Show surrounding**) or others like it (**Find similar**). **Similar
-together** groups events that differ only in numbers, ids and addresses.
+together** groups events that differ only in numbers, ids and addresses, and
+counts every repeat at its own time.
 Administrators can save a search; saved searches are shared between
 administrators.
 
@@ -101,8 +102,9 @@ Each event needs `message`; it may have `level` (`error`, `warning`, `info`,
 (ISO 8601), `resource`, `event_type`, `category` and `fields` (an object).
 Send up to 1000 events at once and about 60 requests a minute from one
 address. Each source may send about 200 events a second, with bursts of
-1000; past that the least important are counted and left out (Overview ›
-Studio shows how many).
+1000; past that the least important are left out. Overview › Studio counts
+them under **Not kept**, together with lines beyond the 1000 held while
+Studio starts and browser widget errors too large to send (about 16 KB).
 
 ### Syslog
 
@@ -112,8 +114,8 @@ over UDP or TCP. In Administration › Monitoring and logs › Syslog:
 1. Turn on **Receive syslog** and choose the port (default 5514; ports
    below 1024 are not available, because Studio does not run as root).
 2. Add each device under **Add a sender**, with the address it sends from
-   and the dashboard its events belong to. Messages from unlisted addresses
-   are dropped and counted.
+   and the dashboard its events belong to. An address can belong to one
+   sender only. Messages from unlisted addresses are dropped and counted.
 3. Publish the port from the container. The deployment templates have the
    lines ready, commented out. On Swarm keep `mode: host`, or every message
    arrives from the ingress network's address and no sender matches.
@@ -124,10 +126,9 @@ Syslog is plain text on the network; keep it on a network you trust.
 
 Administration › Monitoring and logs › **Log alerts** sends a notification
 when a search finds at least so many events within so many minutes, then
-stays quiet for a while. Each repeat of an event counts. An entry's repeats
-belong to the time it began, so an entry that began before those minutes isn't
-counted, even if it still repeats. Alerts use the same notification channels as
-monitors. A search that could never find anything (a filter or level Studio
+stays quiet for a while. Each repeat of an event counts, at the time it
+happened. Studio looks once a minute and also finds a burst that falls between
+two looks. Alerts use the same notification channels as monitors. A search that could never find anything (a filter or level Studio
 doesn't know, or a quote left open) is refused when you save, with the
 reason.
 

@@ -71,8 +71,8 @@ add an independently updated public Homepage container.
 
 The root Docker build verifies the pinned pnpm package integrity, installs the
 frozen native lockfile and produces the standalone native runtime. CI's required
-`native-checks` job checks redirect security, audits production dependencies and
-runs full native lint and tests.
+`native-checks` job checks redirect security, audits production dependencies,
+checks the pinned GitHub actions and runs full native lint and tests.
 The final image contains that runtime, static/public assets, the controller,
 shared native environment/YAML helpers, all relevant licenses and notices.
 Workers use the same build revision as the controller and identify the baseline

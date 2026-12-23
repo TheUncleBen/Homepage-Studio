@@ -66,6 +66,13 @@ again on the next request to it.
 The Docker health check runs every 15 seconds with a 120-second start period
 and three retries.
 
+`scripts/healthcheck.mjs` in the image can also check one part, if you replace
+the container's health check: `configuration` (the main dashboard's
+`config-ready`), `writer` (its `ready`) or `renderer /<dashboard>` (that
+dashboard's worker). These checks need sign-in to be off. While sign-in is on,
+the standard `application` check runs in their place, so the container is
+healthy when the application is.
+
 ## Where the data lives
 
 | Volume path | Holds |
@@ -129,14 +136,20 @@ what's there now can't be saved first, Studio changes nothing and logs *was
 not restored* with the reason. Restored files are always readable and
 writable only by Studio, whatever the backup recorded.
 
+A backup holds regular files only. A restore therefore removes symbolic links and
+empty folders you put in the config volume. The `logs` folder there is left as
+it is.
+
 A backup in the app can be at most 256 MiB, for creating, uploading and
 restoring alike. When Studio's files are larger than that, **Create backup**
 says so and nothing is saved; back up the volumes instead
 ([Backing up the volumes](#backing-up-the-volumes)).
 
 A backup holds everything in the dashboards' files, including any password
-or API key written straight into them, and the sign-in settings. Store a
-downloaded backup like a secret.
+or API key written straight into them, the keys of saved connections and the
+sign-in settings. Store a downloaded backup like a secret. With `STUDIO_AUTH=off`,
+anyone who can reach the address can download one
+([AUTHENTICATION.md](AUTHENTICATION.md#turning-sign-in-off)).
 
 ### Backups from the command line
 
@@ -215,7 +228,7 @@ change ownership itself and doesn't run as root.
 
 ### Per-dashboard exports
 
-**Dashboard settings → Configuration files → Export dashboard**
+**Dashboard settings → Snapshots & restore → Export dashboard**
 downloads one dashboard; **Snapshots & restore → Choose a backup file →
 Import dashboard** puts it back, on the same or another deployment
 ([USING.md](USING.md#snapshots-export-and-import)). An import keeps a
@@ -266,7 +279,8 @@ container, started on first request and stopped when idle.
 
 - When every worker is busy serving a request, a request for another
   dashboard gets *All dashboard renderers are busy. Retry shortly, or increase
-  STUDIO_RENDERER_MAX_WORKERS for this deployment.* Workers that are merely
+  STUDIO_RENDERER_MAX_WORKERS for this deployment.* A browser shows it on a page
+  titled **This dashboard can't load right now**. Workers that are merely
   idle are stopped to make room; one that's serving a request isn't.
 - Renaming, moving or archiving a dashboard stops its old worker.
 - Each worker is a full Homepage server process. If you set memory limits on
@@ -302,7 +316,8 @@ merge them; there's only ever one writer.
 
 ## Search engines
 
-`/robots.txt` is generated from each dashboard's native `disableIndexing`
+With sign-in on, `/robots.txt` asks every crawler to stay away and names no
+dashboard. With `STUDIO_AUTH=off`, it is generated from each dashboard's native `disableIndexing`
 setting in `settings.yaml`. Editor and health paths are always disallowed,
 archived dashboards are left out, and a dashboard whose settings can't be read
 is treated as not indexable. It lists every active dashboard's address. It's a

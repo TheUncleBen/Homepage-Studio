@@ -242,8 +242,9 @@ browser ──HTTPS──▶ your reverse proxy ──▶ studio container :3000
   the dashboard. Pages can be framed only by the same origin unless you allow
   others with `STUDIO_FRAME_ANCESTORS`.
 - **Inside the container** every process runs as UID/GID 1000 with all Linux
-  capabilities dropped; the application files are read-only to that user and
-  only the two volumes are writable. Native widget workers listen on loopback
+  capabilities dropped. With the supplied templates the container's own file
+  system is read-only: only the two volumes and an in-memory `/tmp` are
+  writable. Native widget workers listen on loopback
   only.
 - **Integrations.** Studio checks the certificate of every `https://` service
   against the public authorities and the ones you add. You can turn the check

@@ -53,8 +53,8 @@ to what each can open.
 
 The bare address (`https://homepage.example.test/`) opens:
 
-- your own **default dashboard**, if you chose one (**My account → Default
-  dashboard**, or **Make my default** in its row’s **⋯** menu);
+- your own **default dashboard**, if you chose one (**Make my default** in its
+  row’s **⋯** menu on the Dashboards page);
 - otherwise, for a member, the default dashboard of the first of their groups
   that has one (administrators set the order under **Administration →
   Groups**);
@@ -73,8 +73,9 @@ Every page, dashboards and administration alike, has the same bar:
   administrators, **Operations** (monitors, incidents and logs) for
   administrators and anyone given Monitoring or Logs on a dashboard, then
   every dashboard you can open, to jump straight to one. With Monitoring or
-  Logs on a dashboard you can also right-click or long-press a widget and
-  choose **Investigate** ([MONITORING.md](MONITORING.md),
+  Logs on a dashboard, each card also has an **Investigate** button next to
+  its status dot; right-click or long-press a widget and choose
+  **Investigate** for the same ([MONITORING.md](MONITORING.md),
   [LOGS.md](LOGS.md)).
 - **Search** on a dashboard: the centred *Start typing…* bar (it narrows
   before your page tabs fold into *more*; an icon on phones, with **Cancel**
@@ -89,8 +90,8 @@ Every page, dashboards and administration alike, has the same bar:
 The deployment's name is `STUDIO_DEPLOYMENT_NAME` (default *Homepage
 Studio*); an administrator can change it in **Administration → Sign-in
 settings → Deployment**, under **Name**. It's also the sign-in page's heading, the
-browser tab title, the sender name in email and the name your passkey prompt
-shows. A dashboard's logo is set in its settings
+end of the browser tab title on Studio's own pages (after the page's name), the
+sender name in email and the name your passkey prompt shows. A dashboard's logo is set in its settings
 ([APPEARANCE.md](APPEARANCE.md#logo)); without one it shows the Studio logo.
 
 ### Live, editor and settings pages
@@ -284,6 +285,21 @@ they added keeps its place, or moves to free space. A widget only they moved to
 another page or took out of a stack stays that way. If you both changed the same
 widget's size or look, the one saved last is used.
 
+What no longer fits is left out: their change stays, and a message above the
+board names each widget, stack or page to check. It stays until you close it.
+This happens when:
+
+- you moved a widget they gave another size, or changed a widget they stacked,
+  took out of a stack, deleted or moved to another page;
+- your new stack shares a widget with one they made;
+- you changed a stack in its editor and they changed that stack too;
+- your new size would push a widget they moved;
+- they just gave another page the name you chose; or
+- they added the 20th page before your new, still empty page was saved.
+
+If **Done** leaves something out, the editor stays open so you can read the
+message. Press **Done** again to go back.
+
 ## Stacks and slideshows
 
 A stack shows several panels in one place, one at a time.
@@ -403,9 +419,13 @@ The settings have two tabs:
   to pick the widget's fields and their order. **Version**, on widgets
   that speak to more than one release of their app, is a choice between the
   releases Homepage documents, such as *Before 2025.8.0* and *2025.8.0 or
-  later*; leaving it as it is keeps Homepage's default.
+  later*; leaving it as it is keeps Homepage's default. An address marked
+  *(required)* is one the widget can't work without: saving stops there until
+  it is filled in. A widget already on the board without one stays as it is
+  until its settings are next changed.
 - **YAML**: the same panel as YAML, for everything else the widget
-  supports.
+  supports. A save that changes a widget's `type` is refused; add a new
+  widget instead.
 
 Both edit one draft. Options you don't touch, including ones Studio doesn't
 know about, `null` values and `{{HOMEPAGE_VAR_...}}` or
@@ -429,7 +449,9 @@ instead of **Enter here**). Changing a saved connection changes every widget
 that uses it. Keys are never shown again once saved; leave the key empty to
 keep it. Saved connections are listed in **Dashboard settings → Saved
 connections**, and a connection saved *Just me* follows you to any dashboard
-you edit. Only administrators can see or change them.
+you edit; removing one of your own asks first. Only administrators can see or change them, and adding, changing or
+removing one asks you to
+[confirm it's you](AUTHENTICATION.md#signing-in) if you signed in a while ago.
 
 **Test connection**, under the connection, sends the widget's first request
 now and says in plain words whether it worked, for example *Connected in
@@ -473,12 +495,21 @@ yet adds it to the widget's own `fields` list.
 
 Wherever a choice says **Auto**, it also says what Auto picked at the
 widget's current size (for example *Auto · Row*). Text scales with the widget
-down to the smallest size you set.
+down to the smallest size you set. A value's name in numbers, bars and legends
+is never cut: a long one
+wraps onto two lines, then the widget's text gets smaller, and once the name
+is at 10 px it takes as many lines as it needs. A word longer than its line
+breaks inside the word.
+
+On a widget with a **Solid** background, a value that a Homepage `highlight`
+rule marks sits on a plain plate with a strip in the level's colour down its
+left side.
 
 **Settings for** at the top of **Show** and **Look** chooses **All sizes** or
 one kind of size (**Small**, **Wide**, **Tall**, **Regular**, **Large**; the
-one the widget is at says *now*). A size's own settings win at that size, are
-marked with a dot, and **Use All sizes here** removes them.
+one the widget is at says *now*). A size's own settings win at that size and
+are marked with a dot. Setting one back to its **All sizes** value follows All
+sizes again.
 
 When the widget can't go smaller, or its text is drawn below your smallest
 size, a note above the tabs says why and offers one-tap changes for the size
@@ -488,7 +519,7 @@ Auto**, **Pie legend: Auto** or **Numbers as quiet**.
 **More: each value's name, number style, colour and rules**, under **Show**,
 renames a value, changes how its number reads, picks its colour in charts and
 sets **Rules**: a **Warning from** and **Problem from** level (**Lower is
-worse** turns them round); past a level the value takes that colour and the
+worse**, shown once a level is set, turns them round); past a level the value takes that colour and the
 card shows its alert edge. Inside a Studio card Homepage's limit of four
 values doesn't apply, and a pie never uses a total as a slice.
 
@@ -590,8 +621,6 @@ this dashboard directly: `services.yaml`, `widgets.yaml`, `bookmarks.yaml`,
   checking all of them. One snapshot covers the lot.
 - **Download file** downloads the file you're looking at; **Replace from a
   file** loads a file (up to 2 MiB) into the editor as a draft until you save.
-  **Export dashboard** downloads a backup of the whole saved dashboard; it
-  waits until your changes are saved.
 - After you change or restore `custom.js`, Studio offers **Reload dashboard**,
   because a script that already ran can't be un-run in place.
 - Native settings that lay out Homepage's own page (group tabs, column counts,
@@ -636,9 +665,9 @@ Playing slideshows, opening dialogs and exporting never make snapshots.
   staged asks first and names the file, for example **Discard the staged
   backup dashboard.json?**, with **Keep editing** selected.
 
-**Configuration files → Export dashboard** downloads this dashboard as
+**Snapshots & restore → Export dashboard** downloads this dashboard as
 it was last saved, as one file: all nine native files, the panels, the layout
-and the stacks. (It's unavailable while that dialog holds unsaved changes.) Use it
+and the stacks. Use it
 to copy a dashboard to another deployment, or as a backup you keep yourself.
 
 What an export doesn't carry: the container's environment variables, mounted
@@ -709,8 +738,9 @@ as unavailable instead of being dropped or swapped for something else.
 | --- | --- |
 | A save is refused because the dashboard changed | Someone (or another tab) saved first. Your draft stays; reload to see their change, then repeat yours |
 | *The dashboard could not refresh* after a save | The save went through; only refreshing the widgets failed. Use the reload offered; the save isn't sent again |
+| **This dashboard can't load right now** | Its renderer is busy, didn't start or didn't answer; the page gives the reason. Try again in a moment |
 | *All dashboard renderers are busy* | Too many dashboards are open at once for the container's limit. Try again shortly, or ask the operator ([OPERATIONS.md](OPERATIONS.md#workers-and-limits)) |
 | *This request exceeds the 2 MiB configuration limit* | A single file or request is too big. Imports have a 100 MiB limit, but each file in them is still limited to 2 MiB |
-| **This dashboard isn't available** | The address changed or the dashboard was archived; see [More than one dashboard](#more-than-one-dashboard) |
+| **This dashboard isn't available** | The address changed, the dashboard was archived, or there is no such page below the dashboard's address; see [More than one dashboard](#more-than-one-dashboard) |
 
 More fixes are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

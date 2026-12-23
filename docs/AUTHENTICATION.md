@@ -120,8 +120,8 @@ on a phone the page opens on that list, a section opens on its own, and
 - When you duplicate a dashboard (**Dashboards → ⋯ → Duplicate**),
   turn on **Share it with the same people** to copy its access list (people and
   groups).
-- **Default dashboards.** Each person can pick their own (**My account →
-  Default dashboard**), and an administrator can set one for a person (select them under
+- **Default dashboards.** Each person can pick their own (**Dashboards → ⋯ →
+  Make my default**), and an administrator can set one for a person (select them under
   **People**) or a group (select it under **Groups**). The bare address opens the
   person's own default, else the first of their groups (in the order on the
   Groups page, changed by dragging a group by its handle or with **Move up**
@@ -155,15 +155,16 @@ Everyone can manage their own sign-in under **My account**
 needs a recent sign-in, and a security alert goes out), change the password, add or remove passkeys and the
 authenticator app, make new backup codes, see where they're signed in and sign
 other devices out. Studio insists on keeping a passkey, or a password with an
-authenticator app, so no one locks themselves out by accident. When the
-authenticator app is the only second step, **Replace** moves it to a new
-phone or app (an email says it was replaced), and the last passkey says what
+authenticator app, so no one locks themselves out by accident. **Replace**
+moves the authenticator app to a new phone or app (an email says it was
+replaced), and the last passkey says what
 to add before it can be removed. An account that exists only through single
 sign-on has none of these sign-in methods and can't add them: it signs in at
 the provider.
 
 Changing sign-in methods, the email address, people, sharing or settings, and
-administrator actions such as raw file saves, imports, exports and restores
+administrator actions such as raw file saves, imports, exports, restores and
+changes to saved connections
 ask you to **confirm it's you** if you signed in more than a short while ago
 (15 minutes by default). In the dashboard editor, the confirmation opens in a
 new tab so unsaved changes stay put; confirm there, come back and save again.
@@ -184,10 +185,10 @@ domain; see [framing with sign-in on](REVERSE-PROXY.md#framing-with-sign-in-on).
 | Maximum session | 30 days | 1 hour to 365 days, or no limit |
 | After the browser closes | Allowed | When people tick **Keep me signed in** |
 | Confirm it's you after | 15 minutes | 5 to 60 minutes |
-| Devices at once | Unlimited | 1 to 50; one more ends the oldest |
+| Devices at once | Unlimited | 1 to 50; one more signs out the oldest |
 
-A policy chosen for a person wins. Otherwise the **strictest** value of each
-setting across their groups' policies applies; otherwise the default policy.
+A session policy chosen for a person wins. Otherwise the **strictest** value of each
+setting across their groups' policies applies; otherwise the default session policy.
 
 ## Single sign-on with an identity provider
 
@@ -247,11 +248,26 @@ end Studio sessions too.
   administrator. Turn the setting off to require an invitation for everyone;
   the invited person links their provider account from **My account**.
 
+Studio refuses a change to either group list that would leave it without an
+administrator who can sign in. To replace a group, add the new one beside the
+old one, sign in again as a member of it, then remove the old one. To list a
+first group, add it by name under **Groups**, sign in once as a member of it,
+then list it and sign in again; or make someone with a local account an
+administrator first.
+
 **Set by the deployment.** `STUDIO_OIDC_ADMIN_GROUPS` and
 `STUDIO_OIDC_ALLOWED_GROUPS` (comma-separated) fill in the two lists from the
 stack. While one is set, it's shown read-only here and only the deployment
 changes it, so the stack and Studio can't disagree. Unset, the list is edited
 on this page; it keeps the last value the deployment gave it.
+
+**Two people changing the same setting.** The first save stays. If someone
+else changed a setting after you opened the page, your save leaves that one
+setting out, saves the rest, shows their value and says so in a notice that
+stays until you close it. This covers Sign-in settings, people, groups, session
+policies, Storage and Syslog under **Monitoring and logs**, each dashboard's
+access list, and the profile on **My account**. A page opened before an update
+of Studio has to be reloaded before it can save these.
 
 **Which provider groups Studio keeps.** Only the groups in the two lists, and
 any you add by exact name with **Groups → New group**, kind <provider> (the label
@@ -293,7 +309,8 @@ what will change; nothing changes until you click **Link accounts**:
   signed in with the provider before linking), it's **merged** into the local
   account: its dashboard shares and local groups move over and it's removed.
 - Other signed-in devices of both accounts are signed out, and a security
-  alert goes to the old and the new email address.
+  alert goes to the old and the new email address. It says so when the name
+  changed.
 
 Nobody, administrators included, can link someone else's accounts.
 **Unlink** on the same page (or **Unlink** in the person's dialog on the
@@ -326,7 +343,8 @@ behaviour; no provider is tested live.
 
 ## Email
 
-Email is optional. With it, Studio can send invitations, password-reset links,
+Email is optional. With it, Studio can send invitations, sign-in resets,
+password-reset links,
 security alerts (for example when a passkey is added or a backup code is
 used) and, if an administrator allows it, sign-in codes. Without it,
 administrators send invitation links themselves and reset accounts from
@@ -349,7 +367,8 @@ The sender's name and address are separate, so mail shows the name rather
 than the bare address. Most mail providers refuse a sender address they
 haven't verified for your account. When a message can't be sent, Studio
 records it in **Administration → Activity** as *email failed*, with the mail
-server's answer (for example *550 Sender address is not verified*), and an
+server's answer (for example *550 Sender address is not verified*), without
+the mail account's user name and password, and an
 invitation or reset you started shows the same answer so you can share the
 link yourself.
 
@@ -369,7 +388,7 @@ or a backup code, so a mailbox alone can't take over an account.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `STUDIO_AUTH` | `on` | `on` or `off` |
-| `STUDIO_DEPLOYMENT_NAME` | `Homepage Studio` | The deployment's name: next to the logo at the top of Studio's pages, the sign-in page heading, browser tab titles, the email sender name and subject lines, and the name passkey prompts and authenticator apps show. Up to 60 characters, no `<` or `>`. **Name** under **Administration → Sign-in settings → Deployment** overrides it; clearing that field goes back to this value |
+| `STUDIO_DEPLOYMENT_NAME` | `Homepage Studio` | The deployment's name: next to the logo at the top of Studio's pages, the sign-in page heading, the end of browser tab titles (after the page's name), the email sender name and subject lines, and the name passkey prompts and authenticator apps show. Up to 60 characters, no `<` or `>`. **Name** under **Administration → Sign-in settings → Deployment** overrides it; clearing that field goes back to this value |
 | `STUDIO_PUBLIC_ORIGIN` | (required) | Must be `https://` while sign-in is on. `http://localhost:<port>` is accepted for testing. With plain HTTP on any other address Studio starts but shows only a page explaining the fix |
 | `STUDIO_AUTH_KEY_FILE` | `/run/secrets/studio_auth_key` in the templates | The file holding the encryption key: long random text that encrypts authenticator secrets and single sign-on tokens in the state volume. The templates read it from the `studio_auth_key` Docker secret, which must not be empty or `off`. Keep a copy: if it's lost or changed, authenticator apps must be set up again and provider sessions end. Without a key, **Sign-in settings** warns that these are stored unencrypted |
 | `STUDIO_TRUSTED_PROXIES` | (unset) | Comma-separated IP addresses or CIDR ranges of your reverse proxies. Studio then takes the client address from `X-Forwarded-For` for sign-in throttling and the activity log. Without it, every request seems to come from the proxy |
@@ -421,11 +440,20 @@ administrator groups are set, because the provider's groups decide that
 account's role; recover a local account instead. From there, add a new passkey or authenticator (local
 accounts only), or fix the single sign-on settings. Every use is recorded in the activity log.
 
+**An administrator with single sign-on only has 15 minutes for protected
+changes** (the session policy's **Confirm it's you after**). Such an account can
+confirm it's you only at the provider. If the provider is still down when the
+time is up, run the recovery command again and open the new link.
+
 ## Activity log
 
 **Administration → Activity** lists the latest 500 sign-in and administration
 events: sign-ins and failures, setups, invitations, changes to people,
-groups, policies, sharing and settings, recovery and sign-outs. Each event is
+groups, session policies, sharing and settings, recovery and sign-outs. When
+Studio itself signs a device out, the entry says why: `expired`, `disabled`,
+`local-sign-in-off`, `single-sign-on-only` or `provider`. It also lists
+backups created, downloaded, uploaded and deleted, and certificates trusted,
+with who did it and the name of the backup or certificate. Each event is
 also written to the container log as a line starting with `studio-auth`, so
 tools such as fail2ban or CrowdSec can act on repeated failures. The log
 never contains passwords, codes, tokens or secrets.
@@ -470,3 +498,10 @@ person to open Studio chooses the main dashboard's address, and
 **Backups** ([OPERATIONS.md](OPERATIONS.md#backups-in-the-app)). Accounts
 and sharing are kept in the state volume and come back if you turn sign-in on
 again.
+
+**Exports and backups are open too.** With sign-in off, anyone who can reach the
+address can export a dashboard and can create, download, upload, restore and
+delete backups under **Administration → Backups**. A backup holds the saved keys
+of every dashboard. Log export stays closed, like Operations and log intake.
+The check-in addresses of push monitors made earlier keep working
+([MONITORING.md](MONITORING.md#other-monitors)).

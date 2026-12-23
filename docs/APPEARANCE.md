@@ -53,8 +53,8 @@ Anyone who may arrange a dashboard can give it its own logo in its
 square image of 512 × 512 px or larger works best). A picture over 256 KiB is
 shrunk in the browser before it is saved, and the message says by how much; an
 SVG must already be 256 KiB or less. It saves straight away, and shows next
-to the dashboard's name in the top bar and as its browser tab icon. **Use the
-Studio logo** goes back to the default. A duplicate keeps its source's logo.
+to the dashboard's name in the top bar and as its browser tab icon. **Remove**
+takes it away; the Studio logo is shown instead. A duplicate keeps its source's logo.
 SVG files with scripts, embedded pages, event handlers or external references
 are refused. Homepage's own `favicon` setting, when set, still decides the
 tab icon.
@@ -71,9 +71,9 @@ studioTheme:
 
 `mode` accepts `dark`, `light`, or `system`; without `mode` or `accent` the dashboard follows the platform for that part, and `platformCss: false` stops the platform CSS loading on it. A fixed mode also updates Homepage's native `theme` setting. Follow device removes that fixed native setting and keeps the native widget theme synchronized with the browser's color-scheme preference. Changing the device preference does not save files or create snapshots. A native `theme: dark` or `theme: light` without a Studio mode also counts as the dashboard's own mode. 
 
-The chosen accent is used to derive text, controls, focus rings, borders, and soft selection backgrounds. Studio adjusts its derived foreground colors for readability against the light or dark neutral surfaces. The exact chosen hex stays in the file. Native status colors and integration-specific chart colors keep Homepage's behavior; the native `color` palette is not offered, and follows the Studio base (see below).
+The chosen accent is used to derive text, controls, focus rings, borders, and soft selection backgrounds. Studio adjusts its derived foreground colors for readability against the light or dark neutral surfaces. The exact chosen hex stays in the file. Native status colors and integration-specific chart colors keep Homepage's behavior, except that in light mode status text on cards uses darker green, amber and red so it can be read; the native `color` palette is not offered, and follows the Studio base (see below).
 
-Studio decides the page background and the colours of Homepage's own widgets: a dashboard sets **Page background** in its settings (or a page sets its own), and one without falls back to the platform Page background. Homepage's `background` and `color` keys in settings.yaml are not read; the widget palette follows the Studio base. Widget dimensions and stack layout remain direct dashboard edits. There is no separate theme profile database or browser-only appearance setting to synchronize.
+Studio decides the page background and the colours of Homepage's own widgets: a dashboard sets **Page background** in its settings (or a page sets its own), and one without falls back to the platform Page background; **None** in the dashboard's settings turns that one off for this dashboard. Homepage's `background` and `color` keys in settings.yaml are not read; the widget palette follows the Studio base. Widget dimensions and stack layout remain direct dashboard edits. There is no separate theme profile database or browser-only appearance setting to synchronize.
 
 ## Custom CSS
 
@@ -114,6 +114,6 @@ The same native file editor also retains `custom.js`. Changing or restoring that
 
 ## Copying a design to another deployment
 
-Use **Configuration files → Export dashboard** to download all nine native files plus the saved panel identities, layout, and stacks. On the destination, use **Snapshots & restore → Choose a backup file**. File selection only stages the import. The final **Import dashboard** button replaces the destination after validation and creates a recovery snapshot of its previous configuration.
+Use **Dashboard settings → Snapshots & restore → Export dashboard** to download all nine native files plus the saved panel identities, layout, and stacks. On the destination, use **Snapshots & restore → Choose a backup file**. File selection only stages the import. The final **Import dashboard** button replaces the destination after validation and creates a recovery snapshot of its previous configuration.
 
 The imported appearance and CSS belong to the destination's own files. Environment variables, mounted secret files, external services, and other deployment prerequisites still need to be present there. See [Configuration and recovery](ARCHITECTURE.md#configuration-and-recovery) for transaction and size limits.

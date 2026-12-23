@@ -10,6 +10,137 @@ build is identified by its source commit and image digest
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Take the new template.** Both stack templates changed: they now make the
+  container's own file system read-only and add an in-memory `/tmp` of up to
+  256 MB. Replace your `portainer-swarm.yml` or `portainer-compose.yml` with the
+  new bundle's, and set again anything you changed in it. A new image on the old
+  template still runs, but without the read-only file system.
+- **Reload open Studio pages after the update.** A save from a page opened
+  before it can be refused with *This page is out of date. Reload it and try
+  again.* A script of your own that posts such changes (sign-in settings, people,
+  groups, session policies, access lists, profile, Storage or Syslog) gets the
+  same answer until it sends the loaded values too.
+- **The oldest version that updates in place** is the candidate of 4 November
+  2026 (`65f724c`). Older data needs a fresh install or a restore
+  ([docs/UPGRADING.md](docs/UPGRADING.md)).
+
+### First save wins, names in full, a read-only container
+
+**Sign-in and administration**
+
+- **When two administrators change the same setting, the first save stays.** The
+  later save leaves that one setting out, saves the rest, shows the other
+  person's value and says so in a notice that stays until you close it. This
+  covers sign-in settings, people, groups, session policies, Storage and Syslog,
+  a dashboard's access list and your own profile. Before, the later save won
+  without a word ([docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#in-studio)).
+- **Saved connections need a recent sign-in.** Adding, changing, renaming or
+  deleting one asks you to confirm it's you if you signed in a while ago. What
+  you typed stays.
+- **Reset sign-in** has its own email, which says that your sign-in was reset; it
+  used to read like an invitation.
+- An emailed sign-in code is no longer in the email's subject.
+- When the mail server's answer repeats the mail account's user name or password,
+  they are left out of Activity, the log and the message on screen.
+- An authenticator app can always be replaced, also when you have a passkey.
+- Before you link accounts, Studio says when your name will change. The security
+  alert says so too.
+- When Studio refuses a change to the administrator or allowed groups because no
+  administrator would be left, it says how to change them safely.
+- **Activity** also lists devices Studio signed out, with the reason, and backups
+  created, downloaded, uploaded and deleted, and certificates trusted.
+- One name for each thing: **Session policy** and **Devices**, on every page and
+  in Logs.
+- Options that can't apply are hidden, such as **Sign out other devices** with
+  only one device.
+- You choose your own default dashboard on the Dashboards page. My account shows
+  the choice, with a button that goes there.
+- Each Studio page and Administration section has its own browser tab title.
+- <kbd>Enter</kbd> saves in Storage, Syslog and the dialogs in Operations and
+  Monitoring and logs.
+- With sign-in on, `robots.txt` no longer names any dashboard's address.
+
+**Editor and dashboards**
+
+- **What someone else saved first stays.** When a change of yours no longer fits,
+  it is left out, and a message above the board names each widget, stack or page
+  to check. It stays until you close it. Before, some changes were dropped
+  without a word ([docs/USING.md](docs/USING.md#saving-undo-and-redo)).
+- **Edit**, **Size** and **Stack** pressed while something is being saved open
+  once the save is in; they used to do nothing.
+- **An Investigate button on each card**, next to its status dot, for people with
+  Monitoring or Logs on the dashboard.
+- **Names are shown in full.** The names of values, bars and legends wrap instead
+  of ending in an ellipsis, and the card grows if it must. A dialog's title shows
+  the whole name.
+- A value marked by a Homepage `highlight` rule on a **Solid** card sits on a
+  plain plate with a strip in the level's colour, so it can be read.
+- Status text is darker in light mode. Page dots, Play/Pause and other small
+  controls have a larger touch area.
+- An address a widget can't work without is marked *(required)*, and saving waits
+  for it. Hoarder, Jellyseerr, Overseerr and Pi.Alert now have an address field.
+- Changing a widget's `type` in its YAML is refused; before, the save went
+  through and changed nothing.
+- `true`, `false` and numbers typed in a new name and value row are saved as on,
+  off and numbers.
+- **Export dashboard** is under **Snapshots & restore**, beside the import.
+- A size follows **All sizes** again once you set its values back; **Use All sizes
+  here** is gone.
+- **None** turns off the administrator's page background for one dashboard.
+- More dialogs ask before they drop unsaved choices, and removing your own saved
+  image or connection asks first. More dialogs save with <kbd>Enter</kbd>.
+- A page icon is a built-in or uploaded image, or a name from an icon set. A new
+  outside address is refused; one already stored stays.
+- Pages whose names give the same address are each linked by their own id, so a
+  link keeps opening the same page after you reorder them.
+- <kbd>Space</kbd> scrolls the live dashboard; it no longer opens search.
+- A card's uptime shows up to two decimals, and 100% only when it is exact.
+- Values with long or unusual names can be styled and charted.
+- A dashboard whose saved look is empty opens with the default look. A snapshot
+  with an unknown action no longer stops the snapshot list from opening.
+- An unknown address below a dashboard, and a dashboard that is busy or can't be
+  reached, show a Studio page instead of a bare error.
+- When a connection test can't finish, it says so.
+- A service's cookie is no longer sent after its own end, however often the
+  widget refreshes.
+
+**Monitoring and logs**
+
+- **Log alerts and Similar together count each repeat at the time it happened.** A
+  line that keeps repeating sets off an alert however long ago it began, and so
+  does a burst that falls between two looks.
+- **A full disk** shows under **Needs attention**. Reminders go on meanwhile, and
+  history and logs start by themselves once there is space, also when Studio
+  started on a full disk.
+- **A damaged history database** is set aside whole and history starts fresh.
+  Overview says where the old one is.
+- A monitor that comes back during maintenance is announced when the window ends.
+- Notices give their time with the time zone.
+- **Not kept** in Overview also counts lines beyond the 1,000 held while Studio
+  starts, and widget errors too large to send.
+- Two syslog senders can't have the same address.
+- Archived dashboards are no longer offered for new monitors, sources and
+  maintenance windows.
+- Old incidents that no monitor belongs to any more are closed at the next start.
+- Numbers, dates and times in Operations follow your browser's language.
+- Log events are accepted after the server's clock is set back.
+
+**Running Studio**
+
+- **Read-only container.** Studio writes only to its two volumes and to `/tmp`.
+- The `renderer`, `writer` and `configuration` health checks no longer fail with
+  sign-in on; the standard check runs in their place.
+- Every workflow run checks the GitHub actions it uses against GitHub's security
+  advisories.
+
+**Documentation**
+
+- The guides say what a restore removes, what stays open with sign-in off, how
+  long a recovered administrator has for protected changes, and what to expect
+  from an identity provider that doesn't state the sign-in time.
+
 ### Security updates
 
 - **Widgets check HTTPS certificates** (since candidate 53ebc3b; earlier ones
@@ -108,8 +239,8 @@ build is identified by its source commit and image digest
   Leaving Logs just after typing no longer puts the search back in the address.
 - Saving Storage, Syslog, the single sign-on groups or your profile changes
   only the settings you changed, so it no longer undoes what another
-  administrator saved meanwhile. If you both changed the same setting, the one
-  saved last is used.
+  administrator saved meanwhile. If you both changed the same setting, the
+  first save stays (see [First save wins](#first-save-wins-names-in-full-a-read-only-container)).
 - A custom search address that was refused no longer comes back when you choose
   another search engine and then **Custom** again; the saved address shows.
 - **Add note** pressed twice on a slow connection adds the note once.
@@ -136,7 +267,8 @@ build is identified by its source commit and image digest
 - A change applied from **Size**, **Edit stack** or **Stack** is kept when
   another tab saved first, and no longer undoes what that save changed, on
   desktop, tablet or phone. It also applies when another widget took the chosen
-  place, or a widget of the stack was deleted, meanwhile.
+  place, or a widget of the stack was deleted, meanwhile. What no longer fits is
+  left out with a message.
 - A move, size, stack or look changed in a tab that hasn't yet seen someone
   else's save is merged with it, instead of being refused or undoing theirs.
   Widgets in the way move down. What only they changed stays, such as a widget
@@ -144,8 +276,7 @@ build is identified by its source commit and image digest
   the same widget's size or look, the one saved last is used.
 - The same goes for pages and stacks. When two people each add a page, both
   pages are kept, each with its own widgets. The order someone else gave the
-  pages stays when you added or deleted one, and a stack's timing you changed
-  is kept when they moved the stack to another page.
+  pages stays when you added or deleted one.
 - A widget you move to another page while someone else arranges the tablet or
   phone layout keeps its place there when that is free, and otherwise goes to
   the end of the page; before, the save was refused.
@@ -217,10 +348,7 @@ build is identified by its source commit and image digest
 - Eleven built-in logos, such as Rapid7 and Wikimedia, use their normal version
   on dark dashboards. Their light version isn't in the image, so the logo
   chooser showed a broken picture.
-- A very long label on a value, bar or chart legend is cut with an ellipsis
-  instead of shrinking the whole card, and shows in full when you point at it.
-  Long names wrap in greetings and dialogs; a dialog's title takes at most
-  three lines.
+- Long names wrap in greetings and dialogs.
 - A name for a value can be typed with spaces between words.
 - An `https://` address that answers on a plain HTTP port is reported as a bad
   answer, not as an untrusted certificate. A port such as `:404` is no longer
@@ -248,8 +376,7 @@ build is identified by its source commit and image digest
   was sent, once there is space again. Reminders keep their interval meanwhile,
   and log alerts and certificate warnings are still sent, once.
 - A log alert counts each repeat of a line, so a service that logs the same
-  error over and over sets it off. An entry that began before the alert's
-  minutes isn't counted.
+  error over and over sets it off.
 - **Similar together** in Logs counts every repeat of the events in a group, not
   only those of the newest one.
 - A push monitor whose job stopped during maintenance goes down when the window
@@ -279,7 +406,7 @@ build is identified by its source commit and image digest
   repeats.
 - A widget error reported by a browser is stored at its full length, up to
   8,192 characters, instead of its first 500. One too long to send, about
-  16 KB, is left out.
+  16 KB, is left out and counted.
 - Exporting logs over a slow connection no longer holds the whole file in the
   server's memory.
 - If the list of dashboards can't be read, monitoring keeps its history instead
@@ -335,7 +462,7 @@ build is identified by its source commit and image digest
   in-place update from the previous delivered candidate, and the browser
   suite checks hostile names and text (long, right-to-left, emoji, markup).
 
-### Audit fixes (continuous audit of cf02529)
+### Readable configuration files, clearer dialogs and monitoring history that survives restarts
 
 - **Readable configuration files.** Earlier candidates wrote every change to
   a new deployment's `services.yaml`, `settings.yaml` and the other YAML
@@ -486,7 +613,7 @@ The upgrade notes in older entries below are history only.
 - **Tabs in the widget editor**: Data, Show, Look and Behaviour, with
   Duplicate, Save as a saved widget and Delete under **⋯**.
 
-### Fixes since candidate 53ebc3b
+### Connection tests, faster first numbers and card fixes
 
 - **Test connection** tries each of the widget's own plain reads in turn, so
   widgets such as pfSense API v2 and Portainer no longer fail a test while

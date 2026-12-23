@@ -7,7 +7,8 @@ left, then Operations).
 
 Monitoring and logs need Studio sign-in. With `STUDIO_AUTH=off` cards still
 take their status from monitors, but Operations, its API, log intake and
-export are switched off, so nobody can reach them from the network.
+log export are switched off, so nobody can reach them from the network. The
+check-in addresses of push monitors made while sign-in was on keep working.
 
 Logs are described in [LOGS.md](LOGS.md).
 
@@ -109,6 +110,8 @@ channel. A channel that keeps failing shows under Overview › Needs attention.
 Operations › Monitors › **Maintenance** adds a window now (for so many
 minutes), every day or every week, covering chosen monitors or every monitor
 with a tag. Monitors in maintenance are not counted as down and send nothing.
+If a monitor was reported down before the window and is up when it ends, the
+"up again" notice is sent then.
 Daily and weekly times are in the server's time zone: the stack's `TIMEZONE`
 (UTC unless you set it; [DEPLOY.md](DEPLOY.md)). The maintenance list names it.
 
@@ -139,9 +142,10 @@ logs (**Keep its logs**), with secrets masked.
 ## Investigate from a widget
 
 On a dashboard, people with Monitoring or Logs on it (and administrators)
-right-click or long-press a widget and choose **Investigate**. The sheet shows
-the card's status check and its latest log entries, with a link into
-Operations. Nothing new appears on cards for other viewers.
+press the **Investigate** button on a card, or right-click or long-press the
+widget and choose **Investigate**. The sheet shows the card's status check and
+its latest log entries, with a link into Operations. Other viewers do not see
+the button.
 
 ## Storage and retention
 
@@ -152,6 +156,13 @@ Monitoring and logs › Storage sets how long logs, sign-in and audit events
 and metrics are kept, and a disk budget (default 2 GB); when the budget is
 reached the oldest log files go first. Hourly check summaries are
 kept for 90 days and daily ones for 730 days.
+
+While the disk is full, Overview shows it under Needs attention and
+monitoring goes on: notices and reminders are still sent, and incidents are
+recorded once there is space. If Studio starts on a full disk, it tries every
+five minutes to use the history folder again. A damaged history database is
+moved, with the log files, to a `set-aside-…` folder inside the history folder;
+history starts fresh and Overview says so until you delete that folder.
 
 Checks run in their own worker thread, so a slow check never slows a
 dashboard. If that worker stops, Studio starts it again after a short pause

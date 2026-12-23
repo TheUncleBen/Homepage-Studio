@@ -6,7 +6,15 @@ Integration · type `hoarder` · [Homepage documentation](https://gethomepage.de
 
 [All widgets](README.md)
 
-> **Set up in YAML.** Homepage has no complete documented example for this widget, so Studio shows no form for it. Add it, then write its options in the dialog's YAML view.
+> **Set up in YAML.** Homepage has no complete documented example for this widget, so Studio shows only its address. Add it, then write its other options in the dialog's YAML view.
+
+## Settings
+
+What the widget dialog shows. Anything else the widget accepts goes in the dialog's YAML view.
+
+| Setting | YAML key | Type | Notes |
+| --- | --- | --- | --- |
+| Service URL | `url` | Text |  |
 
 ## Source
 
