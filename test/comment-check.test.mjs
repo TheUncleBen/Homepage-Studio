@@ -58,6 +58,9 @@ const failing = {
   'an HTML comment mark in a script that still parses': ['a.html', '<script>\nvar x = 1\n<!-- y\n</script>\n<script>run() <!-- note\n</script>\n', [[3, '<!-- y'], [5, '<!-- note']], true],
   'comments in HTML beside script and style tags in attribute values': ['a.html', '<p title="<script>">// text</p><script>run(); // one\n</script>\n<p title=\'<style>\' lang=en>/* text */</p><style>/* two */</style>\n<p title=it\'s><!-- three --></p><script>// don\'t\n</script>\n', [[1, '// one'], [3, '/* two */'], [4, '<!-- three -->'], [4, "// don't"]], true],
   'an HTML comment after an unquoted value that holds a quote': ['a.html', '<a b=c="><!-- real --><p title="x">y</p>\n', [[1, '<!-- real -->']]],
+  'an HTML comment after a space character that HTML does not count as a space': ['a.html', '<a\u00a0b="><!-- c -->">\n', [[1, '<!-- c -->']]],
+  'an HTML comment after a bogus end tag that holds a tag opening': ['a.html', '</<a b="><!-- c -->">\n', [[1, '<!-- c -->']]],
+  'an HTML comment in a data section outside SVG': ['a.html', '<![CDATA[ > <!-- c --> ]]>\n', [[1, '<!-- c -->']]],
   'comments in JSON data in HTML': ['a.html', '<script type="application/json">{ "a": "// text" } // one\n</script>\n', [[1, '// one']]],
   'comments in files with capital endings': ['A.YML', 'a: b # one\n', [[1, '# one']]],
   'comments in a script with a capital ending': ['A.TS', 'export const a = <T,>(b: T) => b; // one\n', [[1, '// one']], true],
@@ -86,13 +89,16 @@ for (const [name, [file, text, expected, script]] of Object.entries(failing)) {
   });
 }
 
-test('finishes within two seconds on an unclosed tag with 200 KB of attributes', async t => {
-  for (const part of [' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '=']) {
-    const directory = await fixture(t, { 'a.html': `<a${part.repeat(Math.ceil(200 * 1024 / part.length))}` });
+test('finishes within two seconds on 200 KB of unclosed tags, attributes and marks', async t => {
+  const attributes = [' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]);
+  const repeated = ['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA['].map(part => ['', part]);
+  for (const [start, part] of [...attributes, ...repeated]) {
+    const text = start + part.repeat(Math.ceil(200 * 1024 / part.length));
+    const directory = await fixture(t, { 'a.html': text });
     const code = `import { checkTree } from ${JSON.stringify(pathToFileURL(script).href)}; process.stdout.write(JSON.stringify(checkTree({ root: ${JSON.stringify(directory)}, files: ['a.html'] })));`;
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 2000 });
     assert.equal(run.error, undefined, JSON.stringify(part));
-    assert.equal(run.stdout, '[]', `${JSON.stringify(part)} ${run.stderr}`);
+    assert.equal(run.stdout, JSON.stringify(part === '<!--' ? [{ file: 'a.html', line: 1, text }] : []), `${JSON.stringify(part)} ${run.stderr}`);
   }
 });
 
