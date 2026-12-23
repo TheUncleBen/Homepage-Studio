@@ -7,6 +7,7 @@ import { BackgroundField, BackgroundGrid, PageBackgroundEditor } from "./backgro
 import { ABSTRACT, builtInFamily, PATTERNS, SCENES, themedSvg } from "./backgrounds.mjs";
 import { autoShade, backgroundSource } from "./card-background";
 import StudioDialog from "./dialog";
+import { EditorDraftContext } from "./draft-guard";
 import { validateLook } from "./look.mjs";
 
 const dark = {
@@ -103,6 +104,19 @@ describe("background settings", () => {
     expect(onApply).toHaveBeenLastCalledWith({ source: "none" });
     fireEvent.click(screen.getByRole("radio", { name: "Coast" }));
     expect(screen.getByRole("button", { name: "Apply to arrangement" })).toBeDisabled();
+  });
+
+  it("reports an unsaved page background, so the dialog asks before it closes", () => {
+    const report = vi.fn();
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <PageBackgroundEditor page={{ id: "p", name: "Media" }} tokens={dark} onApply={vi.fn()} onClose={vi.fn()} />
+      </EditorDraftContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Coast" }));
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    expect(report).toHaveBeenLastCalledWith({ dirty: false, pending: false });
   });
 });
 

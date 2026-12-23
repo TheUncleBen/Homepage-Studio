@@ -1,5 +1,5 @@
 import { DASHBOARDS, expect, openSettings, saveFiles, studioApi, test } from '../helpers/dashboard.mjs';
-import { downloadText, fileText, NATIVE_FILES, openFiles, playback, seedNative } from '../helpers/engineering.mjs';
+import { downloadText, fileText, NATIVE_FILES, openFiles, openSnapshots, playback, seedNative } from '../helpers/engineering.mjs';
 
 const token = (page, name) => page.evaluate(key => getComputedStyle(document.documentElement).getPropertyValue(key).trim(), name);
 async function backToLive(page) {
@@ -61,7 +61,7 @@ test('a downloaded dashboard imports only after confirmation and restores exact 
     board.stacks = [{ id: 'portable-stack', panelIds: greetings.map(panel => panel.id).reverse(), rect: { x: 0, y: 0, w: 4, h: 3 }, playback: playback() }];
   });
   await page.goto('/dashboard');
-  let dialog = await openFiles(page);
+  let dialog = await openSnapshots(page);
   const exported = await downloadText(page, () => dialog.getByRole('button', { name: 'Export dashboard', exact: true }).click());
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.waitForURL(`**${DASHBOARDS}`);

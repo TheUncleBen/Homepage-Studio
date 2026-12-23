@@ -43,6 +43,10 @@ jobs:
         run: pnpm lint
       - name: Check that code carries no comments
         run: node scripts/check-comments.mjs
+      - name: Check the pinned actions against GitHub's security advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-action-pins.mjs --advisories
       - name: Run the complete native unit test suite
         working-directory: homepage
         run: pnpm test

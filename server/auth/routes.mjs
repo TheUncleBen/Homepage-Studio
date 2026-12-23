@@ -216,7 +216,10 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         '/studio/auth/account/unlink': () => auth.account.unlink(signedIn()),
         '/studio/auth/account/default-dashboard': () => auth.account.defaultDashboard(signedIn(), body),
         '/studio/auth/account/preferences': async () => ({ preferences: await preferences.write(signedIn().user.id, body?.preferences) }),
-        '/studio/auth/account/saved': () => saved.change(signedIn(), body),
+        '/studio/auth/account/saved': () => {
+          if (body?.kind === 'connection') auth.requireFresh(signedIn());
+          return saved.change(signedIn(), body);
+        },
         '/studio/auth/account/link/confirm': () => auth.account.linkConfirm(req, res, signedIn()),
         '/studio/auth/account/link/cancel': () => auth.account.linkCancel(signedIn()),
         '/studio/auth/claim/password': () => auth.passwordStep(req, body, { intent: 'claim', current: signedIn() }),

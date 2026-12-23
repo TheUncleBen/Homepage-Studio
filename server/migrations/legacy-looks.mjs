@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { parseDocument, isMap } from 'yaml';
 import { DEFAULT_BLOCKS, validateLook } from '../../homepage/src/components/studio/look.mjs';
+import { fileHash } from '../config.mjs';
 
 const LEGACY_KEYS = ['layout', 'heroSize', 'trend', 'show', 'chartRange', 'columns'];
 const LEGACY_DEFAULTS = { layout: 'hero', heroSize: 'm', trend: 'off', show: 'numbers', chartRange: '24h', columns: 'auto' };
@@ -154,7 +154,6 @@ export async function update(file, convert) {
   await write(file, next);
   return true;
 }
-const hash = (text) => createHash('sha256').update(text == null ? '\0missing' : text).digest('hex');
 const location = (configDir, stateDir, name) => join(name === 'state.json' ? stateDir : configDir, name);
 
 export async function settleInterrupted(configDir, stateDir) {
@@ -166,7 +165,7 @@ export async function settleInterrupted(configDir, stateDir) {
   const names = Object.keys(backup.before);
   for (const name of names) {
     const current = await read(location(configDir, stateDir, name));
-    if (hash(current) !== hash(backup.before[name]) && hash(current) !== backup.afterHashes[name]) return false;
+    if (fileHash(current) !== fileHash(backup.before[name]) && fileHash(current) !== backup.afterHashes[name]) return false;
   }
   for (const name of names) {
     const file = location(configDir, stateDir, name);

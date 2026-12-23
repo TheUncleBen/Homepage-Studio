@@ -160,7 +160,7 @@ export const NUMBER_STYLES = ["full", "short", "compact"];
 export const MAX_VALUES = 24;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const BLOCK_ID = /^[a-z0-9]{1,16}$/;
-const FIELD = /^[^\u0000-\u001f\u007f"\\/<>`]{1,80}$/u;
+export const FIELD = /^[^\u0000-\u001f\u007f]+$/u;
 
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const plain = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);

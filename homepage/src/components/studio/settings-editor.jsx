@@ -403,24 +403,6 @@ export function FilesEditor({ state, onSaved, onClose, onReload }) {
             >
               Download file
             </button>
-            <button
-              type="button"
-              className="studio-pill-button"
-              disabled={Boolean(changed.length)}
-              title={changed.length ? "Save or cancel your changes first" : undefined}
-              onClick={async () => {
-                try {
-                  downloadFile(
-                    "homepage-studio-configuration.json",
-                    JSON.stringify(await studioRequest("/studio/api/export"), null, 2),
-                  );
-                } catch (err) {
-                  setError(err);
-                }
-              }}
-            >
-              Export dashboard
-            </button>
             <button type="button" className="studio-pill-button" onClick={() => filePicker.current?.click()}>
               Replace from a file
             </button>
@@ -622,9 +604,25 @@ export function SnapshotEditor({ state, backups, onSaved, onClose, onReload }) {
           {!backups.length && <p className="studio-group-message">Your first saved change will appear here.</p>}
         </Group>
         <Group
-          title="Import"
-          info="Replace this dashboard with an exported dashboard or a downloaded snapshot: widgets, layout, appearance and custom files. Environment variables, mounted files and outside services must exist on this deployment too."
+          title="Export and import"
+          info="Export dashboard downloads this dashboard as it was last saved, as one file. Importing replaces this dashboard with an exported dashboard or a downloaded snapshot: widgets, layout, appearance and custom files. Environment variables, mounted files and outside services must exist on this deployment too."
         >
+          <ActionRow
+            icon="external"
+            disabled={busy}
+            onClick={async () => {
+              try {
+                downloadFile(
+                  "homepage-studio-configuration.json",
+                  JSON.stringify(await studioRequest("/studio/api/export"), null, 2),
+                );
+              } catch (err) {
+                setError(err);
+              }
+            }}
+          >
+            Export dashboard
+          </ActionRow>
           <ActionRow icon="plus" disabled={busy} onClick={() => filePicker.current?.click()}>
             {reading ? "Reading backup…" : "Choose a backup file"}
           </ActionRow>

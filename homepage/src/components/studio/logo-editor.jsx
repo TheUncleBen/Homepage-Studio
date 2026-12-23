@@ -72,7 +72,9 @@ export default function LogoEditor({ logo, onChange }) {
     >
       <div className="studio-logo-row">
         <img src={source} alt="" width={44} height={44} className="studio-logo-preview" />
-        <span className="studio-logo-name">{logo ? "Your logo" : "Studio logo"}</span>
+        <span className="studio-logo-name" style={logo ? undefined : { whiteSpace: "normal" }}>
+          {logo ? "Your logo" : "The Studio logo is shown instead"}
+        </span>
         <input
           ref={input}
           type="file"
@@ -87,9 +89,9 @@ export default function LogoEditor({ logo, onChange }) {
             type="button"
             className="studio-pill-button"
             disabled={pending}
-            onClick={() => send({ reset: true }, "Back to the Studio logo.")}
+            onClick={() => send({ reset: true }, "Logo removed.")}
           >
-            Use the Studio logo
+            Remove
           </button>
         )}
         <button

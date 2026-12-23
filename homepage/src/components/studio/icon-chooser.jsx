@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 
 import { useCardTheme } from "./card-look";
 import { dashboardPath } from "./dashboard-path.mjs";
+import { useEditorDraft } from "./draft-guard";
 import { builtInIcon, builtInIconUrl, builtInIconValue } from "./icon-source.mjs";
 import StudioIcon from "./icons";
 import { Segmented } from "./ui";
@@ -116,32 +117,36 @@ function BuiltInIcons({ value, onPick }) {
   );
 }
 
-function OtherIcon({ value, onPick }) {
+function OtherIcon({ value, onPick, addresses }) {
   const [text, setText] = useState(tabOf(value) === "other" ? value : "");
   const id = useId();
   const trimmed = text.trim();
+  const refused = !addresses && trimmed !== value && /^https?:/i.test(trimmed);
+  useEditorDraft(Boolean(trimmed) && trimmed !== value);
   return (
     <div className="studio-icon-other">
-      <label htmlFor={id}>Icon name or address</label>
+      <label htmlFor={id}>{addresses ? "Icon name or address" : "Icon name"}</label>
       <div className="studio-inline-field">
         <input
           id={id}
           value={text}
-          placeholder="mdi-filmstrip, si-github or https://…"
+          placeholder={addresses ? "mdi-filmstrip, si-github or https://…" : "mdi-filmstrip or si-github"}
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? `${id}-refused` : undefined}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
-              if (trimmed) onPick(trimmed);
+              if (trimmed && !refused) onPick(trimmed);
             }
           }}
         />
         <button
           type="button"
           className="studio-button"
-          disabled={!trimmed || trimmed === value}
+          disabled={!trimmed || trimmed === value || refused}
           onClick={(event) => {
             event.currentTarget.previousElementSibling.focus();
             onPick(trimmed);
@@ -150,15 +155,20 @@ function OtherIcon({ value, onPick }) {
           Use
         </button>
       </div>
+      {refused && (
+        <p className="studio-field-error" id={`${id}-refused`} role="alert">
+          A page icon is a built-in or an uploaded image, not an outside address.
+        </p>
+      )}
       <p className="studio-note">
-        Material Design icons start with mdi-, Simple Icons with si-, selfh.st icons with sh-. An address loads the
-        picture from there.
+        Material Design icons start with mdi-, Simple Icons with si-, selfh.st icons with sh-.
+        {addresses && " An address loads the picture from there."}
       </p>
     </div>
   );
 }
 
-export function IconChooser({ value, onPick }) {
+export function IconChooser({ value, onPick, addresses = true }) {
   const [tab, setTab] = useState(() => tabOf(value));
   const uploaded = IMAGE_REFERENCE.exec(value || "")?.[1] ?? null;
   return (
@@ -175,7 +185,7 @@ export function IconChooser({ value, onPick }) {
       />
       {tab === "builtin" && <BuiltInIcons value={value} onPick={onPick} />}
       {tab === "upload" && <UploadedImages kind="logo" value={uploaded} onPick={(id) => onPick(imageReference(id))} />}
-      {tab === "other" && <OtherIcon value={value} onPick={onPick} />}
+      {tab === "other" && <OtherIcon value={value} onPick={onPick} addresses={addresses} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
 import { dashboardPath } from "./dashboard-path.mjs";
+import { useEditorDraft } from "./draft-guard";
 import StudioIcon from "./icons";
 import { formatBytes, prepareImage, UPLOAD_TYPES } from "./image-upload.mjs";
 import { Group, Segmented } from "./ui";
@@ -97,6 +98,7 @@ export function UploadedImages({ kind, value, onPick }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [pending, setPending] = useState(null);
+  useEditorDraft(Boolean(pending));
   const input = useRef(null);
   const root = useRef(null);
   const focusBack = useRef(null);
@@ -241,13 +243,22 @@ export function UploadedImages({ kind, value, onPick }) {
       )}
       {confirm && (
         <div className="studio-delete-confirm" role="alert">
-          <strong>{confirm.image.name} is still in use</strong>
-          <ul>
-            {confirm.usedIn.map((place, index) => (
-              <li key={index}>{place.name}</li>
-            ))}
-          </ul>
-          <p>Removing it leaves those with the dashboard&apos;s default style.</p>
+          {confirm.place === "personal" ? (
+            <>
+              <strong>Remove {confirm.image.name}?</strong>
+              <p>It is removed from your account. Dashboards that use it keep their own copy.</p>
+            </>
+          ) : (
+            <>
+              <strong>{confirm.image.name} is still in use</strong>
+              <ul>
+                {confirm.usedIn.map((place, index) => (
+                  <li key={index}>{place.name}</li>
+                ))}
+              </ul>
+              <p>Removing it leaves those with the dashboard&apos;s default style.</p>
+            </>
+          )}
           <div className="studio-inline-actions">
             <button type="button" className="studio-button studio-quiet" onClick={() => setConfirm(null)}>
               Keep it
@@ -255,9 +266,10 @@ export function UploadedImages({ kind, value, onPick }) {
             <button
               type="button"
               className="studio-button studio-danger"
-              onClick={() => remove(confirm.image, "dashboard", true)}
+              disabled={busy}
+              onClick={() => remove(confirm.image, confirm.place ?? "dashboard", true)}
             >
-              Remove anyway
+              {confirm.place === "personal" ? "Remove" : "Remove anyway"}
             </button>
           </div>
         </div>
@@ -297,7 +309,7 @@ export function UploadedImages({ kind, value, onPick }) {
               value={value}
               busy={busy}
               onPick={onPick && ((image) => use(image, "personal"))}
-              onRemove={(image) => remove(image, "personal")}
+              onRemove={(image) => setConfirm({ image, place: "personal" })}
             />
           )}
         </section>

@@ -112,7 +112,7 @@ test('every audit event also reaches the logs with the person it concerns, and a
   await service.account.revokeSessions(current, { id: 'others' });
   assert.deepEqual(events, [['sessions-revoked', 'ann']]);
   failing = true;
-  assert.equal((await service.account.profile(current, { displayName: 'Ann B' })).user.displayName, 'Ann B');
+  assert.equal((await service.account.profile(current, { displayName: 'Ann B', loaded: { displayName: 'ann' } })).user.displayName, 'Ann B');
   assert.deepEqual(events.at(-1), ['profile-changed', 'ann']);
 });
 
@@ -165,7 +165,7 @@ test('a reset request answers before anything is stored or sent', async t => {
 test('changing your own username needs a recent sign-in', async t => {
   const { service, open } = await setup(t, { users: [person('ann')] });
   const { current } = await open('ann', { authAt: Date.now() - HOUR });
-  await assert.rejects(service.account.profile(current, { username: 'anna' }), { code: 'REAUTH_REQUIRED' });
+  await assert.rejects(service.account.profile(current, { username: 'anna', loaded: { username: 'ann' } }), { code: 'REAUTH_REQUIRED' });
   assert.equal(service.store.read().users[0].username, 'ann');
 });
 
@@ -182,7 +182,7 @@ test('saving an unchanged profile records nothing', async t => {
 test('an installation without an active administrator can still be repaired from a recovery session', async t => {
   const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann')], settings: { localSignIn: false } });
   const { current } = await open('admin', { recovery: true });
-  await service.admin.update(current, { id: 'id-ann', role: 'admin' });
+  await service.admin.update(current, { id: 'id-ann', role: 'admin', loaded: { role: 'member' } });
   assert.equal(service.store.read().users.find(user => user.username === 'ann').role, 'admin');
 });
 
@@ -224,7 +224,7 @@ test('a new passkey carries the deployment name as it is now', async t => {
   const { current } = await open('admin');
   const name = async () => (await service.account.passkeyOptions(current)).options.rp.name;
   assert.equal(await name(), 'Before');
-  await service.admin.settings(current, { deploymentName: 'After' });
+  await service.admin.settings(current, { deploymentName: 'After', loaded: { deploymentName: null } });
   assert.equal(await name(), 'After');
 });
 
@@ -260,4 +260,253 @@ test('emails carry no secret except the link or code they deliver', async t => {
   for (const message of mail) for (const secret of secrets) assert.ok(!text(message).includes(secret), message.subject);
   const delivers = mail.map(message => (/#[\w-]{20,}/.test(message.text) ? 'link' : /\b\d{6}\b/.test(message.text) ? 'code' : 'nothing'));
   assert.deepEqual(delivers, ['link', 'nothing', 'nothing', 'nothing', 'code', 'nothing', 'link']);
+});
+
+const mailTo = mail => ({ smtpHost: 'mail.test', smtpFromAddress: 'studio@example.test', mailTransport: { sendMail: async message => { mail.push(message); } } });
+
+test('resetting a sign-in says so by email, and a new invitation link still invites', async t => {
+  const mail = [];
+  const { service, open } = await setup(t, {
+    users: [person('admin', { role: 'admin' }), person('ann', { email: 'ann@example.test' }), person('new', { email: 'new@example.test', status: 'invited', password: null, totp: null, backupCodes: [] })],
+    config: mailTo(mail),
+  });
+  const { current } = await open('admin');
+  const { link } = await service.admin.reset(current, { id: 'id-ann', sendEmail: true });
+  await service.admin.reset(current, { id: 'id-new', sendEmail: true });
+  assert.match(mail[0].text, /An administrator reset your sign-in\. Use this link to set it up again\./);
+  assert.ok(mail[0].text.includes(link));
+  assert.doesNotMatch(mail[0].text, /created/);
+  assert.equal(mail[0].subject, 'Reset Your Homepage Studio Sign-In');
+  assert.equal(mail[1].subject, 'You’re Invited to Homepage Studio');
+});
+
+test('an emailed sign-in code is in the email but not in its subject', async t => {
+  const mail = [];
+  const { service } = await setup(t, { users: [person('ann', { email: 'ann@example.test', password: await hashPassword(PASSWORD) })], settings: { emailCode: true }, config: mailTo(mail) });
+  const step = await service.passwordStep(request(), { username: 'ann', password: PASSWORD });
+  await service.sendEmailCode({ token: step.token });
+  assert.match(mail[0].text, /code is \d{6}/);
+  assert.doesNotMatch(mail[0].subject, /\d/);
+});
+
+test('a refused mail login keeps the mail user name and password out of Activity, the log and the answer', async t => {
+  const events = [];
+  const logged = t.mock.method(console, 'error', () => {});
+  const response = '535 5.7.8 Authentication failed for smtp-user with mail-password';
+  const { service, open } = await setup(t, {
+    users: [person('admin', { role: 'admin' })], onAudit: event => events.push(event),
+    config: { ...mailTo([]), smtpUser: 'smtp-user', smtpPassword: 'mail-password', mailTransport: { sendMail: async () => { throw Object.assign(new Error('Invalid login: ' + response), { code: 'EAUTH', responseCode: 535, response }); } } },
+  });
+  const { current } = await open('admin');
+  const invited = await service.admin.invite(current, { username: 'ann', email: 'ann@example.test', sendEmail: true });
+  assert.match(invited.emailError, /Authentication failed for/);
+  const all = JSON.stringify([invited, events, logged.mock.calls.map(call => call.arguments)]);
+  assert.doesNotMatch(all, /smtp-user|mail-password/);
+});
+
+test('a session Studio ends leaves one Activity entry with the reason', async t => {
+  const events = [];
+  const { service, clock, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann'), person('sso', { source: 'oidc' })], onAudit: event => events.push(event) });
+  const ended = () => events.filter(event => event.type === 'session-ended').map(event => [event.userId, event.reason]);
+  const refused = async cookie => {
+    events.length = 0;
+    assert.deepEqual(await Promise.all([1, 2].map(() => service.principal(request(cookie)))), [null, null]);
+    assert.equal(await service.principal(request(cookie)), null);
+    return ended();
+  };
+  const put = async username => {
+    const token = randomToken();
+    await service.store.sessions.put({ id: tokenHash(token), userId: 'id-' + username, createdAt: clock.time, lastSeenAt: clock.time, authAt: clock.time, method: 'local', persistent: true, recovery: false, oidc: null });
+    return 'studio_session=' + token;
+  };
+
+  assert.deepEqual(await refused(await put('sso')), [['id-sso', 'single-sign-on-only']]);
+
+  const old = await put('ann');
+  clock.time += 31 * 24 * HOUR;
+  assert.deepEqual(await refused(old), [['id-ann', 'expired']]);
+
+  const local = await put('ann');
+  await service.store.mutate(data => { data.settings.localSignIn = false; });
+  assert.deepEqual(await refused(local), [['id-ann', 'local-sign-in-off']]);
+  await service.store.mutate(data => { data.settings.localSignIn = true; });
+
+  const left = await put('ann');
+  await service.store.mutate(data => { data.users.find(user => user.username === 'ann').disabled = true; });
+  assert.deepEqual(await refused(left), [['id-ann', 'disabled']]);
+  await service.store.mutate(data => { data.users.find(user => user.username === 'ann').disabled = false; });
+
+  await put('ann');
+  await put('ann');
+  const { current } = await open('admin');
+  events.length = 0;
+  await service.admin.update(current, { id: 'id-ann', disabled: true });
+  assert.deepEqual(ended(), [['id-ann', 'disabled'], ['id-ann', 'disabled']]);
+  await service.admin.update(current, { id: 'id-ann', disabled: true });
+  assert.equal(ended().length, 2);
+});
+
+test('a disabled account cannot sign in with its password', async t => {
+  const { service } = await setup(t, { users: [person('ann', { password: await hashPassword(PASSWORD), disabled: true })] });
+  await assert.rejects(service.passwordStep(request(), { username: 'ann', password: PASSWORD }), { code: 'SIGN_IN_FAILED', status: 401 });
+  await service.store.mutate(data => { data.users[0].disabled = false; });
+  assert.equal((await service.passwordStep(request(), { username: 'ann', password: PASSWORD })).next, 'second-factor');
+});
+
+test('single sign-on settings that are not an object are refused as a bad request', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' })] });
+  const { current } = await open('admin');
+  for (const oidc of [null, 'text', 1, true, []]) await assert.rejects(service.admin.settings(current, { oidc }), { code: 'INVALID_SETTINGS', status: 400 });
+});
+
+test('two administrators with the same sign-in setting: the first save stays, the rest of the second is saved', async t => {
+  const events = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('second', { role: 'admin' })], onAudit: event => events.push([event.type, event.fields]) });
+  const first = (await open('admin')).current, second = (await open('second')).current;
+  const loaded = service.store.read().settings;
+  const save = (current, change, seen = loaded) => service.admin.settings(current, { ...change, loaded: seen });
+  const stored = () => service.store.read().settings;
+
+  await save(first, { deploymentName: 'First', oidc: { adminGroups: ['one'] } });
+  const mixed = await save(second, { deploymentName: 'Second', emailCode: true, oidc: { adminGroups: ['two'], allowedGroups: ['family'] } });
+  assert.equal(stored().deploymentName, 'First');
+  assert.equal(stored().emailCode, true);
+  assert.deepEqual(stored().oidc, { adminGroups: ['one'], allowedGroups: ['family'], autoCreate: true });
+  assert.deepEqual(mixed.changedElsewhere, ['adminGroups', 'deploymentName']);
+  assert.equal(mixed.settings.deploymentName, 'First');
+  assert.deepEqual(service.store.read().groups.map(group => group.name), ['one', 'family']);
+  assert.deepEqual(events.at(-1), ['settings-changed', ['emailCode', 'oidc']]);
+
+  const count = events.length;
+  assert.deepEqual((await save(second, { deploymentName: 'Second' })).changedElsewhere, ['deploymentName']);
+  assert.equal(events.length, count);
+  assert.deepEqual((await save(second, { deploymentName: 'First' })).changedElsewhere, []);
+  assert.deepEqual((await save(second, { deploymentName: 'Second' }, stored())).changedElsewhere, []);
+  assert.equal(stored().deploymentName, 'Second');
+});
+
+test('two administrators sharing the same dashboard: the first access list stays', async t => {
+  const events = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann'), person('kim')], listDashboards: async () => [{ id: 'default' }, { id: 'lab' }], onAudit: event => events.push(event.type) });
+  const { current } = await open('admin');
+  const share = (dashboardId, username, loaded) => service.admin.grants(current, { dashboardId, grants: [{ subject: 'user:id-' + username, level: 'view' }], loaded });
+  assert.deepEqual((await share('default', 'ann', [])).changedElsewhere, []);
+  const refused = await share('default', 'kim', []);
+  assert.deepEqual(refused, { grants: [{ subject: 'user:id-ann', level: 'view' }], changedElsewhere: ['grants'] });
+  assert.deepEqual(service.store.read().grants.default, [{ subject: 'user:id-ann', level: 'view' }]);
+  assert.deepEqual(events, ['access-changed']);
+  assert.deepEqual((await share('lab', 'kim', [])).changedElsewhere, []);
+  assert.deepEqual((await share('default', 'kim', refused.grants)).changedElsewhere, []);
+  assert.deepEqual(service.store.read().grants.default, [{ subject: 'user:id-kim', level: 'view' }]);
+});
+
+test('a profile field changed elsewhere meanwhile stays, the other fields are saved', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann')] });
+  const admin = (await open('admin')).current;
+  const loaded = { displayName: 'ann', username: 'ann', email: null };
+  await service.admin.update(admin, { id: 'id-ann', displayName: 'Ann from the administrator', loaded: { displayName: 'ann' } });
+  const { current } = await open('ann');
+  const saved = await service.account.profile(current, { displayName: 'Mine', email: 'ann@example.test', loaded });
+  const user = service.store.read().users.find(item => item.id === 'id-ann');
+  assert.equal(user.displayName, 'Ann from the administrator');
+  assert.equal(user.email, 'ann@example.test');
+  assert.deepEqual(saved.changedElsewhere, ['displayName']);
+  assert.equal(saved.user.displayName, 'Ann from the administrator');
+});
+
+test('two administrators with the same session policy: the first save stays, the rest of the second is saved', async t => {
+  const events = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('second', { role: 'admin' })], onAudit: event => events.push(event.type) });
+  const first = (await open('admin')).current, second = (await open('second')).current;
+  const loaded = service.store.read().policies[0];
+  const save = (current, change, seen = loaded) => service.admin.policy(current, { action: 'update', id: 'default', ...change, loaded: seen });
+  const stored = () => service.store.read().policies[0];
+
+  await save(first, { ...loaded, absoluteMinutes: 1440 });
+  assert.deepEqual(stored(), { ...loaded, absoluteMinutes: 1440 });
+  const mixed = await save(second, { ...loaded, absoluteMinutes: 2880, maxSessions: 3, persistent: false });
+  assert.deepEqual(stored(), { ...loaded, absoluteMinutes: 1440, maxSessions: 3, persistent: false });
+  assert.deepEqual(mixed.changedElsewhere, ['absoluteMinutes']);
+  assert.equal(mixed.policies[0].absoluteMinutes, 1440);
+
+  assert.deepEqual(events, ['policy-changed', 'policy-changed']);
+  assert.deepEqual((await save(second, { absoluteMinutes: 2880 })).changedElsewhere, ['absoluteMinutes']);
+  assert.equal(events.length, 2);
+  assert.deepEqual((await save(second, { absoluteMinutes: 1440 })).changedElsewhere, []);
+  assert.deepEqual((await save(second, { absoluteMinutes: null }, stored())).changedElsewhere, []);
+  assert.equal(stored().absoluteMinutes, null);
+});
+
+test('two administrators with the same person: the first save stays, the rest of the second is saved', async t => {
+  const events = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann', { groupIds: undefined })], listDashboards: async () => [{ id: 'default' }, { id: 'lab' }], onAudit: event => events.push([event.type, event.fields]) });
+  await service.store.mutate(data => { data.groups.push(...['family', 'movies'].map(id => ({ id, kind: 'local', name: id, policyId: null }))); });
+  const { current } = await open('admin');
+  const loaded = { displayName: 'ann', username: 'ann', email: '', role: 'member', policyId: null, defaultDashboardId: null, groupIds: [] };
+  const save = change => service.admin.update(current, { id: 'id-ann', ...change, loaded });
+  const stored = () => service.store.read().users.find(user => user.id === 'id-ann');
+
+  const theirs = { displayName: 'Ann', username: 'anna', email: 'ann@example.test', role: 'admin', policyId: 'default', defaultDashboardId: 'default', groupIds: ['family'] };
+  assert.deepEqual((await save(theirs)).changedElsewhere, []);
+  const count = events.length;
+  const mine = { displayName: 'Mine', username: 'mine', email: 'mine@example.test', role: 'owner', policyId: 'gone', defaultDashboardId: 'lab', groupIds: ['movies'] };
+  assert.deepEqual((await save(mine)).changedElsewhere.sort(), Object.keys(theirs).sort());
+  for (const [key, value] of Object.entries(theirs)) assert.deepEqual(stored()[key], value, key);
+  assert.equal(events.length, count);
+
+  const mixed = await service.admin.update(current, { id: 'id-ann', displayName: 'Mine', groupIds: ['movies', 'family'], loaded: { ...loaded, groupIds: ['family'] } });
+  assert.deepEqual(mixed.changedElsewhere, ['displayName']);
+  assert.equal(stored().displayName, 'Ann');
+  assert.deepEqual(stored().groupIds, ['movies', 'family']);
+  assert.deepEqual(events.at(-1), ['user-updated', ['groupIds']]);
+});
+
+test('two administrators with the same group: the first save stays, the rest of the second is saved', async t => {
+  const events = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' })], listDashboards: async () => [{ id: 'default' }, { id: 'lab' }], onAudit: event => events.push(event.type) });
+  const { current } = await open('admin');
+  const group = (await service.admin.group(current, { action: 'create', name: 'Family' })).groups[0];
+  const loaded = { name: 'Family', policyId: null, defaultDashboardId: null };
+  const save = change => service.admin.group(current, { action: 'update', id: group.id, ...change, loaded });
+  await save({ name: 'Theirs', defaultDashboardId: 'default' });
+  const mixed = await save({ name: 'Mine', defaultDashboardId: 'lab', policyId: 'default' });
+  assert.deepEqual(mixed.changedElsewhere, ['name', 'defaultDashboardId']);
+  assert.deepEqual(service.store.read().groups, [{ id: group.id, kind: 'local', name: 'Theirs', policyId: 'default', defaultDashboardId: 'default' }]);
+  const count = events.length;
+  assert.deepEqual((await save({ name: 'Mine' })).changedElsewhere, ['name']);
+  assert.equal(events.length, count);
+});
+
+test('a person, group or session policy request that does not say what its page was loaded with changes nothing', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann')] });
+  const { current } = await open('admin');
+  const group = (await service.admin.group(current, { action: 'create', name: 'Family' })).groups[0];
+  const before = service.store.read();
+  const refused = { code: 'LOADED_VALUES_MISSING', status: 409, message: 'This page is out of date. Reload it and try again.' };
+  for (const change of [{ displayName: 'Mine' }, { role: 'admin' }, { groupIds: [group.id] }, { role: 'admin', loaded: { displayName: 'ann' } }]) await assert.rejects(service.admin.update(current, { id: 'id-ann', ...change }), refused);
+  await assert.rejects(service.admin.group(current, { action: 'update', id: group.id, name: 'Mine' }), refused);
+  await assert.rejects(service.admin.policy(current, { action: 'update', ...before.policies[0], name: 'Mine' }), refused);
+  assert.deepEqual(service.store.read(), before);
+});
+
+test('a request that does not say what its page was loaded with changes nothing', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann')], listDashboards: async () => [{ id: 'default' }] });
+  const { current } = await open('admin');
+  const before = service.store.read();
+  const refused = { code: 'LOADED_VALUES_MISSING', status: 409, message: 'This page is out of date. Reload it and try again.' };
+  for (const change of [{ deploymentName: 'Mine' }, { emailCode: true }, { oidc: { allowedGroups: ['family'] } }, { deploymentName: 'Mine', loaded: { emailCode: false } }]) await assert.rejects(service.admin.settings(current, change), refused);
+  await assert.rejects(service.admin.grants(current, { dashboardId: 'default', grants: [{ subject: 'user:id-ann', level: 'view' }] }), refused);
+  await assert.rejects(service.account.profile(current, { displayName: 'Mine' }), refused);
+  assert.deepEqual(service.store.read(), before);
+});
+
+test('a second link before a reset person finishes still says their sign-in was reset', async t => {
+  const mail = [];
+  const { service, open } = await setup(t, {
+    users: [person('admin', { role: 'admin' }), person('ann', { email: 'ann@example.test' }), person('old', { email: 'old@example.test', status: 'invited', password: null, totp: null, backupCodes: [] })],
+    config: mailTo(mail),
+  });
+  const { current } = await open('admin');
+  for (const id of ['id-ann', 'id-ann', 'id-ann', 'id-old', 'id-old']) await service.admin.reset(current, { id, sendEmail: true });
+  assert.deepEqual(mail.map(message => message.subject), [...Array(3).fill('Reset Your Homepage Studio Sign-In'), ...Array(2).fill('You’re Invited to Homepage Studio')]);
 });

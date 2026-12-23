@@ -33,9 +33,6 @@ import handler from "pages/api/search/searchSuggestion";
 describe("pages/api/search/searchSuggestion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-
-    providers.custom.url = false;
-    providers.custom.suggestionUrl = null;
   });
 
   it("returns empty suggestions when providerName is unknown", async () => {

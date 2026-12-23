@@ -140,6 +140,12 @@ describe("how tall a card needs to be", () => {
     expect(need()).toBeCloseTo(500 * 0.4, -1);
   });
 
+  it("is as much as very long names take, however many times its own height that is", () => {
+    content = () => ({ height: 2300 });
+    show({ baseHeight: 100 });
+    expect(Math.abs(need() - 2300)).toBeLessThanOrEqual(1);
+  });
+
   it("is nothing more when only the width makes the text smaller and all shows at that size (UI review R2)", () => {
     content = (scale) => ({ width: 300 * scale, height: 140 * scale });
     show({ baseHeight: 100 });

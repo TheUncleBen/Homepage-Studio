@@ -24,9 +24,6 @@ export function testEndpoints(definition) {
     .slice(0, MAX_TESTED)
     .map(([name]) => name);
 }
-export function firstEndpoint(definition) {
-  return testEndpoints(definition)[0];
-}
 
 const WIDGET_WIDE = ["certificate", "unreachable", "key", "permission"];
 const ORDER = ["certificate", "unreachable", "key", "permission", "service", "address", "format", "unknown"];

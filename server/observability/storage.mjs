@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { constants } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openDatabase } from './sqlite.mjs';
 import { MAIN_SCHEMA, SCHEMA_STEPS, SCHEMA_VERSION, SEGMENT_SCHEMA } from './schema.mjs';
@@ -19,10 +19,11 @@ export function selfTest(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(dir);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw Object.assign(new Error('Not a directory'), { code: 'OBSERVABILITY_STORAGE_UNSAFE' });
+  for (const name of fs.readdirSync(dir)) if (name.startsWith('.probe-')) fs.unlinkSync(join(dir, name));
   const probe = join(dir, `.probe-${randomUUID()}`);
   const moved = probe + '.moved';
   const fd = fs.openSync(probe, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-  try { fs.writeSync(fd, 'observability storage check\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeSync(fd, 'observability storage check\n'); fs.fsyncSync(fd); } catch (error) { fs.unlinkSync(probe); throw error; } finally { fs.closeSync(fd); }
   fs.renameSync(probe, moved);
   const back = fs.readFileSync(moved, 'utf8');
   fs.unlinkSync(moved);
@@ -39,10 +40,36 @@ function removeDatabaseFiles(path) {
   for (const suffix of ['', '-wal', '-shm', '-journal']) { try { fs.unlinkSync(path + suffix); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
 }
 
+function setAside(dir) {
+  const aside = join(dir, `set-aside-${Date.now()}`);
+  fs.mkdirSync(aside, { mode: 0o700 });
+  for (const name of fs.readdirSync(dir)) if (!name.startsWith('set-aside-') && !name.startsWith('.')) fs.renameSync(join(dir, name), join(aside, name));
+  return basename(aside);
+}
+
+function openChecked(dir, file, journal) {
+  let db;
+  try {
+    db = openDatabase(file, { journal });
+    db.exec(MAIN_SCHEMA);
+    const { quick_check: found } = db.get('PRAGMA quick_check(1)');
+    if (found === 'ok') return db;
+    throw Object.assign(new Error(found), { errcode: 11 });
+  } catch (error) {
+    const damaged = [11, 26].includes(error.errcode);
+    let aside;
+    try { if (damaged) aside = setAside(dir); } finally { (db ?? error).close?.(); }
+    if (!damaged) throw error;
+    db = openDatabase(file, { journal });
+    db.exec(MAIN_SCHEMA);
+    db.run("INSERT INTO meta (key, value) VALUES ('damaged', ?)", aside);
+    return db;
+  }
+}
+
 export function openMain(dir, { journal = 'WAL' } = {}) {
   const file = join(dir, 'main.db');
-  let db = openDatabase(file, { journal });
-  db.exec(MAIN_SCHEMA);
+  let db = openChecked(dir, file, journal);
   const version = db.get("SELECT value FROM meta WHERE key = 'schema'")?.value;
   if (version && Number(version) < SCHEMA_VERSION) {
     db.exec('BEGIN');
@@ -52,9 +79,7 @@ export function openMain(dir, { journal = 'WAL' } = {}) {
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   } else if (version && Number(version) !== SCHEMA_VERSION) {
     db.close();
-    const aside = join(dir, `set-aside-${Date.now()}`);
-    fs.mkdirSync(aside, { mode: 0o700 });
-    for (const name of fs.readdirSync(dir)) if (name !== aside.split('/').pop() && !name.startsWith('set-aside-') && !name.startsWith('.')) fs.renameSync(join(dir, name), join(aside, name));
+    setAside(dir);
     db = openDatabase(file, { journal });
     db.exec(MAIN_SCHEMA);
   }
@@ -115,7 +140,7 @@ function createStream(dir, main, stream, journal) {
       const row = main.get('SELECT file FROM segment WHERE stream = ? AND seq = ?', stream, seq);
       if (row) removeDatabaseFiles(join(folder, row.file));
       main.run('DELETE FROM segment WHERE stream = ? AND seq = ?', stream, seq);
-      main.run('DELETE FROM event_repeat WHERE stream = ? AND seq = ?', stream, seq);
+      for (const table of ['event_repeat', 'event_repeat_time']) main.run(`DELETE FROM ${table} WHERE stream = ? AND seq = ?`, stream, seq);
       return true;
     },
     mergeStep(seq) {

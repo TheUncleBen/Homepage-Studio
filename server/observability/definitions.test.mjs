@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { applyPendingRestore, createBackupStore, parseBackup } from '../backups.mjs';
-import { cleanChannel, cleanMonitor, createDefinitions, publicChannel, publicMonitor } from './definitions.mjs';
+import { cleanChannel, cleanMonitor, cleanSource, createDefinitions, publicChannel, publicMonitor } from './definitions.mjs';
 
 async function setup(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'definitions-'));
@@ -72,4 +72,16 @@ test('empty channel secrets keep the saved ones, and a published channel says on
     assert.deepEqual(publicChannel(saved), { id: saved.id, name: 'Phone', type, ...extra, ...Object.fromEntries(Object.keys(secrets).map(field => [`${field}Set`, true])) });
   }
   assert.deepEqual(publicChannel({ id: 'c', password: 'pass-1' }), { id: 'c', passwordSet: true });
+});
+
+test('a second syslog source with the same sender address is refused and names the first, however the address is typed', () => {
+  const save = (input, sources, existing) => cleanSource({ kind: 'syslog', scope: 'default', ...input }, { existing, sources });
+  const router = save({ name: 'Router', address: '192.0.2.1' }, []);
+  const nas = save({ name: 'NAS', address: '2001:db8::1' }, [router]);
+  const sources = [router, nas, { id: 'web', name: 'App', kind: 'https', scope: 'default' }];
+  for (const [address, name] of [['192.0.2.1', 'Router'], ['::ffff:192.0.2.1', 'Router'], ['2001:DB8:0:0:0:0:0:1', 'NAS']]) {
+    assert.throws(() => save({ name: 'Second', address }, sources), { message: `“${name}” already uses this sender address. Enter another address, or change that sender.` });
+  }
+  assert.throws(() => save({ name: 'NAS', address: '192.0.2.1' }, sources, nas), /“Router” already uses/);
+  assert.equal(save({ name: 'Renamed', address: '192.0.2.1' }, sources, router).name, 'Renamed');
 });

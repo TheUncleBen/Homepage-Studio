@@ -114,6 +114,20 @@ describe("dashboard appearance controls", () => {
     expect(onChange).toHaveBeenLastCalledWith({});
   });
 
+  it("can choose None against the administrator's page background, and only then stores it", () => {
+    const onChange = vi.fn();
+    const platform = { background: { source: "builtin", id: "dawn" } };
+    const { rerender } = render(<AppearanceEditor settings={{}} platform={platform} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    const own = onChange.mock.lastCall[0];
+    expect(own).toEqual({ studioTheme: { pageBackground: { source: "none" } } });
+    rerender(<AppearanceEditor settings={own} platform={platform} onChange={onChange} />);
+    expect(screen.queryByText("Dawn ridge")).toBeNull();
+    expect(screen.queryByRole("button", { name: "None" })).toBeNull();
+    rerender(<AppearanceEditor settings={{}} platform={{ background: null }} onChange={onChange} />);
+    expect(screen.queryByRole("button", { name: "None" })).toBeNull();
+  });
+
   it("offers nothing to adjust on a dashboard's own page background of none", () => {
     const onChange = vi.fn();
     const settings = { studioTheme: { pageBackground: { source: "none" } } };

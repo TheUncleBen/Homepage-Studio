@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { SCOPE } from './model.mjs';
 import { queryProblem } from './query.mjs';
+import { canonicalAddress } from './syslog.mjs';
 
 export const DEFINITIONS_FILE = 'observability.json';
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -216,7 +217,7 @@ export function cleanView(input, { existing }) {
   return { id: existing?.id ?? newId(), name: text(input.name, 'Name', 80, { empty: 'Give the search a name.' }), query: text(input.query, 'Search', 1000, { optional: true }), range: ['15m', '1h', '6h', '24h', '7d', '14d', '30d'].includes(input.range) ? input.range : '1h' };
 }
 
-export function cleanSource(input, { existing }) {
+export function cleanSource(input, { existing, sources = [] }) {
   if (!input || typeof input !== 'object') fail('Send a log source.');
   const kind = existing?.kind ?? input.kind;
   if (!['https', 'syslog'].includes(kind)) fail('Choose HTTPS intake or syslog.');
@@ -225,6 +226,8 @@ export function cleanSource(input, { existing }) {
   if (kind === 'syslog') {
     const address = text(input.address ?? existing?.address, 'Sender address', 64);
     if (!isIP(address)) fail('The sender address must be an IP address.');
+    const other = sources.find(item => item.kind === 'syslog' && item.id !== source.id && canonicalAddress(item.address) === canonicalAddress(address));
+    if (other) fail(`“${other.name}” already uses this sender address. Enter another address, or change that sender.`);
     source.address = address;
   }
   return source;

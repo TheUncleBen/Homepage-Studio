@@ -30,7 +30,6 @@ vi.mock("widgets/widgets", () => ({
 
 import handler, {
   combinedResult,
-  firstEndpoint,
   statusCheck,
   testEndpoints,
   withCertificate,
@@ -101,12 +100,6 @@ describe("Test connection endpoint", () => {
         { ok: false, kind: "address", message: "404", ms: 1 },
       ]).kind,
     ).toBe("service");
-  });
-
-  it("picks the widget's first plain read", () => {
-    expect(firstEndpoint({ mappings: { a: { segments: ["x"] }, b: { endpoint: "b" } } })).toBe("b");
-    expect(firstEndpoint({ mappings: { a: { method: "POST" } } })).toBeUndefined();
-    expect(firstEndpoint({})).toBeUndefined();
   });
 
   it("runs the dialog's widget through the proxy and answers with a reason only", async () => {

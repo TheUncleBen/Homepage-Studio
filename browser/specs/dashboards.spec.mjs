@@ -71,7 +71,8 @@ test('the Dashboards page creates independent dashboards, duplicates complete co
     await expect(page.getByText(`Guest private ${suffix}`, { exact: true })).toBeVisible();
     await expect(page.getByText(`Admin original ${suffix}`, { exact: true })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dashboard-fixture').trim())).toBe('guest');
-    await expect(page.locator('.studio-brand')).toHaveAttribute('href', DASHBOARDS);
+    await page.getByRole('button', { name: /Open the menu$/ }).click();
+    await expect(page.getByRole('menuitem', { name: 'All dashboards', exact: true })).toHaveAttribute('href', DASHBOARDS);
     await page.reload();
     await expect(page.getByText(`Guest private ${suffix}`, { exact: true })).toBeVisible();
 

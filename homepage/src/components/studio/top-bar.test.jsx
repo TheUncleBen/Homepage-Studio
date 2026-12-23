@@ -90,11 +90,14 @@ describe("top bar", () => {
       vi.fn(async () => ({ ok: true, json: async () => ({ dashboards: [] }) })),
     );
     render(
-      <StudioTopBar
-        title="Kitchen"
-        dashboardId="b"
-        access={{ authEnabled: true, level: "admin", user: { displayName: "Sam", role: "admin" } }}
-      />,
+      <>
+        <StudioTopBar
+          title="Kitchen"
+          dashboardId="b"
+          access={{ authEnabled: true, level: "admin", user: { displayName: "Sam", role: "admin" } }}
+        />
+        <a href="#after">After</a>
+      </>,
     );
     const press = (key) => fireEvent.keyDown(document.activeElement, { key });
     for (const [button, first, last] of [
@@ -121,7 +124,7 @@ describe("top bar", () => {
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       expect(opener).toHaveFocus();
       fireEvent.click(opener);
-      act(() => screen.getByRole("link", { name: "All dashboards" }).focus());
+      act(() => screen.getByRole("link", { name: "After" }).focus());
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     }
   });
@@ -160,10 +163,7 @@ describe("the bar Studio's own pages draw", () => {
         navigation,
         account: items([...bar.querySelectorAll('[role="menu"]')].at(-1)),
         labels: [switcher, account].map((button) => button.getAttribute("aria-label")),
-        brand: [...bar.querySelectorAll("a")].map((link) => [
-          link.getAttribute("aria-label"),
-          link.getAttribute("href"),
-        ])[0],
+        brand: bar.querySelector("img").parentElement.tagName,
         logo: bar.querySelector("img").getAttribute("width"),
         buttons: [switcher, account].map((button) => button.querySelector("svg").getAttribute("width")),
       };
@@ -221,7 +221,6 @@ describe("leaving the dashboard from the bar", () => {
     window.addEventListener("click", follow);
     try {
       for (const link of screen.getAllByRole("menuitem")) fireEvent.click(link);
-      fireEvent.click(screen.getByRole("link", { name: "All dashboards" }));
       window.removeEventListener("click", follow);
       fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
       window.addEventListener("click", follow);
@@ -230,9 +229,7 @@ describe("leaving the dashboard from the bar", () => {
       window.removeEventListener("click", follow);
     }
     expect(followed).toEqual(
-      ["/studio/dashboards", "/studio/admin", "/studio/operations", "/studio/dashboards", "/studio/account"].map(
-        (href) => [href, false],
-      ),
+      ["/studio/dashboards", "/studio/admin", "/studio/operations", "/studio/account"].map((href) => [href, false]),
     );
     expect(router.push).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();

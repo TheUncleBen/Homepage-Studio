@@ -25,6 +25,9 @@ const DANGER = {
     "danger-solid": "#9a3b30",
     "danger-contrast": "#fff7f5",
     "ok-text": "#1f5a37",
+    "good-text": "#1f5a37",
+    "warn-text": "#5e4710",
+    "problem-text": "#8a2a20",
   },
 };
 const family = (name, dark, light) => ({
@@ -125,7 +128,7 @@ export function contrastRatio(first, second) {
   const values = [luminance(first), luminance(second)].sort((a, b) => b - a);
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
-function readable(color, backgrounds, minimum = 4.5) {
+export function readable(color, backgrounds, minimum = 4.5) {
   if (backgrounds.every((background) => contrastRatio(color, background) >= minimum)) return color;
   const target = ["#000000", "#ffffff"].sort(
     (a, b) =>

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { withoutHiddenOn } from "./board";
 import StudioDialog from "./dialog";
+import { EditorDraftContext } from "./draft-guard";
 import LookEditor, { arrangeValues, lookSections, storedValues } from "./look-editor";
 import { BUILT_IN_BEHAVIOUR, BUILT_IN_LOOK } from "./look.mjs";
 
@@ -519,15 +520,14 @@ describe("header, text and sizes", () => {
     expect(onLook).toHaveBeenLastCalledWith({ textSize: "large" });
   });
 
-  it("gives one size its own header and tags it, with a way back to All sizes", () => {
+  it("gives one size its own header and tags it, and choosing the All sizes value again follows All sizes", () => {
     const onScope = vi.fn();
     const { onLook } = renderEditor({ scope: "wide", onScope, look: { sizes: { wide: { header: "name" } } } });
     expect(screen.getAllByText("this size").length).toBe(1);
     expect(radio("Header", "Name")).toHaveAttribute("aria-checked", "true");
     fireEvent.click(radio("Header", "Logo and name"));
     expect(onLook).toHaveBeenLastCalledWith(undefined);
-    fireEvent.click(screen.getByRole("button", { name: "Use All sizes here" }));
-    expect(onLook).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole("button", { name: "Use All sizes here" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Small/ }));
     expect(onScope).toHaveBeenCalledWith("small");
   });
@@ -592,7 +592,7 @@ describe("searching saved looks", () => {
 });
 
 describe("a value's row", () => {
-  it("lets Lower is worse be turned on only once a threshold is typed", () => {
+  it("shows Lower is worse only once a threshold is typed", () => {
     const Rows = () => {
       const [look, setLook] = useState({});
       return (
@@ -609,12 +609,14 @@ describe("a value's row", () => {
     };
     render(<Rows />);
     fireEvent.click(screen.getAllByRole("button", { name: "Rules" })[0]);
-    const lower = () => screen.getByRole("switch", { name: "Lower is worse" });
-    expect(lower()).toBeDisabled();
-    expect(lower()).toHaveAccessibleDescription("Type a threshold first.");
+    const lower = () => screen.queryByRole("switch", { name: "Lower is worse" });
+    expect(lower()).toBeNull();
+    expect(screen.queryByText("Lower is worse")).toBeNull();
     fireEvent.change(screen.getByLabelText("Problem from"), { target: { value: "5" } });
     expect(lower()).toBeEnabled();
     expect(screen.queryByText("Type a threshold first.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Problem from"), { target: { value: "" } });
+    expect(lower()).toBeNull();
   });
 
   it("keeps the colour's place when a value has no chart colour, so every row has the same columns", () => {
@@ -664,5 +666,39 @@ describe("a service tile's Docker server and certificate", () => {
     expect(offered({ certificate, behaviour: { status: "ping" } })).toBe(false);
     expect(offered({ certificate, behaviour: { status: "off" } })).toBe(false);
     expect(offered({ behaviour: { status: "web" } })).toBe(false);
+  });
+});
+
+describe("closing a dialog with a saved look half named", () => {
+  it("reports a typed name, so the dialog asks before it closes", () => {
+    const report = vi.fn();
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <LookEditor
+          kind="serviceWidget"
+          look={{ edge: "shadow" }}
+          inheritedLook={BUILT_IN_LOOK}
+          inheritedBehaviour={BUILT_IN_BEHAVIOUR}
+          fields={fields}
+          savedLooks={[{ id: "calm", name: "Calm", look: { edge: "none" } }]}
+          onSavedLooks={vi.fn()}
+          onLook={vi.fn()}
+          onBehaviour={vi.fn()}
+        />
+      </EditorDraftContext.Provider>,
+    );
+    const dirty = () => report.mock.lastCall?.[0].dirty ?? false;
+    fireEvent.click(screen.getByRole("button", { name: "None picked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save this look…" }));
+    expect(dirty()).toBe(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "Name for this look" }), { target: { value: "Bold" } });
+    expect(dirty()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(dirty()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Manage saved looks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(dirty()).toBe(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "New name for Calm" }), { target: { value: "Quiet" } });
+    expect(dirty()).toBe(true);
   });
 });

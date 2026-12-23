@@ -1,5 +1,5 @@
 import { DASHBOARDS, expect, expectSaved, finishArrangement, openEditor, openSettings, rowStep, saveFiles, seedServicePanels, studioApi, test } from '../helpers/dashboard.mjs';
-import { downloadText, fileText, NATIVE_FILES, openFiles, playback, seedNative } from '../helpers/engineering.mjs';
+import { downloadText, fileText, NATIVE_FILES, openFiles, openSnapshots, playback, seedNative } from '../helpers/engineering.mjs';
 
 test('guided settings and nine-file import/export preserve drafts, literal options and one validated transaction', async ({ page, request }) => {
   let dialog = await openSettings(page);
@@ -54,7 +54,6 @@ test('guided settings and nine-file import/export preserve drafts, literal optio
   dialog = await openFiles(page);
   for (const [name, key] of NATIVE_FILES) await (await fileText(dialog, name)).fill(drafts[key]);
   await expect(dialog.getByText('9 modified files', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Export dashboard', exact: true })).toBeDisabled();
   await fileText(dialog, 'services.yaml');
   const draftExport = await downloadText(page, () => dialog.getByRole('button', { name: 'Download file', exact: true }).click());
   expect(draftExport).toEqual({ name: 'services.yaml', text: drafts.servicesYaml });
@@ -81,7 +80,7 @@ test('guided settings and nine-file import/export preserve drafts, literal optio
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.studioFileFixture)).toBe('saved');
   await expect(page.locator('[data-panel-kind="informationWidget"]')).toContainText('Imported native greeting');
 
-  dialog = await openFiles(page);
+  dialog = await openSnapshots(page);
   const exported = await downloadText(page, () => dialog.getByRole('button', { name: 'Export dashboard', exact: true }).click());
   expect(exported.name).toBe('homepage-studio-configuration.json');
   const payload = JSON.parse(exported.text);

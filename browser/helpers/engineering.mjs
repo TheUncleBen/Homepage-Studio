@@ -40,6 +40,12 @@ export async function openFiles(page, base) {
   return page.getByRole('dialog');
 }
 
+export async function openSnapshots(page, base) {
+  const settings = await openSettings(page, base);
+  await settings.getByRole('button', { name: /Snapshots & restore/ }).click();
+  return page.getByRole('dialog');
+}
+
 export async function fileText(dialog, name) {
   const picker = dialog.getByRole('combobox', { name: 'Configuration file', exact: true });
   if (!(await picker.textContent()).startsWith(name)) {

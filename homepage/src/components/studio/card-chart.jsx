@@ -416,9 +416,7 @@ function Legend({ series, latest, format, share }) {
         return (
           <li key={entry.field.field}>
             <span className="studio-chart-key" style={{ background: entry.colour }} aria-hidden="true" />
-            <span className="studio-chart-name" title={entry.name}>
-              {entry.name}
-            </span>
+            <span className="studio-chart-name">{entry.name}</span>
             {latest && (
               <strong>
                 {share && total
@@ -729,6 +727,7 @@ export function statusBars(history) {
 }
 
 export function StatusHistory({ card }) {
+  const format = useFormatValue();
   const when = useTimeFormat();
   const range = card.chartRange || "24h";
   const { data: recent } = useSWR(card.id ? historyPath(card.id, "1h") : null, studioRequest, {
@@ -758,7 +757,8 @@ export function StatusHistory({ card }) {
       </div>
       {uptime !== null && (
         <span className="studio-status-uptime">
-          {uptime >= 99.95 || uptime === 0 ? Math.round(uptime) : uptime.toFixed(1)}% up · {RANGE_LABELS[range]}
+          {format({ format: "percent", maximumFractionDigits: 2 }, uptime === 100 ? 100 : Math.min(uptime, 99.99))} up ·{" "}
+          {RANGE_LABELS[range]}
         </span>
       )}
     </div>

@@ -17,14 +17,6 @@ import { TabProvider } from "utils/contexts/tab";
 import { ThemeProvider } from "utils/contexts/theme";
 
 const tailwindSafelist = [
-  "backdrop-blur",
-  "backdrop-blur-xs",
-  "backdrop-blur-sm",
-  "backdrop-blur-md",
-  "backdrop-blur-lg",
-  "backdrop-blur-xl",
-  "backdrop-blur-2xl",
-  "backdrop-blur-3xl",
   "backdrop-saturate-0",
   "backdrop-saturate-50",
   "backdrop-saturate-100",

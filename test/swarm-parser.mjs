@@ -51,6 +51,8 @@ test('the actual Swarm parser preserves required image, origin and node values',
     assert.equal(result.services.studio.environment.STUDIO_AUTH_KEY, undefined);
     assert.equal(result.services.studio.init, true);
     assert.deepEqual(result.services.studio.cap_drop, ['ALL']);
+    assert.equal(result.services.studio.read_only, true);
+    assert.equal(result.services.studio.volumes.at(-1).tmpfs.size, 268435456);
     assert.equal(result.services.studio.security_opt, undefined);
     assert.equal(result.services.studio.environment.STUDIO_FRAME_ANCESTORS, '');
     assert.equal(Number(result.services.studio.environment.STUDIO_BACKUP_RETENTION), 25);
@@ -63,11 +65,13 @@ test('the actual Swarm parser uses named volumes by default and absolute host pa
     assert.deepEqual(named.map(({ type, source, target }) => ({ type, source, target })), [
       { type: 'volume', source: 'config', target: '/app/config' },
       { type: 'volume', source: 'state', target: '/app/state' },
+      { type: 'tmpfs', source: undefined, target: '/tmp' },
     ]);
     const bound = parse((await render({ ...env, STUDIO_CONFIG_PATH: '/srv/studio/config', STUDIO_STATE_PATH: '/srv/studio/state' })).stdout).services.studio.volumes;
     assert.deepEqual(bound.map(({ type, source, target }) => ({ type, source, target })), [
       { type: 'bind', source: '/srv/studio/config', target: '/app/config' },
       { type: 'bind', source: '/srv/studio/state', target: '/app/state' },
+      { type: 'tmpfs', source: undefined, target: '/tmp' },
     ]);
   });
 });

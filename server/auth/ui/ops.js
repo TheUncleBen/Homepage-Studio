@@ -2,10 +2,16 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, infoToggle, plain, saveFields } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, infoToggle, plain, saveFields, sayChanged } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
+
+  const num = (v, digits = 0) => Number(v).toLocaleString([], { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const share = (v, least = 0, most = least) => Number(v).toLocaleString([], { style: 'percent', minimumFractionDigits: least, maximumFractionDigits: most });
+  const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+  const clock = text => new Date(`2000-01-01T${text}`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const weekday = day => new Date(2000, 0, 2 + day).toLocaleDateString([], { weekday: 'short' });
 
   const STATES = {
     up: ['Up', 'circle'], down: ['Down', 'triangle'], unreachable: ['Can’t check', 'diamond'], pending: ['Failing', 'diamond'],
@@ -18,7 +24,7 @@
   }
   const SEVERITY = { 0: 'Critical', 1: 'Critical', 2: 'Critical', 3: 'Error', 4: 'Warning', 5: 'Notice', 6: 'Info', 7: 'Debug' };
   const severityBadge = n => badge(SEVERITY[n] ?? 'Info', n <= 3 ? 'danger' : n === 4 ? 'warn' : '');
-  const percent = v => (v === null || v === undefined ? '—' : v <= 0 ? '0%' : v >= 1 ? '100%' : `${(Math.floor(v * 10000) / 100).toFixed(2)}%`);
+  const percent = v => (v === null || v === undefined ? '—' : v <= 0 ? share(0) : v >= 1 ? share(1) : share(Math.floor(v * 10000) / 10000, 2));
   function availabilityRanges(a, first) {
     const today = new Date().setHours(0, 0, 0, 0);
     const ranges = [['24 hours', a.day, Date.now() - 86400e3], ['7 days', a.week, today - 6 * 86400e3], ['30 days', a.month, today - 29 * 86400e3], ['90 days', a.quarter, today - 89 * 86400e3]];
@@ -31,15 +37,15 @@
     }
     return out;
   }
-  const ms = v => (Number.isFinite(v) ? (v < 1 ? '<1 ms' : `${Math.round(v)} ms`) : '—');
-  const bytes = n => (!Number.isFinite(n) ? '—' : n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const ms = v => (Number.isFinite(v) ? (v < 1 ? `<${num(1)} ms` : `${num(Math.round(v))} ms`) : '—');
+  const bytes = n => (!Number.isFinite(n) ? '—' : n >= 1073741824 ? `${num(n / 1073741824, 1)} GB` : n >= 1048576 ? `${num(Math.round(n / 1048576))} MB` : `${num(Math.max(1, Math.round(n / 1024)))} KB`);
   const time = ts => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
   const shortTime = ts => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   function dayName(ts, timeZone) {
     const name = zone => new Date(ts + 12 * 3600e3).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: zone });
     try { return name(timeZone ?? 'UTC'); } catch { return name('UTC'); }
   }
-  const minutes = m => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
+  const minutes = m => (m < 60 ? `${num(m)} min` : m % 60 ? `${num(Math.floor(m / 60))} h ${num(m % 60)} min` : `${num(m / 60)} h`);
   const longRow = (label, text) => row(label, value(text), { className: String(text).length > 32 ? 'ops-long' : '' });
   const loading = () => h('p', { class: 'empty-row', text: 'Loading…' });
   const emptyRow = text => h('p', { class: 'empty-row', text });
@@ -50,6 +56,10 @@
     node.append(...children.filter(Boolean));
     return node;
   }
+  const saveForm = (save, work, ...content) => {
+    save.type = 'submit';
+    return h('form', { class: 'stack', novalidate: true, onsubmit: event => { event.preventDefault(); return busy(save, 'Saving…', work); } }, content);
+  };
   function inputRow(label, attrs = {}, options = {}) {
     const input = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs });
     return { input, row: row(label, input, options) };
@@ -72,11 +82,11 @@
     rows.forEach((item, index) => {
       const known = item.up + item.down + item.maint;
       const kind = !known ? 'none' : item.down ? (item.down / known > 0.5 ? 'down' : 'partial') : item.maint ? 'maint' : 'up';
-      holder.append(svg('rect', { x: index * width + 0.3, y: 0, width: Math.max(0.4, width - 0.6), height: 24, rx: 0.6, class: `ops-bar ops-bar-${kind}` }, svg('title', {}, document.createTextNode(`${name(item.start)}: ${kind === 'none' ? 'not checked' : kind === 'up' ? 'up' : kind === 'maint' ? 'maintenance' : `down ${Math.round((item.down / known) * 100)}% of checks`}`))));
+      holder.append(svg('rect', { x: index * width + 0.3, y: 0, width: Math.max(0.4, width - 0.6), height: 24, rx: 0.6, class: `ops-bar ops-bar-${kind}` }, svg('title', {}, document.createTextNode(`${name(item.start)}: ${kind === 'none' ? 'not checked' : kind === 'up' ? 'up' : kind === 'maint' ? 'maintenance' : `down ${share(item.down / known)} of checks`}`))));
     });
     return holder;
   }
-  function lineChart(points, { label, format = v => String(Math.round(v)) }) {
+  function lineChart(points, { label, format = v => num(Math.round(v)) }) {
     const values = points.map(point => point[1]).filter(Number.isFinite);
     if (values.length < 2) return emptyRow('Not enough data yet.');
     const t0 = points[0][0], t1 = points.at(-1)[0];
@@ -206,10 +216,10 @@
         try {
           const view = await ops('overview?' + withFilter({}));
           const counts = view.counts;
-          const summary = group({ title: 'Monitors', aside: String(view.total) },
-            view.total ? ['down', 'unreachable', 'pending', 'up', 'maintenance', 'paused', 'unknown'].filter(key => counts[key]).map(key => h('button', { type: 'button', class: 'nav-row', onclick: () => { monitorsState = key; select('monitors'); } }, h('span', { class: 'nav-text' }, stateMark(key)), h('span', { class: 'row-value ops-count', text: String(counts[key]) }), icon('chevron', 15)))
+          const summary = group({ title: 'Monitors', aside: num(view.total) },
+            view.total ? ['down', 'unreachable', 'pending', 'up', 'maintenance', 'paused', 'unknown'].filter(key => counts[key]).map(key => h('button', { type: 'button', class: 'nav-row', onclick: () => { monitorsState = key; select('monitors'); } }, h('span', { class: 'nav-text' }, stateMark(key)), h('span', { class: 'row-value ops-count', text: num(counts[key]) }), icon('chevron', 15)))
               : [emptyRow(admin ? 'No monitors yet. Cards with a status check are monitored by themselves; add others under Monitors.' : 'No monitors on your dashboards yet.')]);
-          const incidents = group({ title: 'Down now', aside: String(view.incidents.length) },
+          const incidents = group({ title: 'Down now', aside: num(view.incidents.length) },
             view.incidents.length ? view.incidents.map(item => navRow({ leading: stateMark(item.monitorState ?? 'down', { text: false }), title: item.name, badges: [item.ack_by ? badge('Acknowledged') : null], detail: `${scopeName(item.scope)} · down since ${shortTime(item.opened)}${item.cause ? ' · ' + item.cause : ''}`, onClick: () => open('incident/' + item.id) }))
               : [emptyRow('Nothing is down.')]);
           const attention = view.attention.length ? group({ title: 'Needs attention' }, view.attention.map(item => item.monitor
@@ -217,9 +227,9 @@
             : h('div', { class: 'item-row' }, stateMark('pending', { text: false }), h('span', { class: 'nav-text' }, h('span', { class: 'nav-title', text: item.name }), h('small', { text: item.text }))))) : null;
           const health = view.health ? group({ title: 'Studio', info: 'How Studio’s own monitoring and log storage is doing.' },
             row('Monitoring and logs', value(view.health.status === 'ok' ? 'Working' : view.health.reason ?? 'Needs attention')),
-            row('Checks running now', value(String(view.health.running))),
+            row('Checks running now', value(num(view.health.running))),
             row('Waiting to be written', value(plural(view.health.queue, 'event', 'events'))),
-            view.health.dropped ? row('Not kept (too many at once)', value(plural(view.health.dropped, 'event', 'events')), { info: 'Each source may send about 200 events a second, with bursts of 1000. Events over that are counted here and left out, least important first.' }) : null) : null;
+            view.health.dropped ? row('Not kept', value(plural(view.health.dropped, 'event', 'events')), { info: 'Each source may send about 200 events a second, with bursts of 1000. Events over that are left out, least important first. So are lines beyond the 1000 held while Studio starts, and widget errors too large to send. All of them are counted here since monitoring last started.' }) : null) : null;
           put(holder, summary, incidents, attention, health);
         } catch (error) { put(holder, h('div', { class: 'notice error', role: 'alert', text: error.message })); }
       }
@@ -240,7 +250,7 @@
         const shown = list.filter(item => (!only || (item.paused ? 'paused' : item.state) === only) && (!words || `${item.name} ${item.target} ${(item.tags ?? []).join(' ')}`.toLowerCase().includes(words)));
         const scopes = [...new Set(shown.map(item => item.scope))].sort((a, b) => scopeName(a).localeCompare(scopeName(b)));
         const rank = item => ({ down: 0, unreachable: 1, pending: 2 })[item.state] ?? 3;
-        put(holder, scopes.length ? scopes.map(scope => group({ title: scopeName(scope), aside: String(shown.filter(item => item.scope === scope).length) },
+        put(holder, scopes.length ? scopes.map(scope => group({ title: scopeName(scope), aside: num(shown.filter(item => item.scope === scope).length) },
           shown.filter(item => item.scope === scope).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).map(item => navRow({
             leading: stateMark(item.paused ? 'paused' : item.state, { text: false }), title: item.name,
             badges: [item.card ? badge('Card') : null, item.paused ? badge('Paused') : null, item.warning ? badge('Warning', 'warn') : null],
@@ -290,7 +300,7 @@
         m.state !== 'up' ? certificateHint(m.errorClass, m.card) : null,
         m.warning ? longRow('Warning', m.warning.message ?? String(m.warning)) : null,
         m.certExpires ? row('Certificate expires', value(new Date(m.certExpires).toLocaleDateString())) : null,
-        row('Check every', value(`${m.interval} s`)));
+        row('Check every', value(`${num(m.interval)} s`)));
       const avail = group({ title: 'Availability', info: 'Up time ÷ (up + down). Maintenance and time not checked are left out.' },
         h('div', { class: 'ops-avail', 'data-count': String(availabilityRanges(a, detail.history.first).length) }, ...availabilityRanges(a, detail.history.first).map(([label, v]) => h('div', {}, h('strong', { text: percent(v) }), h('small', { text: label })))));
       const hourly = group({ title: 'Last 24 hours' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.hourly, 24, 3600e3, Math.floor(Date.now() / 3600e3) * 3600e3), { label: 'Status each hour for the last 24 hours' })));
@@ -321,9 +331,9 @@
         const d = data.result?.docker;
         if (!d) return put(holder, emptyRow(data.reason ?? data.result?.message ?? 'Container details aren’t available.'));
         const rows = d.kind === 'service'
-          ? [row('Running tasks', value(`${d.running} of ${d.wanted}`)), d.recentFailures ? row('Failed in the last hour', value(String(d.recentFailures))) : null]
-          : [row('State', value(d.status ?? '—')), d.health ? row('Health check', value(d.health)) : null, row('Restarts', value(String(d.restarts ?? 0))), d.image ? row('Image', value(d.image, true)) : null, d.startedAt ? row('Started', value(shortTime(d.startedAt))) : null,
-            d.stats ? row('CPU', value(d.stats.cpu === null ? '—' : `${d.stats.cpu}%`)) : null, d.stats?.memory !== null && d.stats ? row('Memory', value(`${bytes(d.stats.memory)}${d.stats.memoryPercent !== null ? ` · ${d.stats.memoryPercent}% of its limit` : ''}`)) : null, d.oom ? row('Out of memory', value('Yes, it was stopped for memory')) : null];
+          ? [row('Running tasks', value(`${num(d.running)} of ${num(d.wanted)}`)), d.recentFailures ? row('Failed in the last hour', value(num(d.recentFailures))) : null]
+          : [row('State', value(d.status ?? '—')), d.health ? row('Health check', value(d.health)) : null, row('Restarts', value(num(d.restarts ?? 0))), d.image ? row('Image', value(d.image, true)) : null, d.startedAt ? row('Started', value(shortTime(d.startedAt))) : null,
+            d.stats ? row('CPU', value(d.stats.cpu === null ? '—' : share(d.stats.cpu / 100, 0, 1))) : null, d.stats?.memory !== null && d.stats ? row('Memory', value(`${bytes(d.stats.memory)}${d.stats.memoryPercent !== null ? ` · ${share(d.stats.memoryPercent / 100, 0, 1)} of its limit` : ''}`)) : null, d.oom ? row('Out of memory', value('Yes, it was stopped for memory')) : null];
         put(holder, ...rows.filter(Boolean));
       }).catch(error => put(holder, emptyRow(error.message)));
       return group({ title: 'Container' }, holder);
@@ -343,7 +353,7 @@
         try {
           const { incidents } = await ops('incidents?' + withFilter({ open: openOnly ? 1 : undefined }));
           if (mine !== number) return;
-          put(holder, group({ aside: String(incidents.length) }, incidents.length ? incidents.map(item => navRow({
+          put(holder, group({ aside: num(incidents.length) }, incidents.length ? incidents.map(item => navRow({
             leading: stateMark(item.closed ? 'up' : 'down', { text: false }), title: item.name,
             badges: [item.closed ? null : badge('Open', 'danger'), item.ack_by && !item.closed ? badge('Acknowledged') : null],
             detail: `${scopeName(item.scope)} · ${shortTime(item.opened)}${item.closed ? ` · lasted ${minutes(Math.max(1, Math.round((item.closed - item.opened) / 60000)))}` : ''}${item.cause ? ' · ' + item.cause : ''}`,
@@ -452,7 +462,7 @@
       function drawHistogram(data) {
         const max = Math.max(1, ...data.bars.map(bar => bar.n));
         const width = 100 / Math.max(1, data.bars.length);
-        const chart = svg('svg', { class: 'ops-histogram', viewBox: '0 0 100 30', preserveAspectRatio: 'none', role: 'img', 'aria-label': `Events over time: ${data.bars.reduce((a, b) => a + b.n, 0)} in total, ${plural(data.bars.reduce((a, b) => a + b.errors, 0), 'error', 'errors')}` });
+        const chart = svg('svg', { class: 'ops-histogram', viewBox: '0 0 100 30', preserveAspectRatio: 'none', role: 'img', 'aria-label': `Events over time: ${num(data.bars.reduce((a, b) => a + b.n, 0))} in total, ${plural(data.bars.reduce((a, b) => a + b.errors, 0), 'error', 'errors')}` });
         data.bars.forEach((bar, index) => {
           if (!bar.n) return;
           const height = (bar.n / max) * 30;
@@ -469,7 +479,7 @@
         const shown = items.some(item => item.value === now) || !now ? items : [{ value: now, text: now }, ...items];
         return h('div', { class: 'ops-facet', role: 'group', 'aria-label': label }, h('span', { class: 'ops-facet-label', text: label }),
           h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(!now), text: 'Any', onclick: () => { if (now) pick(now); } }),
-          shown.map(item => h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(item.value === now), onclick: () => pick(item.value) }, h('span', { text: item.text }), item.count !== undefined ? h('small', { text: String(item.count) }) : null)));
+          shown.map(item => h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(item.value === now), onclick: () => pick(item.value) }, h('span', { text: item.text }), item.count !== undefined ? h('small', { text: num(item.count) }) : null)));
       }
       const FACET_KEY = { source: 'source_type', resource: 'resource', class: 'error_class' };
       const SOURCE_LABEL = { studio: 'Studio', renderer: 'Dashboards', monitor: 'Monitors', integration: 'Widgets', browser: 'Browsers', config: 'Configuration', audit: 'Admin changes', ingest: 'Sent in', syslog: 'Syslog', docker: 'Docker' };
@@ -518,7 +528,7 @@
           h('time', { class: 'ops-event-time mono', datetime: new Date(event.ts).toISOString(), title: new Date(event.ts).toLocaleString(), text: time(event.ts) }),
           severityBadge(event.severity),
           h('span', { class: 'ops-event-text' }, h('span', { class: 'ops-event-meta', text: [event.resource, scopeName(event.scope)].filter(Boolean).join(' · ') }), h('span', { class: 'ops-event-message mono', text: event.message })),
-          event.repeat > 1 ? badge(`×${event.repeat}`) : null);
+          event.repeat > 1 ? badge(`×${num(event.repeat)}`) : null);
         let detail = null;
         summary.addEventListener('click', () => {
           const opening = !detail;
@@ -529,7 +539,7 @@
           detail = h('div', { class: 'ops-event-detail' },
             h('p', { class: 'mono ops-wrap', text: event.message }),
             h('dl', { class: 'facts small' },
-              ...[['When', new Date(event.ts).toLocaleString()], ['Dashboard', scopeName(event.scope)], ['Source', `${event.source_type}${event.source_id ? ' · ' + event.source_id : ''}`], ['Type', event.event_type], event.error_class ? ['Problem', event.error_class] : null, event.actor ? ['By', event.actor] : null, event.repeat > 1 ? ['Repeated', `${event.repeat} times until ${time(event.last_ts ?? event.ts)}`] : null, ...fields.map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)]), event.personal ? ['Person', [event.personal.username, event.personal.ip].filter(Boolean).join(' · ') || 'Masked after 30 days'] : null]
+              ...[['When', new Date(event.ts).toLocaleString()], ['Dashboard', scopeName(event.scope)], ['Source', `${event.source_type}${event.source_id ? ' · ' + event.source_id : ''}`], ['Type', event.event_type], event.error_class ? ['Problem', event.error_class] : null, event.actor ? ['By', event.actor] : null, event.repeat > 1 ? ['Repeated', `${num(event.repeat)} times until ${time(event.last_ts ?? event.ts)}`] : null, ...fields.map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)]), event.personal ? ['Person', [event.personal.username, event.personal.ip].filter(Boolean).join(' · ') || 'Masked after 30 days'] : null]
                 .filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'ops-wrap', text: v })])),
             h('div', { class: 'row' },
               h('button', { type: 'button', class: 'small-button', text: 'Show surrounding', onclick: () => surrounding(event) }),
@@ -554,7 +564,7 @@
       function drawGroups(groups) {
         put(results, group({}, groups.length ? groups.map(item => navRow({
           leading: severityBadge(item.severity), title: item.event?.message ?? '(no words)',
-          badges: [badge(`×${item.count}`)], detail: `${item.event?.resource ?? item.event?.source_type ?? ''} · last ${ago(item.last)}`,
+          badges: [badge(`×${num(item.count)}`)], detail: `${item.event?.resource ?? item.event?.source_type ?? ''} · last ${ago(item.last)}`,
           onClick: () => { queryInput.value = `group:${item.fingerprint}`; groupToggle.querySelector('[role=radio]')?.click(); keepFocus(); },
         })) : [emptyRow('No events match.')]));
       }
@@ -567,8 +577,8 @@
           const box = notice();
           const name = inputRow('Name', { maxlength: 80, 'data-autofocus': true });
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-          save.addEventListener('click', () => busy(save, 'Saving…', async () => { try { const result = await ops('config', { kind: 'view', action: 'save', item: { name: name.input.value, query: fullQuery(), range } }); savedViews.push(result.item); views.append(h('option', { value: result.item.id, text: result.item.name })); views.hidden = false; close(); } catch (error) { failure(box, error); } }));
-          return [group({}, name.row), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save)];
+          const work = async () => { try { const result = await ops('config', { kind: 'view', action: 'save', item: { name: name.input.value, query: fullQuery(), range } }); savedViews.push(result.item); views.append(h('option', { value: result.item.id, text: result.item.name })); views.hidden = false; close(); } catch (error) { failure(box, error); } };
+          return saveForm(save, work, group({}, name.row), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
       }
       const exportButton = admin ? pill('Export', { iconName: 'download', onclick: () => exportDialog() }) : null;
@@ -611,7 +621,7 @@
         const box = notice();
         let type = existing?.type ?? 'http';
         const name = inputRow('Name', { maxlength: 80, value: existing?.name ?? '', 'data-autofocus': true });
-        const scopes = [...cfg.dashboards.map(entry => [entry.id, entry.name]), ['studio', 'Studio only']];
+        const scopes = dashboardChoices(cfg.dashboards, existing?.scope);
         const scope = selectRow('Dashboard', scopes, existing?.scope ?? (filter && filter !== 'studio' ? filter : scopes[0][0]), { info: 'Who can see it: administrators, and people given Monitoring on this dashboard. Studio only: administrators.' });
         if (existing) scope.select.disabled = true;
         const typeSelect = selectRow('Type', types, type);
@@ -714,17 +724,17 @@
           } catch (error) { failure(box, error); }
         }));
         const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-        save.addEventListener('click', () => busy(save, 'Saving…', async () => {
+        const work = async () => {
           try {
             const saved = await ops('config', { kind: 'monitor', action: 'save', id: existing?.id, item: build() });
             close();
             if (saved.token) showPushAddress(saved.token);
             onSaved?.();
           } catch (error) { failure(box, error); }
-        }));
+        };
         const remove = existing ? actionRow('Delete this monitor', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its history goes too.', 'Delete', async () => { await ops('config', { kind: 'monitor', action: 'delete', id: existing.id }); close(); onDeleted?.(); }) }) : null;
         const newToken = existing?.type === 'push' ? actionRow('Make a new push address', { iconName: 'refresh', onClick: () => confirmDialog('Make a new push address?', 'The old address stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'monitor', action: 'token', id: existing.id }); close(); showPushAddress(r.token); }, { danger: false }) }) : null;
-        return [group({}, name.row, scope.row, typeSelect.row), settingsHolder, more, result, box, remove || newToken ? group({}, newToken, remove) : null, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save)];
+        return saveForm(save, work, group({}, name.row, scope.row, typeSelect.row), settingsHolder, more, result, box, remove || newToken ? group({}, newToken, remove) : null, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save));
       });
     }
     function showPushAddress(token) {
@@ -746,8 +756,8 @@
         const paused = toggle({ checked: Boolean(override?.paused), label: 'Pause the check' });
         const rows = cfg.channels.length ? cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } }), { detail: CHANNEL_LABELS[channel.type] })) : [emptyRow('Add notification channels in Administration › Monitoring and logs.')];
         const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-        save.addEventListener('click', () => busy(save, 'Saving…', async () => { try { await ops('config', { kind: 'override', id: m.id, paused: paused.checked, notify: { channels: [...chosen] } }); close(); onSaved(); } catch (error) { failure(box, error); } }));
-        return [h('p', { class: 'muted small', text: 'This card’s address and check come from the card itself. Here you choose who hears when it goes down.' }), group({ title: 'Notify' }, rows), group({}, row('Pause the check', paused)), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save)];
+        const work = async () => { try { await ops('config', { kind: 'override', id: m.id, paused: paused.checked, notify: { channels: [...chosen] } }); close(); onSaved(); } catch (error) { failure(box, error); } };
+        return saveForm(save, work, h('p', { class: 'muted small', text: 'This card’s address and check come from the card itself. Here you choose who hears when it goes down.' }), group({ title: 'Notify' }, rows), group({}, row('Pause the check', paused)), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
     }
     async function maintenanceDialog(onChanged) {
@@ -764,7 +774,7 @@
       openDialog(existing ? existing.name : 'New maintenance window', close => {
         const box = notice();
         const name = inputRow('Name', { maxlength: 80, placeholder: 'Router update', value: existing?.name ?? '' });
-        const scopes = cfg.dashboards.map(entry => [entry.id, entry.name]).concat([['studio', 'Studio only']]);
+        const scopes = dashboardChoices(cfg.dashboards, existing?.scope);
         const scope = selectRow('Dashboard', scopes, existing?.scope ?? (filter && filter !== 'studio' ? filter : scopes[0][0]));
         let kind = existing && ['daily', 'weekly'].includes(existing.kind) ? existing.kind : 'now';
         const when = segmented({ value: kind, label: 'When', options: [['now', 'Now'], ['daily', 'Every day'], ['weekly', 'Every week']], onChange: option => { kind = option; drawWhen(); } });
@@ -774,7 +784,7 @@
         const from = inputRow(cfg.timeZone ? `From (${cfg.timeZone})` : 'From', { type: 'time', value: existing?.from ?? '02:00' });
         const to = inputRow(cfg.timeZone ? `To (${cfg.timeZone})` : 'To', { type: 'time', value: existing?.to ?? '03:00' });
         const days = new Set(existing?.days ?? [0]);
-        const dayRow = row('Days', h('div', { class: 'ops-days' }, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label, index) => { const b = h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(days.has(index)), text: label }); b.addEventListener('click', () => { if (days.has(index)) days.delete(index); else days.add(index); b.setAttribute('aria-pressed', String(days.has(index))); }); return b; })), { stacked: true });
+        const dayRow = row('Days', h('div', { class: 'ops-days' }, Array.from({ length: 7 }, (_, index) => { const label = weekday(index); const b = h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(days.has(index)), text: label }); b.addEventListener('click', () => { if (days.has(index)) days.delete(index); else days.add(index); b.setAttribute('aria-pressed', String(days.has(index))); }); return b; })), { stacked: true });
         function drawWhen() { put(whenHolder, kind === 'now' ? length.row : [from.row, to.row, kind === 'weekly' ? dayRow : null]); }
         drawWhen();
         const covered = new Set(existing?.monitors ?? []);
@@ -789,15 +799,15 @@
         drawMonitors();
         const coverTags = inputRow('Monitors tagged', { placeholder: 'optional, comma separated', value: (existing?.tags ?? []).join(', ') }, { info: 'Also covers every monitor on this dashboard with one of these tags, including ones added later.' });
         const save = h('button', { type: 'button', class: 'primary', text: existing ? 'Save' : 'Add window' });
-        save.addEventListener('click', () => busy(save, 'Saving…', async () => {
+        const work = async () => {
           try {
             await ops('config', { kind: 'maintenance', action: 'save', id: existing?.id, item: { name: name.input.value, scope: scope.select.value, kind, monitors: [...covered], tags: coverTags.input.value.split(',').map(t => t.trim()).filter(Boolean), minutes: length.input.value, from: from.input.value, to: to.input.value, days: [...days] } });
             close(); onDone();
           } catch (error) { failure(box, error); }
-        }));
+        };
         const remove = existing ? group({}, actionRow('Delete this window', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its monitors are no longer paused for it.', 'Delete', async () => { await ops('config', { kind: 'maintenance', action: 'delete', id: existing.id }); close(); onDone(); }) })) : null;
         const cancel = h('button', { type: 'button', text: 'Cancel', onclick: () => { close(); onDone(); } });
-        return [group({}, name.row, scope.row, row('When', when), whenHolder), group({ title: 'Covers' }, monitorsHolder, coverTags.row), remove, box, dialogActions(cancel, save)];
+        return saveForm(save, work, group({}, name.row, scope.row, row('When', when), whenHolder), group({ title: 'Covers' }, monitorsHolder, coverTags.row), remove, box, dialogActions(cancel, save));
       });
     }
 
@@ -809,15 +819,15 @@
   }
 
   const TYPE_LABELS = { http: 'Web address', tcp: 'Port', ping: 'Ping', dns: 'DNS record', tls: 'Certificate', push: 'Push (heartbeat)', docker: 'Docker container', group: 'Group' };
+  const dashboardChoices = (dashboards, scope) => [...dashboards.filter(entry => !entry.archived || entry.id === scope).map(entry => [entry.id, entry.name]), ['studio', 'Studio only']];
   const typeLabel = type => TYPE_LABELS[type] ?? type;
   const CHANNEL_LABELS = { email: 'Email', webhook: 'Webhook', ntfy: 'ntfy', gotify: 'Gotify', discord: 'Discord', slack: 'Slack', teams: 'Microsoft Teams', telegram: 'Telegram', pushover: 'Pushover', matrix: 'Matrix', homeassistant: 'Home Assistant', apprise: 'Apprise' };
-  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function windowText(item) {
     if (item.kind === 'now' || item.kind === 'once') return `${new Date(item.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} to ${new Date(item.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    return `${item.kind === 'daily' ? 'Every day' : item.days.map(d => DAY_NAMES[d]).join(', ')} ${item.from}–${item.to}`;
+    return `${item.kind === 'daily' ? 'Every day' : item.days.map(weekday).join(', ')} ${clock(item.from)}–${clock(item.to)}`;
   }
 
-  function adminPanel(keep) {
+  function adminPanel(keep, changedBars) {
     const holder = h('div', { class: 'stack' }, loading());
     const message = notice();
     async function load() {
@@ -834,22 +844,22 @@
         const auditDays = h('input', { type: 'number', min: 30, max: 3650, value: s.auditDays, 'aria-label': 'Keep sign-in and audit events for (days)' });
         const metricDays = h('input', { type: 'number', min: 7, max: 365, value: s.metricDays, 'aria-label': 'Keep metrics for (days)' });
         const budget = h('input', { type: 'number', min: 100, max: 1048576, value: s.budgetMB, 'aria-label': 'Disk budget (MB)' });
-        const save = pill('Save', { primary: true, hidden: true });
+        const save = pill('Save', { primary: true, type: 'submit', hidden: true });
         for (const input of [logDays, auditDays, metricDays, budget]) input.addEventListener('input', () => { save.hidden = false; });
-        return { logDays, auditDays, metricDays, budget, save, read: () => ({ logDays: logDays.value, auditDays: auditDays.value, metricDays: metricDays.value, budgetMB: budget.value }) };
+        return { logDays, auditDays, metricDays, budget, save, parts: { logDays: ['Keep logs for (days)', logDays], auditDays: ['Keep sign-in and audit events for (days)', auditDays], metricDays: ['Keep metrics for (days)', metricDays], budgetMB: ['Disk budget (MB)', budget] }, stored: result => result.settings, read: () => ({ logDays: logDays.value, auditDays: auditDays.value, metricDays: metricDays.value, budgetMB: budget.value }) };
       });
       const { logDays, auditDays, metricDays, budget, save: saveStorage } = stored;
-      const saveSettings = (fields, change) => busy(fields.save, 'Saving…', async () => { try { await saveFields(fields, values => ops('config', { kind: 'settings', settings: change(values) })); say(message, 'Saved.', 'ok'); load(); } catch (error) { failure(message, error); } });
-      saveStorage.onclick = () => saveSettings(stored, values => values);
-      const storage = group({ title: 'Storage', aside: saveStorage, info: 'Monitoring history and logs live in the state volume under observability/. They aren’t part of backups. When the budget is reached the oldest log files go first.' },
+      const saveSettings = (fields, change) => busy(fields.save, 'Saving…', async () => { try { const { theirs } = await saveFields(fields, (values, loaded) => ops('config', { kind: 'settings', settings: change(values), loaded: change(loaded) })); say(message, theirs ? '' : 'Saved.', 'ok'); if (theirs) sayChanged(changedBars, theirs); load(); } catch (error) { failure(message, error); } });
+      const settingsForm = (fields, change, content) => h('form', { novalidate: true, onsubmit: event => { event.preventDefault(); if (!fields.save.hidden) saveSettings(fields, change); } }, content);
+      const storage = settingsForm(stored, values => values, group({ title: 'Storage', aside: saveStorage, info: 'Monitoring history and logs live in the state volume under observability/. They aren’t part of backups. When the budget is reached the oldest log files go first.' },
         row('Status', value(health ? (health.storage === 'ok' ? (health.reason ? 'Working (slower mode)' : 'Working') : 'Paused: ' + (health.reason ?? 'unavailable')) : 'Starting'), { info: health?.reason ?? undefined }),
-        usage ? row('Used', value(`${bytes(usage.total)} of ${s.budgetMB >= 1024 ? (s.budgetMB / 1024).toFixed(s.budgetMB % 1024 ? 1 : 0) + ' GB' : s.budgetMB + ' MB'}`)) : null,
+        usage ? row('Used', value(`${bytes(usage.total)} of ${s.budgetMB >= 1024 ? num(s.budgetMB / 1024, s.budgetMB % 1024 ? 1 : 0) + ' GB' : num(s.budgetMB) + ' MB'}`)) : null,
         usage?.oldest ? row('Oldest event', value(new Date(usage.oldest).toLocaleDateString())) : null,
-        row('Keep logs for (days)', logDays), row('Keep sign-in and audit events for (days)', auditDays), row('Keep metrics for (days)', metricDays), row('Disk budget (MB)', budget));
+        row('Keep logs for (days)', logDays), row('Keep sign-in and audit events for (days)', auditDays), row('Keep metrics for (days)', metricDays), row('Disk budget (MB)', budget)));
       const channels = group({ title: 'Notification channels', aside: pill('Add', { iconName: 'plus', onclick: () => channelDialog(null) }), info: 'Where monitors and log alerts send their messages. Keys and addresses are never shown again after saving.' },
         cfg.channels.length ? cfg.channels.map(channel => navRow({ title: channel.name, detail: CHANNEL_LABELS[channel.type], onClick: () => channelDialog(channel) })) : [h('p', { class: 'empty-row', text: cfg.storage?.emailReady ? 'None yet.' : 'None yet. Email needs Studio’s email settings (STUDIO_SMTP_HOST).' })]);
       const alerts = group({ title: 'Log alerts', aside: cfg.channels.length ? pill('Add', { iconName: 'plus', onclick: () => alertDialog(null) }) : null, info: 'Sends a notification when a search finds at least so many events within a time, then stays quiet for a while.' },
-        cfg.alerts.length ? cfg.alerts.map(alert => navRow({ title: alert.name, detail: `${alert.threshold}+ in ${alert.minutes} min · ${alert.query}`, onClick: () => alertDialog(alert) })) : [h('p', { class: 'empty-row', text: cfg.channels.length ? 'None yet.' : 'Add a notification channel first.' })]);
+        cfg.alerts.length ? cfg.alerts.map(alert => navRow({ title: alert.name, detail: `${num(alert.threshold)}+ in ${num(alert.minutes)} min · ${alert.query}`, onClick: () => alertDialog(alert) })) : [h('p', { class: 'empty-row', text: cfg.channels.length ? 'None yet.' : 'Add a notification channel first.' })]);
       const httpsSources = cfg.sources.filter(item => item.kind === 'https');
       const syslogSources = cfg.sources.filter(item => item.kind === 'syslog');
       const intake = group({ title: 'Send logs to Studio', aside: pill('Add', { iconName: 'plus', onclick: () => sourceDialog('https', null) }), info: 'Other apps and scripts can send events over HTTPS with a token. Each source belongs to one dashboard, and only people with Logs on it see them.' },
@@ -859,10 +869,10 @@
         const syslogPort = h('input', { type: 'number', min: 1024, max: 65535, value: s.syslog.port, 'aria-label': 'Port' });
         const udp = toggle({ checked: s.syslog.udp, label: 'UDP' });
         const tcp = toggle({ checked: s.syslog.tcp, label: 'TCP' });
-        const save = pill('Save', { primary: true, hidden: true });
+        const save = pill('Save', { primary: true, type: 'submit', hidden: true });
         for (const control of [syslogOn, udp, tcp]) control.addEventListener('click', () => { save.hidden = false; receiver.draw(); });
         syslogPort.addEventListener('input', () => { save.hidden = false; });
-        return { syslogOn, syslogPort, udp, tcp, save, read: () => ({ enabled: syslogOn.checked, port: syslogPort.value, udp: udp.checked, tcp: tcp.checked }) };
+        return { syslogOn, syslogPort, udp, tcp, save, parts: { enabled: ['Receive syslog', syslogOn], port: ['Port', syslogPort], udp: ['UDP', udp], tcp: ['TCP', tcp] }, stored: result => result.settings.syslog, read: () => ({ enabled: syslogOn.checked, port: syslogPort.value, udp: udp.checked, tcp: tcp.checked }) };
       });
       const { syslogOn, syslogPort, udp, tcp, save: saveSyslog } = receiver;
       const syslogRows = h('div', {});
@@ -874,8 +884,7 @@
           cfg.storage?.unknownSyslogSenders ? h('p', { class: 'empty-row', text: plural(cfg.storage.unknownSyslogSenders, 'message came from a sender that isn’t listed, and was left out.', 'messages came from senders that aren’t listed, and were left out.') }) : null] : []);
       }
       drawSyslog();
-      saveSyslog.onclick = () => saveSettings(receiver, syslog => ({ syslog }));
-      const syslog = group({ title: 'Syslog', aside: saveSyslog, info: 'Routers, NAS boxes and other devices can send syslog (RFC 5424 or 3164). Only senders listed here are kept, each on one dashboard.' }, row('Receive syslog', syslogOn), syslogRows);
+      const syslog = settingsForm(receiver, values => ({ syslog: values }), group({ title: 'Syslog', aside: saveSyslog, info: 'Routers, NAS boxes and other devices can send syslog (RFC 5424 or 3164). Only senders listed here are kept, each on one dashboard.' }, row('Receive syslog', syslogOn), syslogRows));
       const docker = group({ title: 'Docker', info: 'Docker monitors use the servers in each dashboard’s docker.yaml. Studio only reads from Docker; point it at a read-only socket proxy with CONTAINERS, EVENTS, INFO and VERSION allowed (SERVICES and TASKS for Swarm).' },
         h('p', { class: 'empty-row', text: 'Add a Docker container monitor in Operations › Monitors.' }));
       put(holder, message, storage, channels, alerts, intake, syslog, docker);
@@ -920,9 +929,9 @@
           const result = h('div', {});
           const test = existing ? h('button', { type: 'button', text: 'Send a test' }) : null;
           test?.addEventListener('click', () => busy(test, 'Sending…', async () => { try { const r = await ops('channels/test', { id: existing.id }); put(result, h('div', { class: 'notice ' + (r.ok ? 'ok' : 'error'), role: 'status', text: r.ok ? 'Sent. Check that it arrived.' : `Not sent: ${r.error}` })); } catch (error) { failure(box, error); } }));
-          save.addEventListener('click', () => busy(save, 'Saving…', async () => { try { await ops('config', { kind: 'channel', action: 'save', id: existing?.id, item: { name: name.input.value, type, ...read() } }); close(); load(); } catch (error) { failure(box, error); } }));
+          const work = async () => { try { await ops('config', { kind: 'channel', action: 'save', id: existing?.id, item: { name: name.input.value, type, ...read() } }); close(); load(); } catch (error) { failure(box, error); } };
           const remove = existing ? group({}, actionRow('Delete this channel', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Monitors and alerts stop sending to it.', 'Delete', async () => { await ops('config', { kind: 'channel', action: 'delete', id: existing.id }); close(); load(); }) })) : null;
-          return [group({}, name.row, kind.row), fields, result, box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save)];
+          return saveForm(save, work, group({}, name.row, kind.row), fields, result, box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save));
         });
       }
       function alertDialog(existing) {
@@ -936,30 +945,30 @@
           const chosen = new Set(existing?.channels ?? []);
           const rows = cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } })));
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-          save.addEventListener('click', () => busy(save, 'Saving…', async () => { try { await ops('config', { kind: 'alert', action: 'save', id: existing?.id, item: { name: name.input.value, query: query.input.value, threshold: threshold.input.value, minutes: within.input.value, quietMinutes: quiet.input.value, channels: [...chosen] } }); close(); load(); } catch (error) { failure(box, error); } }));
+          const work = async () => { try { await ops('config', { kind: 'alert', action: 'save', id: existing?.id, item: { name: name.input.value, query: query.input.value, threshold: threshold.input.value, minutes: within.input.value, quietMinutes: quiet.input.value, channels: [...chosen] } }); close(); load(); } catch (error) { failure(box, error); } };
           const remove = existing ? group({}, actionRow('Delete this alert', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'It stops sending.', 'Delete', async () => { await ops('config', { kind: 'alert', action: 'delete', id: existing.id }); close(); load(); }) })) : null;
-          return [group({}, name.row, query.row, threshold.row, within.row, quiet.row), group({ title: 'Notify' }, rows), box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save)];
+          return saveForm(save, work, group({}, name.row, query.row, threshold.row, within.row, quiet.row), group({ title: 'Notify' }, rows), box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
       }
       function sourceDialog(kind, existing) {
         openDialog(existing ? existing.name : kind === 'https' ? 'New log source' : 'New syslog sender', close => {
           const box = notice();
           const name = inputRow('Name', { maxlength: 80, value: existing?.name ?? '', 'data-autofocus': true });
-          const scope = selectRow('Dashboard', cfg.dashboards.map(entry => [entry.id, entry.name]).concat([['studio', 'Studio only']]), existing?.scope ?? cfg.dashboards[0]?.id ?? 'studio', { info: 'Its events show on this dashboard’s logs only.' });
+          const scope = selectRow('Dashboard', dashboardChoices(cfg.dashboards, existing?.scope), existing?.scope, { info: 'Its events show on this dashboard’s logs only.' });
           const address = kind === 'syslog' ? inputRow('Sender address', { value: existing?.address ?? '', placeholder: '10.0.0.1' }, { info: 'The IP address the device sends from, as Studio sees it.' }) : null;
           const resource = inputRow('Shown as', { value: existing?.resource ?? '', placeholder: 'optional, such as Router' });
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-          save.addEventListener('click', () => busy(save, 'Saving…', async () => {
+          const work = async () => {
             try {
               const r = await ops('config', { kind: 'source', action: 'save', id: existing?.id, item: { kind, name: name.input.value, scope: scope.select.value, resource: resource.input.value, ...(address ? { address: address.input.value } : {}) } });
               close(); load();
               if (r.token) showToken(r.token);
             } catch (error) { failure(box, error); }
-          }));
+          };
           const actions = existing ? group({},
             kind === 'https' ? actionRow('Make a new token', { iconName: 'refresh', onClick: () => confirmDialog('Make a new token?', 'The old token stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'source', action: 'token', id: existing.id }); close(); showToken(r.token); }, { danger: false }) }) : null,
             actionRow('Delete', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Events it sent stay until they age out.', 'Delete', async () => { await ops('config', { kind: 'source', action: 'delete', id: existing.id }); close(); load(); }) })) : null;
-          return [group({}, name.row, scope.row, address?.row, resource.row), box, actions, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save)];
+          return saveForm(save, work, group({}, name.row, scope.row, address?.row, resource.row), box, actions, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
       }
       function showToken(token) {

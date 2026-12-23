@@ -40,11 +40,13 @@ export function checkHealth({ url, host, kind, buildRevision, timeoutMs = 2500 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const kind = process.argv[2] || 'application';
+    const requested = process.argv[2] || 'application';
+    const signIn = (process.env.STUDIO_AUTH || 'on').toLowerCase() !== 'off';
+    const kind = signIn && ['renderer', 'writer', 'configuration'].includes(requested) ? 'application' : requested;
     const host = process.env.STUDIO_HEALTH_HOST || runtimeHost(process.env.STUDIO_PUBLIC_ORIGIN, process.env.HOMEPAGE_ALLOWED_HOSTS).healthHost;
     const port = process.env.PORT || '3000';
     const address = process.argv[3] || '';
-    if (kind === 'renderer' && !/^\/[a-z0-9][a-z0-9-]*$/.test(address)) throw new Error('Name the dashboard address to check.');
+    if (requested === 'renderer' && !/^\/[a-z0-9][a-z0-9-]*$/.test(address)) throw new Error('Name the dashboard address to check.');
     const endpoint = kind === 'application' ? '/studio/application-ready' : kind === 'renderer' ? `${address}/api/studio/health` : kind === 'configuration' ? '/studio/config-ready' : '/studio/ready';
     await checkHealth({ url: `http://127.0.0.1:${port}${endpoint}`, host, kind, buildRevision: process.env.STUDIO_BUILD_REVISION });
   } catch { process.exitCode = 1; }

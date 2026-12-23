@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CardChart,
   PALETTE,
+  StatusHistory,
   axes,
   chartRanges,
   chartSeries,
@@ -117,6 +118,29 @@ describe("status history", () => {
     expect(statusBars(history)).toEqual([]);
   });
 
+  it.each([
+    [1, "en", "100% up"],
+    [0.99999, "en", "99.99% up"],
+    [0.9996, "en", "99.96% up"],
+    [0.9995, "sv", "99,95\u00a0% up"],
+    [0.5, "en", "50% up"],
+    [0, "en", "0% up"],
+  ])("reads a share of %s in %s as %s, never rounded up to a full score", (share, language, text) => {
+    const translate = vi.spyOn(i18n, "useTranslation").mockImplementation(() => ({
+      t: (key, { value, ...options }) =>
+        new Intl.NumberFormat(language, { style: key.replace("common.", ""), ...options }).format(value / 100),
+      i18n: { language },
+    }));
+    useSWR.mockImplementation(() => ({ data: { fields: checks.fields, points: [[NOW, share, 40]] } }));
+    try {
+      const { container } = render(<StatusHistory card={{ id: "clock", chartRange: "24h" }} />);
+      expect(container.querySelector(".studio-status-uptime").textContent).toMatch(new RegExp(`^${text} · `));
+    } finally {
+      translate.mockRestore();
+      useSWR.mockImplementation(() => ({}));
+    }
+  });
+
   it("full view: lines sharing a unit share an axis, a percentage gets the right-hand one (Ben, 2 Nov)", () => {
     const series = chartSeries(history, {}, (label) => label);
     const scaled = axes(series, history.points);
@@ -163,7 +187,7 @@ describe("status history", () => {
     render(<CardChart card={{ show: "donut", chartRange: "24h", history, values: [{ field: "queries" }] }} />);
     expect(document.querySelector(".studio-chart-centre").textContent).toBe("82%");
     expect(document.querySelector(".studio-chart-parts .studio-chart-legend")).toBeTruthy();
-    for (const name of document.querySelectorAll(".studio-chart-name")) expect(name.title).toBe(name.textContent);
+    for (const name of document.querySelectorAll(".studio-chart-name")) expect(name.hasAttribute("title")).toBe(false);
   });
 });
 

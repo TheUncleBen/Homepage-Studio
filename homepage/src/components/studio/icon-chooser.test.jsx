@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StudioDialog from "./dialog";
+import { EditorDraftContext } from "./draft-guard";
 import { describeIcon, IconChooser, IconField, searchIcons } from "./icon-chooser";
 import { builtInIcon, builtInIconCdnUrl, builtInIconUrl, builtInIconValue, iconHref } from "./icon-source.mjs";
 
@@ -120,6 +121,21 @@ describe("icon chooser", () => {
     fireEvent.click(use);
     expect(use).toBeDisabled();
     expect(input).toHaveFocus();
+  });
+
+  it("reports a typed icon name that is not used yet, so the dialog asks before it closes", () => {
+    const report = vi.fn();
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <IconChooser value="mdi-server" onPick={vi.fn()} />
+      </EditorDraftContext.Provider>,
+    );
+    const input = screen.getByLabelText("Icon name or address");
+    expect(report.mock.lastCall?.[0].dirty ?? false).toBe(false);
+    fireEvent.change(input, { target: { value: "si-github" } });
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+    fireEvent.change(input, { target: { value: "mdi-server" } });
+    expect(report).toHaveBeenLastCalledWith({ dirty: false, pending: false });
   });
 });
 

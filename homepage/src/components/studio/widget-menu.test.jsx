@@ -430,4 +430,48 @@ describe("Investigate", () => {
     fireEvent.contextMenu(screen.getByTestId("native-clock"));
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("has a button on every card for the same people, which opens the same sheet and gets focus back", async () => {
+    await mount({ accessValue: viewer({ monitoring: false, logs: true }) });
+    const buttons = await screen.findAllByRole("button", { name: /^Investigate / });
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Investigate clock",
+      "Investigate weather",
+    ]);
+    expect(buttons[0]).toHaveAttribute("title", "Investigate");
+    buttons[0].focus();
+    expect(buttons[0]).toHaveFocus();
+    fireEvent.click(buttons[0]);
+    const sheet = await screen.findByRole("dialog", { name: /clock: what’s happening/ });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(buttons[0]).toHaveFocus());
+    expect(await menuFor("clock")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["viewers without Monitoring or Logs", { accessValue: viewer({ monitoring: false, logs: false }) }],
+    ["a dashboard without sign-in", {}],
+    ["the editor", { mode: "edit", accessValue: { ...viewer({ monitoring: true, logs: true }), level: "admin" } }],
+  ])("has no button for %s", async (_, options) => {
+    await mount(options);
+    expect(screen.getByTestId("native-clock")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Investigate / })).toBeNull();
+  });
+});
+
+describe("closing a page dialog", () => {
+  it("asks before it drops a chosen page background", async () => {
+    await mount({ mode: "edit" });
+    fireEvent.click(screen.getByRole("button", { name: "Overview page options" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Page background…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Overview: background" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Coast" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close dialog" }));
+    expect(within(dialog).getByRole("heading", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(within(dialog).getByRole("radio", { name: "Coast" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
 });

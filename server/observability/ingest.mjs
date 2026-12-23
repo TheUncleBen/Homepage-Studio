@@ -4,7 +4,7 @@ const RATE = 200;
 const BURST = 1000;
 const QUEUE_MAX = 10000;
 const REPEAT_GAP_MS = 30000;
-const GROUP_MAX_MS = 5 * 60000;
+export const GROUP_MAX_MS = 5 * 60000;
 const DEDUPE_MAX = 20000;
 const PERSONAL_KEYS = ['ip', 'username', 'user_id'];
 
@@ -13,7 +13,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
   const recent = new Map();
   let queue = [];
   let personal = [];
-  let dropped = 0, droppedSince = now(), written = 0, writeFailures = 0;
+  let dropped = 0, reported = 0, droppedSince = now(), written = 0, writeFailures = 0, lastFailure = null;
   let timer = null;
   const redact = (text, limit) => redactor.text(text, limit);
 
@@ -21,7 +21,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
     const t = now();
     let bucket = buckets.get(key);
     if (!bucket) { bucket = { tokens: BURST, at: t }; buckets.set(key, bucket); }
-    bucket.tokens = Math.min(BURST, bucket.tokens + ((t - bucket.at) / 1000) * RATE);
+    bucket.tokens = Math.min(BURST, bucket.tokens + (Math.max(0, t - bucket.at) / 1000) * RATE);
     bucket.at = t;
     if (bucket.tokens < 1) return false;
     bucket.tokens -= 1;
@@ -55,9 +55,12 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
     const seen = recent.get(dedupeKey);
     if (seen && event.sensitivity !== 'restricted' && event.ts >= seen.event.ts && event.ts - seen.last < REPEAT_GAP_MS && event.ts - seen.event.ts < GROUP_MAX_MS) {
       seen.count++; seen.last = Math.max(seen.last, event.ts); seen.seen = event.received; seen.dirty = true;
+      const second = Math.floor(event.ts / 1000), at = seen.times.get(second);
+      seen.times.set(second, { first: Math.min(at?.first ?? event.ts, event.ts), last: Math.max(at?.last ?? event.ts, event.ts), n: (at?.n ?? 0) + 1 });
       return seen.event;
     }
-    if (event.sensitivity !== 'restricted' && (recent.size < DEDUPE_MAX || seen)) recent.set(dedupeKey, { event, first: event.received, seen: event.received, count: 1, last: event.ts, dirty: false });
+    if (seen?.dirty) recent.set(seen, seen);
+    if (event.sensitivity !== 'restricted' && (recent.size < DEDUPE_MAX || seen)) recent.set(dedupeKey, { event, first: event.received, seen: event.received, count: 1, last: event.ts, times: new Map(), dirty: false });
     enqueue(event);
     return event;
   }
@@ -79,7 +82,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
             written += events.length;
             break;
           } catch (error) {
-            if (++attempt >= 3) { writeFailures++; dropped += events.length; break; }
+            if (++attempt >= 3) { writeFailures++; lastFailure = error; dropped += events.length; break; }
           }
         }
       }
@@ -88,15 +91,20 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
     try {
       storage.main.transaction(() => {
         for (const event of personal) storage.main.run('INSERT OR REPLACE INTO personal (id, ts, user_id, ip, username) VALUES (?, ?, ?, ?, ?)', event.id, event.ts, event.personal.user_id ?? null, event.personal.ip ?? null, event.personal.username ?? null);
-        for (const entry of recent.values()) if (entry.dirty && entry.event.where) storage.main.run('INSERT OR REPLACE INTO event_repeat (id, stream, seq, repeat, last_ts) VALUES (?, ?, ?, ?, ?)', entry.event.id, entry.event.where.stream, entry.event.where.seq, entry.count, entry.last);
+        for (const { event, count, last, times, dirty } of recent.values()) {
+          if (!dirty || !event.where) continue;
+          const { stream, seq } = event.where;
+          storage.main.run('INSERT OR REPLACE INTO event_repeat (id, stream, seq, repeat, last_ts) VALUES (?, ?, ?, ?, ?)', event.id, stream, seq, count, last);
+          for (const [second, at] of times) storage.main.run('INSERT INTO event_repeat_time (stream, seq, second, id, first, last, n) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (stream, seq, second, id) DO UPDATE SET first = MIN(first, excluded.first), last = MAX(last, excluded.last), n = n + excluded.n', stream, seq, second, event.id, at.first, at.last, at.n);
+        }
       });
       personal = [];
-      for (const entry of recent.values()) entry.dirty = false;
+      for (const entry of recent.values()) { entry.dirty = false; entry.times.clear(); }
     } catch {}
     for (const [key, entry] of recent) if (!entry.event.where || (!entry.dirty && (t - entry.seen >= REPEAT_GAP_MS || t - entry.first >= GROUP_MAX_MS))) recent.delete(key);
-    if (dropped && t - droppedSince >= 60000) {
-      const count = dropped;
-      dropped = 0; droppedSince = t;
+    if (dropped > reported && t - droppedSince >= 60000) {
+      const count = dropped - reported;
+      reported = dropped; droppedSince = t;
       onDropped(count);
     }
   }
@@ -104,8 +112,9 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
   return {
     add,
     flush,
+    leftOut(count) { dropped += count; },
     start() { timer ??= setInterval(flush, batchMs); timer.unref?.(); },
     stop() { if (timer) clearInterval(timer); timer = null; flush(); },
-    stats: () => ({ queued: queue.length, dropped, written, writeFailures, groups: recent.size }),
+    stats: () => ({ queued: queue.length, dropped, written, writeFailures, lastFailure, groups: recent.size }),
   };
 }

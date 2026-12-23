@@ -40,6 +40,37 @@ const NO_HOVER = "(hover: none)";
 const PANEL_IN_EDIT = ".studio-edit-mode .studio-panel";
 const SINGLE_IN_EDIT = `${PANEL_IN_EDIT}:not(.studio-stacked-panel)`;
 
+describe("touch areas", () => {
+  const size = (value) => Number.parseFloat(value);
+  it("are at least 24 by 24 for stack dots, Play/Pause, refresh and the page grip", () => {
+    for (const selector of [
+      ".studio-stack-dots button",
+      ".studio-stack-play",
+      ".studio-freshness-refresh",
+      ".studio-page-grip",
+    ]) {
+      const { width, height } = declared(selector);
+      expect(size(width), `${selector} width`).toBeGreaterThanOrEqual(24);
+      expect(size(height), `${selector} height`).toBeGreaterThanOrEqual(24);
+    }
+  });
+  it("do not reach a neighbour's", () => {
+    const play = declared(".studio-stack-play");
+    const [, side] = declared(".studio-stack-footer").padding.split(" ");
+    expect(size(side)).toBeGreaterThanOrEqual(size(play.right) + size(play.width));
+    expect(declared(".studio-stack-dots button").margin).toBeUndefined();
+    const [, right, , left] = declared(".studio-page-grip").margin.split(" ").map(size);
+    const tab = declared(".studio-pages-editing .studio-page-tab");
+    expect(-left).toBeLessThanOrEqual(size(tab.padding.split(" ").at(-1)));
+    expect(-right).toBeLessThanOrEqual(size(tab.gap));
+  });
+  it("leave the marks as they were", () => {
+    expect(declared(".studio-stack-dots button span")).toMatchObject({ width: "5px", height: "5px" });
+    expect(declared(".studio-stack-dots .studio-dot-active span").width).toBe("15px");
+    expect(declared(".studio-stack-play").background).toBe("transparent");
+  });
+});
+
 describe("menus", () => {
   it("Delete reads at 4.5:1 on every base, light and dark, also under the pointer", () => {
     const token = /color: var\(--studio-([\w-]+)\);/.exec(rule(".studio-menu > .studio-menu-danger svg"))?.[1];
@@ -53,10 +84,11 @@ describe("menus", () => {
 });
 
 describe("long names without a space", () => {
-  it("take at most three lines of a dialog's title, which stays in view", () => {
-    const title = rule(".studio-dialog-header h2");
-    expect(title).toMatch(/-webkit-line-clamp: 3;/);
-    expect(title).toMatch(/overflow: hidden;/);
+  it("show in full in a dialog's title, breaking inside a word", () => {
+    const title = declared(".studio-dialog-header h2");
+    expect(title["overflow-wrap"]).toBe("anywhere");
+    for (const cut of ["-webkit-line-clamp", "overflow", "text-overflow", "max-height"])
+      expect(title[cut], cut).toBeUndefined();
   });
   it("wrap in notes, and leave a saved widget's buttons in its row", () => {
     for (const selector of [".studio-note", ".studio-callout", ".studio-saved-widget-row > span"])
@@ -251,10 +283,10 @@ describe("cards", () => {
     expect(found.length).toBeGreaterThan(9);
     expect(found.filter(({ scaled }) => !scaled).map(({ where }) => where)).toEqual([]);
   });
-  it("cut a name before its number in a list of values", () => {
+  it("wrap a name before its number in a list of values", () => {
     const list = '.studio-block[data-type="numbers"][data-arrange="list"]';
     expect(declared(`${list} .studio-value-number`).flex).toBe("none");
-    expect(declared(`${list} .studio-value-label`)).toMatchObject({ "min-width": "0", overflow: "hidden" });
+    expect(declared(".studio-value-label")).toMatchObject({ "min-width": "0", "overflow-wrap": "anywhere" });
   });
   it("show an arrow after a log line that opens, on screens that can't hover", () => {
     expect(declared("a.studio-log-line::after", NO_HOVER).content).toBe('"›"');
@@ -372,5 +404,57 @@ describe("fields on a touch screen", () => {
     for (const field of [typed, "select", "textarea"])
       expect(declared(field, touch)["font-size"], field).toBe("max(16px, 1em)");
     expect(css).toMatch(/font-size: max\(16px, 1em\) !important;/);
+  });
+});
+
+describe("the Investigate button on a card", () => {
+  const button = declared(".studio-investigate-button.studio-icon-button");
+  const room = declared(".studio-investigable");
+  it("has the size of the editor's Edit button, with a mouse and on a touch screen", () => {
+    const edit = declared(".studio-edit-mode .studio-panel-header .studio-icon-button");
+    expect(button.width).toBe(edit.width);
+    expect(room["--studio-card-tool"]).toBe("36px");
+    expect(room["--studio-card-tool-height"]).toBe(edit.height);
+    const touch = declared(".studio-investigable", TOUCH);
+    expect(touch["--studio-card-tool"]).toBe("44px");
+    expect(touch["--studio-card-tool-height"]).toBe(
+      declared(".studio-edit-mode .studio-panel-header .studio-icon-button", TOUCH).height,
+    );
+  });
+  it("gives the status dot a row with the same centre at every text size", () => {
+    const tags = declared(".studio-investigable .studio-card .studio-card-tags");
+    expect(tags.height).toBe("var(--studio-investigate-row)");
+    expect(tags["min-height"]).toBe("0");
+    expect(declared(".studio-panel .studio-native-content").padding).toBe("14px 16px 14px");
+    expect(room["--studio-investigate-row"]).toBe(
+      "calc(2 * var(--studio-card-tool-edge) + var(--studio-card-tool-height) - 28px)",
+    );
+  });
+});
+
+describe("names of values", () => {
+  const NAMES = [
+    [
+      ".studio-value-label",
+      [".studio-value-label", ".studio-value-big .studio-value-label", ".studio-value-quiet .studio-value-label"],
+    ],
+    [".studio-bar-label", [".studio-bar-label"]],
+    [".studio-chart-name", [".studio-card .studio-chart-name"]],
+  ];
+  it.each(NAMES)("%s wraps and is never cut, in every rule that names it", (name) => {
+    const own = rules.filter(({ selectors }) => selectors.some((selector) => selector.endsWith(name)));
+    expect(declared(name)).toMatchObject({ "white-space": "normal", "overflow-wrap": "anywhere", "max-width": "100%" });
+    for (const { values } of own) {
+      expect(values).not.toHaveProperty("text-overflow");
+      expect(values).not.toHaveProperty("overflow");
+      expect(values["white-space"] ?? "normal").toBe("normal");
+      expect(values["max-width"] ?? "100%").toBe("100%");
+    }
+    const legend = declared(".studio-chart-parts .studio-chart-legend li > :not(.studio-chart-key)");
+    expect(legend).not.toHaveProperty("text-overflow");
+  });
+  it.each(NAMES)("%s is never smaller than 10 px", (_, sizes) => {
+    for (const selector of sizes)
+      expect(declared(selector)["font-size"]).toMatch(/^max\(10px, calc\([\d.]+px \* var\(--s, 1\)\)\)$/);
   });
 });

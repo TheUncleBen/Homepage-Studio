@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { applyChanges, BulkLookEditor } from "./bulk-bar";
+import { applyChanges, BulkLookEditor, BulkSizeEditor } from "./bulk-bar";
+import { EditorDraftContext } from "./draft-guard";
 
 vi.mock("./native-panel", () => ({ default: () => null }));
 vi.mock("components/resolvedicon", () => ({ default: () => null }));
@@ -52,5 +53,71 @@ describe("applying one change to several widgets", () => {
       { id: "a", look: { corners: "round" }, behaviour: { target: "same" } },
       { id: "b", look: { corners: "square" }, behaviour: { target: "none" } },
     ]);
+  });
+});
+
+describe("values that leave a widget with none of its own", () => {
+  it("drops the whole look or behaviour instead of failing", () => {
+    const inherited = { look: { edge: "line" }, behaviour: { errors: "link" } };
+    const panels = [{ id: "a", look: { edge: "shadow" }, behaviour: { errors: "hide" } }, { id: "b" }];
+    expect(applyChanges(panels, { look: { edge: "line" }, behaviour: { errors: "link" } }, inherited)).toEqual([
+      { id: "a" },
+      { id: "b" },
+    ]);
+  });
+});
+
+describe("closing the look for several widgets", () => {
+  it("reports unsaved choices, so the dialog asks before it closes", () => {
+    const report = vi.fn();
+    const panel = (id) => ({ id, kind: "informationWidget" });
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <BulkLookEditor panels={[panel("a"), panel("b")]} onApply={vi.fn()} onCancel={vi.fn()} />
+      </EditorDraftContext.Provider>,
+    );
+    expect(report).toHaveBeenLastCalledWith({ dirty: false, pending: false });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Edge" })).getByRole("radio", { name: "Shadow" }));
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+  });
+});
+
+const enter = (field) => {
+  if (!fireEvent.keyDown(field, { key: "Enter" })) return;
+  const button = field.form?.querySelector('button:not([type="button"])');
+  if (button && !button.disabled) fireEvent.click(button);
+};
+
+describe("the size of several widgets", () => {
+  it("applies on Enter in a field, and not while nothing changed", () => {
+    const onApply = vi.fn();
+    const units = ["a", "b"].map((id) => ({ id, rect: { x: 0, y: 0, w: 4, h: 3 } }));
+    render(<BulkSizeEditor units={units} onApply={onApply} onCancel={vi.fn()} />);
+    const width = screen.getByLabelText("Width");
+    enter(width);
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.change(width, { target: { value: "6" } });
+    enter(width);
+    expect(onApply).toHaveBeenCalledWith({ w: 6, h: 3 });
+  });
+
+  it("reports a typed size, also one that can't be applied, so the dialog asks before it closes", () => {
+    const report = vi.fn();
+    const units = ["a", "b"].map((id) => ({ id, rect: { x: 0, y: 0, w: 4, h: 3 } }));
+    render(
+      <EditorDraftContext.Provider value={report}>
+        <BulkSizeEditor units={units} onApply={vi.fn()} onCancel={vi.fn()} />
+      </EditorDraftContext.Provider>,
+    );
+    const width = screen.getByLabelText("Width");
+    for (const [value, dirty] of [
+      ["6", true],
+      ["99", true],
+      ["", true],
+      ["4", false],
+    ]) {
+      fireEvent.change(width, { target: { value } });
+      expect(report, value).toHaveBeenLastCalledWith({ dirty, pending: false });
+    }
   });
 });

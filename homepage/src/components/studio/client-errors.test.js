@@ -55,6 +55,20 @@ describe("browser widget errors", () => {
     for (const body of bodies) expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(16 * 1024);
     expect(batches.map((batch) => batch.length)).toEqual([4, 3, 3, 10, 3]);
   });
+
+  it("says once how many reports were too large to send, also when nothing else is sent", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async () => ({ ok: true, status: 202, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetch);
+    enableClientErrors(true);
+    const sent = () => fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+    for (const name of ["a", "b"]) reportClientError({ panel: name, message: "x".repeat(16 * 1024) });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent()).toEqual([{ errors: [], leftOut: 2 }]);
+    reportClientError({ panel: "a", message: "Sonarr: 401" });
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(sent().slice(1)).toEqual([{ errors: [{ panel: "a", message: "Sonarr: 401" }] }]);
+  });
 });
 
 describe("a report that can't be sent", () => {

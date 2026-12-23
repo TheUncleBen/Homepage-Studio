@@ -336,3 +336,15 @@ test('Studio fillers are in the catalog as Studio-made, with their dialog settin
   assert.equal(field('heading', 'text_size', 'info').defaultChoice, 'xl');
   assert.deepEqual(widget('spacer', 'info').fields, []);
 });
+
+test('the address is required exactly where the widget\'s own request code cannot work without it', async () => {
+  const registry = await readFile(join(nativeSource, 'src/widgets/components.js'), 'utf8');
+  const elsewhere = { iframe: ['src'], mjpeg: ['stream'], calendar: [] };
+  for (const item of shipped.service) {
+    const folder = new RegExp(`^\\s+${item.type}: dynamic\\(\\(\\) => import\\("\\./([^/"]+)`, 'm').exec(registry)[1];
+    const code = (await Promise.all(['widget.js', 'proxy.js'].map(name => readFile(join(nativeSource, 'src/widgets', folder, name), 'utf8').catch(() => '')))).join('\n');
+    const uses = /\{url\}|idget\??\.url\b|\{ url(?:, key)? \}/.test(code);
+    assert.deepEqual(item.fields.filter(entry => entry.required).map(entry => entry.key), elsewhere[item.type] ?? (uses ? ['url'] : []), item.type);
+  }
+  assert.deepEqual(shipped.info.filter(item => item.fields.some(entry => entry.required)).map(item => item.type).sort(), ['customapi', 'glances', 'unifi_console']);
+});

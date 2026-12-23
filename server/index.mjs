@@ -103,7 +103,7 @@ function wantsHtmlPage(req) {
 }
 const escapeHtml = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 function renderUnavailablePage(status, { title = 'This dashboard isn&#39;t available', text = 'Its address may have changed, or it may have been archived. Choose the dashboard you need on the Dashboards page.', detail, admin = false } = {}) {
-  const code = [410, 503].includes(Number(status)) ? Number(status) : 404;
+  const code = [410, 502, 503].includes(Number(status)) ? Number(status) : 404;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -146,15 +146,19 @@ function unavailablePage(req, res, status) {
   res.writeHead(status === 410 ? 410 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-length': Buffer.byteLength(page), 'content-security-policy': [].concat(policy ?? [], UNAVAILABLE_PAGE_POLICY), vary: 'Accept' });
   res.end(req.method === 'HEAD' ? undefined : page);
 }
-function notReadyPage(req, res, reason, admin = false) {
+function notReadyPage(req, res, reason, admin = false, workerStatus = 0) {
   if (res.destroyed || res.writableEnded || res.headersSent) return;
-  const page = renderUnavailablePage(503, reason
+  const page = renderUnavailablePage(workerStatus || 503, workerStatus
+    ? { title: 'This dashboard can&#39;t load right now', text: 'Try again in a moment. If it keeps happening, ask the person who runs Studio.', detail: reason }
+    : reason
     ? { title: 'This dashboard can&#39;t load right now', text: admin ? 'Its stored configuration was refused for this reason. Put back a backup under Administration › Backups (after an update, the one named …-before-upgrade), or see the container log for details.' : 'Its stored configuration was refused for this reason. An administrator can put back a backup under Administration › Backups; the container log has the details.', detail: reason, admin }
     : { title: 'This dashboard can&#39;t load right now', text: 'Something in its configuration needs fixing. Try again later, or ask the person who runs Studio.' });
   const policy = res.getHeader('content-security-policy');
-  res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '60', 'x-content-type-options': 'nosniff', 'content-length': Buffer.byteLength(page), 'content-security-policy': [].concat(policy ?? [], UNAVAILABLE_PAGE_POLICY), vary: 'Accept' });
+  res.writeHead(workerStatus || 503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '60', 'x-content-type-options': 'nosniff', 'content-length': Buffer.byteLength(page), 'content-security-policy': [].concat(policy ?? [], UNAVAILABLE_PAGE_POLICY), vary: 'Accept' });
   res.end(req.method === 'HEAD' ? undefined : page);
 }
+
+const WORKER_UNAVAILABLE = 'This dashboard renderer is temporarily unavailable. Retry after checking the application logs.';
 
 function nativeLocation(location, { basePath, upstream, host, requestPath }) {
   if (!basePath || typeof location !== 'string') return location;
@@ -488,6 +492,10 @@ function createDashboardHandlers(options = {}) {
       upstreamRequest = transport.request(upstream, { method: req.method, path: req.url, headers, timeout: 60000 }, response => {
         upstreamResponse = response;
         if (res.destroyed || req.aborted) { abandon(); return; }
+        if ([404, 502].includes(response.statusCode) && wantsHtmlPage(req)) {
+          response.on('error', () => {}).resume();
+          return response.statusCode === 404 ? unavailablePage(req, res, 404) : notReadyPage(req, res, WORKER_UNAVAILABLE, false, 502);
+        }
         const responseHeaders = headersWithoutHop(response.headers);
         const context = { basePath, upstream, host, requestPath: req.url };
         if (responseHeaders.location) responseHeaders.location = nativeLocation(responseHeaders.location, context);
@@ -505,7 +513,8 @@ function createDashboardHandlers(options = {}) {
     upstreamRequest.on('timeout', () => upstreamRequest.destroy(new Error('Upstream timeout')));
     upstreamRequest.on('error', () => {
       if (!res.destroyed) {
-        if (!res.headersSent) json(res, 502, { error: 'This dashboard renderer is temporarily unavailable. Retry after checking the application logs.' });
+        if (!res.headersSent && wantsHtmlPage(req)) notReadyPage(req, res, WORKER_UNAVAILABLE, false, 502);
+        else if (!res.headersSent) json(res, 502, { error: WORKER_UNAVAILABLE });
         else res.destroy();
       }
       release();
@@ -513,6 +522,7 @@ function createDashboardHandlers(options = {}) {
     upstreamRequest.end(body);
   }
 
+  const testFailed = (message, status = 502) => new RendererError(message, 'CONNECTION_TEST_FAILED', status);
   async function rendererTest(req, dashboard, widget, status, skipCertificateCheck = false) {
     const lease = await acquireNative(String(req.headers.host).toLowerCase(), dashboard);
     try {
@@ -526,13 +536,13 @@ function createDashboardHandlers(options = {}) {
           response.on('end', () => {
             try {
               const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-              if (response.statusCode !== 200) return rejectTest(Object.assign(new Error(typeof value?.error === 'string' ? value.error : 'The test could not run.'), { status: response.statusCode === 400 ? 400 : 502 }));
+              if (response.statusCode !== 200) return rejectTest(testFailed(typeof value?.error === 'string' ? value.error : 'The test could not run.', response.statusCode === 400 ? 400 : 502));
               resolveTest({ ok: value.ok === true, kind: String(value.kind || 'unknown'), message: String(value.message || ''), errorClass: value.errorClass });
-            } catch { rejectTest(Object.assign(new Error('The test could not run.'), { status: 502 })); }
+            } catch { rejectTest(testFailed('The test could not run.')); }
           });
         });
         request.on('timeout', () => request.destroy(new Error('timeout')));
-        request.on('error', () => rejectTest(Object.assign(new Error('The test could not finish. Try again.'), { status: 502 })));
+        request.on('error', () => rejectTest(testFailed('The test could not finish. Try again.')));
         request.end(body);
       });
     } finally { lease.release(); }
@@ -797,6 +807,10 @@ function createDashboardHandlers(options = {}) {
         return notReadyPage(req, res, ['arrange', 'admin'].includes(req.studioLevel) ? lastNativeReason : null, req.studioAdmin === true);
       }
       const status = Number(error.status || error.statusCode) || 500;
+      if (error instanceof RendererError && status === 503 && wantsHtmlPage(req) && !res.headersSent) {
+        console.error('Editor request failed:', error.code);
+        return notReadyPage(req, res, error.message, false, status);
+      }
       if (error.closeConnection && !res.headersSent) res.setHeader('connection', 'close');
       if (error.retryAfter && !res.headersSent) res.setHeader('retry-after', String(error.retryAfter));
       if ((error instanceof ImageError || error instanceof ConnectionError) && error.details && !res.headersSent) return json(res, status, { error: error.message, code: error.code, details: error.details });
@@ -1217,7 +1231,7 @@ export function createStudioServer(options = {}) {
         if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Use GET or HEAD for the crawl policy.' });
         let status = 200, content;
         try {
-          content = await renderRobotsPolicy(await prepareRegistry(), entry => forDashboard(entry).store.readIndexingPolicy());
+          content = authConfig.enabled ? 'User-agent: *\nDisallow: /\n' : await renderRobotsPolicy(await prepareRegistry(), entry => forDashboard(entry).store.readIndexingPolicy());
         } catch {
           status = 503; content = 'User-agent: *\nDisallow: /\n';
         }
@@ -1260,6 +1274,7 @@ export function createStudioServer(options = {}) {
         }
       }
       const isAdmin = !auth || current.user.role === 'admin';
+      const record = (type, name) => auth?.audit(type, { by: current.user.id, name }, current);
       if (path.startsWith('/studio/api/ops/')) {
         if (!observability || !auth) return json(res, 404, { error: 'Operations needs Studio sign-in.', code: 'OPERATIONS_UNAVAILABLE' });
         return await observability.handleApi(req, res, path, { current, json, readBody, manifest });
@@ -1349,7 +1364,12 @@ export function createStudioServer(options = {}) {
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
         const change = await readBody(req, 96 * 1024);
         try {
-          if (change?.action === 'add') return json(res, 200, await trusted.add(change.pem, current?.user?.username));
+          if (change?.action === 'add') {
+            const known = new Set((await trusted.list()).certificates.filter(entry => entry.source === 'added').map(entry => entry.id));
+            const listed = await trusted.add(change.pem, current?.user?.username);
+            for (const entry of listed.certificates) if (entry.source === 'added' && !known.has(entry.id)) await record('certificate-trusted', entry.name);
+            return json(res, 200, listed);
+          }
           if (change?.action === 'remove' && typeof change.id === 'string') return json(res, 200, await trusted.remove(change.id));
         } catch (error) {
           if (error instanceof TrustError) return json(res, error.status, { error: error.message, code: error.code });
@@ -1373,6 +1393,7 @@ export function createStudioServer(options = {}) {
         if (path.startsWith('/studio/api/backups/file/') && req.method === 'GET') {
           const name = decodedName(path.slice('/studio/api/backups/file/'.length));
           const bytes = await backups.read(name);
+          await record('backup-downloaded', name);
           res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': bytes.length, 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
           return res.end(bytes);
         }
@@ -1385,12 +1406,14 @@ export function createStudioServer(options = {}) {
             if (length > MAX_BACKUP_BYTES) return json(res, 413, { error: `A backup can be at most ${MAX_BACKUP_BYTES / (1024 * 1024)} MiB.`, code: 'BACKUP_TOO_LARGE' });
             chunks.push(chunk);
           }
-          return json(res, 200, await backups.upload(Buffer.concat(chunks)));
+          const uploaded = await backups.upload(Buffer.concat(chunks));
+          await record('backup-uploaded', uploaded.name);
+          return json(res, 200, uploaded);
         }
         if (path !== '/studio/api/backups' || req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST for backups.' });
         const change = await readBody(req);
-        if (change.action === 'create') return json(res, 200, await backups.create());
-        if (change.action === 'delete') { await backups.remove(change.name); return json(res, 200, { backups: await backups.list() }); }
+        if (change.action === 'create') { const made = await backups.create(); await record('backup-created', made.name); return json(res, 200, made); }
+        if (change.action === 'delete') { await backups.remove(change.name); await record('backup-deleted', change.name); return json(res, 200, { backups: await backups.list() }); }
         if (change.action === 'restore') {
           if (change.confirmed !== true) return json(res, 400, { error: 'Confirm the restore first.', code: 'CONFIRMATION_REQUIRED' });
           const staged = await backups.stageRestore(change.name);
@@ -1459,6 +1482,7 @@ export function createStudioServer(options = {}) {
           if (!report || typeof report.message !== 'string') continue;
           observability.log({ source_type: 'browser', source_id: route.dashboard.id, scope: route.dashboard.id, category: 'integration', severity: 4, event_type: 'widget.error', error_class: ERROR_CLASSES.includes(report.errorClass) ? report.errorClass : classifyError({ message: report.message }), panel: typeof report.panel === 'string' && onBoard.has(report.panel) ? report.panel : undefined, resource: typeof report.widget === 'string' ? report.widget : undefined, actor: current.user.username, message: report.message, fields: { widget: typeof report.widget === 'string' ? report.widget : undefined } });
         }
+        if (Number.isInteger(body?.leftOut) && body.leftOut > 0) observability.notKept(Math.min(30, body.leftOut));
         return json(res, 202, { accepted: reports.length });
       }
       if (local === '/studio/api/preferences' || local.startsWith('/studio/api/my-images')) return await handlePersonal(req, res, local, current, route.dashboard);

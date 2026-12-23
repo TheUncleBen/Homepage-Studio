@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { ACCENT_PRESETS, appearanceTokens, BASES, contrastRatio } from '../../homepage/src/components/studio/appearance.mjs';
+import { studioThemeCss } from '../platform.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const PHONE = '(max-width: 560px)';
@@ -73,6 +75,52 @@ test('grouped lists have the same measures on Studio pages and in dashboard dial
 test('an action row after another row keeps a separator although it has no border of its own', () => {
   has('.action-row', { border: '0' });
   has('.group-body > * + .action-row', { 'border-top': '1px solid var(--line)' });
+});
+
+test('neighbouring rows that open something keep a separator, also under the pointer', () => {
+  has('.nav-row', { border: '0' });
+  has('.group-body > * + .nav-row', { 'border-top': '1px solid var(--line)' });
+  for (const kind of ['.nav-row', '.row-item']) assert.ok(app.some(rule => rule.set['border-top'] === '1px solid var(--line)' && rule.selector.includes('.group-body > div > :is(') && rule.selector.includes(kind)), `${kind} rows redrawn inside a group`);
+  for (const hover of ['.nav-row:hover', '.action-row:hover:not(:disabled)']) assert.equal(style(hover).border, undefined, hover);
+});
+
+const channels = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+const blend = (top, share, under) => '#' + channels(top).map((channel, at) => Math.round(channel * share + channels(under)[at] * (1 - share)).toString(16).padStart(2, '0')).join('');
+const lightLooks = Object.keys(BASES).flatMap(base => [...ACCENT_PRESETS.map(preset => preset.color), '#000000', '#ffffff', '#ffff00', '#00ff00'].map(accent => [`${base} ${accent}`, appearanceTokens({ studioTheme: { mode: 'light', base, accent } }).tokens]));
+
+test('accent text on a row under the pointer reads at 4.5:1 in light mode, and dark mode keeps its colour', () => {
+  for (const [row, tinted, texts] of [['.action-row', '.action-row:hover:not(:disabled)', ['.action-row:hover']], ['.add-row', '.add-row:hover', ['.add-row:hover', '.add-row:hover select']]]) {
+    const tint = /^color-mix\(in srgb, var\(--accent\) (\d+)%, transparent\)$/.exec(style(tinted).background);
+    assert.equal(style(row).color, 'var(--accent)');
+    for (const text of texts) {
+      const [, light = 'var(--accent)', dark = 'var(--accent)'] = /^light-dark\((.+), (var\(--accent\))\)$/.exec(style(text).color ?? '') ?? [];
+      const share = Number(/^color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--text\)\)$/.exec(light)?.[1] ?? 100);
+      assert.equal(dark, 'var(--accent)');
+      for (const [name, tokens] of lightLooks) for (const card of [tokens.surface, tokens.raised]) {
+        const ratio = contrastRatio(blend(tokens.accent, share / 100, tokens.text), blend(tokens.accent, tint[1] / 100, card));
+        assert.ok(ratio >= 4.5, `${text} on ${name}: ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  assert.ok(app.findIndex(rule => rule.selector === '.action-row.danger') > app.findIndex(rule => listed(rule, '.action-row:hover')), 'a red row stays red under the pointer');
+});
+
+test('status text on Studio pages reads at 4.5:1 in light mode', () => {
+  const sheet = studioThemeCss({ mode: 'light', accent: '#b299be', base: 'graphite' });
+  const own = app.filter(rule => rule.selector === ':root').at(-1).set;
+  const served = Object.fromEntries([...sheet.matchAll(/(--[\w-]+):(#[\da-f]{6});/g)].map(match => match.slice(1)));
+  for (const colours of [own, served]) for (const kind of ['ok', 'warn', 'danger']) {
+    const token = name => colours[`--${name}`];
+    for (const [name, tokens] of lightLooks) for (const behind of [token(`${kind}-bg`), tokens.bg, tokens.surface, tokens.raised, tokens['accent-soft'], blend(tokens.accent, 0.07, tokens.raised)]) {
+      const ratio = contrastRatio(token(`${kind}-text`), behind);
+      assert.ok(ratio >= 4.5, `${kind} on ${behind} (${name}): ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test('the old dashboard cards and people table are gone from the pages and the style sheet', () => {
+  const sources = ['./ui/app.js', './ui/ops.js', './ui/app.css', './routes.mjs'].map(read).join('\n');
+  assert.equal(sources.match(/dashboard-grid|dashboard-card|people-table/), null);
 });
 
 test('Move up and Move down take no room beside a pointer until focus is in their row', () => {

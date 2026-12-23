@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
@@ -125,6 +126,7 @@ function SaveAsWidget({ library, defaultName, panelId, changed, onDone }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(null);
+  useEditorDraft(!saved && (name !== defaultName || scope !== null));
   const id = useId();
   const box = useRef(null);
   const scopes = library.scopes;
@@ -300,8 +302,20 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
   const [managing, setManaging] = useState(false);
   const [renaming, setRenaming] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  useEditorDraft(Boolean(renaming) && renaming.name !== renaming.from);
   const [error, setError] = useState(null);
   const names = new Map([...(catalog.service || []), ...(catalog.info || [])].map((item) => [item.type, item.name]));
+  const rename = (entry) =>
+    run(async () => {
+      await library.change({
+        action: "rename",
+        kind: "widget",
+        scope: entry.scope,
+        id: entry.id,
+        name: renaming.name.trim(),
+      });
+      setRenaming(null);
+    });
   const needle = query.trim().toLowerCase();
   const shown = library.widgets.filter((entry) =>
     `${entry.name} ${entry.type} ${names.get(entry.type) || ""}`.toLowerCase().includes(needle),
@@ -367,6 +381,12 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
                     value={renaming.name}
                     autoFocus
                     onChange={(event) => setRenaming({ ...renaming, name: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        if (renaming.name.trim()) rename(entry);
+                      }
+                    }}
                   />
                   <button type="button" className="studio-button studio-quiet" onClick={() => setRenaming(null)}>
                     Cancel
@@ -375,18 +395,7 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
                     type="button"
                     className="studio-button studio-primary"
                     disabled={!renaming.name.trim()}
-                    onClick={() =>
-                      run(async () => {
-                        await library.change({
-                          action: "rename",
-                          kind: "widget",
-                          scope: entry.scope,
-                          id: entry.id,
-                          name: renaming.name.trim(),
-                        });
-                        setRenaming(null);
-                      })
-                    }
+                    onClick={() => rename(entry)}
                   >
                     Save
                   </button>
@@ -419,7 +428,7 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
                   <button
                     type="button"
                     className="studio-button studio-quiet"
-                    onClick={() => setRenaming({ key, name: entry.name })}
+                    onClick={() => setRenaming({ key, name: entry.name, from: entry.name })}
                   >
                     Rename
                   </button>
@@ -625,7 +634,10 @@ export function ContentPicker({ catalog, state, onChoose, onRestore, onPlace, in
 function LiveDraft({ value, onChange }) {
   useEffect(() => {
     const [panel, override] = JSON.parse(value);
-    onChange({ panel, override });
+    onChange({
+      panel,
+      override: override && Object.fromEntries(override.map(([key, entry]) => [key, entry ?? undefined])),
+    });
   }, [value, onChange]);
   return null;
 }
@@ -718,6 +730,7 @@ export default function ContentEditor({
   const [deleting, setDeleting] = useState(startDeleting);
   const sizeNoteId = useId();
   const [savingAs, setSavingAs] = useState(false);
+  const [addressAsked, setAddressAsked] = useState(false);
   const showTab = Boolean(boardPanel) && (kind === "serviceWidget" || kind === "service");
   const [tab, setTab] = useState(() =>
     startDeleting || !boardPanel
@@ -1036,15 +1049,26 @@ export default function ContentEditor({
     ["behaviour", "Behaviour"],
   ];
   const selectTab = (key) => setTab(key);
+  const address = fields.find((field) => field.required)?.key;
+  const missingAddress = address && !String(draft[address] ?? "").trim() ? address : null;
   const submit = async (action = source ? "update" : "add") => {
     if (pending) return;
     setError(null);
+    const contentChanged =
+      action !== "update" || name !== initialName || serviceChanged || editorDraftChanged(initial, draft);
+    if (missingAddress && contentChanged && action !== "delete") {
+      flushSync(() => {
+        setAddressAsked(true);
+        setTab("data");
+        setOpenSections((current) => (current.includes("settings") ? current : [...current, "settings"]));
+      });
+      document.querySelector('.studio-widget-settings [aria-invalid="true"]')?.focus();
+      return;
+    }
     setPending(true);
     try {
       const revision = beforeSave ? await beforeSave() : state.revision;
       if (!revision) throw new Error("The arrangement beside this dialog could not be saved. Try again.");
-      const contentChanged =
-        action !== "update" || name !== initialName || serviceChanged || editorDraftChanged(initial, draft);
       if (!contentChanged && lookChanged) {
         await onSaved(await studioRequest("/studio/api/board", { revision, board: nextBoard() }));
         return;
@@ -1094,7 +1118,10 @@ export default function ContentEditor({
         : kind === "informationWidget" && isFiller(source?.type || entry?.type)
           ? { options: draft }
           : null;
-  const liveKey = docked && previewPanel && onLiveDraft ? JSON.stringify([previewPanel, previewOverride]) : null;
+  const liveKey =
+    docked && previewPanel && onLiveDraft
+      ? JSON.stringify([previewPanel, previewOverride && Object.entries(previewOverride)])
+      : null;
   const nameGroup = requiresName ? (
     <Group>
       <Row label="Name" htmlFor="studio-source-name">
@@ -1118,6 +1145,7 @@ export default function ContentEditor({
         fields={fields}
         emptyNote={(source?.type || entry?.type) === "spacer" ? "Nothing to set up. Size it on the board." : undefined}
         knownKeys={hiddenKeys}
+        missing={addressAsked ? missingAddress : null}
         certificate={
           kind === "serviceWidget"
             ? {

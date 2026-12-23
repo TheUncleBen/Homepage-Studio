@@ -43,6 +43,7 @@ import {
   tidyBoard,
   unitMinimum,
   unitsForBoard,
+  unitTitle,
   unstackBoard,
   updatePage,
 } from "./geometry.mjs";
@@ -65,7 +66,7 @@ import { resolveNativePanel } from "./native-adapter.mjs";
 import PageTabs, { DeletePageDialog, MoveHereDialog, PageIconEditor } from "./pages";
 import PanelHost, { CardPreview, useCardPresentation } from "./panel-host";
 import { useReducedMotion } from "./preferences";
-import { rebaseBoard } from "./rebase.mjs";
+import { addLeftOut, leftOutNotices, rebaseBoard, stackChanged } from "./rebase.mjs";
 import StudioSearch from "./search";
 import SettingsEditor, { FilesEditor, SnapshotEditor } from "./settings-editor";
 import { SizePreview, SizeStatus, SizeSwitch } from "./size-switch";
@@ -164,6 +165,7 @@ export function PanelLayer({
   onManipulate,
   onUnitKey,
   onLongPress,
+  onInvestigate,
   renderNative,
   toolsShown = null,
   offLayout = null,
@@ -213,6 +215,7 @@ export function PanelLayer({
             onManipulate={onManipulate}
             onUnitKey={onUnitKey}
             onLongPress={onLongPress}
+            onInvestigate={onInvestigate}
             renderNative={renderNative}
             toolsShown={!stack && toolsShown === panel.id}
             offLayout={offLayout?.has(panel.id) || false}
@@ -364,6 +367,7 @@ export default function StudioBoard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState("");
+  const [leftOut, setLeftOut] = useState([]);
   const [stackAnnouncement, setStackAnnouncement] = useState("");
   const [reloadRequired, setReloadRequired] = useState(false);
   const [saveState, setSaveState] = useState("saved");
@@ -705,9 +709,9 @@ export default function StudioBoard({
     [envelope?.revision, envelope?.configurationRevision, envelope?.board, nativeData],
   );
   const changeBoard = useCallback(
-    (nextView, source, options) => {
+    (nextView, source) => {
       if (nextView === boardRef.current) return !nativeRefreshLock.current;
-      return commitWhole(mergeSizeView(wholeRef.current, nextView), source, options);
+      return commitWhole(mergeSizeView(wholeRef.current, nextView), source);
     },
     [commitWhole],
   );
@@ -791,6 +795,17 @@ export default function StudioBoard({
     }
   });
 
+  const editedStacks = useRef(new Set());
+  const unsaidLeftOut = useRef([]);
+  const leftOutSaid = useRef(0);
+  const sayLeftOut = useCallback(() => {
+    const entries = unsaidLeftOut.current;
+    if (!entries.length) return;
+    unsaidLeftOut.current = [];
+    leftOutSaid.current += 1;
+    setLeftOut((current) => addLeftOut([...current], entries));
+  }, []);
+
   const pendingSave = useRef(null);
   const retryTimer = useRef(null);
   const retryDelay = useRef(2000);
@@ -811,7 +826,13 @@ export default function StudioBoard({
         while (operation.current) await new Promise((resolve) => setTimeout(resolve, 100));
         const base = latestEnvelope.current;
         if (draftPending.current && draftSourceRef.current && draftSourceRef.current.revision !== base?.revision) {
-          const merged = rebaseBoard(draftSourceRef.current.board, wholeRef.current, base?.board);
+          const merged = rebaseBoard(
+            draftSourceRef.current.board,
+            wholeRef.current,
+            base?.board,
+            unsaidLeftOut.current,
+            editedStacks.current,
+          );
           wholeRef.current = merged;
           setDraft(merged);
           const shown = boardRef.current?.pageId;
@@ -821,6 +842,8 @@ export default function StudioBoard({
         const whole = wholeRef.current;
         if (!draftPending.current || !whole || equal(whole, base?.board)) {
           draftPending.current = false;
+          editedStacks.current.clear();
+          sayLeftOut();
           setDraft(null);
           setDraftSource(null);
           setSaveState("saved");
@@ -833,8 +856,10 @@ export default function StudioBoard({
           latestEnvelope.current = saved;
           retryDelay.current = 2000;
           changeSaved();
+          sayLeftOut();
           if (wholeRef.current === whole) {
             draftPending.current = false;
+            editedStacks.current.clear();
             setDraft(null);
             setDraftSource(null);
             setSaveState("saved");
@@ -870,7 +895,7 @@ export default function StudioBoard({
     });
     pendingSave.current = promise;
     return promise;
-  }, [mutate, changeSaved]);
+  }, [mutate, changeSaved, sayLeftOut]);
   useLayoutEffect(() => {
     retrySave.current = saveArrangement;
   }, [saveArrangement]);
@@ -1026,8 +1051,18 @@ export default function StudioBoard({
   const reloadEditor = () => {
     if (modal) openEditor(modal.type, { panel: modal.panel, entry: modal.entry }, true);
   };
-  const editPanel = async (panel, { section } = {}) => {
-    if (saveInFlight.current || nativeRefreshLock.current) return;
+  const deferrable = useRef({});
+  const onceFree = async (name, ...asked) => {
+    if (busy()) await settle();
+    if (!busy()) deferrable.current[name](...asked);
+  };
+  const editPanel = (panel, detail) => onceFree("editPanel", panel.id, detail);
+  const editStack = (stack) => onceFree("editStack", stack.id);
+  const position = (id) => onceFree("position", id);
+  const createStack = () => onceFree("createStack", selection, document.activeElement);
+  const showPanelEditor = (id, { section } = {}) => {
+    const panel = wholeRef.current?.panels.find((item) => item.id === id);
+    if (!panel) return;
     if (panel.nativeLocator?.discovered) {
       overEditor(async () => {
         if (!(await flushArrangement())) return;
@@ -1040,19 +1075,20 @@ export default function StudioBoard({
       overEditor(() => openEditor("content", detail));
     }
   };
-  const editStack = (stack) => {
-    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
+  const showStackEditor = (id) => {
+    const stack = board.stacks.find((item) => item.id === id);
+    if (!stack) return;
     overEditor(() => {
       setModal({
         type: "stack",
         stack,
         board,
+        whole: wholeBoard,
       });
       setEditorData(null);
     });
   };
-  const position = (id) => {
-    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
+  const showPosition = (id) => {
     const unit = unitsForBoard(board).find((item) => item.id === id);
     if (unit)
       overEditor(() =>
@@ -1063,10 +1099,9 @@ export default function StudioBoard({
         }),
       );
   };
-  const createStack = () => {
-    if (saveInFlight.current || nativeRefreshLock.current || editorGuardRef.current.pending) return;
+  const stackTogether = (ids, from) => {
     const desktop = pageBoard(wholeRef.current, currentPage);
-    const next = stackBoard(desktop, selection, uuid());
+    const next = stackBoard(desktop, ids, uuid());
     if (next !== desktop) {
       const stack = next.stacks.at(-1);
       const members = desktop.panels.filter((panel) => stack.panelIds.includes(panel.id));
@@ -1081,10 +1116,34 @@ export default function StudioBoard({
         );
         return;
       }
-      if (changeBoard(next)) focusBack.current = { from: document.activeElement, stack };
+      if (changeBoard(next)) focusBack.current = { from, stack };
       setSelection([]);
       setNotice("Stack created.");
     }
+  };
+  useLayoutEffect(() => {
+    deferrable.current = {
+      editPanel: showPanelEditor,
+      editStack: showStackEditor,
+      position: showPosition,
+      createStack: stackTogether,
+    };
+  });
+  const applyStack = (next) => {
+    const { stack, whole } = modal;
+    if (whole && stackChanged(whole, wholeRef.current, stack.id)) {
+      const unstacked =
+        dialogBoard().stacks.some((item) => item.id === stack.id) && !next.stacks.some((item) => item.id === stack.id);
+      if (editorGuardRef.current.dirty || unstacked)
+        unsaidLeftOut.current.push({ kind: "changed", id: stack.id, name: unitTitle(whole, stack.id) });
+      if (!draftPending.current) sayLeftOut();
+    } else {
+      if (!changeBoard(withoutLostMembers(next, stack.id))) return;
+      editedStacks.current.add(stack.id);
+      focusBack.current.stack = stack;
+    }
+    setSelection([]);
+    dismissEditor();
   };
 
   const manipulate = (event, id, mode) => {
@@ -1151,7 +1210,7 @@ export default function StudioBoard({
         ].filter((size) => (size.w < lastGood.w || size.h < lastGood.h) && !(size.w === now.w && size.h === now.h));
       const size = trials.shift() || { w: Math.max(now.w, lastGood.w), h: Math.max(now.h, lastGood.h) };
       latest = resizeUnit(initial, id, { ...now, ...size });
-      changeBoard(latest, undefined, { record: false });
+      changeBoard(latest);
       const stopped = unitsForBoard(latest).find((item) => item.id === id)?.rect;
       const told = !window.dispatchEvent(
         new CustomEvent("studio-card-limit", { cancelable: true, detail: { id, w: stopped?.w, h: stopped?.h } }),
@@ -1187,7 +1246,7 @@ export default function StudioBoard({
         initial = moveUnit(initial, id, { ...unit.rect, x: Math.max(0, cellX), y: cellY });
         unit = unitsForBoard(initial).find((item) => item.id === id);
         initialProjection = sizeProjection(initial, layoutSize);
-        commitWhole(mergeSizeView(moved, initial), undefined, { record: false, pageId: next });
+        commitWhole(mergeSizeView(moved, initial), undefined, { pageId: next });
         latest = initial;
         lastCell = { dx: 0, dy: 0 };
         start.x = point.x;
@@ -1226,7 +1285,7 @@ export default function StudioBoard({
         trials = null;
         latest = mode === "move" ? moveUnit(initial, id, rect) : resizeUnit(initial, id, rect);
         lastCell = { dx, dy };
-        changeBoard(latest, undefined, { record: false });
+        changeBoard(latest);
       }
       if (mode !== "move" || unit.kind !== "panel") return;
       const bounds = canvas.current.getBoundingClientRect();
@@ -1284,30 +1343,24 @@ export default function StudioBoard({
       clearTimeout(pageDwell);
       const droppedOnPage = !cancel && pageTarget;
       setDropPage(null);
-      const quiet = { record: false };
       if (cancel) {
-        commitWhole(initialWhole, undefined, { ...quiet, pageId: originalPage });
+        commitWhole(initialWhole, undefined, { pageId: originalPage });
         if (pageMoved) showPage(originalPage, { keepGesture: true, replace: true });
       } else if (droppedOnPage) {
-        commitWhole(moveToPage(initialWhole, id, droppedOnPage), undefined, { ...quiet, pageId: originalPage });
+        commitWhole(moveToPage(initialWhole, id, droppedOnPage), undefined, { pageId: originalPage });
         if (pageMoved) showPage(originalPage, { keepGesture: true, replace: true });
         const name = wholeRef.current.pages?.find((page) => page.id === droppedOnPage)?.name;
         showToast(`Moved to ${name}`, true);
         setSelection([]);
       } else if (target && stackReady && performance.now() - targetTime >= 500) {
         if (target.kind === "stack") {
-          changeBoard(
-            {
-              ...initial,
-              stacks: initial.stacks.map((stack) =>
-                stack.id === target.id ? { ...stack, panelIds: [...stack.panelIds, id] } : stack,
-              ),
-            },
-            undefined,
-            quiet,
-          );
-        } else
-          changeBoard(stackBoard(pageBoard(initialWhole, initial.pageId), [target.id, id], uuid()), undefined, quiet);
+          changeBoard({
+            ...initial,
+            stacks: initial.stacks.map((stack) =>
+              stack.id === target.id ? { ...stack, panelIds: [...stack.panelIds, id] } : stack,
+            ),
+          });
+        } else changeBoard(stackBoard(pageBoard(initialWhole, initial.pageId), [target.id, id], uuid()));
         setSelection([]);
       } else {
         const now = unitsForBoard(latest).find((item) => item.id === id)?.rect;
@@ -1319,7 +1372,7 @@ export default function StudioBoard({
           !fitAt(now)
         )
           latest = resizeUnit(initial, id, { ...now, w: Math.max(now.w, lastGood.w), h: Math.max(now.h, lastGood.h) });
-        changeBoard(latest, undefined, quiet);
+        changeBoard(latest);
       }
       operation.current = null;
       setMoving(null);
@@ -1419,9 +1472,10 @@ export default function StudioBoard({
       return;
     }
     setSaving(true);
+    const said = leftOutSaid.current;
     const saved = await flushArrangement();
     setSaving(false);
-    if (saved) {
+    if (saved && leftOutSaid.current === said) {
       setSelection([]);
       leave();
     }
@@ -2140,6 +2194,8 @@ export default function StudioBoard({
           saving
             ? undefined
             : () => {
+                editedStacks.current.clear();
+                unsaidLeftOut.current = [];
                 setDraft(null);
                 setDraftSource(null);
                 setError(null);
@@ -2341,6 +2397,26 @@ export default function StudioBoard({
         {stackAnnouncement}
       </span>
       <div className="studio-status-message" role="status">
+        {leftOut.length > 0 && (
+          <div className="studio-left-out">
+            <div className="studio-left-out-text" role="group" aria-label="Changes left out" tabIndex={0}>
+              {leftOutNotices(leftOut).map((text) => (
+                <p key={text}>{text}</p>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="studio-icon-button"
+              aria-label="Close message"
+              onClick={(event) => {
+                returnFocus(event.currentTarget);
+                setLeftOut([]);
+              }}
+            >
+              <StudioIcon name="close" size={16} />
+            </button>
+          </div>
+        )}
         {notice}
         {(refreshWarning || (envelope && nativeContentStale && !draftSourceChanged)) && (
           <span>
@@ -2531,6 +2607,7 @@ export default function StudioBoard({
           onManipulate={manipulate}
           onUnitKey={unitKey}
           onLongPress={editing || canInvestigate ? openUnitMenu : undefined}
+          onInvestigate={canInvestigate ? setInvestigating : undefined}
           overlayOpen={overlayOpen}
           toolsShown={editing ? toolsShown : null}
         />
@@ -2781,13 +2858,7 @@ export default function StudioBoard({
                   }
                   fitting={Boolean(modal.fitting)}
                   blocked={nativeContentStale}
-                  onApply={(next) => {
-                    if (changeBoard(withoutLostMembers(next, modal.stack.id))) {
-                      focusBack.current.stack = modal.stack;
-                      setSelection([]);
-                      dismissEditor();
-                    }
-                  }}
+                  onApply={applyStack}
                   onClose={closeModal}
                   onPanelEdit={(panel) => {
                     requestEditorAction(() => {

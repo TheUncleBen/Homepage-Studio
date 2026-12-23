@@ -6,6 +6,7 @@ import { PALETTE } from "./card-chart";
 import { useCardTheme } from "./card-look";
 import ColourField from "./colour-field";
 import { certificateRemedy, useStudioAdmin } from "./connections";
+import { useEditorDraft } from "./draft-guard";
 import { IconField } from "./icon-chooser";
 import StudioIcon from "./icons";
 import { SIZE_CLASSES, VALUE_BLOCKS, allBlocks, blocksOf, exactColour, setOverride } from "./look.mjs";
@@ -58,6 +59,7 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
   const [renaming, setRenaming] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [asking, setAsking] = useState(null);
+  useEditorDraft(Boolean(naming?.name) || (Boolean(renaming) && renaming.name !== renaming.from));
   const [error, setError] = useState(null);
   const panelId = useId();
   const current = lookOnly(look);
@@ -266,7 +268,7 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
                               <button
                                 type="button"
                                 className="studio-button studio-quiet"
-                                onClick={() => setRenaming({ key, name: entry.name })}
+                                onClick={() => setRenaming({ key, name: entry.name, from: entry.name })}
                               >
                                 Rename
                               </button>
@@ -483,7 +485,6 @@ function RulesEditor({ row, onChange }) {
   };
   const warnId = useId();
   const problemId = useId();
-  const hintId = useId();
   const unset = rules.warn === undefined && rules.problem === undefined;
   return (
     <div className="studio-value-rules" role="group" aria-label={`Colour rules for ${row.label}`}>
@@ -503,25 +504,22 @@ function RulesEditor({ row, onChange }) {
         value={rules.problem ?? ""}
         onChange={(event) => set("problem", event.target.value)}
       />
-      <Switch
-        label="Lower is worse"
-        checked={Boolean(rules.lower)}
-        disabled={unset}
-        describedBy={unset ? hintId : undefined}
-        onChange={(checked) => {
-          const next = { ...rules };
-          if (checked) next.lower = true;
-          else delete next.lower;
-          onChange(next);
-        }}
-      />
-      <span className="studio-muted" aria-hidden="true">
-        Lower is worse
-      </span>
-      {unset && (
-        <span id={hintId} className="studio-muted studio-rules-hint">
-          Type a threshold first.
-        </span>
+      {!unset && (
+        <>
+          <Switch
+            label="Lower is worse"
+            checked={Boolean(rules.lower)}
+            onChange={(checked) => {
+              const next = { ...rules };
+              if (checked) next.lower = true;
+              else delete next.lower;
+              onChange(next);
+            }}
+          />
+          <span className="studio-muted" aria-hidden="true">
+            Lower is worse
+          </span>
+        </>
       )}
     </div>
   );
@@ -739,19 +737,7 @@ export default function LookEditor({
   const scaleNow = fit && textMode === "scale" && Number.isFinite(fit.scale) ? Math.round(fit.scale * 100) : null;
   return (
     <div className="studio-look-editor">
-      {inPart("look") && onScope && (
-        <SizeBar
-          look={look}
-          scope={scope}
-          onScope={onScope}
-          now={fit?.sizeClass}
-          onUseAll={() => {
-            const sizes = { ...(look.sizes || {}) };
-            delete sizes[scope];
-            onLook(setOverride(look, "sizes", Object.keys(sizes).length ? sizes : undefined, inheritedLook));
-          }}
-        />
-      )}
+      {inPart("look") && onScope && <SizeBar look={look} scope={scope} onScope={onScope} now={fit?.sizeClass} />}
       {inPart("look") && show.logo && (
         <Group title="Header" className="studio-look-header" key="header">
           <div data-key="header">

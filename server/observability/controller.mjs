@@ -3,6 +3,7 @@ import { constants, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { createEngineHost, createQueryHost } from './host.mjs';
 import { createDefinitions, cleanMonitor, cleanMaintenance, cleanChannel, cleanView, cleanSource, cleanAlert, cleanSettings, publicChannel, publicMonitor, hashToken, newToken, DefinitionError } from './definitions.mjs';
+import { keepTheirs } from '../auth/store.mjs';
 import { STUDIO_SCOPE, SCOPE, SECRET_FIELD, serverTimeZone, severityLabel } from './model.mjs';
 import { createHash } from 'node:crypto';
 import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/error-classes.mjs';
@@ -176,7 +177,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       if (entry.archived && !admin) continue;
       const ops = admin ? { monitoring: true, logs: true } : current.operations(entry.id);
       if (!admin) { if (ops.monitoring) out.monitoring.push(entry.id); if (ops.logs) out.logs.push(entry.id); }
-      if (ops.monitoring || ops.logs) out.dashboards.push({ id: entry.id, name: entry.name, monitoring: ops.monitoring, logs: ops.logs });
+      if (ops.monitoring || ops.logs) out.dashboards.push({ id: entry.id, name: entry.name, monitoring: ops.monitoring, logs: ops.logs, ...(entry.archived ? { archived: true } : {}) });
     }
     return out;
   }
@@ -316,7 +317,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         return json(res, 200, {
           monitors: defs.monitors.map(publicMonitor), maintenance: defs.maintenance, channels: defs.channels.map(publicChannel), views: defs.views,
           sources: defs.sources.map(({ tokenHash, ...source }) => ({ ...source, tokenSet: Boolean(tokenHash) })), alerts: defs.alerts, settings: defs.settings, overrides: defs.overrides,
-          storage, dashboards: access.dashboards.map(({ id, name }) => ({ id, name })),
+          storage, dashboards: access.dashboards.map(({ id, name, archived }) => ({ id, name, archived })),
           timeZone: serverTimeZone(),
         });
       }
@@ -366,10 +367,19 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     const { kind, action } = body;
     if (kind === 'settings') {
       if (!current.fresh()) throw new OpsError('Confirm it’s you to continue.', 'REAUTH_REQUIRED', 401);
-      const settings = await definitions.mutate(draft => { draft.settings = cleanSettings(body.settings, draft.settings); return draft.settings; });
-      await audit(current, 'settings', 'changed', 'Monitoring and logs settings');
+      const flat = ({ syslog, ...rest }) => ({ ...rest, ...syslog });
+      let changedElsewhere, changed;
+      const settings = await definitions.mutate(draft => {
+        const before = flat(draft.settings), sent = flat(body.loaded ?? {});
+        const mine = flat(cleanSettings(body.settings, draft.settings)), clean = flat(cleanSettings(body.loaded, draft.settings));
+        changedElsewhere = keepTheirs(mine, Object.fromEntries(Object.keys(sent).map(key => [key, clean[key]])), before);
+        changed = Object.keys(mine).some(key => mine[key] !== before[key]);
+        draft.settings = cleanSettings({ ...mine, syslog: mine }, draft.settings);
+        return draft.settings;
+      });
+      if (changed || !changedElsewhere.length) await audit(current, 'settings', 'changed', 'Monitoring and logs settings');
       await refresh();
-      return { settings };
+      return { settings, changedElsewhere };
     }
     if (kind === 'override') {
       const id = String(body.id ?? '');
@@ -426,7 +436,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       }
       if (action !== 'save') throw new OpsError('Choose save, delete, pause, resume or token.');
       const cards = [...cardTargets.values()].flatMap(key => JSON.parse(key).map(({ id, scope }) => ({ id, scope })));
-      const item = spec.clean(body.item, { existing, channels: draft.channels, monitors: draft.monitors, cards });
+      const item = spec.clean(body.item, { existing, channels: draft.channels, monitors: draft.monitors, sources: draft.sources, cards });
       if (item.scope && !known.has(item.scope)) throw new OpsError('Choose a dashboard that exists, or Studio only.', 'INVALID_SCOPE');
       if (!existing && ((kind === 'monitor' && item.type === 'push') || (kind === 'source' && item.kind === 'https'))) {
         token = newToken();
@@ -544,6 +554,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   }
 
   function log(event) { if (started) engine.cast('log', event); }
+  function notKept(count) { if (started) engine.cast('notKept', { count }); }
   const consoleOriginals = {};
   function captureConsole() {
     for (const [name, severity] of [['error', 3], ['warn', 4], ['log', 6], ['info', 6]]) {
@@ -561,10 +572,11 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     const event = workerEvent(dashboardId, stream, line);
     if (event) log(event);
   }
+  const AUDIT_NAMES = { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out' };
   function auditEvent(event, user) {
     const { type, ip, userId, by, ...rest } = event;
     const security = /sign-in|signed-in|signed-out|reauth|recovery|session|password|link|setup|enrolled|logout/.test(type);
-    log({ source_type: 'audit', source_id: 'sign-in', category: security ? 'security' : 'audit', severity: /failed/.test(type) ? 4 : 5, event_type: `auth.${type}`, actor: user?.username ?? null, message: `${user?.username ?? 'Someone'}: ${type.replace(/-/g, ' ')}`, fields: { ...rest, ...(ip ? { ip } : {}), ...(userId || by ? { user_id: userId ?? by } : {}), ...(user?.username ? { username: user.username } : {}) } });
+    log({ source_type: 'audit', source_id: 'sign-in', category: security ? 'security' : 'audit', severity: /failed/.test(type) ? 4 : 5, event_type: `auth.${type}`, actor: user?.username ?? null, message: `${user?.username ?? 'Someone'}: ${AUDIT_NAMES[type] ?? type.replace(/-/g, ' ')}`, fields: { ...rest, ...(ip ? { ip } : {}), ...(userId || by ? { user_id: userId ?? by } : {}), ...(user?.username ? { username: user.username } : {}) } });
   }
 
   return {
@@ -583,6 +595,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     panelStatus,
     accessOf,
     log,
+    notKept,
     captureConsole,
     async refreshSecrets() { await pushSecrets().catch(error => console.error('Monitoring and logs could not update its secret list:', error.code || error.message)); },
     workerOutput,

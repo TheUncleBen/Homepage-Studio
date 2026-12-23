@@ -317,3 +317,48 @@ describe("a block's own card", () => {
     expect(columns({ columns: "4" })).toEqual(["1", "2", "4"]);
   });
 });
+
+describe("a size's own blocks", () => {
+  function Sized({ onLook, look: initial }) {
+    const [look, setLook] = useState(initial);
+    return (
+      <ShowEditor
+        look={look}
+        inheritedLook={BUILT_IN_LOOK}
+        fields={fields}
+        numbers={numbers}
+        formats={formats}
+        scope="small"
+        onScope={vi.fn()}
+        onLook={(next) => {
+          onLook(next);
+          setLook(next || {});
+        }}
+      />
+    );
+  }
+
+  it("follow All sizes again once they are set back to the same blocks, with no button for it", () => {
+    const onLook = vi.fn();
+    render(<Sized onLook={onLook} look={{}} />);
+    addBlock("Pie");
+    expect(onLook.mock.lastCall[0].sizes.small.blocks).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Use All sizes here" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Numbers" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Pie chart" }));
+    expect(onLook.mock.lastCall[0].sizes.small.blocks).toHaveLength(1);
+    addBlock("Numbers");
+    fireEvent.click(screen.getByRole("button", { name: "Take Queries out of Numbers" }));
+    expect(onLook.mock.lastCall[0]?.sizes).toBeUndefined();
+  });
+
+  it("stay the size's own while a value or a setting differs", () => {
+    const onLook = vi.fn();
+    render(<Sized onLook={onLook} look={{}} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Numbers: show labels" }));
+    expect(onLook.mock.lastCall[0].sizes.small.blocks[1].labels).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Take Blocked out of Numbers" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Numbers: show labels" }));
+    expect(onLook.mock.lastCall[0].sizes.small.blocks[1].values).toEqual(["adguard.latency"]);
+  });
+});

@@ -3,7 +3,11 @@ import { Cookie, CookieJar } from "tough-cookie";
 const cookieJar = new CookieJar();
 
 export function setCookieHeader(url, params, { overwrite = false } = {}) {
-  const existingCookie = cookieJar.getCookieStringSync(url.toString());
+  const existingCookie = cookieJar
+    .getCookiesSync(url.toString())
+    .filter((cookie) => cookie.expires > Date.now())
+    .map((cookie) => cookie.cookieString())
+    .join("; ");
   if (existingCookie) {
     params.headers = params.headers ?? {};
     const requestedHeader = params.cookieHeader ?? "Cookie";
@@ -29,7 +33,10 @@ export function addCookieToJar(url, headers) {
   for (const value of Array.isArray(cookieHeader) ? cookieHeader : [cookieHeader]) {
     const cookie = Cookie.parse(value);
     if (!cookie) continue;
-    if (cookie.TTL() > 60 * 60 * 1000) cookie.setMaxAge(60 * 60);
+    if (cookie.TTL() > 0) {
+      cookie.expires = new Date(Math.min(Date.now() + cookie.TTL(), 8.64e15));
+      cookie.setMaxAge(60 * 60);
+    }
     cookieJar.setCookieSync(cookie, url.toString(), { ignoreError: true });
   }
 }

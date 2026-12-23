@@ -269,6 +269,37 @@ describe("widget look in the widget dialog", () => {
     expect(onLiveDraft.mock.lastCall[0].panel.id).toBe(board.panels[0].id);
   });
 
+  it("docked, sends a cleared link field as cleared, not as left alone", async () => {
+    vi.stubGlobal("fetch", ok());
+    const onLiveDraft = vi.fn();
+    const link = { ...bookmark, config: { ...bookmark.config, description: "Saved words" } };
+    render(
+      <ContentEditor
+        state={{ revision: "r1", services: [], groups: [], bookmarks: [link] }}
+        catalog={{ service: [], info: [] }}
+        panel={board.panels[0]}
+        wholeBoard={board}
+        renderPreview={() => null}
+        docked
+        onLiveDraft={onLiveDraft}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+        onReload={vi.fn()}
+        onDuplicate={vi.fn()}
+      />,
+    );
+    await vi.waitFor(() => expect(onLiveDraft.mock.lastCall?.[0].override.description).toBe("Saved words"));
+    fireEvent.click(screen.getByRole("tab", { name: "Data" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "" } });
+    await vi.waitFor(() => expect(onLiveDraft.mock.lastCall[0].override.description).toBeUndefined());
+    const { override } = onLiveDraft.mock.lastCall[0];
+    expect({ description: "Saved words", href: "https://docs.example.com", ...override }).toMatchObject({
+      description: undefined,
+      href: "https://docs.example.com",
+    });
+    vi.unstubAllGlobals();
+  });
+
   it("shows the link as it is typed in the preview", () => {
     renderBookmark(ok());
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Docs site" } });
@@ -810,6 +841,40 @@ describe("adding a widget", () => {
     vi.unstubAllGlobals();
   });
 
+  it("asks before it closes on a half-typed new name for a saved widget", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json({
+          scopes: ["everyone"],
+          looks: [],
+          widgets: [{ id: "a1", kind: "widget", name: "Edge", scope: "everyone", type: "pfsense" }],
+        }),
+      ),
+    );
+    const report = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <EditorDraftContext.Provider value={report}>
+          <ContentPicker
+            catalog={catalog}
+            state={{ hiddenDiscoveredIds: [] }}
+            initial={{ category: "saved" }}
+            onChoose={vi.fn()}
+            onRestore={vi.fn()}
+            onPlace={vi.fn()}
+          />
+        </EditorDraftContext.Provider>
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Manage saved widgets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(report.mock.lastCall?.[0].dirty ?? false).toBe(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "New name for Edge" }), { target: { value: "Edge two" } });
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+    vi.unstubAllGlobals();
+  });
+
   it("saves a widget as a saved widget from Management, for the chosen people", async () => {
     const fetchMock = vi.fn(async (url, init) =>
       init?.method === "POST"
@@ -826,36 +891,41 @@ describe("adding a widget", () => {
       ],
       stacks: [],
     };
+    const report = vi.fn();
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <StudioDialog title="Edit Clock" onClose={vi.fn()}>
-          <ContentEditor
-            state={{
-              revision: "r1",
-              services: [],
-              groups: [],
-              bookmarks: [],
-              infoWidgets: [{ id: "info-1", type: "datetime", config: {} }],
-            }}
-            catalog={catalog}
-            panel={{ ...board.panels[0], nativeLocator: { index: 0, type: "datetime" } }}
-            wholeBoard={board}
-            renderPreview={() => null}
-            onSaved={vi.fn()}
-            onCancel={vi.fn()}
-            onReload={vi.fn()}
-            onDuplicate={vi.fn()}
-          />
-        </StudioDialog>
+        <EditorDraftContext.Provider value={report}>
+          <StudioDialog title="Edit Clock" onClose={vi.fn()}>
+            <ContentEditor
+              state={{
+                revision: "r1",
+                services: [],
+                groups: [],
+                bookmarks: [],
+                infoWidgets: [{ id: "info-1", type: "datetime", config: {} }],
+              }}
+              catalog={catalog}
+              panel={{ ...board.panels[0], nativeLocator: { index: 0, type: "datetime" } }}
+              wholeBoard={board}
+              renderPreview={() => null}
+              onSaved={vi.fn()}
+              onCancel={vi.fn()}
+              onReload={vi.fn()}
+              onDuplicate={vi.fn()}
+            />
+          </StudioDialog>
+        </EditorDraftContext.Provider>
       </SWRConfig>,
     );
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Save as a saved widget" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Clock" } });
     fireEvent.click(screen.getByRole("radio", { name: "Everyone" }));
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
     screen.getByLabelText("Name").focus();
     expect(fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter" })).toBe(false);
     await screen.findByText(/Saved as “Clock” for everyone/);
+    expect(report).toHaveBeenLastCalledWith({ dirty: false, pending: false });
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toHaveFocus());
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
@@ -1347,5 +1417,163 @@ describe("editing a widget that is on the board", () => {
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Bins out on Monday" } });
     expect(JSON.parse(screen.getByTestId("override").textContent)).toEqual({ options: { text: "Bins out on Monday" } });
+  });
+});
+
+describe("renaming a saved widget", () => {
+  it("saves the new name on Enter, and not an empty one", async () => {
+    const calls = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        if (init?.body) calls.push(JSON.parse(init.body));
+        const widgets = [{ id: "a1", kind: "widget", name: "Edge", scope: "dashboard", type: "pfsense" }];
+        return new Response(JSON.stringify({ scopes: ["dashboard"], looks: [], widgets }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <ContentPicker
+          initial={{ category: "saved" }}
+          catalog={{ info: [], service: [] }}
+          state={{ hiddenDiscoveredIds: [] }}
+          onChoose={vi.fn()}
+          onRestore={vi.fn()}
+          onPlace={vi.fn()}
+        />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Manage saved widgets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const field = screen.getByLabelText("New name for Edge");
+    fireEvent.change(field, { target: { value: " " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(calls).toEqual([]);
+    fireEvent.change(field, { target: { value: "Border" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await vi.waitFor(() =>
+      expect(calls).toEqual([{ action: "rename", kind: "widget", scope: "dashboard", id: "a1", name: "Border" }]),
+    );
+    await vi.waitFor(() => expect(screen.queryByLabelText("New name for Edge")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("an integration that needs an address", () => {
+  const SENTENCE = "Enter the address. This widget can’t work without one.";
+  const entry = {
+    kind: "serviceWidget",
+    type: "truenas",
+    name: "TrueNAS",
+    defaults: { type: "truenas" },
+    fields: [{ key: "url", label: "Service URL", type: "string", required: true }],
+  };
+  const panel = { id: "w-1", kind: "serviceWidget", title: "NAS", rect: { x: 0, y: 0, w: 4, h: 3 } };
+  const board = {
+    version: 3,
+    columns: 24,
+    pages: [{ id: "home", name: "Home" }],
+    panels: [panel],
+    stacks: [],
+  };
+  const state = {
+    revision: "r1",
+    services: [{ id: "s-1", name: "NAS", config: {} }],
+    serviceWidgets: [{ id: "w-1", serviceId: "s-1", type: "truenas", config: { type: "truenas" } }],
+    groups: [],
+    bookmarks: [],
+  };
+  let answer;
+  let onSaved;
+  const posts = () => fetch.mock.calls.filter(([url, init]) => init?.method === "POST" && !/probe/.test(url));
+  beforeEach(() => {
+    answer = { status: 200, value: { revision: "r2" } };
+    onSaved = vi.fn();
+    vi.stubGlobal("CSS", { escape: String });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify(answer.value), {
+            status: answer.status,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const open = (props) =>
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <ContentEditor
+          state={state}
+          catalog={{ service: [entry], info: [] }}
+          onSaved={onSaved}
+          onCancel={vi.fn()}
+          onReload={vi.fn()}
+          onDuplicate={vi.fn()}
+          {...props}
+        />
+      </SWRConfig>,
+    );
+
+  it("is not added without one: the field says so and takes the focus, also in a closed section", async () => {
+    open({ entry });
+    const address = screen.getByLabelText("Service URL (required)");
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Connection/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" }));
+    expect(address).toHaveFocus();
+    expect(address).toBeInvalid();
+    expect(address).toHaveAccessibleDescription(SENTENCE);
+    expect(screen.getByRole("button", { name: /^Connection/ })).toHaveAttribute("aria-expanded", "true");
+    expect(posts()).toEqual([]);
+    fireEvent.change(address, { target: { value: "https://nas.example.com" } });
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("says so in the YAML view too", () => {
+    open({ entry });
+    fireEvent.click(screen.getByRole("radio", { name: "YAML" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" }));
+    expect(screen.getByLabelText("Item configuration YAML")).toHaveAccessibleDescription(SENTENCE);
+    expect(posts()).toEqual([]);
+  });
+
+  it("already on the board without one, keeps its look changes and asks when its settings are edited", async () => {
+    const view = open({ panel, wholeBoard: board });
+    fireEvent.click(screen.getByRole("tab", { name: "Look" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Round" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    view.unmount();
+    fetch.mockClear();
+    open({ panel, wholeBoard: board });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Storage" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Look" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("tab", { name: /^Data/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(SENTENCE)).toBeVisible();
+    expect(posts()).toEqual([]);
+  });
+
+  it("shows the server's refusal of a changed type in the YAML view", async () => {
+    const refusal = "A widget's type can't be changed. Add a new widget instead.";
+    answer = { status: 422, value: { error: refusal, code: "WIDGET_TYPE_FIXED" } };
+    open({ panel, wholeBoard: board });
+    fireEvent.click(screen.getByRole("tab", { name: "Data" }));
+    fireEvent.click(screen.getByRole("radio", { name: "YAML" }));
+    const yaml = screen.getByLabelText("Item configuration YAML");
+    fireEvent.change(yaml, { target: { value: "type: sonarr\nurl: https://nas.example.com\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+    expect(JSON.parse(posts()[0][1].body).config.type).toBe("sonarr");
+    expect(yaml.value).toContain("type: sonarr");
+    expect(onSaved).not.toHaveBeenCalled();
   });
 });

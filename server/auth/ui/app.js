@@ -62,16 +62,30 @@
     title.tabIndex = -1; title.focus({ preventScroll: true });
     if (!dialog) dialogOpener = title;
   }
-  const render = (...nodes) => { put(app, ...nodes); const focus = app.querySelector('[data-autofocus]'); if (focus) focus.focus(); };
+  const render = (...nodes) => { put(app, ...nodes); titlePage(app.querySelector('h1')?.textContent); const focus = app.querySelector('[data-autofocus]'); if (focus) focus.focus(); };
   const notice = (kind = '') => h('div', { class: 'notice ' + kind, role: kind === 'error' ? 'alert' : 'status' });
   function say(box, message, kind = 'error') {
     const held = box.contains(document.activeElement);
     box.className = 'notice ' + kind; box.setAttribute('role', kind === 'error' ? 'alert' : 'status'); setText(box, message ?? '');
     if (held) focusTitle();
-    if (message && box.isConnected) box.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (message && box.isConnected) reveal(box);
+  }
+  const reveal = box => box.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const changedNotices = () => h('div', { class: 'stack notices', role: 'status', 'aria-atomic': 'false' });
+  function sayChanged(holder, { names, rest }) {
+    for (const name of names) {
+      [...holder.children].find(bar => bar.dataset.name === name)?.remove();
+      const bar = h('div', { class: 'notice warn with-action', 'data-name': name },
+        h('span', { text: `${rest ? `Saved, except “${name}”. Someone else changed it` : `Not saved. Someone else changed “${name}”`} while this page was open. It now shows their value. Change it again if you still want yours.` }),
+        h('button', { type: 'button', class: 'pill', text: 'Close', onclick: () => { bar.remove(); refocus(holder.querySelector('button')); } }));
+      holder.append(bar);
+    }
+    reveal(holder);
   }
   let deploymentName = document.body.dataset.deploymentName || 'Homepage Studio';
   document.title = plain(document.title);
+  let titleParts = [];
+  function titlePage(...parts) { titleParts = parts.filter(Boolean); document.title = plain([...titleParts, deploymentName].join(' · ')); }
   const STUDIO_LOGO = '/studio/brand/logo.svg';
   const logo = (size = 28) => h('img', { class: 'brand-logo', src: STUDIO_LOGO, alt: '', width: size, height: size });
   const brand = () => h('a', { class: 'brand', href: '/' }, logo(), deploymentName);
@@ -134,8 +148,19 @@
   }
   async function saveFields(fields, send) {
     const values = fields.read();
-    const result = await send(Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(fields.built[key]))));
+    const changed = Object.keys(values).filter(key => JSON.stringify(values[key]) !== JSON.stringify(fields.built[key]));
+    const only = source => Object.fromEntries(changed.map(key => [key, source[key]]));
+    const result = await send(only(values), only({ ...fields.built, ...fields.loaded }));
+    const theirs = result?.changedElsewhere ?? [];
     fields.built = values;
+    for (const key of theirs.filter(key => fields.parts[key][1])) {
+      const control = fields.parts[key][1], stored = fields.stored(result)[key];
+      if (control.set) control.set(stored);
+      else if (control.getAttribute('role') === 'switch') control.checked = stored;
+      else control.value = stored ?? '';
+      values[key] = fields.read()[key];
+    }
+    if (theirs.length) result.theirs = { names: theirs.map(key => fields.parts[key][0]), rest: changed.length > theirs.length };
     if (JSON.stringify(fields.read()) === JSON.stringify(values)) fields.save.hidden = true;
     return result;
   }
@@ -732,7 +757,7 @@
       popovers.push({ holder: menu, button, popover, close });
     }
     return h('header', { class: 'top-bar' },
-      h('a', { class: 'top-brand', href: '/studio/dashboards', 'aria-label': 'All dashboards' }, logo(30)),
+      h('span', { class: 'top-brand' }, logo(30)),
       switcher(deploymentName, current, isAdmin),
       h('nav', { class: 'top-actions', 'aria-label': 'Studio' }, menu));
   }
@@ -824,11 +849,12 @@
     const body = [leading, h('span', { class: 'nav-text' }, h('span', { class: 'nav-title' }, h('span', { text: title }), badges), detail ? h('small', { text: detail }) : null), trailing, icon('chevron', 15)];
     return href ? h('a', { class: 'nav-row', href }, body) : h('button', { type: 'button', class: 'nav-row', onclick: onClick }, body);
   }
-  function actionRow(text, { iconName, danger, disabled, onClick, href } = {}) {
+  function actionRow(text, { iconName, danger, onClick, href } = {}) {
     const body = [iconName ? icon(iconName, 17) : null, h('span', { text })];
     const attrs = { class: 'action-row' + (danger ? ' danger' : '') };
-    return href ? h('a', { ...attrs, href }, body) : h('button', { ...attrs, type: 'button', disabled, onclick: onClick }, body);
+    return href ? h('a', { ...attrs, href }, body) : h('button', { ...attrs, type: 'button', onclick: onClick }, body);
   }
+  const dashboardsPageRow = () => actionRow('Choose on the Dashboards page', { href: '/studio/dashboards' });
   function pill(text, { primary, iconName, ...attrs } = {}) {
     return h('button', { type: 'button', class: 'pill' + (primary ? ' accent' : ''), ...attrs }, iconName ? icon(iconName, 16) : null, h('span', { text }));
   }
@@ -860,7 +886,7 @@
     });
     input?.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input || !document.hasFocus()) add(); }));
     draw();
-    return { node: holder, typing: () => Boolean(input?.value.trim()), values: () => { if (input?.value.trim()) add(); return [...list]; } };
+    return { node: holder, set: names => { list = [...names]; draw(); }, typing: () => Boolean(input?.value.trim()), values: () => { if (input?.value.trim()) add(); return [...list]; } };
   }
   const dialogActions = (...buttons) => h('div', { class: 'actions dialog-actions' }, ...buttons);
 
@@ -934,6 +960,7 @@
     if (params.get('error')) say(message, ERRORS[params.get('error')] ?? "That didn't complete. Try again.");
     if (params.get('link') === 'confirm' && !view.pendingLink) say(message, 'That link request expired. Start again below.');
     if (params.has('linked') || params.has('error') || params.has('recovered') || params.has('confirmed') || params.has('link')) history.replaceState(null, '', location.pathname);
+    const changedBars = changedNotices();
     const savedSection = savedItemsView({ title: 'Saved', info: 'What you keep for yourself (Just me): saved widgets, looks, connections, logos and backgrounds. Dashboards that use a copy keep it when you delete yours.', load: () => api('account/saved'), change: body => api('account/saved', body) });
     const preferenceParts = preferencesSection();
     const keep = unsavedFields();
@@ -945,7 +972,7 @@
       const parts = [
         h('h1', { text: 'My account' }),
         h('div', { class: 'identity' }, avatar(name), h('div', {}, h('strong', { class: 'identity-name', text: name }), h('p', { class: 'muted', text: [name !== user.username ? user.username : null, user.role === 'admin' ? 'Administrator' : 'Member'].filter(Boolean).join(' · ') }))),
-        message,
+        message, changedBars,
       ];
       if (view.pendingLink) parts.push(linkConfirmSection(view.pendingLink));
       if (view.recovery) parts.push(h('div', { class: 'notice warn', text: `You signed in with a command-line recovery link. This session ends when you close the browser.${local ? ' Add a passkey or authenticator app now if you lost yours.' : ''}` }));
@@ -958,7 +985,7 @@
       opened = true;
     }
     async function update(work, box, success) {
-      try { const next = await work(); if (next?.user) view = next; draw(); if (success) say(message, success, 'ok'); message.scrollIntoView({ block: 'nearest' }); return true; }
+      try { const next = await work(); if (next?.user) view = next; draw(); if (next?.theirs) { say(message, ''); sayChanged(changedBars, next.theirs); return true; } if (success) say(message, success, 'ok'); message.scrollIntoView({ block: 'nearest' }); return true; }
       catch (error) { failure(box ?? message, error); return false; }
     }
     function profileSection(user) {
@@ -971,13 +998,13 @@
         const save = pill('Save', { primary: true, type: 'submit', hidden: true });
         const changed = () => { save.hidden = name.value === (view.user.displayName ?? '') && username.value.trim().toLowerCase() === view.user.username && (managed() || email.value === (view.user.email ?? '')); };
         for (const input of [name, username, email]) input.addEventListener('input', changed);
-        return { name, username, email, save, read: () => ({ displayName: name.value, username: username.value, ...(managed() ? {} : { email: email.value }) }) };
+        return { name, username, email, save, parts: { displayName: ['Name', name], username: ['Username', username], email: ['Email', email] }, stored: result => result.user, read: () => ({ displayName: name.value, username: username.value, ...(managed() ? {} : { email: email.value }) }) };
       });
       const { name, username, email, save } = profile;
       name.disabled = Boolean(user.displayNameFromProvider);
       email.disabled = managed();
       const provider = view.oidc?.name ?? 'your identity provider';
-      return h('form', { onsubmit: event => { event.preventDefault(); return busy(save, 'Saving…', () => update(() => saveFields(profile, values => api('account/profile', values)), box, 'Profile saved.')); } },
+      return h('form', { onsubmit: event => { event.preventDefault(); return busy(save, 'Saving…', () => update(() => saveFields(profile, (values, loaded) => api('account/profile', { ...values, loaded })), box, 'Profile saved.')); } },
         group({ title: 'Profile', aside: save, info: user.source === 'local' ? 'Your email is where password resets and security alerts go.' : `Managed by ${provider}. Changes there appear at your next sign-in.` },
           row('Name', name, { info: user.displayNameFromProvider ? `Follows your ${view.oidc?.name ?? 'single sign-on'} account. Change it there.` : null }),
           row('Username', username, { info: `${user.source === 'local' ? 'What you sign in with.' : 'Shown under your name in Studio.'} Changing it needs a recent confirmation${view.email && user.email ? ', and you get an email about it' : ''}.` }),
@@ -985,15 +1012,10 @@
         box);
     }
     function defaultDashboardSection(user) {
-      const box = notice();
       const admin = user.role === 'admin';
-      const select = h('select', {},
-        h('option', { value: '', text: admin ? 'Dashboards page' : 'My group’s default' }),
-        shared.map(entry => h('option', { value: entry.id, text: entry.name, selected: entry.id === user.defaultDashboardId })));
-      const saved = select.value;
-      select.addEventListener('change', async () => { if (!(await update(() => api('account/default-dashboard', { dashboardId: select.value || null }), box, 'Default dashboard saved.'))) select.value = saved; });
-      return [group({ title: 'Default dashboard', info: admin ? 'This site’s address opens the Dashboards page unless you choose a dashboard.' : 'The dashboard this site’s address opens for you. Without a choice, your group’s default opens, or the Dashboards page.' },
-        row('Opens at ' + location.host, select)), box];
+      const chosen = shared.find(entry => entry.id === user.defaultDashboardId)?.name;
+      return group({ title: 'Default dashboard', info: admin ? 'This site’s address opens the Dashboards page unless you choose a dashboard.' : 'The dashboard this site’s address opens for you. Without a choice, your group’s default opens, or the Dashboards page.' },
+        row('Opens at ' + location.host, value(chosen ?? (admin ? 'Dashboards page' : 'My group’s default'))), dashboardsPageRow());
     }
     function preferencesSection() {
       const box = notice();
@@ -1075,14 +1097,14 @@
           });
         } }, h('input', { type: 'text', autocomplete: 'username', value: user.username, hidden: true, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }), ...passwords.nodes, local, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), submit));
       });
-      const onlyStep = factors.totp && !factors.passkeys.length;
-      const totpButton = factors.totp && !onlyStep
+      const removeTotp = factors.totp && factors.passkeys.length
         ? pill('Remove', { onclick: () => confirmDialog('Remove authenticator app?', 'Codes from the app will stop working. You sign in with a passkey instead.', 'Remove', async () => { view = await api('account/totp/remove', {}); draw(); say(message, 'Authenticator app removed.', 'ok'); }) })
-        : pill(onlyStep ? 'Replace' : 'Set up', { primary: !factors.totp });
-      if (!factors.totp || onlyStep) totpButton.addEventListener('click', () => busy(totpButton, 'Preparing…', async () => {
+        : null;
+      const totpButton = pill(factors.totp ? 'Replace' : 'Set up', { primary: !factors.totp });
+      totpButton.addEventListener('click', () => busy(totpButton, 'Preparing…', async () => {
         try {
           const setup = await api('account/totp/start', {});
-          openDialog(onlyStep ? 'Replace your authenticator app' : 'Set up an authenticator app', close => totpConfirm(setup, async code => { view = await api('account/totp/confirm', { token: setup.token, code }); close(); draw(); say(message, onlyStep ? 'Authenticator app replaced. Codes from the old one no longer work.' : 'Authenticator app set up.', 'ok'); }));
+          openDialog(factors.totp ? 'Replace your authenticator app' : 'Set up an authenticator app', close => totpConfirm(setup, async code => { view = await api('account/totp/confirm', { token: setup.token, code }); close(); draw(); say(message, factors.totp ? 'Authenticator app replaced. Codes from the old one no longer work.' : 'Authenticator app set up.', 'ok'); }));
         } catch (error) { failure(box, error); }
       }));
       const regenerate = pill('New codes', { onclick: () => confirmDialog('Create new backup codes?', 'Your current backup codes will stop working.', 'Create new codes', async () => {
@@ -1095,7 +1117,7 @@
       }, { danger: false }) });
       return [group({ title: 'Sign-in methods', info: 'Keep at least a passkey, or a password with an authenticator app.' },
         row('Password', pill(factors.password ? 'Change' : 'Set', { onclick: changePassword }), { detail: factors.password ? 'Set' : 'Not set: you sign in with a passkey' }),
-        row('Authenticator app', totpButton, { detail: factors.totp ? 'On' : 'Off' }),
+        row('Authenticator app', removeTotp ? h('div', { class: 'pills' }, totpButton, removeTotp) : totpButton, { detail: factors.totp ? 'On' : 'Off' }),
         row('Backup codes', regenerate, { detail: `${factors.backupCodesLeft} of 10 left`, className: factors.backupCodesLeft <= 3 ? 'attention' : '' })), box];
     }
     function passkeySection(factors) {
@@ -1112,7 +1134,8 @@
           group({}, row('Name', name), row('Added', value(when(passkey.createdAt))), row('Last used', value(passkey.lastUsedAt ? ago(passkey.lastUsedAt) : 'Not yet'))),
           remove, local, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
-      const add = actionRow('Add a passkey', { iconName: 'plus', disabled: !passkeysSupported() });
+      if (!passkeysSupported() && !factors.passkeys.length) return [];
+      const add = actionRow('Add a passkey', { iconName: 'plus' });
       add.addEventListener('click', () => busy(add, 'Waiting for passkey…', async () => {
         say(box, '');
         try {
@@ -1124,7 +1147,7 @@
       }));
       return [group({ title: 'Passkeys', info: passkeysSupported() ? 'A passkey is the quickest and safest way to sign in. It lives on your device or in your password manager.' : 'This browser does not support passkeys.' },
         factors.passkeys.map(passkey => navRow({ leading: icon('key', 18), title: passkey.name, detail: passkey.lastUsedAt ? 'Last used ' + ago(passkey.lastUsedAt) : 'Not used to sign in yet', onClick: () => manage(passkey) })),
-        add), box];
+        passkeysSupported() ? add : null), box];
     }
     function linkConfirmSection(link) {
       const box = notice();
@@ -1142,6 +1165,9 @@
         : link.provider.emailUnverified
           ? `Your email stays ${link.local.email ?? 'empty'}: ${name} didn't mark its email address as verified.`
           : `Your email stays ${link.local.email ?? 'empty'}: ${name} didn't send one.`;
+      const nameLine = !link.provider.displayName ? null : link.provider.displayName === link.local.displayName
+        ? `Your name stays ${link.local.displayName} and follows ${name} from now on.`
+        : `Your name changes from ${link.local.displayName ?? 'none'} to ${link.provider.displayName}, and follows ${name} from now on.`;
       return h('section', { class: 'section link-confirm', 'aria-labelledby': 'link-confirm-title' },
         h('h2', { id: 'link-confirm-title', text: 'Link these accounts?' }),
         h('dl', { class: 'facts' },
@@ -1149,6 +1175,7 @@
           h('dt', { class: 'muted', text: `${name} account` }), h('dd', { text: link.provider.username ?? 'Signed in just now' })),
         h('ul', { class: 'small stack' },
           h('li', { text: `Either one signs you in to the same Studio account. Your local password, passkeys and authenticator stay as they are, as a fallback if ${name} is down.` }),
+          nameLine ? h('li', { text: nameLine }) : null,
           h('li', { text: emailLine }),
           link.merge ? h('li', { text: `Your separate ${name} account in Studio, ${link.merge.username}, is merged into this one${link.merge.shares ? `: ${link.merge.shares === 1 ? 'its dashboard share moves' : `its ${link.merge.shares} dashboard shares move`} over and it is removed.` : ' and removed.'}` }) : null,
           link.merge?.losesAdmin ? h('li', { class: 'warn-text', text: `${link.merge.username} is an Administrator, but this account is not. The Administrator role does not carry over; ask another administrator to give it to this account if you still need it.` }) : null,
@@ -1224,13 +1251,13 @@
           h('span', { class: 'nav-title' }, h('span', { text: device }), item.current ? badge('This device', 'accent') : null),
           h('small', { text: `${item.method === 'oidc' ? (view.oidc?.name ?? 'Single sign-on') : 'Local sign-in'} · ${item.ip || 'unknown address'} · active ${ago(item.lastSeenAt)}`, title: 'Since ' + when(item.createdAt) })), end);
       });
-      const signOutOthers = actionRow('Sign out other devices', { danger: true, disabled: !others.length });
+      const signOutOthers = actionRow('Sign out other devices', { danger: true });
       signOutOthers.addEventListener('click', () => busy(signOutOthers, 'Signing out…', () => update(() => api('account/sessions/revoke', { id: 'others' }), box, 'Other devices were signed out.')));
-      return [group({ title: 'Devices' }, rows, signOutOthers), box];
+      return [group({ title: 'Devices' }, rows, others.length ? signOutOthers : null), box];
     }
     function policySection() {
       const policy = view.policy;
-      return group({ title: 'Sign-in policy', info: 'Set by an administrator.' },
+      return group({ title: 'Session policy', info: 'Set by an administrator.' },
         row('Signed out when idle for', value(duration(policy.idleMinutes))),
         row('Sign in again every', value(policy.absoluteMinutes ? duration(policy.absoluteMinutes) : 'No limit')),
         row('After closing the browser', value(policy.persistent ? 'Stay signed in' : 'Signed out')),
@@ -1596,10 +1623,12 @@
       layout.classList.toggle('listing', listing);
       pageTitle.classList.toggle('in-section', !listing);
       sectionTitle.textContent = tabs.find(([key]) => key === tab)[1];
+      titlePage(showing && sectionTitle.textContent, pageTitle.textContent);
       if (layout.contains(document.activeElement)) refocus(listing ? tabList.children[tabs.findIndex(([key]) => key === tab)] : back);
     }
     narrow.addEventListener('change', drawTabs);
     const unsavedAccess = new Set();
+    const changedBars = changedNotices();
     const keep = unsavedFields();
     let look = null, savedChoice;
     window.addEventListener('beforeunload', event => { if (unsavedAccess.size) event.preventDefault(); });
@@ -1630,7 +1659,7 @@
     window.addEventListener('hashchange', followAddress);
     window.addEventListener('popstate', followAddress);
     async function act(work, box, success) {
-      try { const next = await work(); if (next?.users) view = next; else view = await api('admin/overview'); redraw(); if (success) say(message, success, 'ok'); return true; }
+      try { const next = await work(); if (next?.users) view = next; else view = await api('admin/overview'); redraw(); if (next?.theirs) sayChanged(changedBars, next.theirs); else if (success) say(message, success, 'ok'); return true; }
       catch (error) { failure(box ?? message, error); return false; }
     }
     const groupName = id => view.groups.find(item => item.id === id)?.name ?? 'Removed group';
@@ -1640,7 +1669,7 @@
     const redraw = () => { if (!unsavedAccess.size) drawPanel(); };
     function drawPanel() {
       say(message, '');
-      const builders = { people: peopleTab, groups: groupsTab, access: accessTab, policies: policiesTab, 'sign-in': signInTab, appearance: appearanceTab, saved: () => savedItemsPanel(savedChoice ??= { filter: 'all' }), certificates: trustedPanel, backups: backupsPanel, activity: activityTab, monitoring: () => window.StudioOps.adminPanel(keep) };
+      const builders = { people: peopleTab, groups: groupsTab, access: accessTab, policies: policiesTab, 'sign-in': signInTab, appearance: appearanceTab, saved: () => savedItemsPanel(savedChoice ??= { filter: 'all' }), certificates: trustedPanel, backups: backupsPanel, activity: activityTab, monitoring: () => window.StudioOps.adminPanel(keep, changedBars) };
       put(panel, ...[].concat(builders[tab]()));
     }
 
@@ -1674,7 +1703,7 @@
         const displayName = h('input', { type: 'text', maxlength: 100, placeholder: 'Optional' });
         const email = h('input', { type: 'email', maxlength: 254, placeholder: 'Optional' });
         const role = segmented({ value: 'member', label: 'Role', options: [['member', 'Member'], ['admin', 'Administrator']] });
-        const sendEmail = toggle({ checked: view.email, disabled: !view.email, label: 'Email the invitation' });
+        const sendEmail = toggle({ checked: view.email, label: 'Email the invitation' });
         const submit = h('button', { type: 'submit', class: 'primary', text: 'Create invitation' });
         const form = h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
@@ -1694,7 +1723,7 @@
             row('Email', email, { info: 'Needed for emailed invitations, resets and alerts.' })),
           group({},
             row('Role', role, { info: 'Administrators can see every dashboard, change integrations and manage people.' }),
-            row('Email the invitation', sendEmail, { info: view.email ? null : 'Email is not set up on this server.' })),
+            view.email ? row('Email the invitation', sendEmail) : null),
           box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), submit));
         return form;
       });
@@ -1714,6 +1743,12 @@
         const localGroups = view.groups.filter(group => group.kind === 'local');
         const groupToggles = localGroups.map(item => ({ group: item, input: toggle({ checked: user.groupIds.includes(item.id), label: item.name }) }));
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
+        const fields = {
+          save, loaded: { defaultDashboardId: user.defaultDashboardId ?? null },
+          parts: { displayName: ['Name'], username: ['Username'], email: ['Email'], role: ['Role'], policyId: ['Session policy'], defaultDashboardId: ['Default dashboard'], groupIds: ['Groups'] },
+          read: () => ({ displayName: displayName.value, username: username.value, email: email.value || null, role: role.value, policyId: policy.value || null, defaultDashboardId: defaultDashboard.value || null, groupIds: groupToggles.filter(item => item.input.checked).map(item => item.group.id) }),
+        };
+        fields.built = fields.read();
         const accountActions = [];
         if (user.source === 'local') {
           const invited = user.status === 'invited';
@@ -1728,20 +1763,17 @@
           if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true }); } }));
         }
         const sessionCount = user.sessionCount - (self ? 1 : 0);
-        const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut', disabled: sessionCount < 1 });
-        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other sessions.' : 'Signed out everywhere.')) close(); }));
-        accountActions.push(sessions);
-        const toggleAccount = actionRow(user.disabled ? 'Enable account' : 'Disable account', { danger: !user.disabled, disabled: self });
+        const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut' });
+        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other devices.' : 'Signed out everywhere.')) close(); }));
+        if (sessionCount > 0) accountActions.push(sessions);
+        const toggleAccount = actionRow(user.disabled ? 'Enable account' : 'Disable account', { danger: !user.disabled });
         toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close(); }));
-        const remove = actionRow('Delete', { danger: true, iconName: 'trash', disabled: self, onClick: () => { close(); confirmDialog(`Delete ${name}?`, 'Their account, sessions and dashboard access are removed. This cannot be undone.', 'Delete', box => act(() => api('admin/delete', { id: user.id }), box, 'Person deleted.')); } });
+        const remove = actionRow('Delete', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${name}?`, 'Their account, signed-in devices and dashboard access are removed. This cannot be undone.', 'Delete', box => act(() => api('admin/delete', { id: user.id }), box, 'Person deleted.')); } });
         const methods = user.source === 'local' ? [user.factors.password && 'Password', user.factors.totp && 'Authenticator app', user.factors.passkeys.length && `${user.factors.passkeys.length} passkey${user.factors.passkeys.length === 1 ? '' : 's'}`].filter(Boolean).join(', ') || 'None yet' : null;
         const roleInfo = roleFromProvider ? `Set by ${provider()} groups.` : [self ? 'Studio always keeps at least one active administrator.' : '', user.source === 'local' && user.providerAdmin && view.settings.oidc.adminGroups.length ? `Their ${provider()} groups also make them an administrator while they sign in with it.` : ''].filter(Boolean).join(' ') || null;
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
-          const change = { id: user.id, displayName: displayName.value, username: username.value, policyId: policy.value || null, defaultDashboardId: defaultDashboard.value || null, groupIds: groupToggles.filter(item => item.input.checked).map(item => item.group.id) };
-          if (user.source !== 'oidc') change.email = email.value || null;
-          if (!roleFromProvider) change.role = role.value;
-          await busy(save, 'Saving…', async () => { if (await act(() => api('admin/update', change), box, 'Saved.')) close(); });
+          await busy(save, 'Saving…', async () => { if (await act(() => saveFields(fields, (values, loaded) => api('admin/update', { id: user.id, ...values, loaded })), box, 'Saved.')) close(); });
         } },
           h('div', { class: 'identity small-identity' }, avatar(name), h('div', {}, h('strong', { class: 'mono', text: user.username }), h('p', { class: 'small muted', text: `${signInKind(user)} · created ${new Date(user.createdAt).toLocaleDateString()}` }))),
           group({}, row('Name', displayName, { info: user.displayNameFromProvider ? `Comes from ${provider()}.` : null }),
@@ -1750,11 +1782,12 @@
           group({ title: 'Access' },
             row('Role', role, { info: roleInfo }),
             row('Session policy', policy, { info: 'A personal policy wins. Otherwise the strictest of their groups’ policies applies, or the default.' }),
-            row('Default dashboard', defaultDashboard, { info: 'What this site’s address opens for them. They can change it in My account. It only opens if they can see that dashboard.' })),
+            self ? [row('Default dashboard', value(defaultDashboard.selectedOptions[0].text)), dashboardsPageRow()]
+              : row('Default dashboard', defaultDashboard, { info: 'What this site’s address opens for them. They can change it on the Dashboards page. It only opens if they can see that dashboard.' })),
           localGroups.length ? group({ title: 'Groups' }, groupToggles.map(item => row(item.group.name, item.input))) : null,
           user.oidcGroups.length ? group({ title: `${provider()} groups` }, h('div', { class: 'chips locked padded' }, user.oidcGroups.map(item => h('span', { class: 'chip', text: item })))) : null,
           group({ title: 'Sign-in' }, methods ? row('Methods', value(methods)) : null, methods ? row('Backup codes left', value(String(user.factors.backupCodesLeft))) : null, accountActions),
-          group({}, toggleAccount, remove),
+          self ? null : group({}, toggleAccount, remove),
           box,
           dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
@@ -1788,11 +1821,16 @@
         const policy = h('select', {}, h('option', { value: '', text: 'None' }), view.policies.map(entry => h('option', { value: entry.id, text: entry.name, selected: item.policyId === entry.id })));
         const defaultDashboard = dashboardSelect(item.defaultDashboardId, 'None');
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save' });
+        const fields = {
+          save, loaded: { defaultDashboardId: item.defaultDashboardId ?? null },
+          parts: { name: ['Name'], defaultDashboardId: ['Default dashboard'], policyId: ['Session policy'] },
+          read: () => ({ name: name.value, defaultDashboardId: defaultDashboard.value || null, policyId: policy.value || null }),
+        };
+        fields.built = fields.read();
         const remove = actionRow('Delete group', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, item.kind === 'idp' ? 'It is added again if someone signs in with this provider group or it is listed in Sign-in settings. Dashboard access given to it is removed.' : 'Members leave the group and dashboard access given to it is removed.', 'Delete', box => act(() => api('admin/group', { action: 'delete', id: item.id }), box, 'Group deleted.')); } });
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
-          const change = { action: 'update', id: item.id, policyId: policy.value || null, defaultDashboardId: defaultDashboard.value || null, ...(item.kind === 'local' ? { name: name.value } : {}) };
-          await busy(save, 'Saving…', async () => { if (await act(() => api('admin/group', change), box, 'Group saved.')) close(); });
+          await busy(save, 'Saving…', async () => { if (await act(() => saveFields(fields, (values, loaded) => api('admin/group', { action: 'update', id: item.id, ...values, loaded })), box, 'Group saved.')) close(); });
         } },
           group({},
             row('Name', name, { info: item.kind === 'idp' ? `Named by ${provider()}.` : null }),
@@ -1821,7 +1859,7 @@
         const grip = h('span', { class: 'drag-handle', title: 'Drag to reorder', 'aria-hidden': 'true' }, icon('grip', 18));
         return h('li', { class: 'reorder-row draggable', 'data-group-id': item.id }, grip,
           navRow({ leading: avatar(item.name, 'group'), title: item.name, badges: item.kind === 'idp' ? badge(provider()) : null,
-            detail: [`${item.memberCount} ${item.memberCount === 1 ? 'person' : 'people'}`, dashboard ? `opens ${dashboard.name}` : null, policyName ? `policy ${policyName}` : null].filter(Boolean).join(' · '),
+            detail: [`${item.memberCount} ${item.memberCount === 1 ? 'person' : 'people'}`, dashboard ? `opens ${dashboard.name}` : null, policyName ? `session policy ${policyName}` : null].filter(Boolean).join(' · '),
             onClick: () => groupDialog(item) }),
           h('span', { class: 'reorder-buttons' }, move('up', 'Move up'), move('down', 'Move down')));
       });
@@ -1877,7 +1915,8 @@
       const describe = subject => subject.startsWith('user:') ? { label: userName(subject.slice(5)), group: false } : { label: groupName(subject.slice(6)), group: true };
       const [infoButton, callout] = infoToggle('access levels', [h('p', {}, h('strong', { text: 'View' }), ': open the dashboard and use its widgets.'), h('p', {}, h('strong', { text: 'Arrange' }), ': also move tiles, hide discovered services and change the theme.'), h('p', { text: 'Administrators can always open every dashboard. Only they change integration settings, raw files, custom CSS and JavaScript, imports and access.' }), window.StudioOps ? h('p', {}, h('strong', { text: 'Monitoring and Logs' }), ': also see this dashboard’s monitors, incidents and metrics, or its logs, in Operations. Nothing from another dashboard is shown.') : null]);
       const groups = view.dashboards.filter(entry => !entry.archived).map(entry => {
-        let grants = (view.grants[entry.id] ?? []).map(grant => ({ ...grant }));
+        let loaded = view.grants[entry.id] ?? [];
+        let grants = loaded.map(grant => ({ ...grant }));
         const box = notice();
         const save = pill('Save', { primary: true, hidden: true });
         const unsaved = badge('Unsaved', 'warn');
@@ -1885,7 +1924,7 @@
         const body = h('div', {});
         const snapshot = list => JSON.stringify(list.map(grant => [grant.subject, grant.level, Boolean(grant.monitoring), Boolean(grant.logs)]));
         function mark() {
-          const dirty = snapshot(grants) !== snapshot(view.grants[entry.id] ?? []);
+          const dirty = snapshot(grants) !== snapshot(loaded);
           if (dirty) unsavedAccess.add(entry.id); else unsavedAccess.delete(entry.id);
           unsaved.hidden = !dirty;
           save.hidden = !dirty;
@@ -1912,7 +1951,15 @@
         }
         save.addEventListener('click', () => busy(save, 'Saving…', async () => {
           const sent = snapshot(grants);
-          try { const result = await api('admin/grants', { dashboardId: entry.id, grants }); view.grants[entry.id] = result.grants; if (snapshot(grants) === sent) grants = result.grants.map(grant => ({ ...grant })); draw(); say(box, 'Access saved.', 'ok'); }
+          try {
+            const result = await api('admin/grants', { dashboardId: entry.id, grants, loaded });
+            const theirs = Boolean(result.changedElsewhere?.length);
+            if (theirs) { const { users, groups } = await api('admin/overview'); Object.assign(view, { users, groups }); }
+            view.grants[entry.id] = loaded = result.grants;
+            if (theirs || snapshot(grants) === sent) grants = loaded.map(grant => ({ ...grant }));
+            draw(); say(box, theirs ? '' : 'Access saved.', 'ok');
+            if (theirs) sayChanged(changedBars, { names: [entry.name] });
+          }
           catch (error) { failure(box, error); }
         }));
         draw();
@@ -1925,7 +1972,7 @@
       return [`idle ${duration(policy.idleMinutes)}`, policy.absoluteMinutes ? `at most ${duration(policy.absoluteMinutes)}` : null, policy.persistent ? null : 'ends with the browser', policy.maxSessions ? plural(policy.maxSessions, 'device', 'devices') : null].filter(Boolean).join(' · ');
     }
     function policiesTab() {
-      return [toolbar(pill('New policy', { primary: true, iconName: 'plus', onclick: () => policyDialog(null) })),
+      return [toolbar(pill('New session policy', { primary: true, iconName: 'plus', onclick: () => policyDialog(null) })),
         group({ title: 'Session policies', info: 'How long people stay signed in. A personal policy wins; otherwise the strictest policy among a person’s groups applies; otherwise the default.' },
           view.policies.map(policy => navRow({ title: policy.name, badges: policy.id === 'default' ? badge('Default') : null, detail: policySummary(policy), onClick: () => policyDialog(policy) })))];
     }
@@ -1938,7 +1985,7 @@
     }
     function policyDialog(policy) {
       const base = policy ?? { name: '', idleMinutes: 7 * 1440, absoluteMinutes: 30 * 1440, persistent: true, stepUpMinutes: 15, maxSessions: null };
-      openDialog(policy ? policy.name : 'New policy', close => {
+      openDialog(policy ? policy.name : 'New session policy', close => {
         const box = notice();
         const name = h('input', { type: 'text', maxlength: 60, value: base.name, required: true, placeholder: 'Required' });
         const idle = durationInput('Idle sign-out', base.idleMinutes, { allowNever: true });
@@ -1946,12 +1993,17 @@
         const persistent = toggle({ checked: base.persistent, label: 'After the browser closes' });
         const stepUp = h('input', { type: 'number', step: '1', value: String(base.stepUpMinutes), 'aria-label': 'Confirm it’s you after, in minutes' });
         const maxSessions = h('input', { type: 'number', min: '1', max: '50', step: '1', value: base.maxSessions ? String(base.maxSessions) : '', placeholder: 'No limit' });
-        const save = h('button', { type: 'submit', class: 'primary', text: 'Save policy' });
-        const remove = policy && policy.id !== 'default' ? actionRow('Delete policy', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', box => act(() => api('admin/policy', { action: 'delete', id: policy.id }), box, 'Policy deleted.')); } }) : null;
+        const save = h('button', { type: 'submit', class: 'primary', text: 'Save session policy' });
+        const fields = {
+          save,
+          parts: { name: ['Name'], idleMinutes: ['Idle sign-out'], absoluteMinutes: ['Maximum session'], persistent: ['After the browser closes'], stepUpMinutes: ['Confirm it’s you after'], maxSessions: ['Devices at once'] },
+          read: () => ({ name: name.value, idleMinutes: idle.value(), absoluteMinutes: absolute.value(), persistent: persistent.checked, stepUpMinutes: Number(stepUp.value), maxSessions: maxSessions.value === '' ? null : Number(maxSessions.value) }),
+        };
+        fields.built = fields.read();
+        const remove = policy && policy.id !== 'default' ? actionRow('Delete session policy', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', box => act(() => api('admin/policy', { action: 'delete', id: policy.id }), box, 'Session policy deleted.')); } }) : null;
         return h('form', { class: 'stack', novalidate: true, oninput: () => say(box, ''), onchange: () => say(box, ''), onsubmit: async event => {
           event.preventDefault(); say(box, '');
-          const body = { action: policy ? 'update' : 'create', id: policy?.id, name: name.value, idleMinutes: idle.value(), absoluteMinutes: absolute.value(), persistent: persistent.checked, stepUpMinutes: Number(stepUp.value), maxSessions: maxSessions.value === '' ? null : Number(maxSessions.value) };
-          await busy(save, 'Saving…', async () => { if (await act(() => api('admin/policy', body), box, 'Policy saved.')) close(); });
+          await busy(save, 'Saving…', async () => { if (await act(() => policy ? saveFields(fields, (values, loaded) => api('admin/policy', { action: 'update', id: policy.id, ...values, loaded })) : api('admin/policy', { action: 'create', ...fields.read() }), box, 'Session policy saved.')) close(); });
         } },
           group({}, row('Name', name)),
           group({ title: 'Staying signed in' },
@@ -1959,8 +2011,8 @@
             row('Maximum session', absolute.node, { info: 'Sign in again at least this often. 1 hour to 365 days; leave it empty for no limit.' }),
             row('After the browser closes', persistent, { info: 'Lets people stay signed in when they choose “Keep me signed in”.' })),
           group({ title: 'Security' },
-            row('Confirm it’s you after', h('div', { class: 'duration' }, stepUp, h('span', { class: 'muted', text: 'minutes' })), { info: 'Security changes, saves to raw files, imports and restores ask again after this long. 5 to 60 minutes.' }),
-            row('Devices at once', maxSessions, { info: 'Signing in on one more device ends the oldest session.' })),
+            row('Confirm it’s you after', h('div', { class: 'duration' }, stepUp, h('span', { class: 'muted', text: 'minutes' })), { info: 'Security changes, changes to saved connections, saves to raw files, imports and restores ask again after this long. 5 to 60 minutes.' }),
+            row('Devices at once', maxSessions, { info: 'Signing in on one more device signs out the oldest one.' })),
           remove ? group({}, remove) : null,
           box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
@@ -1973,14 +2025,14 @@
         const input = h('input', { type: 'text', maxlength: 60, value: view.settings.deploymentName ?? '', placeholder: view.deploymentNameDefault });
         const save = pill('Save', { primary: true, type: 'submit', hidden: true });
         input.addEventListener('input', () => { save.hidden = input.value === (view.settings.deploymentName ?? ''); });
-        return { input, save, read: () => ({ deploymentName: input.value }) };
+        return { input, save, parts: { deploymentName: ['Name', input] }, stored: result => result.settings, read: () => ({ deploymentName: input.value }) };
       });
       parts.push(h('form', { onsubmit: async event => {
         event.preventDefault();
         await busy(site.save, 'Saving…', async () => {
-          if (!(await act(() => saveFields(site, () => api('admin/settings', site.read())), box, 'Name saved.'))) return;
+          if (!(await act(() => saveFields(site, (values, loaded) => api('admin/settings', { ...values, loaded })), box, 'Name saved.'))) return;
           deploymentName = view.settings.deploymentName || view.deploymentNameDefault;
-          document.title = plain(deploymentName);
+          titlePage(...titleParts);
           for (const node of document.querySelectorAll('.switcher-name')) setText(node, deploymentName);
           document.querySelector('.switcher-button')?.setAttribute('aria-label', plain(deploymentName + '. Open the menu'));
         });
@@ -1989,14 +2041,14 @@
       if (!view.keyConfigured) parts.push(h('div', { class: 'notice warn', text: 'STUDIO_AUTH_KEY is not set, so authenticator secrets and single sign-on tokens are stored unencrypted in the state volume. Set it from a Docker secret; see docs/AUTHENTICATION.md.' }));
       const localToggle = toggle({ checked: view.settings.localSignIn, label: 'Local sign-in', disabled: view.settings.localSignIn && !view.canDisableLocal, onChange: on => {
         localToggle.checked = !on;
-        if (!on) confirmDialog('Turn off local sign-in?', `Passwords, passkeys and authenticator codes stop working and local sessions end. Everyone signs in with ${provider()}. The command-line recovery link still works.`, 'Turn off', box => act(() => api('admin/settings', { localSignIn: false }), box, 'Local sign-in turned off.'));
-        else act(() => api('admin/settings', { localSignIn: true }), box, 'Local sign-in turned on.');
+        if (!on) confirmDialog('Turn off local sign-in?', `Passwords, passkeys and authenticator codes stop working and devices signed in locally are signed out. Everyone signs in with ${provider()}. The command-line recovery link still works.`, 'Turn off', box => act(() => api('admin/settings', { localSignIn: false, loaded: { localSignIn: true } }), box, 'Local sign-in turned off.'));
+        else act(() => api('admin/settings', { localSignIn: true, loaded: { localSignIn: false } }), box, 'Local sign-in turned on.');
       } });
-      const emailToggle = toggle({ checked: view.settings.emailCode, label: 'Emailed codes as a second step', disabled: !view.email, onChange: async on => { if (!(await act(() => api('admin/settings', { emailCode: on }), box, 'Saved.'))) emailToggle.checked = !on; } });
+      const emailToggle = toggle({ checked: view.settings.emailCode, label: 'Emailed codes as a second step', onChange: async on => { if (!(await act(() => api('admin/settings', { emailCode: on, loaded: { emailCode: !on } }), box, 'Saved.'))) emailToggle.checked = !on; } });
       parts.push(group({ title: 'Sign-in methods' },
         row('Local sign-in', localToggle, { info: ['Passwords, passkeys, authenticator apps and backup codes.', view.settings.localSignIn && !view.canDisableLocal ? (view.oidc ? ` To turn this off, sign in through ${view.oidc.name} as someone in a mapped administrator group. That proves single sign-on works before local access goes away.` : ' Set up single sign-on before turning local sign-in off.') : ''].join('') }),
         row('Email', value(view.email ? 'Set up' : 'Not set up'), { info: view.email ? 'Invitations, password resets and security alerts can be sent.' : 'Set STUDIO_SMTP_HOST and the related settings to send invitations, resets and alerts.' }),
-        row('Emailed codes as a second step', emailToggle, { info: 'Weaker than a passkey or authenticator app: anyone who can read the mailbox can use them.' })));
+        view.email ? row('Emailed codes as a second step', emailToggle, { info: 'Weaker than a passkey or authenticator app: anyone who can read the mailbox can use them.' }) : null));
       if (view.oidc) {
         const name = view.oidc.name;
         const locked = view.deployment ?? {};
@@ -2006,14 +2058,14 @@
           const adminGroups = chipsEditor({ values: view.settings.oidc.adminGroups, locked: locked.adminGroups, label: 'Add an administrator group', onChange: markDirty });
           const allowedGroups = chipsEditor({ values: view.settings.oidc.allowedGroups, locked: locked.allowedGroups, label: 'Add an allowed group', onChange: markDirty });
           const autoCreate = toggle({ checked: view.settings.oidc.autoCreate, label: 'Create accounts at first sign-in', onChange: markDirty });
-          return { save, adminGroups, allowedGroups, autoCreate, typing: () => adminGroups.typing() || allowedGroups.typing(), read: () => ({ adminGroups: adminGroups.values(), allowedGroups: allowedGroups.values(), autoCreate: autoCreate.checked }) };
+          return { save, adminGroups, allowedGroups, autoCreate, parts: { adminGroups: ['Administrator groups', adminGroups], allowedGroups: ['Allowed groups', allowedGroups], autoCreate: ['Create accounts at first sign-in', autoCreate] }, stored: result => result.settings.oidc, typing: () => adminGroups.typing() || allowedGroups.typing(), read: () => ({ adminGroups: adminGroups.values(), allowedGroups: allowedGroups.values(), autoCreate: autoCreate.checked }) };
         });
         const { save, adminGroups, allowedGroups, autoCreate } = oidc;
         const fromDeployment = variable => ` Set by ${variable} in the deployment, so it can only be changed there.`;
         const copyBox = notice();
         const copyRow = (label, text) => row(label, h('div', { class: 'copy-value' }, h('code', { text }), h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Copy ' + label, title: 'Copy', onclick: () => copyText(text, copyBox) }, icon('copy', 16))), { stacked: true });
-        save.onclick = () => busy(save, 'Saving…', () => act(() => saveFields(oidc, values => api('admin/settings', { oidc: values })), box, 'Single sign-on settings saved.'));
-        if (view.oidc.lastSignIn && !view.oidc.lastSignIn.refreshToken) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in didn't return a refresh token, so those sessions end after ${plural(view.oidc.refreshMinutes, 'minute', 'minutes')}. Request the offline_access scope and allow it in the provider (in Authentik, for example, add the offline_access scope mapping to the provider's selected scopes).` }));
+        save.onclick = () => busy(save, 'Saving…', () => act(() => saveFields(oidc, (values, loaded) => api('admin/settings', { oidc: values, loaded: { oidc: loaded } })), box, 'Single sign-on settings saved.'));
+        if (view.oidc.lastSignIn && !view.oidc.lastSignIn.refreshToken) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in didn't return a refresh token, so those devices are signed out after ${plural(view.oidc.refreshMinutes, 'minute', 'minutes')}. Request the offline_access scope and allow it in the provider (in Authentik, for example, add the offline_access scope mapping to the provider's selected scopes).` }));
         if (view.oidc.lastSignIn?.emailUnverified) parts.push(h('p', { class: 'notice warn', role: 'status', text: `The last ${name} sign-in sent an email address that isn't marked as verified, so Studio didn't use it. Have the provider mark verified addresses with email_verified (in Authentik, an email scope mapping that sets it to true); see docs/AUTHENTICATION.md.` }));
         parts.push(group({ title: name, info: 'Single sign-on through OpenID Connect. Set these addresses in the provider.' },
           copyRow('Redirect URI', view.oidc.redirectUri),
@@ -2041,9 +2093,10 @@
           const who = event.userId ? userName(event.userId) : event.username ? event.username : '';
           const by = event.by && event.by !== event.userId ? `by ${userName(event.by)}` : '';
           const from = event.ip || (SYSTEM_EVENTS.has(event.type) || event.by === 'deployment' ? 'Studio itself' : '');
-          return [who, by, event.method, event.step, event.reason, from].filter(Boolean).join(' · ');
+          return [who, event.name, by, event.method, event.step, event.reason, from].filter(Boolean).join(' · ');
         };
-        const title = type => { const text = type.replace(/-/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
+        const NAMES = { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out' };
+        const title = type => { const text = NAMES[type] ?? type.replace(/-/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
         const sorted = events.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
         put(holder, sorted.length ? sorted.map(event => h('div', { class: 'item-row' },
           h('span', { class: 'nav-text' }, h('span', { class: 'nav-title' }, h('span', { text: title(event.type) }), event.type.includes('failed') ? badge('Failed', 'danger') : null), h('small', { class: 'mono-detail', text: describe(event) })),
@@ -2063,10 +2116,10 @@
       return group({ title: 'Activity', info: 'The latest 500 sign-in and administration events. They are also written to the container log for tools such as fail2ban or CrowdSec.' }, proxyNote, holder);
     }
 
-    drawTabs();
     drawPanel();
-    put(layout, tabList, h('div', { class: 'admin-content' }, back, sectionTitle, message, panel));
+    put(layout, tabList, h('div', { class: 'admin-content' }, back, sectionTitle, message, changedBars, panel));
     render(...pageChrome('/studio/admin', me, pageTitle, layout));
+    drawTabs();
   }
 
   const LEVEL_LABELS = { view: 'Can view', arrange: 'Can arrange', admin: 'Administrator' };
@@ -2367,7 +2420,7 @@
   }
 
   const pages = { 'sign-in': signInPage, setup: setupPage, enroll: enrollPage, recover: recoverPage, recovery: recoveryPage, account: accountPage, admin: adminPage, dashboards: dashboardsPage };
-  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, field, check, infoToggle, card, brand, go, params, plain, unsavedFields, saveFields, addPage: (name, fn) => { pages[name] = fn; } };
+  window.StudioUI = { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, plural, field, check, infoToggle, card, brand, go, params, plain, unsavedFields, saveFields, sayChanged, addPage: (name, fn) => { pages[name] = fn; } };
   document.addEventListener('DOMContentLoaded', () => run(), { once: true });
   function run() {
   const start = pages[page];

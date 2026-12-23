@@ -14,6 +14,7 @@ import { UPSTREAM_COMMIT, checkHealth } from '../scripts/healthcheck.mjs';
 import { artifactFingerprint, validateReleaseManifest, materializeRelease, bundleEnvExample, LATEST_IMAGE } from '../scripts/release-manifest.mjs';
 import { IMAGE_REPOSITORIES } from '../scripts/candidate-manifest.mjs';
 import { createStudioServer } from '../server/index.mjs';
+import { addressMainDashboard } from '../server/fixtures/main-address.mjs';
 
 const execute = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -127,6 +128,55 @@ test('the exact application health command is independent of a broken dashboard 
   await assert.rejects(execute(process.execPath, command.slice(1), options), { code: 1 });
 });
 
+for (const [mode, auth, origin] of [
+  ['off', 'off', 'http://dashboard.example.test:3000'],
+  ['on', 'on', 'https://dashboard.example.test:3000'],
+  ['on and locked until HTTPS is set up', 'on', 'http://dashboard.example.test:3000'],
+  ['on by default', '', 'https://dashboard.example.test:3000'],
+]) test(`every health check kind follows the application with sign-in ${mode}`, async t => {
+  t.mock.method(console, 'error', () => {});
+  const dirs = await directories(t);
+  const host = 'dashboard.example.test:3000';
+  let nativeRequests = 0;
+  let nativeUp = true;
+  const upstream = await endpoint(t, (_req, res) => {
+    nativeRequests += 1;
+    res.statusCode = nativeUp ? 200 : 503;
+    res.end(JSON.stringify({ protocolVersion: 1, upstreamCommit: UPSTREAM_COMMIT, buildRevision: 'fixture-build' }));
+  });
+  const rendererDir = path.join(dirs.temp, 'runtime');
+  await fs.mkdir(path.join(rendererDir, '.next/static'), { recursive: true });
+  await fs.mkdir(path.join(rendererDir, 'public'));
+  for (const name of ['server.js', '.next/BUILD_ID', '.next/build-manifest.json']) await fs.writeFile(path.join(rendererDir, name), '{}');
+  const { server, initialization, shutdown } = createStudioServer({ ...dirs, rendererDir, upstream, publicOrigin: origin, allowedHosts: host, auth: auth || 'on', buildRevision: 'fixture-build', collectMs: 0, archiveSweepMs: 0 });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await shutdown({ graceMs: 0 }).catch(() => {});
+  });
+  await initialization;
+  const port = server.address().port;
+  if (auth === 'off') await addressMainDashboard({ port, host, origin });
+  const env = { ...process.env, PORT: String(port), STUDIO_PUBLIC_ORIGIN: origin, STUDIO_AUTH: auth, STUDIO_BUILD_REVISION: 'fixture-build', HOMEPAGE_ALLOWED_HOSTS: '', STUDIO_HEALTH_HOST: '' };
+  const kinds = { application: [], renderer: ['/home'], writer: [], configuration: [] };
+  const health = async () => Object.fromEntries(await Promise.all(Object.entries(kinds).map(async ([kind, rest]) => [kind, await execute(process.execPath, ['scripts/healthcheck.mjs', kind, ...rest], { cwd: root, timeout: 10000, env }).then(() => 'healthy', () => 'unhealthy')])));
+  const healthy = { application: 'healthy', renderer: 'healthy', writer: 'healthy', configuration: 'healthy' };
+  assert.deepEqual(await health(), healthy);
+  await assert.rejects(execute(process.execPath, ['scripts/healthcheck.mjs', 'renderer'], { cwd: root, env }), { code: 1 });
+  await assert.rejects(execute(process.execPath, ['scripts/healthcheck.mjs', 'unknown'], { cwd: root, env }), { code: 1 });
+  if (auth === 'off') {
+    nativeUp = false;
+    assert.deepEqual(await health(), { ...healthy, renderer: 'unhealthy', writer: 'unhealthy' });
+    await fs.writeFile(path.join(dirs.configDir, 'settings.yaml'), 'invalid: [\n');
+    assert.equal((await health()).configuration, 'unhealthy');
+  } else {
+    assert.equal(nativeRequests, 0);
+    await fs.unlink(path.join(rendererDir, '.next/BUILD_ID'));
+    assert.deepEqual(await health(), { application: 'unhealthy', renderer: 'unhealthy', writer: 'unhealthy', configuration: 'unhealthy' });
+  }
+});
+
 test('health checks bound unresponsive and oversized endpoints', async t => {
   const stalled = await endpoint(t, () => {});
   await assert.rejects(checkHealth({ url: stalled, host: 'localhost', kind: 'writer', timeoutMs: 30 }), /timed out/);
@@ -172,7 +222,9 @@ test('deployment templates publish one application and preserve bounded internal
     const studio = template.services.studio;
     const volumes = ['${STUDIO_CONFIG_PATH:-config}:/app/config', '${STUDIO_STATE_PATH:-state}:/app/state'];
     if (file.includes('compose')) volumes.push('${STUDIO_SECRETS_DIR:?Set STUDIO_SECRETS_DIR to the absolute folder that holds the four secret files}:/run/secrets:ro');
+    if (file.includes('swarm')) volumes.push({ type: 'tmpfs', target: '/tmp', tmpfs: { size: 268435456 } });
     assert.deepEqual(studio.volumes, volumes);
+    assert.deepEqual(studio.tmpfs, file.includes('compose') ? ['/tmp:size=256m,mode=1777'] : undefined);
     assert.deepEqual(Object.keys(template.volumes), ['config', 'state']);
     assert.equal(studio.ports, undefined, `${file} must not publish a port`);
     assert.deepEqual(Object.keys(template.networks), ['proxy']);
@@ -201,7 +253,7 @@ test('deployment templates publish one application and preserve bounded internal
     assert.deepEqual(studio.cap_drop, ['ALL']);
     assert.equal(studio.cap_add, undefined);
     assert.equal(studio.privileged, undefined);
-    assert.equal(studio.read_only, undefined, 'read-only rootfs is deferred until ping and Next cache behavior are qualified');
+    assert.equal(studio.read_only, true);
     assert.equal(studio.environment.STUDIO_FRAME_ANCESTORS, '${STUDIO_FRAME_ANCESTORS:-}');
     if (file.includes('compose')) assert.deepEqual(studio.security_opt, ['no-new-privileges:true']);
     else assert.equal(studio.security_opt, undefined);
@@ -409,11 +461,19 @@ test('the native image build only installs, builds and compresses; its source ga
   }
 });
 
+test('every outside action in the workflows is pinned to a full commit', async () => {
+  const { outsideActions, unpinnedActions } = await import('../scripts/check-action-pins.mjs');
+  const actions = await outsideActions();
+  assert.ok(actions.some(item => item.reference.startsWith('actions/checkout@')));
+  assert.deepEqual(unpinnedActions(actions), []);
+});
+
 const NATIVE_GATES = [
   ['install', 'node scripts/install-pinned-pnpm.mjs upstream.lock.json\npnpm --dir homepage install --frozen-lockfile'],
   ['redirect', 'STUDIO_NATIVE_SOURCE=homepage node --test test/native-redirect-security.mjs'],
   ['audit', 'pnpm audit --prod'],
   ['lint', 'pnpm lint'],
+  ['action-pins', 'node scripts/check-action-pins.mjs --advisories'],
   ['unit', 'pnpm test'],
   ['cross-engine', 'npm ci --prefix browser --ignore-scripts\nnode --test test/cross-engine-selection.test.mjs'],
 ];
@@ -441,6 +501,10 @@ test('every image-building workflow gates each architecture build on the require
       previous = index;
       assert.equal(steps[index]['continue-on-error'], undefined);
       if (['audit', 'lint', 'unit'].includes(gate)) assert.equal(steps[index]['working-directory'], 'homepage');
+      if (gate === 'action-pins') {
+        assert.deepEqual(steps[index].env, { GITHUB_TOKEN: '${{ github.token }}' });
+        assert.deepEqual(checks.permissions ?? workflow.permissions, { contents: 'read' });
+      }
       if (gate === 'cross-engine') assert.equal(steps[index].env.STUDIO_REQUIRE_PLAYWRIGHT_LIST, '1');
     }
     for (const step of steps) {

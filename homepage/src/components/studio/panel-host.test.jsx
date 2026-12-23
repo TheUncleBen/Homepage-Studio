@@ -2,8 +2,11 @@
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { contrastRatio } from "./appearance.mjs";
 import { cardFits, publishFit } from "./card-look";
 import PanelHost, { CardPreview } from "./panel-host";
+
+import { SettingsContext } from "utils/contexts/settings";
 
 vi.mock("./native-panel", () => ({ default: () => null }));
 
@@ -196,5 +199,28 @@ describe("holding a widget in the editor", () => {
     vi.advanceTimersByTime(2000);
     expect(contextMenu()).toBe(true);
     expect(onLongPress).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["soft", "medium", "strong"])("gives status text 4.5:1 on a %s solid card in light mode", (strength) => {
+    for (const colour of ["#3355aa", "#d9a33b", "#3fb27f", "#c4554d", "#888888"]) {
+      const { unmount } = render(
+        <SettingsContext.Provider value={{ settings: { studioTheme: { mode: "light" } } }}>
+          <CardPreview
+            panel={{ ...information("resources"), rect: { w: 6, h: 4 }, look: { fill: "solid", colour, strength } }}
+            data={{}}
+            renderNative={Native}
+          />
+        </SettingsContext.Provider>,
+      );
+      const { style } = screen.getByRole("region", { name: "Preview of Info" });
+      const fill = style.getPropertyValue("--card-fill");
+      expect(fill).toMatch(/^#\w{6}$/);
+      for (const name of ["good", "warn", "problem"]) {
+        const text = style.getPropertyValue(`--card-${name}`);
+        expect(text, name).toMatch(/^#\w{6}$/);
+        expect(contrastRatio(text, fill), `${colour} ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+      unmount();
+    }
   });
 });

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
 import { checkHealth } from '../../scripts/healthcheck.mjs';
+import { withLoadedValues } from '../fixtures/loaded-values.mjs';
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|ops\/|preview|platform|backups|saved-items|trusted-certificates)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 
@@ -67,7 +68,7 @@ async function setup(t, options = {}) {
       req.end(body);
     });
   }
-  const post = (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(value ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
+  const post = async (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(await withLoadedValues(request, target, value, cookie) ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
   return { request, post, port, configDir, stateDir, upstreamPort, upstreamCalls, app };
 }
 
@@ -1147,4 +1148,41 @@ test('with sign-in off, the Dashboards page and its files are still served', asy
     assert.equal(file.status, 200, name);
     assert.match(file.headers['content-type'], type, name);
   }
+});
+
+test('adding, changing and deleting saved connections need a recent sign-in, on a dashboard and in My account', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const context = await setup(t);
+  const { request, post } = context;
+  const { cookie } = await createAdmin(context);
+  const places = ['/home/studio/api/connections', '/home/studio/api/my-connections'];
+  const ids = [];
+  for (const place of places) {
+    const added = await post(place, { action: 'add', name: 'Media', url: 'https://media.example.test' }, { cookie });
+    assert.equal(added.status, 200, added.text);
+    ids.push(added.json.connection.id);
+  }
+  t.mock.timers.tick(30 * 60000);
+  const stale = [];
+  for (const [index, place] of places.entries()) {
+    for (const change of [{ action: 'add', name: 'Other', url: 'https://other.example.test' }, { action: 'update', id: ids[index], name: 'Renamed' }, { action: 'delete', id: ids[index] }]) stale.push(await post(place, change, { cookie }));
+  }
+  for (const change of [{ action: 'rename', name: 'Renamed' }, { action: 'delete' }]) stale.push(await post('/studio/auth/account/saved', { ...change, kind: 'connection', id: ids[1] }, { cookie }));
+  for (const answer of stale) {
+    assert.equal(answer.status, 401, answer.text);
+    assert.equal(answer.json.code, 'REAUTH_REQUIRED');
+  }
+  for (const place of places) {
+    const listed = await request(place, { cookie });
+    assert.equal(listed.status, 200, 'reading them needs no confirmation');
+    assert.deepEqual(listed.json.connections.map(entry => entry.name), ['Media'], 'nothing changed');
+  }
+});
+
+test('a sign-in settings request without an object for single sign-on answers 400', async t => {
+  const context = await setup(t);
+  const { cookie } = await createAdmin(context);
+  const refused = await context.post('/studio/auth/admin/settings', { oidc: null }, { cookie });
+  assert.equal(refused.status, 400, refused.text);
+  assert.equal(refused.json.code, 'INVALID_SETTINGS');
 });

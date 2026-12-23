@@ -15,6 +15,8 @@ const overview = (more = {}) => ({ authEnabled: true, mainNeedsAddress: false, r
 const dashboard = (id, more = {}) => ({ id, name: id, slug: id, path: '/' + id, archived: false, level: 'admin', audience: { groups: [], people: [] }, ...more });
 const account = (more = {}) => ({ user: person('robin', { defaultDashboardId: null }), policy: admins().policies[0], sessions: [], fresh: true, oidc: null, email: true, localSignIn: true, pendingLink: null, ...more });
 
+const OTHER_DEVICE = { id: 's2', current: false, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0', method: 'local', ip: '192.0.2.7', createdAt: 1, lastSeenAt: 1 };
+
 async function open(page, path, name, answers) {
   const known = {
     'GET /studio/api/overview': () => overview(), 'GET /studio/auth/state': { user: { username: 'robin', displayName: 'Robin', role: 'admin' } },
@@ -44,9 +46,8 @@ const focused = page => page.evaluate(() => document.activeElement === document.
 test('an administrator isn’t offered to reset their own sign-in, and session counts leave out the current one', async ({ page }) => {
   await open(page, '/studio/admin#people', 'admin', { 'POST /studio/auth/admin/sessions/revoke': () => admins() });
   await page.locator('.nav-row', { hasText: 'robin' }).click();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Delete' })).toBeVisible();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Reset sign-in' })).toHaveCount(0);
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Sign out everywhere (0)' })).toBeDisabled();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^(Reset sign-in|Sign out everywhere|Disable account|Delete)/ })).toHaveCount(0);
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await page.locator('.nav-row', { hasText: 'sam' }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Reset sign-in' })).toBeVisible();
@@ -54,13 +55,13 @@ test('an administrator isn’t offered to reset their own sign-in, and session c
   await expect(page.getByRole('status').filter({ hasText: 'Signed out everywhere.' })).toBeVisible();
 });
 
-test('signing out your own other sessions says so', async ({ page }) => {
+test('signing out your own other devices says so', async ({ page }) => {
   const view = admins();
   view.users[0].sessionCount = 3;
   await open(page, '/studio/admin#people', 'admin', { 'GET /studio/auth/admin/overview': view, 'POST /studio/auth/admin/sessions/revoke': () => admins() });
   await page.locator('.nav-row', { hasText: 'robin' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out everywhere (2)' }).click();
-  await expect(page.getByText('Signed out of other sessions.')).toBeVisible();
+  await expect(page.getByText('Signed out of other devices.')).toBeVisible();
 });
 
 test('a refused backup download asks for confirmation inside its dialog', async ({ page }) => {
@@ -71,7 +72,7 @@ test('a refused backup download asks for confirmation inside its dialog', async 
 });
 
 test('settings that save at once go back to the saved value when the save fails', async ({ page }) => {
-  await open(page, '/studio/account', 'account', { 'POST /studio/auth/account/preferences': BROKEN, 'POST /studio/auth/account/default-dashboard': BROKEN });
+  await open(page, '/studio/account', 'account', { 'POST /studio/auth/account/preferences': BROKEN });
   const failed = page.getByRole('alert').filter({ hasText: 'Studio is busy.' });
   await page.getByRole('switch', { name: 'Descriptions' }).click();
   await expect(failed).toBeVisible();
@@ -84,8 +85,6 @@ test('settings that save at once go back to the saved value when the save fails'
   await expect(page.getByLabel('Language', { exact: true })).toHaveValue('dashboard');
   await page.getByLabel('Search with', { exact: true }).selectOption('bing');
   await expect(page.getByLabel('Search with', { exact: true })).toHaveValue('google');
-  await page.getByLabel(/^Opens at/).selectOption('one');
-  await expect(page.getByLabel(/^Opens at/)).toHaveValue('');
 });
 
 test('a switch refused for a fresh confirmation goes back and asks to make the change again', async ({ page }) => {
@@ -525,14 +524,10 @@ test('a control that saves and redraws the page keeps keyboard focus', async ({ 
   expect(await use(page, show, 'ArrowDown', true)).toBe('Show');
   await page.unrouteAll();
 
-  let mine = null;
-  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': () => account({ user: person('robin', { defaultDashboardId: mine }) }),
-    'POST /studio/auth/account/default-dashboard': change => { mine = change.dashboardId; return account({ user: person('robin', { defaultDashboardId: mine }) }); }, 'POST /studio/auth/account/preferences': body => body });
-  for (const name of [/^Opens at/, 'Search with']) {
-    const select = page.getByLabel(name, { exact: true });
-    await use(page, select, 'ArrowDown', true);
-    await expect(select).toBeFocused();
-  }
+  await open(page, '/studio/account', 'account', { 'POST /studio/auth/account/preferences': body => body });
+  const engine = page.getByLabel('Search with', { exact: true });
+  await use(page, engine, 'ArrowDown', true);
+  await expect(engine).toBeFocused();
   await page.unrouteAll();
 
   const view = admins();
@@ -744,7 +739,7 @@ test('a change refused for a fresh confirmation finishes by itself once confirme
   const dialog = page.getByRole('dialog');
   for (const [section, row, action, button, said, work] of [
     ['people', 'sam', 'Unlink Example SSO', 'Unlink', 'Unlinked.', 'unlink'], ['people', 'sam', 'Delete', 'Delete', 'Person deleted.', 'person'], ['groups', 'Family', 'Delete group', 'Delete', 'Group deleted.', 'group'],
-    ['policies', 'Strict', 'Delete policy', 'Delete', 'Policy deleted.', 'policy'], ['saved', 'Dusk', 'Delete this saved look', 'Delete', 'Dusk is deleted.', 'saved']]) {
+    ['policies', 'Strict', 'Delete session policy', 'Delete', 'Session policy deleted.', 'policy'], ['saved', 'Dusk', 'Delete this saved look', 'Delete', 'Dusk is deleted.', 'saved']]) {
     fresh = false;
     await page.goto('/studio/admin#' + section);
     await page.locator('#admin-panel .nav-row', { hasText: row }).click();
@@ -791,7 +786,7 @@ for (const n of [1, 2]) test(`counts of ${n} read as words`, async ({ page }) =>
   await open(page, '/studio/admin#policies', 'admin', { 'GET /studio/auth/admin/overview': view, 'GET /studio/api/ops/config': cfg });
   await expect(page.getByText(`idle 1 hour · ${n === 1 ? '1 device' : '2 devices'}`, { exact: true })).toBeVisible();
   await page.goto('/studio/admin#sign-in');
-  await expect(page.getByText(`those sessions end after ${n === 1 ? '1 minute' : '2 minutes'}. Request`)).toBeVisible();
+  await expect(page.getByText(`those devices are signed out after ${n === 1 ? '1 minute' : '2 minutes'}. Request`)).toBeVisible();
   await page.goto('/studio/admin#monitoring');
   await expect(page.getByText(n === 1 ? '1 message came from a sender that isn’t listed, and was left out.' : '2 messages came from senders that aren’t listed, and were left out.')).toBeVisible();
   await page.unrouteAll();
@@ -1094,11 +1089,11 @@ test('an answer that comes late never takes focus from where the person went', a
   await expect(forgot).toBeFocused();
   await page.unrouteAll();
 
-  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': account({ oidc: { name: 'Example SSO' }, pendingLink: { provider: { name: 'Example SSO' }, local: { username: 'robin' } } }), 'POST /studio/auth/account/default-dashboard': {} });
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': account({ oidc: { name: 'Example SSO' }, pendingLink: { provider: { name: 'Example SSO' }, local: { username: 'robin' } }, sessions: [OTHER_DEVICE] }), 'POST /studio/auth/account/sessions/revoke': {} });
   await expect(page.getByRole('button', { name: 'Link accounts' })).toBeFocused();
-  const opens = page.getByLabel(/^Opens at/);
-  await use(page, opens, 'ArrowDown', true);
-  await expect(opens).toBeFocused();
+  const end = page.getByRole('button', { name: 'Sign out Firefox on Linux' });
+  await use(page, end, 'Enter', true);
+  await expect(end).toBeFocused();
 });
 
 test('dragging a group keeps focus on the control in its row', async ({ page }) => {
@@ -1479,13 +1474,13 @@ test('an unsaved default look and the kind of saved item stay when their section
 
 test('My account keeps an unsaved profile and search address when something else is saved', async ({ page }) => {
   let sent = null;
-  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account/preferences': { preferences: { searchEngine: 'custom', searchUrl: 'https://search.example.com/?q=%s' }, languages: [] }, 'POST /studio/auth/account/preferences': BROKEN,
-    'POST /studio/auth/account/default-dashboard': () => account(), 'POST /studio/auth/account/profile': change => { sent = change; return account({ user: person('robin', { displayName: change.displayName.trim(), email: change.email }) }); } });
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': account({ sessions: [OTHER_DEVICE] }), 'GET /studio/auth/account/preferences': { preferences: { searchEngine: 'custom', searchUrl: 'https://search.example.com/?q=%s' }, languages: [] }, 'POST /studio/auth/account/preferences': BROKEN,
+    'POST /studio/auth/account/sessions/revoke': () => account(), 'POST /studio/auth/account/profile': change => { sent = change; return account({ user: person('robin', { displayName: change.displayName.trim(), email: change.email }) }); } });
   const name = page.getByRole('textbox', { name: 'Name', exact: true }), address = page.getByRole('textbox', { name: 'Search address' });
   await address.fill('https://search.example.net/');
   await name.fill(' Robin B ');
-  const old = await page.getByLabel(/^Opens at/).elementHandle();
-  await page.getByLabel(/^Opens at/).selectOption('one');
+  const old = await page.getByRole('button', { name: 'Sign out other devices' }).elementHandle();
+  await page.getByRole('button', { name: 'Sign out other devices' }).click();
   await expect.poll(() => old.evaluate(node => node.isConnected)).toBe(false);
   await expect(name).toHaveValue(' Robin B ');
   await expect(address).toHaveValue('https://search.example.net/');
@@ -1504,7 +1499,7 @@ test('a profile save leaves out what the person did not change', async ({ page }
   await expect(page.getByText('Profile saved.')).toBeVisible();
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('robin@example.com');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(() => sent).toEqual([{ displayName: 'Robin B' }, { email: 'robin@example.com' }]);
+  await expect.poll(() => sent.map(({ loaded, ...change }) => change)).toEqual([{ displayName: 'Robin B' }, { email: 'robin@example.com' }]);
 });
 
 test('a refused search address is gone once another engine was chosen', async ({ page }) => {
@@ -1606,13 +1601,13 @@ test('a deployment name just saved leaves its direction controls out of the menu
   await expect(page.getByText('Name saved.', { exact: true })).toBeVisible();
   await expect(page.locator('.switcher-button')).toHaveAttribute('aria-label', 'Lab. Open the menu');
   await expect(page.locator('.switcher-name').first()).toHaveText('Lab');
-  await expect(page).toHaveTitle('Lab');
+  await expect(page).toHaveTitle('Sign-in settings · Administration · Lab');
 });
 
 test('the tab’s title has no direction control when a page opens', async ({ page }) => {
   await open(page, '/studio/admin#sign-in', 'admin', {});
-  await page.route(url => url.pathname === '/studio/admin', route => route.fulfill({ contentType: 'text/html', body: shell('admin').replace('<title>Studio', '<title>La\u202Eb') }));
+  await page.route(url => url.pathname === '/studio/admin', route => route.fulfill({ contentType: 'text/html', body: shell('admin').replace('data-deployment-name="Studio', 'data-deployment-name="La\u202Eb') }));
   await page.reload();
   await expect(page.locator('#admin-panel')).toBeVisible();
-  await expect(page).toHaveTitle('Lab');
+  await expect(page).toHaveTitle('Sign-in settings · Administration · Lab');
 });

@@ -103,6 +103,17 @@ describe("Coherent native option drafts", () => {
     type("Cluster 2 name", "decimals");
     expect(saved()).toEqual({ show: true, decimals: 2, unset: null, label: "homelab" });
   });
+  it("saves true or false typed in a new name/value row as on/off, and a number as text", () => {
+    const onChange = vi.fn();
+    render(<Fixture initial={{}} fields={[{ key: "extra", label: "Extra", type: "object" }]} onChange={onChange} />);
+    ["true", "false", "2"].forEach((text, index) => {
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      fireEvent.change(screen.getByLabelText(`Extra ${index + 1} name`), { target: { value: `n${index}` } });
+      fireEvent.change(screen.getByLabelText(`Extra ${index + 1} value`), { target: { value: text } });
+    });
+    expect(onChange).toHaveBeenLastCalledWith({ extra: { n0: true, n1: false, n2: "2" } });
+  });
+
   it("offers a text box for a text option left empty in YAML", () => {
     render(
       <Fixture

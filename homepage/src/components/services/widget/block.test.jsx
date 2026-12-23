@@ -39,14 +39,16 @@ describe("components/services/widget/block", () => {
     expect(el.className).toContain("danger-class");
   });
 
-  it("gives a card's label, which may be cut, its full text as title", () => {
+  it("shows a card's label in full, with no tooltip repeating it", () => {
     const { container } = renderWithProviders(
       <ValueSlotContext.Provider value={{ slot: "row" }}>
         <Block label="A label too long for its card" value="1" />
       </ValueSlotContext.Provider>,
       { settings: {} },
     );
-    expect(container.querySelector(".studio-value-label").title).toBe("A label too long for its card");
+    const label = container.querySelector(".studio-value-label");
+    expect(label.textContent).toBe("A label too long for its card");
+    expect(label.hasAttribute("title")).toBe(false);
   });
 
   it("uses the standard block styles by default", () => {

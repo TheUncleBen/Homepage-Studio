@@ -69,9 +69,24 @@ describe("pages", () => {
       ],
     };
     for (const { id } of named.pages) expect(pageFromHash(named, pageHash(named, id))).toBe(id);
-    expect(pageHash(named, "new-page")).toBe("#page");
     expect(pageHash(named, "p3")).toBe("#new-page-2");
-    expect(pageHash(named, "p4")).toBe("#r-d");
+  });
+
+  it("links every page of a group that shares an address by id, so a reorder never changes what a link opens", () => {
+    const named = {
+      ...board(),
+      pages: [
+        { id: "p4", name: "R&D" },
+        { id: "p5", name: "R/D" },
+        { id: "media", name: "Media" },
+      ],
+    };
+    const links = named.pages.map(({ id }) => pageHash(named, id));
+    expect(links).toEqual(["#~p4", "#~p5", "#media"]);
+    const reordered = movePage(named, "p5", 0);
+    expect(links.map((link) => pageFromHash(reordered, link))).toEqual(["p4", "p5", "media"]);
+    expect(pageFromHash(named, "#r-d")).toBe("p4");
+    expect(pageFromHash(reordered, "#r-d")).toBe("p5");
   });
 
   it("treats an address that can't be decoded as no page", () => {

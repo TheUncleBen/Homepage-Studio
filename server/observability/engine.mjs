@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { createPort } from './rpc.mjs';
 import { createStorage, openMain, selfTest } from './storage.mjs';
 import { openDatabase, hasFts5, sqliteVersion } from './sqlite.mjs';
@@ -14,7 +15,7 @@ import { createMetrics, createHostSampler } from './metrics.mjs';
 import { canonicalAddress, createSyslogServer } from './syslog.mjs';
 import { createQueryRunner } from './query.mjs';
 import { DEFAULT_SETTINGS } from './definitions.mjs';
-import { STUDIO_SCOPE, plural } from './model.mjs';
+import { STUDIO_SCOPE, plural, serverTimeZone } from './model.mjs';
 
 const config = workerData ?? {};
 const dir = config.dir;
@@ -28,34 +29,46 @@ let ca;
 
 let storage = null, db;
 const REMOVED_PERSON = 'removed person';
-try {
+const DISK_FULL = 'History and logs are paused: the disk is full. Monitoring keeps running.';
+const diskFull = error => /\bfull\b|ENOSPC/.test(`${error.code} ${error.message}`);
+function openHistory() {
   if (!hasFts5()) throw Object.assign(new Error('SQLite FTS5 is missing'), { code: 'OBSERVABILITY_FTS5_MISSING' });
   selfTest(dir);
-  storage = createStorage({ dir, journal: config.journal ?? 'WAL' });
-  db = storage.main;
+  return createStorage({ dir, journal: config.journal ?? 'WAL' });
+}
+function historyOpened(opened) {
+  storage = opened;
   health.storage = 'ok';
   health.journal = storage.journalMode;
-  if (health.journal.toLowerCase() !== 'wal') health.reason = 'The history folder does not support write-ahead logging; Studio uses a slower, safer mode.';
-} catch (error) {
+  health.reason = health.journal.toLowerCase() === 'wal' ? null : 'The history folder does not support write-ahead logging; Studio uses a slower, safer mode.';
+  health.fts = true;
+}
+function historyPaused(error) {
   health.storage = 'unavailable';
-  health.reason = `History and logs are paused: the history folder can't be used (${error.code ?? error.message}). Monitoring keeps running.`;
+  health.reason = diskFull(error) ? DISK_FULL : `History and logs are paused: the history folder can't be used (${error.code ?? error.message}). Monitoring keeps running.`;
+}
+try {
+  historyOpened(openHistory());
+  db = storage.main;
+} catch (error) {
+  historyPaused(error);
   db = openDatabase(':memory:', { journal: 'DELETE' });
   db.exec(MAIN_SCHEMA);
 }
-health.fts = storage ? true : null;
 try { health.sqlite = sqliteVersion(); } catch {}
 
 const redactor = createRedactor();
-const ingest = storage ? createIngest({ storage, redactor, batchMs: (defs.settings.batchSeconds ?? 2) * 1000, onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${plural(count, 'log event')} ${count === 1 ? 'was' : 'were'} not kept in the last minute (rate limit or full queue).`, fields: { count } }) }) : null;
+const newIngest = () => createIngest({ storage, redactor, batchMs: (defs.settings.batchSeconds ?? 2) * 1000, onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${plural(count, 'log event')} ${count === 1 ? 'was' : 'were'} not kept in the last minute (rate limit, full queue or too large).`, fields: { count } }) });
+let ingest = storage ? newIngest() : null;
 let droppedWithoutStorage = 0;
 function log(event) {
   if (ingest) return ingest.add(event);
   droppedWithoutStorage++;
   return null;
 }
-const queries = storage ? createQueryRunner({ dir }) : null;
+let queries = storage ? createQueryRunner({ dir }) : null;
 
-const metrics = createMetrics({ db, onEvent: log });
+let metrics = createMetrics({ db, onEvent: log });
 const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
 
 const effective = monitor => {
@@ -102,8 +115,7 @@ const monitoring = createMonitoring({
   },
   onEvent: log,
   onTransition: change => {
-    const { monitor, state, previous, result, keep } = change;
-    notifyTransition(effective(monitor), previous, state, result, keep);
+    notifyTransition({ ...change, monitor: effective(change.monitor) });
   },
   onResult: (monitor, result) => {
     if (result?.docker) docker.track(monitor, result.docker);
@@ -113,30 +125,45 @@ const monitoring = createMonitoring({
 });
 
 const dashboardName = scope => (scope === STUDIO_SCOPE ? 'Studio' : dashboards.get(scope)?.name ?? 'a dashboard');
-const timeText = ts => new Date(ts).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
-function message(monitor, kind, result) {
+const timeText = ts => `${new Date(ts).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })} (${serverTimeZone()})`;
+function message(monitor, kind, result, opened = null) {
   const titles = { down: `${monitor.name} is down`, up: `${monitor.name} is up again`, certificate: `${monitor.name}: certificate expires soon`, reminder: `${monitor.name} is still down` };
   const lines = [];
   if (kind === 'down' || kind === 'reminder') lines.push(result?.message ?? 'No answer');
-  if (kind === 'up') { const down = db.get('SELECT opened FROM incident WHERE monitor_id = ? ORDER BY opened DESC LIMIT 1', monitor.id); if (down) { const minutes = Math.max(1, Math.round((Date.now() - down.opened) / 60000)); lines.push(`Down for ${minutes} minute${minutes === 1 ? '' : 's'}`); } }
+  if (kind === 'up' && opened !== null) lines.push(`Down for ${plural(Math.max(1, Math.round((Date.now() - opened) / 60000)), 'minute')}`);
   if (kind === 'certificate') lines.push(result?.warning?.message ?? 'The certificate expires soon');
   lines.push(`Dashboard: ${dashboardName(monitor.scope)}`);
   lines.push(`At ${timeText(Date.now())}`);
   return { title: titles[kind], text: lines.join('\n'), urgent: kind === 'down' || kind === 'reminder', scope: monitor.scope, topic: kind === 'certificate' ? null : monitor.id, path: `/studio/operations#monitor/${encodeURIComponent(monitor.id)}`, data: { monitor: monitor.name, state: kind === 'certificate' ? 'warning' : kind === 'up' ? 'up' : 'down', dashboard: dashboardName(monitor.scope), at: new Date().toISOString() } };
 }
 function channelsFor(monitor) { return (monitor.notify?.channels ?? []).map(id => defs.channels.find(channel => channel.id === id)).filter(Boolean); }
-function notifyTransition(monitor, previous, state, result, keep) {
+const recovering = new Map();
+function recovered({ monitor, previous, since, state, incident }) {
+  if (previous === 'maintenance') {
+    const told = db.get('SELECT id FROM incident WHERE monitor_id = ? AND closed = ? AND notified IS NOT NULL', monitor.id, since);
+    if (told) recovering.set(monitor.id, told);
+  }
+  const waiting = recovering.get(monitor.id);
+  if (state === 'up' || state === 'down') recovering.delete(monitor.id);
+  if (state !== 'up') return null;
+  if (previous !== 'down') return waiting ?? null;
+  return { id: incident?.id, opened: db.get('SELECT opened FROM incident WHERE id = ?', incident?.id ?? null)?.opened ?? incident?.opened };
+}
+function notifyTransition(change) {
+  const { monitor, state, result, keep } = change;
+  const recovery = recovered(change);
   const channels = channelsFor(monitor);
   if (!channels.length) return;
   let kind = null;
   if (state === 'down' && monitor.notify.down !== false) kind = 'down';
-  if (state === 'up' && previous === 'down' && monitor.notify.up !== false) kind = 'up';
+  if (recovery && monitor.notify.up !== false) kind = 'up';
   if (!kind) return;
-  const body = message(monitor, kind, result);
+  const body = message(monitor, kind, result, recovery?.opened);
   for (const channel of channels) notifier.deliver(channel, body);
-  const incident = monitoring.state(monitor.id)?.incident_id ?? db.get('SELECT id FROM incident WHERE monitor_id = ? ORDER BY opened DESC LIMIT 1', monitor.id)?.id;
+  const incident = recovery?.id ?? change.incident?.id;
   if (incident) {
     const ts = Date.now();
+    if (kind === 'down') reminded.set(incident, ts);
     keep(() => {
       db.run('UPDATE incident SET notified = ? WHERE id = ?', ts, incident);
       monitoring.incidentEvent(incident, 'notified', `${kind === 'down' ? 'Down' : 'Recovery'} notice sent to ${channels.map(channel => channel.name).join(', ')}`, null, ts);
@@ -155,14 +182,14 @@ function certificateWarning(monitor, result) {
 }
 const reminded = new Map();
 function reminders() {
-  for (const incident of db.all('SELECT * FROM incident WHERE closed IS NULL AND ack_at IS NULL')) {
-    const monitor = monitoring.byId(incident.monitor_id);
-    if (!monitor) continue;
+  for (const [id, state] of monitoring.states()) {
+    if (state.state !== 'down' || !state.incident_id) continue;
+    const incident = db.get('SELECT * FROM incident WHERE id = ?', state.incident_id) ?? { id: state.incident_id, opened: state.since };
+    const monitor = monitoring.byId(id);
+    if (!monitor || incident.closed || incident.ack_at) continue;
     const m = effective(monitor);
     const every = m.notify?.resendMinutes ?? 0;
     if (!every || Date.now() - Math.max(incident.notified ?? incident.opened, reminded.get(incident.id) ?? 0) < every * 60e3) continue;
-    const state = monitoring.state(m.id);
-    if (state?.state !== 'down') continue;
     const body = message(m, 'reminder', { message: clean(state.last_message) });
     reminded.set(incident.id, Date.now());
     for (const channel of channelsFor(m)) notifier.deliver(channel, body);
@@ -273,19 +300,26 @@ async function syncSyslog() {
 let unknownSenders = 0;
 
 const alerted = new Map();
+const evaluated = new Map();
 function evaluateAlerts() {
-  if (!queries) return;
+  if (!queries || !defs.alerts.length) return;
+  ingest.flush();
   for (const rule of defs.alerts) {
     const last = Math.max(alerted.get(rule.id) ?? 0, Number(db.get('SELECT last_fired FROM alert_state WHERE rule_id = ?', rule.id)?.last_fired ?? 0));
+    const before = evaluated.get(rule.id);
+    evaluated.delete(rule.id);
     if (Date.now() - last < rule.quietMinutes * 60e3) continue;
-    const to = Date.now(), from = to - rule.minutes * 60e3;
+    const to = Date.now(), span = rule.minutes * 60e3, search = { query: rule.query, to, scopes: null, restricted: true };
     let count = 0;
-    try { count = queries.count({ query: rule.query, from, to, scopes: null, restricted: true }); } catch { continue; }
-    if (count < rule.threshold) continue;
+    try {
+      count = queries.count({ ...search, from: to - span });
+      if (count < rule.threshold && before < to && queries.count({ ...search, from: before - span }) >= rule.threshold) count = queries.busiest({ ...search, from: before - span, span });
+    } catch { continue; }
+    if (count < rule.threshold) { evaluated.set(rule.id, to); continue; }
     alerted.set(rule.id, to);
     try { db.run('INSERT OR REPLACE INTO alert_state (rule_id, last_fired) VALUES (?, ?)', rule.id, to); } catch {}
     log({ source_type: 'studio', source_id: 'alerts', category: 'monitoring', severity: 4, event_type: 'alert.fired', resource: rule.name, message: `Log alert “${rule.name}”: ${plural(count, 'matching event')} in ${plural(rule.minutes, 'minute')}` });
-    for (const channel of rule.channels.map(id => defs.channels.find(item => item.id === id)).filter(Boolean)) notifier.deliver(channel, { title: `Log alert: ${rule.name}`, text: `${plural(count, 'event')} matched “${rule.query}” in the last ${plural(rule.minutes, 'minute')}.`, urgent: true, path: `/studio/operations#logs?q=${encodeURIComponent(rule.query)}`, data: { alert: rule.name, count } });
+    for (const channel of rule.channels.map(id => defs.channels.find(item => item.id === id)).filter(Boolean)) notifier.deliver(channel, { title: `Log alert: ${rule.name}`, text: `${plural(count, 'event')} matched “${rule.query}” within ${plural(rule.minutes, 'minute')}.`, urgent: true, path: `/studio/operations#logs?q=${encodeURIComponent(rule.query)}`, data: { alert: rule.name, count } });
   }
 }
 
@@ -301,6 +335,37 @@ function hostMetrics() {
   const meta = { cpu: { label: 'CPU', unit: '%', format: 'percent' }, memory: { label: 'Memory', format: 'bytes' }, memoryPercent: { label: 'Memory used', unit: '%', format: 'percent' }, diskFree: { label: 'Free disk', format: 'bytes' }, diskPercent: { label: 'Disk used', unit: '%', format: 'percent' } };
   for (const [name, value] of Object.entries(sample)) metrics.record(STUDIO_SCOPE, 'host', name.replace(/[A-Z]/g, c => '_' + c.toLowerCase()), value, meta[name]);
 }
+const HISTORY_COPY = ['monitor_state', 'incident', 'incident_event', 'check_result', 'delivery', 'alert_state', 'docker_cursor'].map(table => `INSERT OR REPLACE INTO saved.${table} SELECT * FROM main.${table};`).join('\n')
+  + ['check_hour', 'check_day'].map(table => `INSERT INTO saved.${table} SELECT * FROM main.${table} WHERE true ON CONFLICT (monitor_id, start) DO UPDATE SET ${['up', 'down', 'maint', 'unknown', 'ms_sum', 'ms_n'].map(column => `${column} = ${column} + excluded.${column}`).join(', ')},
+    ms_min = MIN(COALESCE(ms_min, excluded.ms_min), COALESCE(excluded.ms_min, ms_min)), ms_max = MAX(COALESCE(ms_max, excluded.ms_max), COALESCE(excluded.ms_max, ms_max));`).join('\n');
+function resumeHistory() {
+  if (storage) return;
+  let opened;
+  try {
+    opened = openHistory();
+    db.run('ATTACH ? AS saved', join(dir, 'main.db'));
+    try { db.transaction(() => db.exec(HISTORY_COPY)); } finally { db.exec('DETACH saved'); }
+  } catch (error) { opened?.close(); historyPaused(error); return; }
+  const { close } = db;
+  Object.assign(db, opened.main);
+  close();
+  historyOpened(opened);
+  metrics = createMetrics({ db, onEvent: log });
+  ingest = newIngest();
+  ingest.leftOut(droppedWithoutStorage);
+  ingest.start();
+  queries = createQueryRunner({ dir });
+  monitoring.closeOrphans();
+}
+let unsaved = null, failuresSeen = 0;
+function checkSaving() {
+  const { writeFailures = 0, lastFailure } = ingest?.stats() ?? {};
+  let problem = writeFailures > failuresSeen ? lastFailure : null;
+  failuresSeen = writeFailures;
+  try { selfMetrics(); if (unsaved) selfTest(dir); } catch (error) { problem ??= error; }
+  unsaved = problem;
+}
+const unsavedReason = () => (diskFull(unsaved) ? DISK_FULL : `History and logs can't be saved (${unsaved.errstr ?? unsaved.code ?? unsaved.message}). Monitoring keeps running.`);
 let storageWarnedAt = 0;
 function retention() {
   if (!storage) return;
@@ -371,6 +436,7 @@ const handlers = {
   secrets({ list }) { redactor.setSecrets(new Map(list)); return { count: redactor.secretCount }; },
   ca({ pem }) { ca = Array.isArray(pem) && pem.length ? [...pem] : undefined; return { ok: true }; },
   log(events) { for (const event of Array.isArray(events) ? events : [events]) log(event); },
+  notKept({ count }) { if (ingest) ingest.leftOut(count); else droppedWithoutStorage += count; },
   mainMetrics(values) { mainMetrics = values ?? {}; },
   bound({ dashboardId, monitors }) { boundRaw.set(dashboardId, monitors); monitoring.setBound(dashboardId, monitors.map(effective)); return { count: monitors.length }; },
   dropDashboard({ id }) { boundRaw.delete(id); monitoring.dropDashboard(id); metrics.dropScope(id); return { ok: true }; },
@@ -407,7 +473,10 @@ const handlers = {
     }
     if (admin) {
       for (const id of notifier.failing()) { const channel = defs.channels.find(item => item.id === id); if (channel) attention.push({ kind: 'channel', name: channel.name, text: 'Notifications are failing to send' }); }
-      if (health.storage !== 'ok' || health.reason) attention.push({ kind: 'storage', name: 'Studio', text: health.reason });
+      const { storage: saving, reason } = studioHealth();
+      if (saving !== 'ok' || reason) attention.push({ kind: 'storage', name: 'Studio', text: reason });
+      const damaged = db.get("SELECT value FROM meta WHERE key = 'damaged'")?.value;
+      if (damaged && existsSync(join(dir, damaged))) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
       if (health.syslog) attention.push({ kind: 'syslog', name: 'Syslog', text: health.syslog });
     }
     return { counts, total: list.length, incidents: open.map(incident => ({ ...cleanIncident(incident), monitorState: monitoring.state(incident.monitor_id)?.state ?? null })), attention: attention.slice(0, 20), health: admin ? studioHealth() : undefined };
@@ -488,7 +557,8 @@ const handlers = {
   async stop() { await shutdown(); setTimeout(() => process.exit(0), 50); return { ok: true }; },
 };
 function studioHealth() {
-  return { status: health.storage === 'ok' && !health.syslog ? 'ok' : 'degraded', storage: health.storage, journal: health.journal, reason: health.reason, syslog: health.syslog ?? null, sqlite: health.sqlite, monitors: monitoring.monitors().length, running: monitoring.running, queue: ingest?.stats().queued ?? 0, dropped: ingest?.stats().dropped ?? droppedWithoutStorage };
+  const full = storage && unsaved;
+  return { status: health.storage === 'ok' && !full && !health.syslog ? 'ok' : 'degraded', storage: full ? 'full' : health.storage, journal: health.journal, reason: full ? unsavedReason() : health.reason, syslog: health.syslog ?? null, sqlite: health.sqlite, monitors: monitoring.monitors().length, running: monitoring.running, queue: ingest?.stats().queued ?? 0, dropped: ingest?.stats().dropped ?? droppedWithoutStorage };
 }
 const port = createPort(parentPort, handlers);
 
@@ -496,7 +566,8 @@ const loops = [];
 const every = (ms, fn) => { const t = setInterval(() => { try { fn(); } catch {} }, ms); loops.push(t); };
 monitoring.start();
 ingest?.start();
-every(15000, selfMetrics);
+every(15000, checkSaving);
+every(5 * 60000, resumeHistory);
 every(60000, hostMetrics);
 every(60000, reminders);
 every(60000, evaluateAlerts);

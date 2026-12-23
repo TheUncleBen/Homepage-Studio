@@ -447,3 +447,16 @@ test('a disk that is still full is tried once a second, not once for every monit
   assert.deepEqual(env.db.all('SELECT monitor_id, state FROM monitor_state ORDER BY monitor_id').map(row => [row.monitor_id, row.state]), [['a', 'down'], ['b', 'down'], ['c', 'down']]);
   assert.equal(tick(), 0);
 });
+
+test('a start closes open incidents that no monitor points to, once, and leaves the others open', async t => {
+  const env = await setup(t, { monitors: [monitor()] });
+  env.engine.apply(monitor({ failures: 1 }), { ok: false, message: 'refused' });
+  const { incident_id: current } = env.engine.state('m1');
+  env.db.run("INSERT INTO incident (id, monitor_id, scope, name, opened) VALUES ('old', 'm1', ?, 'Nextcloud', 1)", DASH);
+  env.db.run("INSERT INTO incident (id, monitor_id, scope, name, opened, closed) VALUES ('ended', 'm1', ?, 'Nextcloud', 1, 2)", DASH);
+  env.engine.start(1e6);
+  env.engine.stop();
+  const closed = id => env.db.get('SELECT closed FROM incident WHERE id = ?', id).closed;
+  assert.deepEqual([closed('old'), closed('ended'), closed(current)], [env.now, 2, null]);
+  assert.deepEqual(env.db.all("SELECT kind, text FROM incident_event WHERE incident_id = 'old'").map(row => ({ ...row })), [{ kind: 'closed', text: 'Closed by Studio: no monitor is down for it' }]);
+});

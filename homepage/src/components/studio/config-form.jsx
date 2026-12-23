@@ -98,14 +98,16 @@ export function humanize(name) {
 }
 
 const TYPE_NAMES = { string: "Text", number: "Number", boolean: "On/Off", array: "List", object: "Settings" };
+const ADDRESS_MISSING = "Enter the address. This widget can’t work without one.";
 const scalar = (entry) => entry === null || ["string", "number", "boolean"].includes(typeof entry);
 
-function Field({ field, value: stored, onChange, onError }) {
+function Field({ field, value: stored, problem = "", onChange, onError }) {
   const value = stored ?? undefined;
   const actualType = value === undefined ? field.type : Array.isArray(value) ? "array" : typeof value;
   const [kind, setKind] = useState(actualType === "null" ? field.type : actualType);
   const [text, setText] = useState(encode(value));
-  const [error, setError] = useState("");
+  const [ownError, setError] = useState("");
+  const error = ownError || problem;
   const [reveal, setReveal] = useState(false);
   const flat = (entry) =>
     Array.isArray(entry) ? entry.every(scalar) : isObject(entry) ? Object.values(entry).every(scalar) : true;
@@ -153,7 +155,7 @@ function Field({ field, value: stored, onChange, onError }) {
   const id = `studio-field-${field.key}`;
   const errorId = `${id}-error`;
   const describedBy = error ? errorId : undefined;
-  const label = field.label || humanize(field.key);
+  const label = `${field.label || humanize(field.key)}${field.required ? " (required)" : ""}`;
   const flatObject = shape === "pairs";
   const flatList = shape === "list";
   const structured = shape === "json";
@@ -415,7 +417,10 @@ function PairsEditor({ label, value, onChange, sensitive = false }) {
     setRows(next);
     const named = next.filter(([name]) => name.trim());
     const object = Object.fromEntries(
-      named.map(([name, entry, original]) => [name.trim(), pairValue(entry, original)]),
+      named.map(([name, entry, original]) => [
+        name.trim(),
+        pairValue(entry, original === undefined ? false : original),
+      ]),
     );
     setPrevious(named.length ? object : undefined);
     onChange(named.length ? object : undefined);
@@ -630,6 +635,7 @@ export default function ConfigForm({
   sectioned = false,
   emptyNote = "This widget is set up in YAML.",
   certificate,
+  missing = null,
 }) {
   const skipCertificateCheck = certificate?.skip === true;
   const [tab, setTab] = useState("fields");
@@ -690,6 +696,7 @@ export default function ConfigForm({
       key={field.key}
       field={field}
       value={value[field.key]}
+      problem={field.key === missing ? ADDRESS_MISSING : ""}
       onChange={fieldChange}
       onError={(key, message) =>
         setFieldErrors((current) => ({
@@ -741,6 +748,11 @@ export default function ConfigForm({
                   onChange={wholeChange}
                 />
               )}
+              {offersSaved && savedConnection && missing === "url" && (
+                <p className="studio-field-error" role="alert">
+                  {ADDRESS_MISSING}
+                </p>
+              )}
               {connectionRows.map(fieldRow)}
               <div className="studio-connection-actions">
                 {testable && connectionKeys.includes("url") && (
@@ -790,14 +802,16 @@ export default function ConfigForm({
           <textarea
             className="studio-code-editor"
             aria-label="Item configuration YAML"
+            aria-invalid={Boolean(error || missing)}
+            aria-describedby={error || missing ? yamlErrorId : undefined}
             value={yaml}
             onChange={(event) => yamlChange(event.target.value)}
             spellCheck={false}
             rows={15}
           />
-          {error && (
+          {(error || missing) && (
             <p className="studio-field-error" id={yamlErrorId} role="alert">
-              {error}
+              {error || ADDRESS_MISSING}
             </p>
           )}
         </Group>

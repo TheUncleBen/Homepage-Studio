@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { ABSTRACT, builtInFamily, PATTERNS, scenePath, SCENES, themedSvg } from "./backgrounds.mjs";
 import { dashboardPath } from "./dashboard-path.mjs";
+import { useEditorDraft } from "./draft-guard";
 import { Row, Segmented, Switch } from "./ui";
 import { imagePath, UploadedImages } from "./uploaded-images";
 
@@ -221,6 +222,8 @@ export function BackgroundAdjust({ background, tokens, onChange }) {
 
 export function PageBackgroundEditor({ page, dashboardBackground, tokens, onApply, onClose }) {
   const [value, setValue] = useState(page.background);
+  const changed = JSON.stringify(value ?? null) !== JSON.stringify(page.background ?? null);
+  useEditorDraft(changed);
   const effective = value ?? dashboardBackground ?? null;
   const chosen = effective?.source === "builtin" || effective?.source === "library" ? effective : null;
   const store = (next) =>
@@ -265,7 +268,7 @@ export function PageBackgroundEditor({ page, dashboardBackground, tokens, onAppl
         <button
           type="button"
           className="studio-button studio-primary"
-          disabled={JSON.stringify(value ?? null) === JSON.stringify(page.background ?? null)}
+          disabled={!changed}
           onClick={() => onApply(value)}
         >
           Apply to arrangement
@@ -275,7 +278,16 @@ export function PageBackgroundEditor({ page, dashboardBackground, tokens, onAppl
   );
 }
 
-export function BackgroundField({ label, fill, value, tokens, onChange, allowNone = false, defaultOpen = false }) {
+export function BackgroundField({
+  label,
+  fill,
+  value,
+  tokens,
+  onChange,
+  allowNone = false,
+  onNone,
+  defaultOpen = false,
+}) {
   const [open, setOpen] = useState(defaultOpen);
   const name = backgroundName(value);
   return (
@@ -286,6 +298,11 @@ export function BackgroundField({ label, fill, value, tokens, onChange, allowNon
           {allowNone && value && (
             <button type="button" className="studio-button studio-quiet" onClick={() => onChange(undefined)}>
               Remove
+            </button>
+          )}
+          {onNone && (
+            <button type="button" className="studio-button studio-quiet" onClick={onNone}>
+              None
             </button>
           )}
           <button

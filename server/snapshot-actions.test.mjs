@@ -42,7 +42,7 @@ test('a new snapshot records its action, exports it, restores and imports into a
   assert.equal(restoreSnapshot.action, 'snapshot-restored');
 });
 
-test('import accepts an action code but rejects other action values; a stored snapshot without a known code is refused', async (t) => {
+test('import accepts an action code but rejects other action values; a stored snapshot without a known code still lists, exports, imports and restores', async (t) => {
   const source = await fixture(t), target = await fixture(t);
   const before = await source.store.load();
   await source.store.save({ revision: before.revision, customJs: 'window.changed = true;\n' });
@@ -58,7 +58,13 @@ test('import accepts an action code but rejects other action values; a stored sn
   const stored = JSON.parse(await fs.readFile(file, 'utf8'));
   for (const action of ['Not a known code', undefined]) {
     await fs.writeFile(file, JSON.stringify({ ...stored, action }));
-    await assert.rejects(source.store.listBackups(), { code: 'INVALID_BACKUP' });
-    await assert.rejects(source.store.exportBackup(snapshot.id), { code: 'INVALID_BACKUP' });
+    const listed = await source.store.listBackups();
+    assert.equal(listed.find(entry => entry.id === snapshot.id).action, null);
+    const again = await source.store.exportBackup(snapshot.id);
+    assert.equal(Object.hasOwn(again, 'action'), false);
+    await target.store.importArchive({ revision: (await target.store.load()).revision, archive: again });
+    const restored = await source.store.restoreBackup({ revision: (await source.store.load()).revision, backupId: snapshot.id });
+    assert.equal(restored.customJs, before.customJs);
+    await source.store.save({ revision: restored.revision, customJs: 'window.changed = true;\n' });
   }
 });

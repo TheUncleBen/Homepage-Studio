@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { FIELD } from '../homepage/src/components/studio/look.mjs';
 
 export const FINE_MS = 48 * 3600 * 1000;
 export const KEEP_UNSAVED_MS = 10 * 60 * 1000;
@@ -9,7 +10,6 @@ export const RETENTION_DAYS = [7, 30, 90];
 export const DEFAULT_RETENTION_DAYS = 30;
 export const RANGES = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3, '90d': 90 * 86400e3 };
 const MAX_FIELDS = 24;
-const FIELD = /^[^\u0000-\u001f\u007f"\\/<>`]{1,80}$/u;
 const FORMAT = /^[a-z_]{1,32}$/;
 
 export const retentionDays = settings => {
@@ -20,7 +20,7 @@ export const retentionDays = settings => {
 function cleanField(entry) {
   if (!entry || typeof entry !== 'object' || typeof entry.field !== 'string' || !FIELD.test(entry.field)) return null;
   if (!Number.isFinite(entry.value)) return null;
-  const out = { field: entry.field, value: entry.value, label: typeof entry.label === 'string' ? entry.label.slice(0, 80) : '', format: typeof entry.format === 'string' && FORMAT.test(entry.format) ? entry.format : 'plain' };
+  const out = { field: entry.field, value: entry.value, label: typeof entry.label === 'string' ? entry.label : '', format: typeof entry.format === 'string' && FORMAT.test(entry.format) ? entry.format : 'plain' };
   for (const option of ['binary', 'scale_units']) if (typeof entry[option] === 'boolean') out[option] = entry[option];
   for (const option of ['units', 'unit']) if (typeof entry[option] === 'string' && /^[A-Za-z/%]{1,16}$/.test(entry[option])) out[option] = entry[option];
   return out;

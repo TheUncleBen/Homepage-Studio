@@ -277,3 +277,38 @@ test('a log search that takes long does not hold up the monitoring engine or the
     assert.deepEqual(found.map(event => event.message), ['slow search target']);
   } finally { lock.close(); }
 });
+
+test('two administrators with the same Storage or Syslog setting: the first save stays, the rest of the second is saved', async t => {
+  const { api, studio, search } = setup(t);
+  await studio.start();
+  const loaded = (await api('config')).value.settings;
+  const save = async (settings, seen = loaded) => (await api('config', { body: { kind: 'settings', settings, loaded: seen } }));
+  assert.equal((await save({ logDays: '14', syslog: { port: '5515' } })).status, 200);
+  const mixed = await save({ logDays: '60', metricDays: '20', syslog: { port: '5516', udp: false } });
+  assert.deepEqual(mixed.value.changedElsewhere, ['logDays', 'port']);
+  const { settings } = (await api('config')).value;
+  assert.deepEqual(settings, { ...loaded, logDays: 14, metricDays: 20, syslog: { ...loaded.syslog, port: 5515, udp: false } });
+  assert.deepEqual(mixed.value.settings, settings);
+  assert.deepEqual((await save({ logDays: '60' })).value.changedElsewhere, ['logDays']);
+  const missing = await save({ logDays: '60' }, null);
+  assert.equal(missing.status, 409);
+  assert.equal(missing.value.error, 'This page is out of date. Reload it and try again.');
+  assert.equal((await api('config')).value.settings.logDays, 14);
+  assert.deepEqual((await save({ logDays: '60' }, settings)).value.changedElsewhere, []);
+  assert.ok(await until(async () => (await search('type:ops.settings.changed')).length >= 3));
+  assert.equal((await search('type:ops.settings.changed')).length, 3);
+});
+
+test('Logs name session policies and devices as the pages do, and keep the event types', async t => {
+  const { studio, search } = setup(t);
+  await studio.start();
+  for (const type of ['policy-changed', 'sessions-revoked', 'session-ended', 'signed-in']) studio.auditEvent({ type, by: 'u1' }, { username: 'robin' });
+  assert.ok(await until(async () => (await search('type:auth.*')).length === 4));
+  const events = Object.fromEntries((await search('type:auth.*')).map(event => [event.event_type, event.message]));
+  assert.deepEqual(events, {
+    'auth.policy-changed': 'robin: session policy changed',
+    'auth.sessions-revoked': 'robin: devices signed out',
+    'auth.session-ended': 'robin: device signed out',
+    'auth.signed-in': 'robin: signed in',
+  });
+});

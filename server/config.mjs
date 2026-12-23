@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseDocument, isMap, isSeq, isScalar } from 'yaml';
-import { MAX_PANELS, stableValue, reconcileIdentities, identityRecords, validateIdentityRecords, boardSources, reconcileBoard, validateStoredBoard, validateBoardChange, mergeBoardChange, nextPosition } from './board.mjs';
+import { MAX_PANELS, withFilledLooks, refuseNewIconAddresses, stableValue, reconcileIdentities, identityRecords, validateIdentityRecords, boardSources, reconcileBoard, validateStoredBoard, validateBoardChange, mergeBoardChange, nextPosition } from './board.mjs';
 import { columnsOfPage } from '../homepage/src/components/studio/geometry.mjs';
 import { validateDiscoveryManifest, validateStoredDiscoveredSources, validateHiddenDiscoveredIds, mergeDiscoveredSources } from './discovery.mjs';
 import { readNativeIndexingPolicy } from './indexing-policy.mjs';
@@ -47,7 +47,7 @@ const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const withBoard = (change) => (own(change, 'board') ? { arrangement: change.board } : {});
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hash = (value) => createHash('sha256').update(value).digest('hex');
-const fileHash = (value) => hash(JSON.stringify(value));
+export const fileHash = (value) => hash(JSON.stringify(value));
 
 function nativeRevisionOf(raw) {
   if (NATIVE_REVISION_FILES.some((name) => typeof raw[name] !== 'string')) return null;
@@ -290,7 +290,7 @@ function decodeState(raw) {
     bookmarks: validateIdentityRecords(state.bookmarks, 'Bookmark'),
     discoveredSources: validateStoredDiscoveredSources(state.discoveredSources ?? []),
     hiddenDiscoveredIds: validateHiddenDiscoveredIds(state.hiddenDiscoveredIds ?? []),
-    board: validateStoredBoard(state.board) };
+    board: validateStoredBoard(withFilledLooks(state.board)) };
 }
 
 function reconcileInfo(entries, previous = []) {
@@ -602,10 +602,10 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     let backup;
     try { backup = JSON.parse(text); } catch { fail('Backup metadata is invalid.', 'INVALID_BACKUP', 500); }
     const managedFiles = object(backup.before) ? Object.keys(backup.before) : [];
-    if (backup.version !== 1 || !object(backup.before) || !object(backup.afterHashes) || ALL_FILES.some((name) => !managedFiles.includes(name)) || managedFiles.some((name) => !ALL_FILES.includes(name) || !(backup.before[name] === null || typeof backup.before[name] === 'string') || typeof backup.afterHashes[name] !== 'string') || !snapshotAction(backup.action)) {
+    if (backup.version !== 1 || !object(backup.before) || !object(backup.afterHashes) || ALL_FILES.some((name) => !managedFiles.includes(name)) || managedFiles.some((name) => !ALL_FILES.includes(name) || !(backup.before[name] === null || typeof backup.before[name] === 'string') || typeof backup.afterHashes[name] !== 'string')) {
       fail('Backup metadata is incomplete.', 'INVALID_BACKUP', 500);
     }
-    return { ...backup, managedFiles };
+    return { ...backup, action: snapshotAction(backup.action), managedFiles };
   }
   async function recoverPending() {
     const text = await safeRead(journalFile);
@@ -812,6 +812,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       hiddenDiscoveredIds: candidate.hiddenDiscoveredIds,
       board: own(change, 'board') ? (action === 'arrangement-saved' ? mergeBoardChange(change.board, candidate.sources, current.board) : validateBoardChange(change.board, candidate.sources)) : candidate.board,
     };
+    if (own(change, 'board') || own(change, 'arrangement')) refuseNewIconAddresses(state.board.pages, current.board.pages);
     if (forced.placed?.id && (forced.placed.look || forced.placed.behaviour)) {
       const { id, look, behaviour } = forced.placed;
       state.board = validateStoredBoard({ ...state.board, panels: state.board.panels.map((panel) => (panel.id === id ? { ...panel, ...(look ? { look } : {}), ...(behaviour ? { behaviour } : {}) } : panel)) });
@@ -1004,6 +1005,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         list.add(doc.createNode({ ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== null)), type }));
         identities.splice(position, 0, { id: `widget-${randomUUID()}` });
         if (internal.placed) internal.placed.id = identities[position].id;
+      } else if (patch.type != null && patch.type !== existing.type) {
+        fail('A widget\'s type can\'t be changed. Add a new widget instead.', 'WIDGET_TYPE_FIXED');
       } else if (existing.sourceKey === 'widget') {
         options.set('widget', patchMap(doc, options.get('widget', true), { ...patch, type }, parsed));
       } else {
@@ -1383,8 +1386,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     }),
     exportBackup: (id) => serialized(async () => {
       await ready();
-      const { managedFiles, ...backup } = await readBackup(id);
-      return backup;
+      const { managedFiles, action, ...backup } = await readBackup(id);
+      return { ...backup, ...(action ? { action } : {}) };
     }),
     exportCurrent: () => serialized(async () => {
       const current = await readCurrent();

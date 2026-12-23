@@ -3,6 +3,10 @@ export const FIXED_TEXT = Object.freeze({ small: 0.85, medium: 1, large: 1.2 });
 export const MAX_SCALE = 1.6;
 export const LAST_RESORT = 0.4;
 const MAX_COMBOS = 48;
+const NAMES = ".studio-value-label, .studio-bar-label, .studio-chart-name";
+const NAME_LINES = 2;
+const SMALLEST_NAME = 10;
+const LONG_NAME_SCALE = 2 / 3;
 
 export const floorOf = (look) => (look.text === "fixed" ? FIXED_TEXT : TEXT_FLOOR)[look.textSize] ?? 0.9;
 export const ceilingOf = (look) => (look.text === "fixed" ? floorOf(look) : MAX_SCALE);
@@ -18,7 +22,35 @@ function overruns(node) {
   return node.scrollWidth > node.clientWidth;
 }
 
-export function fits(card) {
+function drawnSize(node) {
+  const { width, height } = node.getBoundingClientRect();
+  return Math.min(height, width || height);
+}
+
+function breaksWord(node) {
+  const { overflowWrap, wordBreak } = node.style;
+  node.style.overflowWrap = "normal";
+  node.style.wordBreak = "normal";
+  const broken = overruns(node);
+  node.style.overflowWrap = overflowWrap;
+  node.style.wordBreak = wordBreak;
+  return broken;
+}
+
+function namesFit(card, whole) {
+  const scale = Number.parseFloat(card.style.getPropertyValue("--s")) || 1;
+  for (const node of card.querySelectorAll(NAMES)) {
+    const style = getComputedStyle(node);
+    const size = Number.parseFloat(style.fontSize);
+    const lines = Math.round(node.clientHeight / Number.parseFloat(style.lineHeight));
+    if (!(lines > 1)) continue;
+    if (lines > NAME_LINES && (size > SMALLEST_NAME || scale < LONG_NAME_SCALE)) return false;
+    if ((whole || node.clientWidth < size * 3) && breaksWord(node)) return false;
+  }
+  return true;
+}
+
+export function fits(card, whole = false) {
   const over = (node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1;
   if (over(card)) return false;
   const body = card.querySelector(".studio-blocks");
@@ -40,35 +72,23 @@ export function fits(card) {
       if (r.height && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) return false;
     }
   }
-  const atWidest = (node) => {
-    const shares = node.matches(".studio-bar-label, .studio-chart-name");
-    if (!shares && !node.matches(".studio-value-label")) return false;
-    const widest = Number.parseFloat(getComputedStyle(node).maxWidth);
-    return node.clientWidth + 1 >= (shares && node.scrollWidth > widest ? widest / 3 : widest);
-  };
   for (const node of card.querySelectorAll(
     ".studio-card-head, .studio-value, .studio-value-number, .studio-value-label, .studio-block-legend, .studio-chart-legend, .studio-chart-legend li, .studio-chart-legend li > *, .studio-bar-label, .studio-bar-value, .studio-block-caption",
   ))
-    if (node.scrollWidth > node.clientWidth + 1 && !atWidest(node)) return false;
+    if (node.scrollWidth > node.clientWidth + 1) return false;
+  if (!namesFit(card, whole)) return false;
   const header = Number.parseFloat(card.style.getPropertyValue("--s")) || 1;
   if (header > 0.7)
     for (const node of card.querySelectorAll(".studio-card-name strong, .studio-card-name small, .studio-card-note")) {
       if (node.scrollHeight > node.clientHeight + 1) return false;
-      const { overflowWrap, wordBreak } = node.style;
-      node.style.overflowWrap = "normal";
-      node.style.wordBreak = "normal";
-      const broken = overruns(node);
-      node.style.overflowWrap = overflowWrap;
-      node.style.wordBreak = wordBreak;
-      if (broken) return false;
+      if (breaksWord(node)) return false;
     }
   if (header > 0.7)
     for (const node of card.querySelectorAll(".studio-status-text"))
       if (node.offsetParent && node.scrollWidth > node.clientWidth + 1) return false;
   const scale = Math.min(1, Number.parseFloat(card.style.getPropertyValue("--s")) || 1);
   for (const node of card.querySelectorAll(".studio-chart-round, svg.studio-chart-gauge"))
-    if (node.getBoundingClientRect().height < (node.querySelector(".studio-chart-centre") ? 60 : 36) * scale)
-      return false;
+    if (drawnSize(node) < (node.querySelector(".studio-chart-centre") ? 60 : 36) * scale) return false;
   for (const node of card.querySelectorAll(".studio-chart-svg"))
     if (node.getBoundingClientRect().height < 28 * scale) return false;
   return true;
@@ -196,18 +216,18 @@ export function layout(card, look, blocks, counts, width, height, floor = floorO
   const low = floor;
   const high = Math.max(low, cap);
   const all = candidates(look, blocks, counts, width, height);
-  const at = (pick, scale) => {
+  const at = (pick, scale, whole = true) => {
     apply(card, blocks, pick, scale);
-    return fits(card);
+    return fits(card, whole);
   };
-  const grow = (pick, from) => {
+  const grow = (pick, from, whole = true) => {
     let lo = from;
     let hi = high;
     if (hi <= lo) return lo;
-    if (at(pick, hi)) return hi;
+    if (at(pick, hi, whole)) return hi;
     for (let i = 0; i < 6; i += 1) {
       const mid = (lo + hi) / 2;
-      if (at(pick, mid)) lo = mid;
+      if (at(pick, mid, whole)) lo = mid;
       else hi = mid;
     }
     return lo;
@@ -218,7 +238,9 @@ export function layout(card, look, blocks, counts, width, height, floor = floorO
     if (best && start <= best.scale) continue;
     if (at(pick, start)) best = { ...pick, scale: grow(pick, start) };
   }
-  return best;
+  if (best) return best;
+  const pick = all.find((one) => at(one, low, false));
+  return pick ? { ...pick, scale: high > floorOf(look) ? low : grow(pick, low, false) } : null;
 }
 
 export function fitCard(card, look, blocks, counts) {
@@ -254,6 +276,6 @@ export function fitCard(card, look, blocks, counts) {
   const scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
   apply(card, used.blocks, best, scale);
   for (const node of card.querySelectorAll(".studio-chart-round"))
-    node.toggleAttribute("data-tiny", node.getBoundingClientRect().height < 110);
+    node.toggleAttribute("data-tiny", drawnSize(node) < 110);
   return { pick: best, scale, squeezed, relaxed: relax, fits: true, width, height };
 }

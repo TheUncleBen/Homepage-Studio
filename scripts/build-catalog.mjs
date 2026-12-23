@@ -126,6 +126,11 @@ export function drawnFields(text, folder) {
   return [...names];
 }
 
+const ADDRESS_FIELDS = {
+  service: { iframe: 'src', mjpeg: 'stream', hoarder: 'url', jellyseerr: 'url', overseerr: 'url', pialert: 'url' },
+  info: { customapi: 'url', glances: 'url', unifi_console: 'url' },
+};
+
 const REVIEWED_FIELD_MODES = {
   fileflows: [
     { context: 'Version 1 (default)', choices: ['queue', 'processing', 'processed', 'time'] },
@@ -428,6 +433,11 @@ export async function buildCatalog(sourceDirectory) {
       byType[kind].set(type, { type, name: label(type), docs: `https://gethomepage.dev/widgets/${kind === 'service' ? 'services' : 'info'}/`, fields: [], defaults: kind === 'service' ? { type } : {}, example: kind === 'service' ? `widget:\n  type: ${type}` : `- ${type}: {}`, documentationStatus: 'registry-only', coverage: 'Registered native implementation without a complete dedicated documentation example in this pinned corpus. Advanced native configuration is required; integration behavior has not been live-tested.', sources: [{ path: kind === 'service' ? 'src/widgets/components.js' : 'src/components/widgets/widget.jsx', url: `${SOURCE_BASE}${kind === 'service' ? 'src/widgets/components.js' : 'src/components/widgets/widget.jsx'}`, sha256: sha256(kind === 'service' ? serviceRegistry : infoRegistry) }] });
     }
   }
+  for (const item of byType.service.values()) {
+    const key = ADDRESS_FIELDS.service[item.type] || (item.fields.some(field => field.key === 'url') ? 'url' : null);
+    if (key) defineField(item, key, ['string'], { required: true });
+  }
+  for (const [type, key] of Object.entries(ADDRESS_FIELDS.info)) defineField(byType.info.get(type), key, ['string'], { required: true });
   const weather = byType.info.get('weatherapi');
   if (weather) { weather.name = 'WeatherAPI'; weather.documentationStatus = 'registered-undocumented'; weather.setupNotes = ['A distinct native implementation exists in the source, but the pinned documentation has no dedicated WeatherAPI configuration page. Use advanced configuration with source review; this entry is not evidence of live-tested support.']; }
 

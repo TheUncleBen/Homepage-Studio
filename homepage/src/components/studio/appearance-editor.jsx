@@ -293,6 +293,11 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
               value={pageBackground}
               tokens={previewTheme}
               allowNone={settings.studioTheme?.pageBackground !== undefined}
+              onNone={
+                platform?.background?.source === "builtin" && pageBackground?.source !== "none"
+                  ? () => change({ pageBackground: { source: "none" } })
+                  : undefined
+              }
               onChange={(value) =>
                 change({
                   pageBackground:

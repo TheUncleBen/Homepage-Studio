@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { PAGE_NAME_LIMIT, pageHash, pageNameProblem, unitsOnPage } from "./geometry.mjs";
+import { useEditorDraft } from "./draft-guard";
+import { PAGE_NAME_LIMIT, pageHash, pageNameProblem, unitsOnPage, unitTitle } from "./geometry.mjs";
 import { IconChooser } from "./icon-chooser";
 import StudioIcon from "./icons";
 import Menu from "./menu";
@@ -555,6 +556,7 @@ export function DeletePageDialog({
 
 export function PageIconEditor({ page, onApply, onClose }) {
   const [value, setValue] = useState(page.icon || "");
+  useEditorDraft(value !== (page.icon || ""));
   return (
     <>
       <div className="studio-dialog-body">
@@ -568,7 +570,7 @@ export function PageIconEditor({ page, onApply, onClose }) {
             </button>
           )}
         </p>
-        <IconChooser value={value} onPick={setValue} />
+        <IconChooser value={value} onPick={setValue} addresses={false} />
       </div>
       <footer className="studio-dialog-footer">
         <span className="studio-footer-spacer" />
@@ -590,15 +592,8 @@ export function PageIconEditor({ page, onApply, onClose }) {
 
 export function MoveHereDialog({ board, pageId, onMove, onClose }) {
   const [chosen, setChosen] = useState([]);
+  useEditorDraft(chosen.length > 0);
   const others = (board.pages || []).filter((page) => page.id !== pageId);
-  const title = (unit) =>
-    unit.kind === "stack"
-      ? `Stack: ${board.stacks
-          .find((stack) => stack.id === unit.id)
-          .panelIds.map((id) => board.panels.find((panel) => panel.id === id)?.title)
-          .filter(Boolean)
-          .join(", ")}`
-      : board.panels.find((panel) => panel.id === unit.id)?.title || "Widget";
   return (
     <>
       <div className="studio-dialog-body studio-move-here">
@@ -619,7 +614,7 @@ export function MoveHereDialog({ board, pageId, onMove, onClose }) {
                       )
                     }
                   />
-                  <span>{title(unit)}</span>
+                  <span>{unitTitle(board, unit.id)}</span>
                 </label>
               ))}
             </fieldset>

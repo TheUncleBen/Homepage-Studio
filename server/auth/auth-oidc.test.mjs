@@ -9,6 +9,7 @@ import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
 import { createOidc } from './oidc.mjs';
+import { withLoadedValues } from '../fixtures/loaded-values.mjs';
 
 const HOST = 'localhost:3001';
 const ORIGIN = `http://${HOST}`;
@@ -94,7 +95,7 @@ async function setup(t, options = {}) {
       req.on('error', reject); req.end(body);
     });
   }
-  const post = (target, value, { cookie } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(value ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1' } });
+  const post = async (target, value, { cookie } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(await withLoadedValues(request, target, value, cookie) ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1' } });
   return { request, post, provider, stateDir, mail };
 }
 const cookieOf = (response, name = 'studio_session') => [].concat(response.headers['set-cookie'] ?? []).map(i => i.split(';')[0]).find(i => i.startsWith(name + '=') && i.length > name.length + 1);
@@ -1062,4 +1063,66 @@ test('a passkey can sign in without a username and only after the device checked
   assert.equal(unchecked.json.code, 'PASSKEY_INVALID');
   assert.equal(cookieOf(unchecked), undefined);
   assert.ok(cookieOf(await attempt(0x05)));
+});
+
+test('a refused group list says how to change it safely, and that way works', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  const settings = (oidc, cookie) => ctx.post('/studio/auth/admin/settings', { oidc }, { cookie });
+  const refusal = way => ({ status: 409, json: { error: 'Studio needs at least one active administrator. ' + way, code: 'LAST_ADMIN' } });
+  const answer = ({ status, json }) => ({ status, json });
+  assert.equal((await settings({ allowedGroups: ['studio-users'] }, admin.cookie)).status, 200);
+  ctx.provider.state.user.groups = ['studio-users', 'studio-admins', 'new-admins'];
+  let sso = await oidcSignIn(ctx);
+  const { id } = (await ctx.request('/studio/auth/account', { cookie: sso.cookie })).json.user;
+  assert.equal((await ctx.post('/studio/auth/admin/update', { id, role: 'admin' }, { cookie: admin.cookie })).status, 200);
+  const first = (await ctx.request('/studio/auth/admin/overview', { cookie: sso.cookie })).json.users.find(user => user.username === 'admin');
+  assert.equal((await ctx.post('/studio/auth/admin/update', { id: first.id, role: 'member' }, { cookie: sso.cookie })).status, 200);
+
+  assert.deepEqual(answer(await settings({ adminGroups: ['studio-admins'] }, sso.cookie)), refusal('Add that group under Groups, sign in once as a member of it, then list it here and sign in again. Or make someone with a local account an administrator first.'));
+  assert.equal((await ctx.post('/studio/auth/admin/group', { action: 'create', kind: 'idp', name: 'studio-admins' }, { cookie: sso.cookie })).status, 200);
+  sso = await oidcSignIn(ctx);
+  assert.equal((await settings({ adminGroups: ['studio-admins'] }, sso.cookie)).status, 200);
+  sso = await oidcSignIn(ctx);
+  assert.equal(await role(ctx, sso.cookie), 'admin');
+
+  assert.deepEqual(answer(await settings({ adminGroups: ['new-admins'] }, sso.cookie)), refusal('Add the new group beside the old one, sign in again as a member of it, then remove the old one.'));
+  assert.equal((await settings({ adminGroups: ['studio-admins', 'new-admins'] }, sso.cookie)).status, 200);
+  sso = await oidcSignIn(ctx);
+  assert.equal((await settings({ adminGroups: ['new-admins'] }, sso.cookie)).status, 200);
+  assert.equal(await role(ctx, sso.cookie), 'admin');
+});
+
+test('linking announces a replaced display name before it happens and in the security alert', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/account/profile', { displayName: 'Robin' }, { cookie: admin.cookie });
+  const flow = await oidcSignIn(ctx, { intent: 'link', cookie: admin.cookie });
+  assert.equal(flow.response.headers.location, '/studio/account?link=confirm');
+  const { pendingLink } = (await ctx.request('/studio/auth/account', { cookie: admin.cookie })).json;
+  assert.equal(pendingLink.local.displayName, 'Robin');
+  assert.equal(pendingLink.provider.displayName, 'Alice');
+  assert.equal((await ctx.post('/studio/auth/account/link/confirm', {}, { cookie: admin.cookie })).status, 200);
+  assert.match(ctx.mail.at(-1).text, /Your name in Studio changed from "Robin" to "Alice"\./);
+
+  await ctx.post('/studio/auth/account/unlink', {}, { cookie: admin.cookie });
+  assert.ok((await link(ctx, admin.cookie)).confirmed);
+  assert.match(ctx.mail.at(-1).text, /was linked to your Studio account/);
+  assert.doesNotMatch(ctx.mail.at(-1).text, /Your name in Studio/, 'the same name is no change');
+});
+
+test('a linked account keeps the dashboards shared with its provider groups after a local sign-in', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { allowedGroups: ['studio-users'] } }, { cookie: admin.cookie });
+  const member = await invite(ctx, admin.cookie);
+  const { groups } = (await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie })).json;
+  const group = groups.find(entry => entry.kind === 'idp' && entry.name === 'studio-users');
+  assert.equal((await ctx.post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'group:' + group.id, level: 'view' }] }, { cookie: admin.cookie })).status, 200);
+  const seen = async cookie => (await ctx.request('/studio/auth/dashboards', { cookie })).json.dashboards.map(entry => [entry.id, entry.level]);
+  assert.deepEqual(await seen(member.cookie), []);
+  assert.ok((await link(ctx, member.cookie)).confirmed);
+  const local = await localSignIn(ctx, 'member', member.backupCodes[0]);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: local })).json.method, 'local');
+  assert.deepEqual(await seen(local), [['default', 'view']]);
 });

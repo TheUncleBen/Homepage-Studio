@@ -38,6 +38,7 @@ function useBox(ref) {
 }
 
 const MAX_GROWTH = 6;
+const MAX_DOUBLINGS = 10;
 function neededHeight(node, base, look, blocks, counts) {
   const panel = node.closest(".studio-panel, .studio-card-preview");
   if (!panel) return 0;
@@ -55,22 +56,22 @@ function neededHeight(node, base, look, blocks, counts) {
   const yours = { look, blocks };
   let need = 0;
   if (!fitsAt(base, yours, floor)) {
-    const high = Math.round(base * MAX_GROWTH);
+    const auto = relaxed(look, blocks);
+    const standsAt = (height) => {
+      panel.style.height = `${height}px`;
+      const pick = candidates(auto.look, auto.blocks, counts, width, height - extra)[0];
+      apply(node, auto.blocks, pick, LAST_RESORT);
+      return standsUp(node);
+    };
+    let high = Math.round(base * MAX_GROWTH);
+    for (let i = 0; i < MAX_DOUBLINGS && !standsAt(high); i += 1) high *= 2;
     let found = null;
-    for (const way of [yours, relaxed(look, blocks)]) {
+    for (const way of [yours, auto]) {
       for (let smallest = floor; !found && smallest >= LAST_RESORT - 0.001; smallest -= 0.05)
         if (fitsAt(high, way, smallest)) found = { way, smallest };
       if (found) break;
     }
-    const test = found
-      ? (height) => fitsAt(height, found.way, found.smallest)
-      : (height) => {
-          const way = relaxed(look, blocks);
-          panel.style.height = `${height}px`;
-          const pick = candidates(way.look, way.blocks, counts, width, height - extra)[0];
-          apply(node, way.blocks, pick, LAST_RESORT);
-          return standsUp(node);
-        };
+    const test = found ? (height) => fitsAt(height, found.way, found.smallest) : standsAt;
     if (test(base)) need = 0;
     else if (found || test(high)) {
       let low = base;

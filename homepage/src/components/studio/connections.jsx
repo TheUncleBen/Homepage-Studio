@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
+import { ErrorMessage } from "./dialog";
+import { editorDraftChanged, useEditorDraft } from "./draft-guard";
 import { Group, Row, Segmented, Select, revealForm } from "./ui";
 
 export const CONNECTION_FIELDS = ["url", "key", "username", "password"];
@@ -51,6 +53,16 @@ export function useSavedConnections() {
     error: here.error || mine.error,
     reload: () => Promise.all([here.mutate(), personal ? mine.mutate() : null]),
   };
+}
+
+function ChangeError({ error }) {
+  if (!error) return null;
+  if (error.details?.code === "REAUTH_REQUIRED") return <ErrorMessage error={error} />;
+  return (
+    <p className="studio-field-error" role="alert">
+      {error.message}
+    </p>
+  );
 }
 
 const usedText = (count) =>
@@ -176,12 +188,14 @@ export function ConnectionTest({ value, skipCertificateCheck = false }) {
 export function ConnectionSave({ value, keys, onChange, onSaved }) {
   const { personal, dashboard, reload } = useSavedConnections();
   const [form, setForm] = useState(null);
+  const [opened, setOpened] = useState(null);
+  useEditorDraft(form !== null && editorDraftChanged(opened, form));
   const formBox = useRef(null);
   const formOpen = Boolean(form);
   useEffect(() => {
     if (formOpen) revealForm(formBox.current);
   }, [formOpen]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const nameId = useId();
   const url = typeof value.url === "string" ? value.url.trim() : "";
@@ -191,11 +205,13 @@ export function ConnectionSave({ value, keys, onChange, onSaved }) {
     try {
       name = new URL(url).hostname;
     } catch {}
-    setError("");
-    setForm({ name, place: "dashboard" });
+    setError(null);
+    const next = { name, place: "dashboard" };
+    setOpened(next);
+    setForm(next);
   };
   const save = async () => {
-    setError("");
+    setError(null);
     setBusy(true);
     try {
       const secrets = Object.fromEntries(
@@ -214,7 +230,7 @@ export function ConnectionSave({ value, keys, onChange, onSaved }) {
       onChange(withConnection(value, connection, keys));
       onSaved(true);
     } catch (failure) {
-      setError(failure.message);
+      setError(failure);
     } finally {
       setBusy(false);
     }
@@ -260,11 +276,7 @@ export function ConnectionSave({ value, keys, onChange, onSaved }) {
       <p className="studio-muted">
         The key stays on the server and is never shown again, only replaced. This widget then uses the connection.
       </p>
-      {error && (
-        <p className="studio-field-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ChangeError error={error} />
       <div className="studio-inline-actions">
         <button type="button" className="studio-button studio-quiet" disabled={busy} onClick={() => setForm(null)}>
           Cancel
@@ -285,15 +297,17 @@ export function ConnectionSave({ value, keys, onChange, onSaved }) {
 const EMPTY_FORM = { name: "", url: "", key: "", username: "", password: "", clear: [] };
 
 function ConnectionForm({ entry, personal, onDone, onCancel }) {
-  const [form, setForm] = useState(() =>
+  const [initial] = useState(() =>
     entry ? { ...EMPTY_FORM, name: entry.name, url: entry.url } : { ...EMPTY_FORM, place: "dashboard" },
   );
-  const [error, setError] = useState("");
+  const [form, setForm] = useState(initial);
+  useEditorDraft(editorDraftChanged(initial, form));
+  const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const base = useId();
   const set = (key, text) => setForm({ ...form, [key]: text });
   const submit = async () => {
-    setError("");
+    setError(null);
     setBusy(true);
     try {
       const path =
@@ -316,7 +330,7 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
       );
       await onDone();
     } catch (failure) {
-      setError(failure.message);
+      setError(failure);
     } finally {
       setBusy(false);
     }
@@ -389,11 +403,7 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
           />
         </Row>
       )}
-      {error && (
-        <p className="studio-field-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ChangeError error={error} />
       <div className="studio-inline-actions">
         <button type="button" className="studio-button studio-quiet" disabled={busy} onClick={onCancel}>
           Cancel
@@ -407,6 +417,7 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
 }
 
 function ConnectionList({ title, info, entries, place, personal, editing, onEdit, onRemove, busy, onDone }) {
+  const [removing, setRemoving] = useState(null);
   if (!entries?.length) return null;
   return (
     <Group title={title} info={info}>
@@ -419,6 +430,27 @@ function ConnectionList({ title, info, entries, place, personal, editing, onEdit
             onDone={onDone}
             onCancel={() => onEdit(null)}
           />
+        ) : removing === entry.id ? (
+          <div key={entry.id} className="studio-delete-confirm" role="alert">
+            <strong>Remove {entry.name}?</strong>
+            <p>It is removed from your account. Dashboards that use it keep their own copy.</p>
+            <div className="studio-inline-actions">
+              <button type="button" className="studio-button studio-quiet" onClick={() => setRemoving(null)}>
+                Keep it
+              </button>
+              <button
+                type="button"
+                className="studio-button studio-danger"
+                disabled={busy}
+                onClick={() => {
+                  setRemoving(null);
+                  onRemove(entry, place);
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          </div>
         ) : (
           <div key={entry.id} className="studio-row studio-connection-row">
             <div className="studio-row-main">
@@ -440,7 +472,7 @@ function ConnectionList({ title, info, entries, place, personal, editing, onEdit
                   className="studio-button studio-quiet"
                   aria-label={`Remove ${entry.name}`}
                   disabled={busy}
-                  onClick={() => onRemove(entry, place)}
+                  onClick={() => (place === "personal" ? setRemoving(entry.id) : onRemove(entry, place))}
                 >
                   Remove
                 </button>
@@ -485,7 +517,9 @@ export function ConnectionsEditor({ onClose }) {
       setError(
         usedBy?.length
           ? `${entry.name} is still used by ${usedBy.join(", ")}. Change those widgets first.`
-          : failure.message,
+          : failure.details?.code === "REAUTH_REQUIRED"
+            ? failure
+            : failure.message,
       );
     } finally {
       setBusy(false);
@@ -500,7 +534,8 @@ export function ConnectionsEditor({ onClose }) {
           Type a service address and key once and reuse them on any widget. Keys stay on the server and are never shown
           again, only replaced. Changing a connection updates every widget that uses it.
         </p>
-        {(loadError || error) && (
+        {error?.details && <ErrorMessage error={error} />}
+        {(loadError || error) && !error?.details && (
           <p className="studio-callout studio-callout-warn" role="alert">
             {error || loadError.message}
           </p>

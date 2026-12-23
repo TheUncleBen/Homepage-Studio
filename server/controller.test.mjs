@@ -12,7 +12,9 @@ import { createStudioServer, NATIVE_BODY_BUDGET, NATIVE_BODY_LIMIT, NATIVE_PROTO
 import { base32Decode, hotp, tokenHash, totpStep } from './auth/primitives.mjs';
 import { ConfigError, createConfigStore } from './config.mjs';
 import { dashboardConfigDir } from './dashboard-paths.mjs';
+import { RendererError } from './renderer-pool.mjs';
 import { addressMainDashboard, seedMainAddress } from './fixtures/main-address.mjs';
+import { withLoadedValues } from './fixtures/loaded-values.mjs';
 
 const HOST = 'localhost:3001';
 const ORIGIN = `http://${HOST}`;
@@ -82,7 +84,7 @@ async function setup(t, { services = '[]\n', widgets = '[]\n', sources = [], nat
     req.on('error', reject);
     req.end(body);
   });
-  const post = (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(value), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
+  const post = async (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(await withLoadedValues(request, target, value, cookie)), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
   if (!signIn && !address) await addressMainDashboard({ port, host: HOST, origin: ORIGIN });
   const context = { app, root, configDir, stateDir, port, remote, calls, closes, answers, request, post };
   context.create = async (slug, extra = {}, cookie) => {
@@ -208,6 +210,7 @@ test('a connection test the renderer cannot finish answers 502 and is logged, an
   for (mode of ['drop', 'hang']) {
     const answer = await f.post('/home/studio/api/connection-test', { status: { check: 'web', address: 'https://slow.example.test' } });
     assert.equal(answer.status, 502, mode);
+    assert.equal(answer.json.error, 'The test could not finish. Try again.', mode);
   }
   assert.equal(logged(errors, 'Editor request failed').length, 2);
   const renderer = await fs.readFile(new URL('../homepage/src/pages/api/studio/connection-test.js', import.meta.url), 'utf8');
@@ -689,3 +692,85 @@ for (const [work, folder] of [['the dashboard list', '.studio-registry-'], ['sig
     assert.deepEqual(f.closes, ['renderer', 'monitoring']);
   });
 }
+
+test('with sign-in on, robots.txt names no dashboard address', async t => {
+  const f = await setup(t, { signIn: true });
+  const cookie = await administrator(f);
+  await f.create('family', {}, cookie);
+  for (const reader of [undefined, cookie]) {
+    const robots = await f.request('/robots.txt', { cookie: reader });
+    assert.equal(robots.status, 200);
+    assert.equal(robots.text, 'User-agent: *\nDisallow: /\n');
+  }
+});
+
+test('an unknown address below a dashboard shows Studio\'s own not-found page in a browser; other callers keep the renderer\'s answer', async t => {
+  const f = await setup(t, { native: ({ url }, res) => { if (!url.includes('nope')) return false; res.writeHead(404, { 'content-type': 'text/html', 'x-renderer': 'yes' }); res.end('<h1>This page could not be found.</h1>'); return true; } });
+  const page = await f.request('/home/nope/deeper', { headers: HTML });
+  assert.equal(page.status, 404);
+  assert.match(page.text, /<h1>This dashboard isn&#39;t available<\/h1>/);
+  assert.match(page.text, /<a href="\/studio\/dashboards">Open Dashboards<\/a>/);
+  assert.doesNotMatch(page.text, /could not be found/);
+  assert.equal(page.headers['x-renderer'], undefined);
+  assert.equal((await f.request('/home/nope/deeper', { method: 'HEAD', headers: HTML })).status, 404);
+  for (const [target, headers] of [['/home/nope/deeper', {}], ['/home/api/nope', HTML]]) {
+    const passed = await f.request(target, { headers });
+    assert.equal(passed.status, 404, target);
+    assert.equal(passed.headers['x-renderer'], 'yes', target);
+  }
+});
+
+test('a busy, failed or unreachable renderer gives a browser the unavailable page and other callers JSON', async t => {
+  t.mock.method(console, 'error', () => {});
+  let mode = 'answer';
+  const f = await setup(t, { native: ({ url }, res) => {
+    if (url.startsWith('/api/studio/') || mode === 'answer') return false;
+    if (mode === 'drop') res.destroy(); else { res.writeHead(502, { 'content-type': 'text/plain' }); res.end('bad gateway'); }
+    return true;
+  } });
+  const { acquire } = f.app.rendererPool;
+  const refusals = {
+    busy: new RendererError('All dashboard renderers are busy. Retry shortly, or increase STUDIO_RENDERER_MAX_WORKERS for this deployment.', 'RENDERER_CAPACITY'),
+    failed: new RendererError('The dashboard renderer could not start. Check the application logs and runtime files.'),
+  };
+  f.app.rendererPool.acquire = async entry => { if (refusals[mode]) throw refusals[mode]; return acquire(entry); };
+  const unavailable = 'This dashboard renderer is temporarily unavailable. Retry after checking the application logs.';
+  for (const [next, status, message] of [['busy', 503, refusals.busy.message], ['failed', 503, refusals.failed.message], ['drop', 502, unavailable], ['bad', 502, unavailable]]) {
+    mode = next;
+    const page = await f.request('/home', { headers: HTML });
+    assert.equal(page.status, status, mode);
+    assert.equal(page.headers['content-type'], 'text/html; charset=utf-8', mode);
+    assert.match(page.text, /<h1>This dashboard can&#39;t load right now<\/h1>/, mode);
+    assert.ok(page.text.includes(`Error ${status}`) && page.text.includes('Try again in a moment. If it keeps happening, ask the person who runs Studio.') && page.text.includes(message), page.text);
+    assert.doesNotMatch(page.text, /configuration/, mode);
+    if (mode === 'bad') continue;
+    for (const [target, headers] of [['/home', {}], ['/home/api/services', HTML]]) {
+      const answer = await f.request(target, { headers });
+      assert.equal(answer.status, status, `${mode} ${target}`);
+      assert.equal(answer.json?.error, message, `${mode} ${target}`);
+    }
+  }
+});
+
+test('Activity records who made, downloaded, uploaded or deleted a backup and who trusted a certificate', async t => {
+  const f = await setup(t, { signIn: true });
+  const cookie = await administrator(f);
+  const { id } = (await f.request('/studio/auth/admin/overview', { cookie })).json.users[0];
+  const made = (await f.post('/studio/api/backups', { action: 'create' }, { cookie })).json.name;
+  const file = await f.request('/studio/api/backups/file/' + made, { cookie });
+  const sent = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: f.port, path: '/studio/api/backups/upload', method: 'POST', agent: false, headers: { host: HOST, cookie, origin: ORIGIN, 'x-studio-request': '1', 'content-type': 'application/gzip' } }, async res => { let text = ''; for await (const chunk of res) text += chunk; resolve(JSON.parse(text)); });
+    req.on('error', reject);
+    req.end(file.buffer);
+  });
+  assert.equal((await f.post('/studio/api/backups', { action: 'delete', name: made }, { cookie })).status, 200);
+  assert.equal((await f.post('/studio/api/backups', { action: 'delete', name: made }, { cookie })).status, 404);
+  const pem = await fs.readFile(new URL('./fixtures/example-ca.pem', import.meta.url), 'utf8');
+  const trusted = await f.post('/studio/api/trusted-certificates', { action: 'add', pem }, { cookie });
+  assert.equal((await f.post('/studio/api/trusted-certificates', { action: 'add', pem }, { cookie })).status, 400);
+  const { events } = (await f.request('/studio/auth/admin/audit', { cookie })).json;
+  const recorded = events.filter(event => /^(?:backup|certificate)-/.test(event.type)).reverse();
+  assert.deepEqual(recorded.map(event => [event.type, event.name]), [['backup-created', made], ['backup-downloaded', made], ['backup-uploaded', sent.name], ['backup-deleted', made], ['certificate-trusted', trusted.json.certificates[0].name]]);
+  for (const event of recorded) assert.deepEqual([event.by, event.ip, Number.isFinite(Date.parse(event.at)), Object.keys(event).sort().join()], [id, '127.0.0.1', true, 'at,by,ip,name,type']);
+  assert.match(await fs.readFile(new URL('./auth/ui/app.js', import.meta.url), 'utf8'), /return \[who, event\.name, by,/);
+});

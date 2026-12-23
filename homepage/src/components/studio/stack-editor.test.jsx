@@ -435,3 +435,62 @@ describe("Stack playback editor", () => {
     expect(unstack.closest(".studio-dialog-footer")).toBeNull();
   });
 });
+
+const enter = (field) => {
+  if (!fireEvent.keyDown(field, { key: "Enter" })) return;
+  const button = field.form?.querySelector('button:not([type="button"])');
+  if (button && !button.disabled) fireEvent.click(button);
+};
+
+describe("Enter in a field", () => {
+  const rect = { x: 0, y: 0, w: 4, h: 3 };
+
+  it("applies Size and position, and not while a field is wrong", () => {
+    const onApply = vi.fn();
+    render(<PositionEditor unit={{ id: "clock", rect }} onApply={onApply} onClose={vi.fn()} />);
+    const width = screen.getByRole("spinbutton", { name: "Width" });
+    fireEvent.change(width, { target: { value: "" } });
+    enter(width);
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.change(width, { target: { value: "7" } });
+    enter(width);
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenCalledWith({ ...rect, w: 7 });
+  });
+
+  it("applies Edit stack, with a duration the arrows would step over", () => {
+    const onApply = vi.fn();
+    const onClose = vi.fn();
+    const stack = {
+      id: "stack",
+      panelIds: ["a", "b"],
+      rect,
+      playback: {
+        mode: "manual",
+        intervalMs: 10000,
+        manualHoldMs: 30000,
+        transition: "horizontal",
+        transitionDurationMs: 250,
+        loop: true,
+      },
+    };
+    const panels = ["a", "b"].map((id) => ({ id, kind: "informationWidget", title: id, group: "", rect }));
+    render(
+      <StackEditor
+        stack={stack}
+        board={{ version: 3, panels, stacks: [stack] }}
+        onApply={onApply}
+        onClose={onClose}
+        onPanelEdit={vi.fn()}
+      />,
+    );
+    const duration = screen.getByRole("spinbutton", { name: "Animation duration (ms)" });
+    fireEvent.change(duration, { target: { value: "255" } });
+    enter(duration);
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply.mock.calls[0][0].stacks[0].playback.transitionDurationMs).toBe(255);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenCalledTimes(1);
+  });
+});

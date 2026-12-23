@@ -30,7 +30,8 @@
           ],
           "exampleValue": "http://adguard.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/adguard-home/"
+          "source": "https://gethomepage.dev/widgets/services/adguard-home/",
+          "required": true
         },
         {
           "key": "username",
@@ -124,7 +125,8 @@
           ],
           "exampleValue": "tcp://your.acpupsd.host:3551",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/apcups/"
+          "source": "https://gethomepage.dev/widgets/services/apcups/",
+          "required": true
         }
       ],
       "defaults": {
@@ -169,7 +171,8 @@
           ],
           "exampleValue": "http://localhost:3552",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/arcane/"
+          "source": "https://gethomepage.dev/widgets/services/arcane/",
+          "required": true
         },
         {
           "key": "env",
@@ -274,7 +277,8 @@
           ],
           "exampleValue": "http://argocd.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/argocd/"
+          "source": "https://gethomepage.dev/widgets/services/argocd/",
+          "required": true
         },
         {
           "key": "key",
@@ -373,7 +377,8 @@
           ],
           "exampleValue": "http://atsumeru.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/atsumeru/"
+          "source": "https://gethomepage.dev/widgets/services/atsumeru/",
+          "required": true
         },
         {
           "key": "username",
@@ -467,7 +472,8 @@
           ],
           "exampleValue": "http://audiobookshelf.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/audiobookshelf/"
+          "source": "https://gethomepage.dev/widgets/services/audiobookshelf/",
+          "required": true
         },
         {
           "key": "key",
@@ -550,7 +556,8 @@
           ],
           "exampleValue": "http://authentik.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/authentik/"
+          "source": "https://gethomepage.dev/widgets/services/authentik/",
+          "required": true
         },
         {
           "key": "key",
@@ -686,7 +693,8 @@
           ],
           "exampleValue": "http://autobrr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/autobrr/"
+          "source": "https://gethomepage.dev/widgets/services/autobrr/",
+          "required": true
         },
         {
           "key": "key",
@@ -934,7 +942,8 @@
           ],
           "exampleValue": "http://backrest.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/backrest/"
+          "source": "https://gethomepage.dev/widgets/services/backrest/",
+          "required": true
         },
         {
           "key": "username",
@@ -1030,7 +1039,8 @@
           ],
           "exampleValue": "http://bazarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/bazarr/"
+          "source": "https://gethomepage.dev/widgets/services/bazarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -1111,7 +1121,8 @@
           ],
           "exampleValue": "http://beszel.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/beszel/"
+          "source": "https://gethomepage.dev/widgets/services/beszel/",
+          "required": true
         },
         {
           "key": "username",
@@ -1281,7 +1292,8 @@
           ],
           "exampleValue": "https://booklore.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/booklore/"
+          "source": "https://gethomepage.dev/widgets/services/booklore/",
+          "required": true
         },
         {
           "key": "username",
@@ -1357,7 +1369,8 @@
           ],
           "exampleValue": "http://bookorbit.host.or.ip:3000",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/bookorbit/"
+          "source": "https://gethomepage.dev/widgets/services/bookorbit/",
+          "required": true
         },
         {
           "key": "username",
@@ -1457,7 +1470,8 @@
           ],
           "exampleValue": "http://caddy.host.or.ip:adminport",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/caddy/"
+          "source": "https://gethomepage.dev/widgets/services/caddy/",
+          "required": true
         },
         {
           "key": "fields",
@@ -1676,7 +1690,8 @@
           ],
           "exampleValue": "http://your.calibreweb.host:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/calibre-web/"
+          "source": "https://gethomepage.dev/widgets/services/calibre-web/",
+          "required": true
         },
         {
           "key": "username",
@@ -1770,7 +1785,8 @@
           ],
           "exampleValue": "http://changedetection.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/changedetectionio/"
+          "source": "https://gethomepage.dev/widgets/services/changedetectionio/",
+          "required": true
         },
         {
           "key": "key",
@@ -1851,7 +1867,8 @@
           ],
           "exampleValue": "http://server.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/channelsdvrserver/"
+          "source": "https://gethomepage.dev/widgets/services/channelsdvrserver/",
+          "required": true
         }
       ],
       "defaults": {
@@ -1892,7 +1909,8 @@
           ],
           "exampleValue": "http://checkmk.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/checkmk/"
+          "source": "https://gethomepage.dev/widgets/services/checkmk/",
+          "required": true
         },
         {
           "key": "site",
@@ -2181,7 +2199,8 @@
           ],
           "exampleValue": "http://crowdsechostorip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/crowdsec/"
+          "source": "https://gethomepage.dev/widgets/services/crowdsec/",
+          "required": true
         },
         {
           "key": "username",
@@ -2283,7 +2302,8 @@
           ],
           "exampleValue": "http://custom.api.host.or.ip:port/path/to/exact/api/endpoint",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/customapi/"
+          "source": "https://gethomepage.dev/widgets/services/customapi/",
+          "required": true
         },
         {
           "key": "refreshInterval",
@@ -2608,7 +2628,8 @@
           ],
           "exampleValue": "http://deluge.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/deluge/"
+          "source": "https://gethomepage.dev/widgets/services/deluge/",
+          "required": true
         },
         {
           "key": "password",
@@ -2702,7 +2723,8 @@
           ],
           "exampleValue": "http://your.develancacheui_backend.host:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/develancacheui/"
+          "source": "https://gethomepage.dev/widgets/services/develancacheui/",
+          "required": true
         }
       ],
       "defaults": {
@@ -2747,7 +2769,8 @@
           ],
           "exampleValue": "http://dispatcharr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/dispatcharr/"
+          "source": "https://gethomepage.dev/widgets/services/dispatcharr/",
+          "required": true
         },
         {
           "key": "username",
@@ -2866,7 +2889,8 @@
           ],
           "exampleValue": "http://localhost:3001",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/dockhand/"
+          "source": "https://gethomepage.dev/widgets/services/dockhand/",
+          "required": true
         },
         {
           "key": "environment",
@@ -3000,7 +3024,8 @@
           ],
           "exampleValue": "http://duplicati.host.or.ip:8200",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/duplicati/"
+          "source": "https://gethomepage.dev/widgets/services/duplicati/",
+          "required": true
         },
         {
           "key": "password",
@@ -3086,7 +3111,8 @@
           ],
           "exampleValue": "http://emby.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/emby/"
+          "source": "https://gethomepage.dev/widgets/services/emby/",
+          "required": true
         },
         {
           "key": "key",
@@ -3242,7 +3268,8 @@
           ],
           "exampleValue": "http://esphome.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/esphome/"
+          "source": "https://gethomepage.dev/widgets/services/esphome/",
+          "required": true
         },
         {
           "key": "username",
@@ -3341,7 +3368,8 @@
           ],
           "exampleValue": "http://evcc.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/evcc/"
+          "source": "https://gethomepage.dev/widgets/services/evcc/",
+          "required": true
         },
         {
           "key": "fields",
@@ -3400,7 +3428,8 @@
           ],
           "exampleValue": "https://feeds.bbci.co.uk/news/rss.xml",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/feed/"
+          "source": "https://gethomepage.dev/widgets/services/feed/",
+          "required": true
         },
         {
           "key": "maxItems",
@@ -3503,7 +3532,8 @@
           ],
           "exampleValue": "http://filebrowserhostorip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/filebrowser/"
+          "source": "https://gethomepage.dev/widgets/services/filebrowser/",
+          "required": true
         },
         {
           "key": "username",
@@ -3607,7 +3637,8 @@
           ],
           "exampleValue": "http://your.fileflows.host:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/fileflows/"
+          "source": "https://gethomepage.dev/widgets/services/fileflows/",
+          "required": true
         },
         {
           "key": "version",
@@ -3746,7 +3777,8 @@
           ],
           "exampleValue": "https://firefly.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/firefly/"
+          "source": "https://gethomepage.dev/widgets/services/firefly/",
+          "required": true
         },
         {
           "key": "key",
@@ -3827,7 +3859,8 @@
           ],
           "exampleValue": "http://flood.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/flood/"
+          "source": "https://gethomepage.dev/widgets/services/flood/",
+          "required": true
         },
         {
           "key": "username",
@@ -3917,7 +3950,8 @@
           ],
           "exampleValue": "http://freshrss.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/freshrss/"
+          "source": "https://gethomepage.dev/widgets/services/freshrss/",
+          "required": true
         },
         {
           "key": "username",
@@ -4009,7 +4043,8 @@
           ],
           "exampleValue": "http://frigate.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/frigate/"
+          "source": "https://gethomepage.dev/widgets/services/frigate/",
+          "required": true
         },
         {
           "key": "enableRecentEvents",
@@ -4113,7 +4148,8 @@
           ],
           "exampleValue": "http://192.168.178.1",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/fritzbox/"
+          "source": "https://gethomepage.dev/widgets/services/fritzbox/",
+          "required": true
         },
         {
           "key": "fields",
@@ -4198,7 +4234,8 @@
           ],
           "exampleValue": "udp://server.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/gamedig/"
+          "source": "https://gethomepage.dev/widgets/services/gamedig/",
+          "required": true
         },
         {
           "key": "fields",
@@ -4286,7 +4323,8 @@
           ],
           "exampleValue": "http://gatus.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/gatus/"
+          "source": "https://gethomepage.dev/widgets/services/gatus/",
+          "required": true
         },
         {
           "key": "fields",
@@ -4344,7 +4382,8 @@
           ],
           "exampleValue": "http://ghostfoliohost:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/ghostfolio/"
+          "source": "https://gethomepage.dev/widgets/services/ghostfolio/",
+          "required": true
         },
         {
           "key": "key",
@@ -4439,7 +4478,8 @@
           ],
           "exampleValue": "http://gitea.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/gitea/"
+          "source": "https://gethomepage.dev/widgets/services/gitea/",
+          "required": true
         },
         {
           "key": "key",
@@ -4522,7 +4562,8 @@
           ],
           "exampleValue": "http://gitlab.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/gitlab/"
+          "source": "https://gethomepage.dev/widgets/services/gitlab/",
+          "required": true
         },
         {
           "key": "key",
@@ -4620,7 +4661,8 @@
           ],
           "exampleValue": "http://glances.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/glances/"
+          "source": "https://gethomepage.dev/widgets/services/glances/",
+          "required": true
         },
         {
           "key": "username",
@@ -4838,7 +4880,8 @@
           ],
           "exampleValue": "http://gluetun.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/gluetun/"
+          "source": "https://gethomepage.dev/widgets/services/gluetun/",
+          "required": true
         },
         {
           "key": "key",
@@ -4969,7 +5012,8 @@
           ],
           "exampleValue": "http://gotify.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/gotify/"
+          "source": "https://gethomepage.dev/widgets/services/gotify/",
+          "required": true
         },
         {
           "key": "key",
@@ -5083,7 +5127,8 @@
           ],
           "exampleValue": "http://grafana.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/grafana/"
+          "source": "https://gethomepage.dev/widgets/services/grafana/",
+          "required": true
         },
         {
           "key": "username",
@@ -5190,7 +5235,8 @@
           ],
           "exampleValue": "http://hdhomerun.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/hdhomerun/"
+          "source": "https://gethomepage.dev/widgets/services/hdhomerun/",
+          "required": true
         },
         {
           "key": "tuner",
@@ -5266,7 +5312,8 @@
           ],
           "exampleValue": "http://headscale.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/headscale/"
+          "source": "https://gethomepage.dev/widgets/services/headscale/",
+          "required": true
         },
         {
           "key": "nodeId",
@@ -5364,7 +5411,8 @@
           ],
           "exampleValue": "http://healthchecks.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/healthchecks/"
+          "source": "https://gethomepage.dev/widgets/services/healthchecks/",
+          "required": true
         },
         {
           "key": "key",
@@ -5474,7 +5522,19 @@
       "type": "hoarder",
       "name": "Hoarder",
       "docs": "https://gethomepage.dev/widgets/services/",
-      "fields": [],
+      "fields": [
+        {
+          "key": "url",
+          "label": "Service URL",
+          "type": "string",
+          "valueTypes": [
+            "string"
+          ],
+          "exampleValue": null,
+          "sensitive": false,
+          "required": true
+        }
+      ],
       "defaults": {
         "type": "hoarder"
       },
@@ -5504,7 +5564,8 @@
           ],
           "exampleValue": "http://homeassistant.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/homeassistant/"
+          "source": "https://gethomepage.dev/widgets/services/homeassistant/",
+          "required": true
         },
         {
           "key": "key",
@@ -5632,7 +5693,8 @@
           ],
           "exampleValue": "http://homebox.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/homebox/"
+          "source": "https://gethomepage.dev/widgets/services/homebox/",
+          "required": true
         },
         {
           "key": "username",
@@ -5732,7 +5794,8 @@
           ],
           "exampleValue": "http://homebridge.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/homebridge/"
+          "source": "https://gethomepage.dev/widgets/services/homebridge/",
+          "required": true
         },
         {
           "key": "username",
@@ -5836,7 +5899,8 @@
           ],
           "exampleValue": "http://example.com",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/iframe/"
+          "source": "https://gethomepage.dev/widgets/services/iframe/",
+          "required": true
         },
         {
           "key": "classes",
@@ -5965,7 +6029,8 @@
           ],
           "exampleValue": "http://immich.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/immich/"
+          "source": "https://gethomepage.dev/widgets/services/immich/",
+          "required": true
         },
         {
           "key": "key",
@@ -6086,7 +6151,8 @@
           ],
           "exampleValue": "http://jackett.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/jackett/"
+          "source": "https://gethomepage.dev/widgets/services/jackett/",
+          "required": true
         },
         {
           "key": "password",
@@ -6261,7 +6327,8 @@
           ],
           "exampleValue": "http://jellyfin.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/jellyfin/"
+          "source": "https://gethomepage.dev/widgets/services/jellyfin/",
+          "required": true
         },
         {
           "key": "key",
@@ -6443,7 +6510,19 @@
       "type": "jellyseerr",
       "name": "Jellyseerr",
       "docs": "https://gethomepage.dev/widgets/services/",
-      "fields": [],
+      "fields": [
+        {
+          "key": "url",
+          "label": "Service URL",
+          "type": "string",
+          "valueTypes": [
+            "string"
+          ],
+          "exampleValue": null,
+          "sensitive": false,
+          "required": true
+        }
+      ],
       "defaults": {
         "type": "jellyseerr"
       },
@@ -6473,7 +6552,8 @@
           ],
           "exampleValue": "http://jellystat.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/jellystat/"
+          "source": "https://gethomepage.dev/widgets/services/jellystat/",
+          "required": true
         },
         {
           "key": "key",
@@ -6567,7 +6647,8 @@
           ],
           "exampleValue": "http[s]://karakeep.host.or.ip[:port]",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/karakeep/"
+          "source": "https://gethomepage.dev/widgets/services/karakeep/",
+          "required": true
         },
         {
           "key": "key",
@@ -6652,7 +6733,8 @@
           ],
           "exampleValue": "http://kavita.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/kavita/"
+          "source": "https://gethomepage.dev/widgets/services/kavita/",
+          "required": true
         },
         {
           "key": "username",
@@ -6762,7 +6844,8 @@
           ],
           "exampleValue": "http://komga.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/komga/"
+          "source": "https://gethomepage.dev/widgets/services/komga/",
+          "required": true
         },
         {
           "key": "username",
@@ -6914,7 +6997,8 @@
           ],
           "exampleValue": "http://komodo.hostname.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/komodo/"
+          "source": "https://gethomepage.dev/widgets/services/komodo/",
+          "required": true
         },
         {
           "key": "key",
@@ -7065,7 +7149,8 @@
           ],
           "exampleValue": "http://kopia.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/kopia/"
+          "source": "https://gethomepage.dev/widgets/services/kopia/",
+          "required": true
         },
         {
           "key": "username",
@@ -7201,7 +7286,8 @@
           ],
           "exampleValue": "http://lidarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/lidarr/"
+          "source": "https://gethomepage.dev/widgets/services/lidarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -7283,7 +7369,8 @@
           ],
           "exampleValue": "http://linkwarden.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/linkwarden/"
+          "source": "https://gethomepage.dev/widgets/services/linkwarden/",
+          "required": true
         },
         {
           "key": "key",
@@ -7361,7 +7448,8 @@
           ],
           "exampleValue": "https://lubelogger.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/lubelogger/"
+          "source": "https://gethomepage.dev/widgets/services/lubelogger/",
+          "required": true
         },
         {
           "key": "username",
@@ -7483,7 +7571,8 @@
           ],
           "exampleValue": "https://mailcow.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/mailcow/"
+          "source": "https://gethomepage.dev/widgets/services/mailcow/",
+          "required": true
         },
         {
           "key": "key",
@@ -7562,7 +7651,8 @@
           ],
           "exampleValue": "http://maintainerr.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/maintainerr/"
+          "source": "https://gethomepage.dev/widgets/services/maintainerr/",
+          "required": true
         },
         {
           "key": "fields",
@@ -7630,7 +7720,8 @@
           ],
           "exampleValue": "https://mastodon.host.name",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/mastodon/"
+          "source": "https://gethomepage.dev/widgets/services/mastodon/",
+          "required": true
         },
         {
           "key": "fields",
@@ -7692,7 +7783,8 @@
           ],
           "exampleValue": "http://mealie-frontend.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/mealie/"
+          "source": "https://gethomepage.dev/widgets/services/mealie/",
+          "required": true
         },
         {
           "key": "key",
@@ -7796,7 +7888,8 @@
           ],
           "exampleValue": "http://medusa.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/medusa/"
+          "source": "https://gethomepage.dev/widgets/services/medusa/",
+          "required": true
         },
         {
           "key": "key",
@@ -7874,7 +7967,8 @@
           ],
           "exampleValue": "https://mikrotik.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/mikrotik/"
+          "source": "https://gethomepage.dev/widgets/services/mikrotik/",
+          "required": true
         },
         {
           "key": "username",
@@ -7964,7 +8058,8 @@
           ],
           "exampleValue": "udp://minecraftserveripordomain:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/minecraft/"
+          "source": "https://gethomepage.dev/widgets/services/minecraft/",
+          "required": true
         },
         {
           "key": "fields",
@@ -8016,7 +8111,8 @@
           ],
           "exampleValue": "http://miniflux.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/miniflux/"
+          "source": "https://gethomepage.dev/widgets/services/miniflux/",
+          "required": true
         },
         {
           "key": "key",
@@ -8097,7 +8193,8 @@
           ],
           "exampleValue": "http://mjpeg.host.or.ip/webcam/stream",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/mjpeg/"
+          "source": "https://gethomepage.dev/widgets/services/mjpeg/",
+          "required": true
         }
       ],
       "defaults": {
@@ -8138,7 +8235,8 @@
           ],
           "exampleValue": "http://moonraker.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/moonraker/"
+          "source": "https://gethomepage.dev/widgets/services/moonraker/",
+          "required": true
         },
         {
           "key": "key",
@@ -8222,7 +8320,8 @@
           ],
           "exampleValue": "http://mylar3.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/mylar/"
+          "source": "https://gethomepage.dev/widgets/services/mylar/",
+          "required": true
         },
         {
           "key": "key",
@@ -8304,7 +8403,8 @@
           ],
           "exampleValue": "http://myspeed.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/myspeed/"
+          "source": "https://gethomepage.dev/widgets/services/myspeed/",
+          "required": true
         },
         {
           "key": "password",
@@ -8382,7 +8482,8 @@
           ],
           "exampleValue": "http://navidrome.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/navidrome/"
+          "source": "https://gethomepage.dev/widgets/services/navidrome/",
+          "required": true
         },
         {
           "key": "user",
@@ -8473,7 +8574,8 @@
           ],
           "exampleValue": "http://ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/netalertx/"
+          "source": "https://gethomepage.dev/widgets/services/netalertx/",
+          "required": true
         },
         {
           "key": "key",
@@ -8598,7 +8700,8 @@
           ],
           "exampleValue": "https://netbird.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/netbird/"
+          "source": "https://gethomepage.dev/widgets/services/netbird/",
+          "required": true
         },
         {
           "key": "key",
@@ -8684,7 +8787,8 @@
           ],
           "exampleValue": "http://netdata.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/netdata/"
+          "source": "https://gethomepage.dev/widgets/services/netdata/",
+          "required": true
         },
         {
           "key": "fields",
@@ -8741,7 +8845,8 @@
           ],
           "exampleValue": "https://nextcloud.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/nextcloud/"
+          "source": "https://gethomepage.dev/widgets/services/nextcloud/",
+          "required": true
         },
         {
           "key": "key",
@@ -8925,7 +9030,8 @@
           ],
           "exampleValue": "http://npm.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/nginx-proxy-manager/"
+          "source": "https://gethomepage.dev/widgets/services/nginx-proxy-manager/",
+          "required": true
         },
         {
           "key": "username",
@@ -9018,7 +9124,8 @@
           ],
           "exampleValue": "http://ntfy.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/ntfy/"
+          "source": "https://gethomepage.dev/widgets/services/ntfy/",
+          "required": true
         },
         {
           "key": "topic",
@@ -9186,7 +9293,8 @@
           ],
           "exampleValue": "http://nzbget.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/nzbget/"
+          "source": "https://gethomepage.dev/widgets/services/nzbget/",
+          "required": true
         },
         {
           "key": "username",
@@ -9279,7 +9387,8 @@
           ],
           "exampleValue": "http://octoprint.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/octoprint/"
+          "source": "https://gethomepage.dev/widgets/services/octoprint/",
+          "required": true
         },
         {
           "key": "key",
@@ -9358,7 +9467,8 @@
           ],
           "exampleValue": "http://omada.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/omada/"
+          "source": "https://gethomepage.dev/widgets/services/omada/",
+          "required": true
         },
         {
           "key": "username",
@@ -9460,7 +9570,8 @@
           ],
           "exampleValue": "http://ombi.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/ombi/"
+          "source": "https://gethomepage.dev/widgets/services/ombi/",
+          "required": true
         },
         {
           "key": "key",
@@ -9542,7 +9653,8 @@
           ],
           "exampleValue": "http://opendtu.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/opendtu/"
+          "source": "https://gethomepage.dev/widgets/services/opendtu/",
+          "required": true
         },
         {
           "key": "fields",
@@ -9601,7 +9713,8 @@
           ],
           "exampleValue": "http://omv.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/openmediavault/"
+          "source": "https://gethomepage.dev/widgets/services/openmediavault/",
+          "required": true
         },
         {
           "key": "username",
@@ -9744,7 +9857,8 @@
           ],
           "exampleValue": "http://host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/openwrt/"
+          "source": "https://gethomepage.dev/widgets/services/openwrt/",
+          "required": true
         },
         {
           "key": "username",
@@ -9875,7 +9989,8 @@
           ],
           "exampleValue": "http://opnsense.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/opnsense/"
+          "source": "https://gethomepage.dev/widgets/services/opnsense/",
+          "required": true
         },
         {
           "key": "username",
@@ -9981,7 +10096,19 @@
       "type": "overseerr",
       "name": "Overseerr",
       "docs": "https://gethomepage.dev/widgets/services/",
-      "fields": [],
+      "fields": [
+        {
+          "key": "url",
+          "label": "Service URL",
+          "type": "string",
+          "valueTypes": [
+            "string"
+          ],
+          "exampleValue": null,
+          "sensitive": false,
+          "required": true
+        }
+      ],
       "defaults": {
         "type": "overseerr"
       },
@@ -10011,7 +10138,8 @@
           ],
           "exampleValue": "https://api.pangolin.net",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/pangolin/"
+          "source": "https://gethomepage.dev/widgets/services/pangolin/",
+          "required": true
         },
         {
           "key": "key",
@@ -10130,7 +10258,8 @@
           ],
           "exampleValue": "http://paperlessngx.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/paperlessngx/"
+          "source": "https://gethomepage.dev/widgets/services/paperlessngx/",
+          "required": true
         },
         {
           "key": "username",
@@ -10241,7 +10370,8 @@
           ],
           "exampleValue": "http://peanut.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/peanut/"
+          "source": "https://gethomepage.dev/widgets/services/peanut/",
+          "required": true
         },
         {
           "key": "key",
@@ -10360,7 +10490,8 @@
           ],
           "exampleValue": "http://pfsense.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/pfsense/"
+          "source": "https://gethomepage.dev/widgets/services/pfsense/",
+          "required": true
         },
         {
           "key": "username",
@@ -10524,7 +10655,8 @@
           ],
           "exampleValue": "http://photoprism.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/photoprism/"
+          "source": "https://gethomepage.dev/widgets/services/photoprism/",
+          "required": true
         },
         {
           "key": "username",
@@ -10640,7 +10772,8 @@
           ],
           "exampleValue": "http://pi.hole.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/pihole/"
+          "source": "https://gethomepage.dev/widgets/services/pihole/",
+          "required": true
         },
         {
           "key": "version",
@@ -10734,7 +10867,19 @@
       "type": "pialert",
       "name": "Pialert",
       "docs": "https://gethomepage.dev/widgets/services/",
-      "fields": [],
+      "fields": [
+        {
+          "key": "url",
+          "label": "Service URL",
+          "type": "string",
+          "valueTypes": [
+            "string"
+          ],
+          "exampleValue": null,
+          "sensitive": false,
+          "required": true
+        }
+      ],
       "defaults": {
         "type": "pialert"
       },
@@ -10764,7 +10909,8 @@
           ],
           "exampleValue": "http://plant-it.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/plantit/"
+          "source": "https://gethomepage.dev/widgets/services/plantit/",
+          "required": true
         },
         {
           "key": "key",
@@ -10847,7 +10993,8 @@
           ],
           "exampleValue": "http://plex.host.or.ip:32400",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/plex/"
+          "source": "https://gethomepage.dev/widgets/services/plex/",
+          "required": true
         },
         {
           "key": "key",
@@ -10930,7 +11077,8 @@
           ],
           "exampleValue": "https://portainer.host.or.ip:9443",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/portainer/"
+          "source": "https://gethomepage.dev/widgets/services/portainer/",
+          "required": true
         },
         {
           "key": "env",
@@ -11058,7 +11206,8 @@
           ],
           "exampleValue": "http://prometheushost:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/prometheus/"
+          "source": "https://gethomepage.dev/widgets/services/prometheus/",
+          "required": true
         },
         {
           "key": "fields",
@@ -11116,7 +11265,8 @@
           ],
           "exampleValue": "https://prometheus.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/prometheusmetric/"
+          "source": "https://gethomepage.dev/widgets/services/prometheusmetric/",
+          "required": true
         },
         {
           "key": "refreshInterval",
@@ -11234,7 +11384,8 @@
           ],
           "exampleValue": "http://prowlarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/prowlarr/"
+          "source": "https://gethomepage.dev/widgets/services/prowlarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -11317,7 +11468,8 @@
           ],
           "exampleValue": "https://proxmox.host.or.ip:8006",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/proxmox/"
+          "source": "https://gethomepage.dev/widgets/services/proxmox/",
+          "required": true
         },
         {
           "key": "username",
@@ -11434,7 +11586,8 @@
           ],
           "exampleValue": "https://proxmoxbackupserver.host:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/proxmoxbackupserver/"
+          "source": "https://gethomepage.dev/widgets/services/proxmoxbackupserver/",
+          "required": true
         },
         {
           "key": "username",
@@ -11539,7 +11692,8 @@
           ],
           "exampleValue": "http://pterodactylhost:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/pterodactyl/"
+          "source": "https://gethomepage.dev/widgets/services/pterodactyl/",
+          "required": true
         },
         {
           "key": "key",
@@ -11616,7 +11770,8 @@
           ],
           "exampleValue": "http://pulse.host.or.ip:7655",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/pulse/"
+          "source": "https://gethomepage.dev/widgets/services/pulse/",
+          "required": true
         },
         {
           "key": "key",
@@ -11715,7 +11870,8 @@
           ],
           "exampleValue": "http://pyload.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/pyload/"
+          "source": "https://gethomepage.dev/widgets/services/pyload/",
+          "required": true
         },
         {
           "key": "username",
@@ -11823,7 +11979,8 @@
           ],
           "exampleValue": "http://qbittorrent.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/qbittorrent/"
+          "source": "https://gethomepage.dev/widgets/services/qbittorrent/",
+          "required": true
         },
         {
           "key": "username",
@@ -11961,7 +12118,8 @@
           ],
           "exampleValue": "http://qnap.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/qnap/"
+          "source": "https://gethomepage.dev/widgets/services/qnap/",
+          "required": true
         },
         {
           "key": "username",
@@ -12068,7 +12226,8 @@
           ],
           "exampleValue": "http://qui.host.or.ip:7476",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/qui/"
+          "source": "https://gethomepage.dev/widgets/services/qui/",
+          "required": true
         },
         {
           "key": "key",
@@ -12189,7 +12348,8 @@
           ],
           "exampleValue": "http://radarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/radarr/"
+          "source": "https://gethomepage.dev/widgets/services/radarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -12287,7 +12447,8 @@
           ],
           "exampleValue": "http://readarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/readarr/"
+          "source": "https://gethomepage.dev/widgets/services/readarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -12369,7 +12530,8 @@
           ],
           "exampleValue": "http://romm.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/romm/"
+          "source": "https://gethomepage.dev/widgets/services/romm/",
+          "required": true
         },
         {
           "key": "fields",
@@ -12424,7 +12586,8 @@
           ],
           "exampleValue": "http://rutorrent.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/rutorrent/"
+          "source": "https://gethomepage.dev/widgets/services/rutorrent/",
+          "required": true
         },
         {
           "key": "username",
@@ -12521,7 +12684,8 @@
           ],
           "exampleValue": "http://sabnzbd.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/sabnzbd/"
+          "source": "https://gethomepage.dev/widgets/services/sabnzbd/",
+          "required": true
         },
         {
           "key": "key",
@@ -12603,7 +12767,8 @@
           ],
           "exampleValue": "http://scrutiny.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/scrutiny/"
+          "source": "https://gethomepage.dev/widgets/services/scrutiny/",
+          "required": true
         },
         {
           "key": "fields",
@@ -12661,7 +12826,8 @@
           ],
           "exampleValue": "http://seerr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/seerr/"
+          "source": "https://gethomepage.dev/widgets/services/seerr/",
+          "required": true
         },
         {
           "key": "key",
@@ -12750,7 +12916,8 @@
           ],
           "exampleValue": "http[s]://slskd.host.or.ip[:5030]",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/slskd/"
+          "source": "https://gethomepage.dev/widgets/services/slskd/",
+          "required": true
         },
         {
           "key": "key",
@@ -12830,7 +12997,8 @@
           ],
           "exampleValue": "http://sonarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/sonarr/"
+          "source": "https://gethomepage.dev/widgets/services/sonarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -12927,7 +13095,8 @@
           ],
           "exampleValue": "http://sparkyfitness.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/sparkyfitness/"
+          "source": "https://gethomepage.dev/widgets/services/sparkyfitness/",
+          "required": true
         },
         {
           "key": "key",
@@ -13006,7 +13175,8 @@
           ],
           "exampleValue": "http://speedtest.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/speedtest-tracker/"
+          "source": "https://gethomepage.dev/widgets/services/speedtest-tracker/",
+          "required": true
         },
         {
           "key": "version",
@@ -13144,7 +13314,8 @@
           ],
           "exampleValue": "http://spoolman.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/spoolman/"
+          "source": "https://gethomepage.dev/widgets/services/spoolman/",
+          "required": true
         },
         {
           "key": "spoolIds",
@@ -13205,7 +13376,8 @@
           ],
           "exampleValue": "http://sportarr.host.or.ip:1867",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/sportarr/"
+          "source": "https://gethomepage.dev/widgets/services/sportarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -13287,7 +13459,8 @@
           ],
           "exampleValue": "http://stash.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/stash/"
+          "source": "https://gethomepage.dev/widgets/services/stash/",
+          "required": true
         },
         {
           "key": "key",
@@ -13482,7 +13655,8 @@
           ],
           "exampleValue": "http://suwayomi.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/suwayomi/"
+          "source": "https://gethomepage.dev/widgets/services/suwayomi/",
+          "required": true
         },
         {
           "key": "username",
@@ -13591,7 +13765,8 @@
           ],
           "exampleValue": "http://swagdashboard.host.or.ip:adminport",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/swagdashboard/"
+          "source": "https://gethomepage.dev/widgets/services/swagdashboard/",
+          "required": true
         },
         {
           "key": "fields",
@@ -13650,7 +13825,8 @@
           ],
           "exampleValue": "http://syncthing.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/syncthing/"
+          "source": "https://gethomepage.dev/widgets/services/syncthing/",
+          "required": true
         },
         {
           "key": "key",
@@ -13729,7 +13905,8 @@
           ],
           "exampleValue": "http://syncthing.host.or.ip:22070",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/syncthing-relay-server/"
+          "source": "https://gethomepage.dev/widgets/services/syncthing-relay-server/",
+          "required": true
         },
         {
           "key": "fields",
@@ -13792,7 +13969,8 @@
           ],
           "exampleValue": "http://diskstation.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/diskstation/"
+          "source": "https://gethomepage.dev/widgets/services/diskstation/",
+          "required": true
         },
         {
           "key": "username",
@@ -13933,7 +14111,8 @@
           ],
           "exampleValue": "http://downloadstation.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/downloadstation/"
+          "source": "https://gethomepage.dev/widgets/services/downloadstation/",
+          "required": true
         },
         {
           "key": "username",
@@ -14123,7 +14302,8 @@
           ],
           "exampleValue": "http://tandoor-frontend.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/tandoor/"
+          "source": "https://gethomepage.dev/widgets/services/tandoor/",
+          "required": true
         },
         {
           "key": "key",
@@ -14201,7 +14381,8 @@
           ],
           "exampleValue": "http://tautulli.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/plex-tautulli/"
+          "source": "https://gethomepage.dev/widgets/services/plex-tautulli/",
+          "required": true
         },
         {
           "key": "key",
@@ -14303,7 +14484,8 @@
           ],
           "exampleValue": "http://tdarr.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/tdarr/"
+          "source": "https://gethomepage.dev/widgets/services/tdarr/",
+          "required": true
         },
         {
           "key": "key",
@@ -14382,7 +14564,8 @@
           ],
           "exampleValue": "<url to dns server>",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/technitium/"
+          "source": "https://gethomepage.dev/widgets/services/technitium/",
+          "required": true
         },
         {
           "key": "key",
@@ -14518,7 +14701,8 @@
           ],
           "exampleValue": "http://tracearr.host.or.ip:3000",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/tracearr/"
+          "source": "https://gethomepage.dev/widgets/services/tracearr/",
+          "required": true
         },
         {
           "key": "key",
@@ -14654,7 +14838,8 @@
           ],
           "exampleValue": "http://traefik.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/traefik/"
+          "source": "https://gethomepage.dev/widgets/services/traefik/",
+          "required": true
         },
         {
           "key": "username",
@@ -14747,7 +14932,8 @@
           ],
           "exampleValue": "http://transmission.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/transmission/"
+          "source": "https://gethomepage.dev/widgets/services/transmission/",
+          "required": true
         },
         {
           "key": "username",
@@ -14852,7 +15038,8 @@
           ],
           "exampleValue": "https://trilium.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/trilium/"
+          "source": "https://gethomepage.dev/widgets/services/trilium/",
+          "required": true
         },
         {
           "key": "key",
@@ -14938,7 +15125,8 @@
           ],
           "exampleValue": "http://truenas.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/truenas/"
+          "source": "https://gethomepage.dev/widgets/services/truenas/",
+          "required": true
         },
         {
           "key": "version",
@@ -15117,7 +15305,8 @@
           ],
           "exampleValue": "http://tubearchivist.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/tubearchivist/"
+          "source": "https://gethomepage.dev/widgets/services/tubearchivist/",
+          "required": true
         },
         {
           "key": "key",
@@ -15200,7 +15389,8 @@
           ],
           "exampleValue": "https://unifi.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/unifi-controller/"
+          "source": "https://gethomepage.dev/widgets/services/unifi-controller/",
+          "required": true
         },
         {
           "key": "site",
@@ -15355,7 +15545,8 @@
           ],
           "exampleValue": "https://unifi.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/unifi-drive/"
+          "source": "https://gethomepage.dev/widgets/services/unifi-drive/",
+          "required": true
         },
         {
           "key": "username",
@@ -15463,7 +15654,8 @@
           ],
           "exampleValue": "http://unmanic.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/unmanic/"
+          "source": "https://gethomepage.dev/widgets/services/unmanic/",
+          "required": true
         },
         {
           "key": "fields",
@@ -15521,7 +15713,8 @@
           ],
           "exampleValue": "https://unraid.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/unraid/"
+          "source": "https://gethomepage.dev/widgets/services/unraid/",
+          "required": true
         },
         {
           "key": "key",
@@ -15687,7 +15880,8 @@
           ],
           "exampleValue": "http://uptimekuma.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/uptime-kuma/"
+          "source": "https://gethomepage.dev/widgets/services/uptime-kuma/",
+          "required": true
         },
         {
           "key": "slug",
@@ -15761,7 +15955,8 @@
           ],
           "exampleValue": "https://api.uptimerobot.com",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/uptimerobot/"
+          "source": "https://gethomepage.dev/widgets/services/uptimerobot/",
+          "required": true
         },
         {
           "key": "key",
@@ -15910,7 +16105,8 @@
           ],
           "exampleValue": "http://urbackupUrl:55414",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/urbackup/"
+          "source": "https://gethomepage.dev/widgets/services/urbackup/",
+          "required": true
         },
         {
           "key": "maxDays",
@@ -16005,7 +16201,8 @@
           ],
           "exampleValue": "http[s]://vikunja.host.or.ip[:port]",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/vikunja/"
+          "source": "https://gethomepage.dev/widgets/services/vikunja/",
+          "required": true
         },
         {
           "key": "key",
@@ -16137,7 +16334,8 @@
           ],
           "exampleValue": "http://wallos.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/wallos/"
+          "source": "https://gethomepage.dev/widgets/services/wallos/",
+          "required": true
         },
         {
           "key": "key",
@@ -16233,7 +16431,8 @@
           ],
           "exampleValue": "http://your-ip-address:8080",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/watchtower/"
+          "source": "https://gethomepage.dev/widgets/services/watchtower/",
+          "required": true
         },
         {
           "key": "key",
@@ -16315,7 +16514,8 @@
           ],
           "exampleValue": "http://wg.easy.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/wgeasy/"
+          "source": "https://gethomepage.dev/widgets/services/wgeasy/",
+          "required": true
         },
         {
           "key": "version",
@@ -16462,7 +16662,8 @@
           ],
           "exampleValue": "http://whatsupdocker:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/whatsupdocker/"
+          "source": "https://gethomepage.dev/widgets/services/whatsupdocker/",
+          "required": true
         },
         {
           "key": "username",
@@ -16568,7 +16769,8 @@
           ],
           "exampleValue": "http://xteve.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/xteve/"
+          "source": "https://gethomepage.dev/widgets/services/xteve/",
+          "required": true
         },
         {
           "key": "username",
@@ -16657,7 +16859,8 @@
           ],
           "exampleValue": "http://your-spotify-server.host.or.ip",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/yourspotify/"
+          "source": "https://gethomepage.dev/widgets/services/yourspotify/",
+          "required": true
         },
         {
           "key": "key",
@@ -16768,7 +16971,8 @@
           ],
           "exampleValue": "http://zabbix.host.or.ip/zabbix",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/services/zabbix/"
+          "source": "https://gethomepage.dev/widgets/services/zabbix/",
+          "required": true
         },
         {
           "key": "key",
@@ -16863,7 +17067,8 @@
           ],
           "exampleValue": "http://custom.api.host.or.ip:port/path/to/exact/api/endpoint",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/info/customapi/"
+          "source": "https://gethomepage.dev/widgets/info/customapi/",
+          "required": true
         },
         {
           "key": "icon",
@@ -17154,7 +17359,8 @@
           ],
           "exampleValue": "http://host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/info/glances/"
+          "source": "https://gethomepage.dev/widgets/info/glances/",
+          "required": true
         },
         {
           "key": "username",
@@ -18547,7 +18753,8 @@
           ],
           "exampleValue": "https://unifi.host.or.ip:port",
           "sensitive": false,
-          "source": "https://gethomepage.dev/widgets/info/unifi_controller/"
+          "source": "https://gethomepage.dev/widgets/info/unifi_controller/",
+          "required": true
         },
         {
           "key": "site",

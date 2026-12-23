@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { LookError, validateBehaviour, validateLook } from '../homepage/src/components/studio/look.mjs';
+import { DEFAULT_BLOCKS, LookError, validateBehaviour, validateLook } from '../homepage/src/components/studio/look.mjs';
 import { columnsOfPage, panelMinimum, PHONE_COLUMNS, TABLET_COLUMNS } from '../homepage/src/components/studio/geometry.mjs';
 import { arrivalRect } from '../homepage/src/components/studio/layouts.mjs';
 
@@ -121,6 +121,16 @@ export function validateSavedLooks(value) {
     if (!look || look.values) fail(`Saved look “${name}” needs look settings and no widget values.`);
     return { id: entry.id, name, look };
   });
+}
+
+export function withFilledLooks(board) {
+  if (!Array.isArray(board?.looks)) return board;
+  return { ...board, looks: board.looks.map((entry) => (object(entry?.look) && !Object.keys(entry.look).length ? { ...entry, look: { blocks: clone(DEFAULT_BLOCKS) } } : entry)) };
+}
+
+export function refuseNewIconAddresses(pages, previous) {
+  const stored = new Map(previous.map((page) => [page.id, page.icon]));
+  if (pages.some((page) => /^https?:/i.test(page.icon) && page.icon !== stored.get(page.id))) fail('A page icon is a built-in or an uploaded image, not an outside address.');
 }
 
 export function validatePages(value) {

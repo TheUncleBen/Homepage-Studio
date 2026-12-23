@@ -83,7 +83,7 @@ export function scoped(look = {}, inheritedLook = {}, scope = "all") {
   return { read, write, ownKey };
 }
 
-export function SizeBar({ look = {}, scope, onScope, now, onUseAll }) {
+export function SizeBar({ look = {}, scope, onScope, now }) {
   const labelId = useId();
   const own = (key) => Boolean(look.sizes?.[key] && Object.keys(look.sizes[key]).length);
   return (
@@ -116,12 +116,7 @@ export function SizeBar({ look = {}, scope, onScope, now, onUseAll }) {
         ) : (
           <>
             <b>{SIZE_NAMES[scope]}</b> ({SIZE_HINTS[scope]}). Changes here only apply at this size; everything else
-            follows All sizes.{" "}
-            {own(scope) && (
-              <button type="button" className="studio-text-button" onClick={onUseAll}>
-                Use All sizes here
-              </button>
-            )}
+            follows All sizes.
           </>
         )}
       </p>
@@ -484,10 +479,9 @@ export default function ShowEditor({
   const { t } = useTranslation();
   const { read, write, ownKey } = scoped(look, inheritedLook, scope);
   const valued = kind === "serviceWidget";
-  const stored = read("blocks");
-  const blocks = (Array.isArray(stored) ? stored : DEFAULT_BLOCKS).filter(
-    (block) => valued || !VALUE_BLOCKS.includes(block.type),
-  );
+  const usable = (stored) =>
+    (Array.isArray(stored) ? stored : DEFAULT_BLOCKS).filter((block) => valued || !VALUE_BLOCKS.includes(block.type));
+  const blocks = usable(read("blocks"));
   const names = {};
   for (const field of fields) names[field.field] = t(field.label || field.field);
   for (const choice of choices) {
@@ -514,9 +508,19 @@ export default function ShowEditor({
     const current = nativeFields?.length ? nativeFields : drawn.map(native).filter((key) => choices.includes(key));
     onNativeFields([...new Set([...current, ...missing.map(native)])]);
   };
+  const drawing = (list) => {
+    const shown = blockFields(list, drawn, numberKeys);
+    return JSON.stringify(
+      list.map(({ id, first: _first, values, ...settings }) => [Object.entries(settings).sort(), values ?? shown[id]]),
+    );
+  };
   const commit = (next) => {
     syncNative(next);
-    onLook(write("blocks", !valued && !next.length && scope === "all" ? undefined : next));
+    const asAllSizes =
+      scope === "all"
+        ? !valued && !next.length
+        : drawing(next) === drawing(usable(scoped(look, inheritedLook).read("blocks")));
+    onLook(write("blocks", asAllSizes ? undefined : next));
   };
   const update = (index, block) => {
     const clean = Object.fromEntries(
@@ -564,17 +568,7 @@ export default function ShowEditor({
   const arrange = read("arrange") || "auto";
   return (
     <div className="studio-show-editor">
-      <SizeBar
-        look={look}
-        scope={scope}
-        onScope={onScope}
-        now={fit?.sizeClass}
-        onUseAll={() => {
-          const sizes = { ...(look.sizes || {}) };
-          delete sizes[scope];
-          onLook(setOverride(look, "sizes", Object.keys(sizes).length ? sizes : undefined, inheritedLook));
-        }}
-      />
+      <SizeBar look={look} scope={scope} onScope={onScope} now={fit?.sizeClass} />
       <Group
         title="Blocks"
         info="Each block shows the values you pick, in its own look. The same value can sit in more than one block. Drag a value to change its order."

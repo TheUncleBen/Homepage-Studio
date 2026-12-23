@@ -3,22 +3,77 @@ import {
   columnsOfPage,
   freePageName,
   intersects,
+  MAX_PAGES,
   pageBoard,
   pageOf,
   pagesOf,
   unitsForBoard,
+  unitTitle,
 } from "./geometry.mjs";
-import { SIZE_COLUMNS, sizeUnits } from "./layouts.mjs";
+import { SIZE_COLUMNS, SIZES, sizeUnits } from "./layouts.mjs";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const byId = (list = []) => new Map(list.map((item) => [item.id, item]));
 const pick = (before, own, their) => (same(own, before) ? their : own);
 const stackIds = (board) => new Map(board.stacks.flatMap((stack) => stack.panelIds.map((id) => [id, stack.id])));
 
-export function rebaseBoard(base, mine, theirs) {
+export function addLeftOut(list, entries) {
+  for (const entry of entries)
+    if (!list.some((item) => item.kind === entry.kind && item.id === entry.id && item.name === entry.name))
+      list.push(entry);
+  return list;
+}
+
+export function leftOutNotices(list) {
+  const named = (kind) => list.filter((item) => item.kind === kind).map((item) => `“${item.name}”`);
+  const changed = named("changed");
+  return [
+    changed.length === 1 &&
+      `Saved, except 1 change. Someone else changed ${changed[0]} first. Check it and make your change again.`,
+    changed.length > 1 &&
+      `Saved, except ${changed.length} changes. Someone else changed these first: ${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}. Check them and make your changes again.`,
+    ...named("name").map(
+      (name) => `Saved, except the new name ${name}. Another page already uses it. Choose a different name.`,
+    ),
+    ...named("size").map(
+      (name) =>
+        `Saved, except the new size of ${name}. It no longer fits beside a widget someone else moved. Resize it again.`,
+    ),
+    ...named("page").map(
+      (name) =>
+        `Saved, except the new page ${name}. This dashboard already has ${MAX_PAGES} pages, the most allowed. Delete a page, then add it again.`,
+    ),
+  ].filter(Boolean);
+}
+
+export function stackChanged(from, to, id) {
+  const was = from.stacks.find((stack) => stack.id === id);
+  const now = to.stacks.find((stack) => stack.id === id);
+  if (!was || !now) return was !== now;
+  const left = byId(to.panels);
+  if (
+    pageOf(from, was) !== pageOf(to, now) ||
+    !same(was.playback, now.playback) ||
+    !same(
+      was.panelIds.filter((panelId) => left.has(panelId)),
+      now.panelIds,
+    )
+  )
+    return true;
+  return SIZES.some(
+    (size) =>
+      arrangedOn(from, to, size) &&
+      sameColumns([from, to], pageOf(to, now), size) &&
+      placedIn(placesOn(from, size), placesOn(to, size)).own.has(id),
+  );
+}
+
+export function rebaseBoard(base, mine, theirs, leftOut = [], editedStacks = []) {
   if (!theirs) return mine;
   if (!mine || !base) return theirs;
-  const pages = mergePages(base, mine, theirs);
+  const leave = (kind, id, name) => addLeftOut(leftOut, [{ kind, id, name }]);
+  const leaveUnit = (id, kind = "changed") => leave(kind, id, unitTitle(base, id));
+  const pages = mergePages(base, mine, theirs, leave);
   const pageIds = new Set(pages.map((page) => page.id));
   const basePanels = byId(base.panels);
   const minePanels = byId(mine.panels);
@@ -50,6 +105,12 @@ export function rebaseBoard(base, mine, theirs) {
   const baseStacks = byId(base.stacks);
   const mineStacks = byId(mine.stacks);
   const theirStacks = byId(theirs.stacks);
+  const held = new Set(
+    [...editedStacks].filter(
+      (id) => baseStacks.has(id) && stackChanged(base, mine, id) && stackChanged(base, theirs, id),
+    ),
+  );
+  held.forEach((id) => leaveUnit(id));
   const added = mine.stacks.filter(
     (stack) => !baseStacks.has(stack.id) && !theirStacks.has(stack.id) && pageIds.has(pageOf(mine, stack)),
   );
@@ -57,9 +118,9 @@ export function rebaseBoard(base, mine, theirs) {
   const stackOf = new Map();
   for (const stack of [...theirs.stacks, ...added]) {
     const before = baseStacks.get(stack.id);
-    let own = mineStacks.get(stack.id);
+    let own = held.has(stack.id) ? undefined : mineStacks.get(stack.id);
     const stayed = before && pageOf(base, before) === pageOf(theirs, stack);
-    if (stayed && !own) continue;
+    if (stayed && !own && !held.has(stack.id)) continue;
     const playback = own ? pick(before?.playback, own.playback, stack.playback) : stack.playback;
     if (before && own && !stayed && pageOf(base, before) === pageOf(mine, own)) own = undefined;
     const known = before?.panelIds ?? [];
@@ -78,6 +139,31 @@ export function rebaseBoard(base, mine, theirs) {
     stacks.push(next);
     for (const id of panelIds) stackOf.set(id, next);
   }
+
+  const pageName = (id) => pagesOf(base).find((page) => page.id === id)?.name;
+  for (const stack of mine.stacks) {
+    if (held.has(stack.id)) continue;
+    const known = baseStacks.get(stack.id)?.panelIds;
+    const kept = stacks.find((item) => item.id === stack.id)?.panelIds ?? [];
+    for (const id of stack.panelIds) {
+      if (known?.includes(id) || kept.includes(id)) continue;
+      const pageId = pageOf(mine, stack);
+      if (lost(id, stack.id)) leaveUnit(id);
+      else if (known) leaveUnit(stack.id);
+      else if (!pageIds.has(pageId) && pageName(pageId)) leave("changed", pageId, pageName(pageId));
+    }
+  }
+  const minePages = new Set(pagesOf(mine).map((page) => page.id));
+  for (const [id, before] of basePanels) {
+    const own = minePanels.get(id);
+    if (own && !theirPanels.has(id) && minePages.has(pageOf(base, before)) && !same(lookOf(own), lookOf(before)))
+      leaveUnit(id);
+  }
+  const leavePlace = (id, { pageId }) => {
+    if (!pageIds.has(pageId) && pageName(pageId)) leave("changed", pageId, pageName(pageId));
+    else leaveUnit(id);
+  };
+  const rules = { held, minePages, leaveUnit, leavePlace };
 
   const fitted = (rect, pageId) => clampRect(rect, columnsOfPage(pages.find((page) => page.id === pageId)));
   const panels = theirs.panels.map((panel) => {
@@ -98,7 +184,7 @@ export function rebaseBoard(base, mine, theirs) {
   });
 
   const next = { ...theirs, pages, panels, stacks };
-  const { rects } = placeUnits(base, mine, theirs, next, "desktop");
+  const { rects } = placeUnits(base, mine, theirs, next, "desktop", rules);
   const place = (unit) => (rects.has(unit.id) ? { ...unit, rect: rects.get(unit.id) } : unit);
   next.panels = panels.map(place);
   next.stacks = stacks.map(place);
@@ -108,7 +194,7 @@ export function rebaseBoard(base, mine, theirs) {
   for (const size of ["tablet", "phone"]) {
     const mineChanged = !same(mine.layouts?.[size], base.layouts?.[size]);
     const layouts = { ...next.layouts };
-    const placed = mineChanged && mine.layouts?.[size] ? placeUnits(base, mine, theirs, next, size) : null;
+    const placed = mineChanged && mine.layouts?.[size] ? placeUnits(base, mine, theirs, next, size, rules) : null;
     if (placed?.arranged) layouts[size] = Object.fromEntries(placed.rects);
     else if (mineChanged && !mine.layouts?.[size]) delete layouts[size];
     else if (layouts[size]) {
@@ -128,7 +214,7 @@ export function rebaseBoard(base, mine, theirs) {
   return next;
 }
 
-function mergePages(base, mine, theirs) {
+function mergePages(base, mine, theirs, leave) {
   if (same(mine.pages, base.pages)) return pagesOf(theirs);
   const before = byId(pagesOf(base));
   const own = byId(pagesOf(mine));
@@ -143,20 +229,32 @@ function mergePages(base, mine, theirs) {
       ids.splice(index && at < 0 ? ids.length : at + 1, 0, id);
     });
   }
-  const pages = [...ids]
-    .filter((id) => !before.has(id) || (own.has(id) && their.has(id)))
-    .map((id) => {
-      const [was, page, now] = [before.get(id), own.get(id), their.get(id)];
-      if (!was || !page || !now) return page ?? now;
-      const keys = Object.keys({ ...now, ...page });
-      const merged = keys.map((key) => [key, pick(was[key], page[key], now[key])]);
-      return Object.fromEntries(merged.filter(([, value]) => value !== undefined));
-    });
-  if (!pages.length) return pagesOf(theirs);
+  for (const [id, was] of before)
+    if (own.has(id) && !their.has(id) && !same(own.get(id), was)) leave("changed", id, was.name);
+  const used = new Set([...mine.panels, ...mine.stacks].map((unit) => pageOf(mine, unit)));
+  const kept = (id) => !before.has(id) || (own.has(id) && their.has(id));
+  for (const id of [...own.keys()].reverse()) {
+    if ([...ids].filter(kept).length <= MAX_PAGES) break;
+    if (before.has(id) || their.has(id) || used.has(id)) continue;
+    ids = new Set([...ids].filter((item) => item !== id));
+    leave("page", id, own.get(id).name);
+  }
+  const pages = [...ids].filter(kept).map((id) => {
+    const [was, page, now] = [before.get(id), own.get(id), their.get(id)];
+    if (!was || !page || !now) return page ?? now;
+    const keys = Object.keys({ ...now, ...page });
+    const merged = keys.map((key) => [key, pick(was[key], page[key], now[key])]);
+    return Object.fromEntries(merged.filter(([, value]) => value !== undefined));
+  });
+  if (!pages.length) {
+    for (const [id, was] of before) if (!their.has(id)) leave("changed", id, was.name);
+    return pagesOf(theirs);
+  }
   const names = (id) => pages.filter((page) => page.id !== id).map((page) => page.name.toLocaleLowerCase());
   return pages.map((page) => {
     const now = their.get(page.id);
     if (now?.name === page.name || !names(page.id).includes(page.name.toLocaleLowerCase())) return page;
+    if (now) leave("name", page.id, page.name);
     return { ...page, name: now?.name ?? freePageName({ pages }, page.name) };
   });
 }
@@ -168,10 +266,16 @@ const placesOn = (board, size) =>
     ),
   );
 
-function placeUnits(base, mine, theirs, merged, size) {
-  const before = placesOn(base, size);
-  const their = placesOn(theirs, size);
-  const changed = [...placesOn(mine, size)].filter(([id, place]) => !same(place, before.get(id)));
+const sameSize = (a, b) => a.w === b.w && a.h === b.h;
+const samePlace = (a, b) => a.x === b.x && a.y === b.y;
+const arrangedOn = (from, to, size) =>
+  size === "desktop" || Boolean(to.layouts?.[size] && !same(to.layouts[size], from.layouts?.[size]));
+const sameColumns = (boards, pageId, size) =>
+  size !== "desktop" ||
+  new Set(boards.map((board) => columnsOfPage(pagesOf(board).find((page) => page.id === pageId)))).size === 1;
+
+function placedIn(before, after) {
+  const changed = [...after].filter(([id, place]) => !same(place, before.get(id)));
   const gaveWay = ([id, { pageId, rect }]) => {
     const was = before.get(id);
     return (
@@ -184,10 +288,53 @@ function placeUnits(base, mine, theirs, merged, size) {
       )
     );
   };
-  const own = new Map(changed.filter((entry) => !gaveWay(entry)));
+  return { changed: new Set(changed.map(([id]) => id)), own: new Map(changed.filter((entry) => !gaveWay(entry))) };
+}
+
+function placeUnits(base, mine, theirs, merged, size, { held, minePages, leaveUnit, leavePlace }) {
+  const before = placesOn(base, size);
+  const their = placesOn(theirs, size);
+  const after = placesOn(mine, size);
+  const { changed, own } = placedIn(before, after);
+  held.forEach((id) => own.delete(id));
+  const mergedPlaces = placesOn(merged, "desktop");
+  const rearranged = new Set(
+    [...their].filter(([id, place]) => !same(place, before.get(id))).map(([, at]) => at.pageId),
+  );
+  const resized = [];
+  for (const [id, place] of [...own]) {
+    const was = before.get(id);
+    const now = their.get(id);
+    if (!was) continue;
+    const { pageId, rect } = place;
+    if (mergedPlaces.get(id)?.pageId !== pageId) {
+      own.delete(id);
+      if (minePages.has(was.pageId)) leavePlace(id, place);
+      continue;
+    }
+    if (!now || !arrangedOn(base, theirs, size)) continue;
+    if (was.pageId !== pageId) {
+      if (now.pageId === was.pageId && sameColumns([base, theirs], was.pageId, size) && sameSize(rect, was.rect))
+        own.set(id, { pageId, rect: { ...rect, w: now.rect.w, h: now.rect.h } });
+      continue;
+    }
+    if (now.pageId !== pageId || !rearranged.has(pageId) || !sameColumns([base, mine, theirs], pageId, size)) continue;
+    if (sameSize(rect, was.rect)) {
+      if (sameSize(now.rect, was.rect)) continue;
+      own.delete(id);
+      leaveUnit(id);
+    } else {
+      const grown = { ...rect, x: was.rect.x, y: was.rect.y };
+      const chosen =
+        !samePlace(rect, was.rect) &&
+        ![...after].some(([other, at]) => other !== id && at.pageId === pageId && intersects(grown, at.rect));
+      resized.push({ id, fallback: chosen ? { pageId, rect: { ...now.rect, x: rect.x, y: rect.y } } : null });
+      if (samePlace(rect, was.rect)) own.set(id, { pageId, rect: { ...rect, x: now.rect.x, y: now.rect.y } });
+    }
+  }
   const columns = new Map(merged.pages.map((page) => [page.id, SIZE_COLUMNS[size] ?? columnsOfPage(page)]));
-  const units = merged.pages.flatMap(({ id: pageId }) =>
-    unitsForBoard(pageBoard(merged, pageId)).map(({ id, rect }) => {
+  const arrange = () => {
+    const units = [...mergedPlaces].map(([id, { pageId, rect }]) => {
       const place = own.get(id)?.pageId === pageId ? own.get(id) : null;
       const at = place ?? their.get(id) ?? (size === "desktop" ? { rect } : null);
       return {
@@ -196,19 +343,44 @@ function placeUnits(base, mine, theirs, merged, size) {
         first: Boolean(place) || !their.has(id),
         rect: at && clampRect(at.rect, columns.get(pageId)),
       };
-    }),
-  );
-  const placed = [];
-  units
-    .filter((unit) => unit.rect)
-    .sort((a, b) => Number(b.first) - Number(a.first) || a.rect.y - b.rect.y || a.rect.x - b.rect.x)
-    .forEach((unit) => {
-      const inTheWay = () =>
-        placed.filter((other) => other.pageId === unit.pageId && intersects(unit.rect, other.rect));
-      for (let others = inTheWay(); others.length; others = inTheWay())
-        unit.rect = { ...unit.rect, y: Math.max(...others.map(({ rect }) => rect.y + rect.h)) };
-      placed.push(unit);
     });
+    const placed = [];
+    units
+      .filter((unit) => unit.rect)
+      .sort((a, b) => Number(b.first) - Number(a.first) || a.rect.y - b.rect.y || a.rect.x - b.rect.x)
+      .forEach((unit) => {
+        const inTheWay = () =>
+          placed.filter((other) => other.pageId === unit.pageId && intersects(unit.rect, other.rect));
+        for (let others = inTheWay(); others.length; others = inTheWay())
+          unit.rect = { ...unit.rect, y: Math.max(...others.map(({ rect }) => rect.y + rect.h)) };
+        placed.push(unit);
+      });
+    return placed;
+  };
+  const gives = (id) => changed.has(id) && !own.has(id) && same(their.get(id), before.get(id));
+  let placed = arrange();
+  for (let index = 0; index < resized.length;) {
+    const { id, fallback } = resized[index];
+    const wanted = own.get(id);
+    if (fallback) own.set(id, fallback);
+    else own.delete(id);
+    const without = arrange();
+    const spared = byId(without);
+    own.set(id, wanted);
+    const pushes = placed.some((unit) =>
+      unit.id === id ? unit.rect.y > wanted.rect.y : unit.rect.y > spared.get(unit.id).rect.y && !gives(unit.id),
+    );
+    if (!pushes) {
+      index += 1;
+      continue;
+    }
+    if (fallback) own.set(id, fallback);
+    else own.delete(id);
+    placed = without;
+    leaveUnit(id, "size");
+    resized.splice(index, 1);
+    index = 0;
+  }
   return {
     rects: new Map(placed.map(({ id, rect }) => [id, rect])),
     arranged: placed.some(({ id, pageId }) => own.get(id)?.pageId === pageId),

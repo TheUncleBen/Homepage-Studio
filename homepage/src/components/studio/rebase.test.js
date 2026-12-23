@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { addPage, movePage, moveToPage, moveUnit, pageBoard, removePage, updatePage } from "./geometry.mjs";
+import {
+  addPage,
+  movePage,
+  moveToPage,
+  moveUnit,
+  pageBoard,
+  removePage,
+  resizeUnit,
+  stackBoard,
+  unstackBoard,
+  updatePage,
+} from "./geometry.mjs";
 import { mergeSizeView, setPageGrid, sizeView } from "./layouts.mjs";
 import { rebaseBoard } from "./rebase.mjs";
 
@@ -152,5 +163,168 @@ describe("rebaseBoard", () => {
     const merged = rebaseBoard(base, mine, theirs);
     expect(merged.pages).toEqual(theirs.pages);
     expect(merged.panels.map((item) => item.pageId)).toEqual(["two", "two"]);
+  });
+});
+
+describe("what rebaseBoard leaves out", () => {
+  const titles = { a: "Media server", b: "Router", c: "Storage" };
+  const at = (id, x, y, extra = {}) => ({
+    ...panel(id, x, { title: titles[id], ...extra }),
+    rect: { x, y, w: 8, h: 4 },
+  });
+  const rectOf = (saved, id) => [...saved.panels, ...saved.stacks].find((unit) => unit.id === id).rect;
+  const base = board([at("a", 0, 0), at("b", 8, 0), at("c", 16, 0)]);
+  const merge = (from, mine, theirs, edited) => {
+    const left = [];
+    const merged = rebaseBoard(from, mine, theirs, left, edited);
+    return { merged, left: left.map(({ kind, name }) => `${kind}: ${name}`) };
+  };
+  const move = (from, id, x, y) => moveUnit(from, id, { ...rectOf(from, id), x, y });
+  const size = (from, id, w, h) => resizeUnit(from, id, { ...rectOf(from, id), w, h });
+
+  it("a move that would undo the size theirs gave the same widget", () => {
+    const { merged, left } = merge(base, move(move(base, "a", 0, 9), "b", 8, 20), size(base, "a", 5, 2));
+    expect(rectOf(merged, "a")).toEqual({ x: 0, y: 0, w: 5, h: 2 });
+    expect(rectOf(merged, "b").y).toBe(20);
+    expect(left).toEqual(["changed: Media server"]);
+  });
+  it("nothing of a move to another page, which takes along the size theirs gave the widget", () => {
+    const pages = [
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    const from = { ...base, pages };
+    const { merged, left } = merge(from, moveToPage(from, "a", "two"), size(from, "a", 5, 2));
+    expect(merged.panels[0]).toMatchObject({ pageId: "two", rect: { w: 5, h: 2 } });
+    expect(left).toEqual([]);
+  });
+  it("a place for a widget theirs put in a stack, or for a stack theirs took apart", () => {
+    const stacked = stackBoard(base, ["a", "b"], "s");
+    const into = merge(base, move(base, "a", 0, 9), stacked);
+    expect(into.merged).toMatchObject({ stacks: stacked.stacks });
+    expect(into.left).toEqual(["changed: Media server"]);
+    const apart = merge(stacked, move(stacked, "s", 0, 9), unstackBoard(stacked, "s"));
+    expect(apart.merged.stacks).toEqual([]);
+    expect(apart.left).toEqual(["changed: Stack: Media server, Router"]);
+  });
+  it("a second stack that shares a widget, and only the shared widget of a larger one", () => {
+    const theirs = stackBoard(base, ["b", "c"], "theirs");
+    const dropped = merge(base, stackBoard(base, ["a", "b"], "mine"), theirs);
+    expect(dropped.merged.stacks.map((stack) => stack.id)).toEqual(["theirs"]);
+    expect(dropped.left).toEqual(["changed: Router"]);
+    const four = board([...base.panels, at("d", 0, 4), at("e", 8, 4)]);
+    const smaller = merge(four, stackBoard(four, ["a", "b", "d"], "mine"), stackBoard(four, ["b", "c"], "theirs"));
+    expect(smaller.merged.stacks.find((stack) => stack.id === "mine").panelIds).toEqual(["a", "d"]);
+    expect(smaller.left).toEqual(["changed: Router"]);
+  });
+  it("a name theirs just gave another page", () => {
+    const pages = [
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    const from = { ...base, pages };
+    const mine = updatePage(from, "two", { name: "Garden", icon: "mdi-home" });
+    const { merged, left } = merge(from, mine, updatePage(from, "home", { name: "garden" }));
+    expect(merged.pages).toEqual([
+      { id: "home", name: "garden" },
+      { id: "two", name: "Two", icon: "mdi-home" },
+    ]);
+    expect(left).toEqual(["name: Garden"]);
+  });
+  it("a size that would push a widget theirs moved, and no size that still fits", () => {
+    const roomy = board([at("a", 0, 0), at("b", 8, 10), at("c", 16, 10)]);
+    const mine = size(roomy, "a", 12, 4);
+    const theirs = move(roomy, "b", 8, 0);
+    const refused = merge(roomy, mine, theirs);
+    expect(refused.merged.panels).toEqual(theirs.panels);
+    expect(refused.left).toEqual(["size: Media server"]);
+    const fits = merge(roomy, mine, move(roomy, "b", 12, 0));
+    expect(rectOf(fits.merged, "a").w).toBe(12);
+    expect(rectOf(fits.merged, "b")).toEqual({ x: 12, y: 0, w: 8, h: 4 });
+    expect(fits.left).toEqual([]);
+  });
+  it("a size keeps the place theirs gave the same widget, and the place chosen with a size left out stays", () => {
+    const roomy = board([at("a", 0, 0), at("b", 8, 10), at("c", 16, 10)]);
+    const both = merge(roomy, size(roomy, "a", 12, 4), move(roomy, "a", 4, 20));
+    expect(rectOf(both.merged, "a")).toEqual({ x: 4, y: 20, w: 12, h: 4 });
+    expect(both.left).toEqual([]);
+    const mine = size(move(roomy, "a", 0, 20), "a", 12, 4);
+    const placed = merge(roomy, mine, move(roomy, "b", 8, 20));
+    expect(rectOf(placed.merged, "a")).toEqual({ x: 0, y: 20, w: 8, h: 4 });
+    expect(rectOf(placed.merged, "b")).toEqual({ x: 8, y: 20, w: 8, h: 4 });
+    expect(placed.left).toEqual(["size: Media server"]);
+  });
+  it("nothing when a resized widget only pushes aside what theirs did not move", () => {
+    const mine = moveUnit(base, "a", { x: 0, y: 0, w: 16, h: 4 });
+    const theirs = move(base, "c", 16, 8);
+    const { merged, left } = merge(base, mine, theirs);
+    expect(rectOf(merged, "a").w).toBe(16);
+    expect(rectOf(merged, "b").y).toBe(4);
+    expect(left).toEqual([]);
+  });
+  it("a move on a tablet layout theirs gave another size on, and not one on a layout only the draft arranged", () => {
+    const places = (id, extra) => ({
+      tablet: {
+        a: { x: 0, y: 0, w: 8, h: 4 },
+        b: { x: 8, y: 0, w: 8, h: 4 },
+        c: { x: 0, y: 4, w: 8, h: 4 },
+        ...(id ? { [id]: extra } : {}),
+      },
+    });
+    const from = { ...base, layouts: places() };
+    const mine = { ...from, layouts: places("a", { x: 0, y: 20, w: 8, h: 4 }) };
+    const theirs = { ...from, layouts: places("a", { x: 0, y: 0, w: 8, h: 2 }) };
+    const { merged, left } = merge(from, mine, theirs);
+    expect(merged.layouts.tablet.a).toEqual({ x: 0, y: 0, w: 8, h: 2 });
+    expect(left).toEqual(["changed: Media server"]);
+    const alone = merge(from, mine, size(from, "a", 5, 2));
+    expect(alone.merged.layouts.tablet.a.y).toBe(20);
+    expect(alone.left).toEqual([]);
+  });
+  it("a place or look for a widget theirs deleted or took to another page", () => {
+    const pages = [
+      { id: "home", name: "Home" },
+      { id: "two", name: "Two" },
+    ];
+    const from = { ...base, pages };
+    const gone = { ...from, panels: from.panels.slice(1) };
+    expect(merge(from, move(from, "a", 0, 9), gone).left).toEqual(["changed: Media server"]);
+    const looked = { ...from, panels: from.panels.map((item, index) => (index ? item : { ...item, look: { a: 1 } })) };
+    expect(merge(from, looked, gone).left).toEqual(["changed: Media server"]);
+    const away = merge(from, move(from, "a", 0, 9), moveToPage(from, "a", "two"));
+    expect(away.merged.panels[0].pageId).toBe("two");
+    expect(away.left).toEqual(["changed: Media server"]);
+    const pageGone = merge(from, moveToPage(from, "a", "two"), { ...from, pages: pages.slice(0, 1) });
+    expect(pageGone.left).toEqual(["changed: Two"]);
+  });
+  it("the whole of an Edit stack change when theirs changed that stack, and nothing of a stack only dragged", () => {
+    const from = stackBoard(base, ["a", "b"], "s");
+    const change = (saved, changes) => ({ ...saved, stacks: [{ ...saved.stacks[0], ...changes }] });
+    const timing = { ...from.stacks[0].playback, intervalMs: 5000 };
+    const theirs = change(from, { panelIds: ["a", "b", "c"] });
+    for (const mine of [change(from, { playback: timing }), move(from, "s", 0, 9), unstackBoard(from, "s")]) {
+      const { merged, left } = merge(from, mine, theirs, new Set(["s"]));
+      expect(merged.stacks).toMatchObject(theirs.stacks);
+      expect(left).toEqual(["changed: Stack: Media server, Router"]);
+    }
+    const dragged = merge(from, move(from, "s", 0, 9), theirs);
+    expect(dragged.merged.stacks).toMatchObject([{ panelIds: ["a", "b", "c"], rect: { y: 9 } }]);
+    expect(dragged.left).toEqual([]);
+    const pushed = merge(from, change(from, { playback: timing }), move(from, "c", 0, 0), new Set(["s"]));
+    expect(pushed.merged.stacks[0].playback.intervalMs).toBe(5000);
+    expect(pushed.left).toEqual([]);
+  });
+  it("an empty new page past the most allowed, and never one with widgets on it", () => {
+    const pages = Array.from({ length: 19 }, (_, index) => ({ id: index ? `p${index}` : "home", name: `P${index}` }));
+    const from = { ...base, pages };
+    const mine = addPage(from, "Garden", "home", "mine").board;
+    const theirs = addPage(from, "Shed", "home", "theirs").board;
+    const { merged, left } = merge(from, mine, theirs);
+    expect(merged.pages).toEqual(theirs.pages);
+    expect(left).toEqual(["page: Garden"]);
+    const used = merge(from, moveToPage(mine, "a", "mine"), theirs);
+    expect(used.merged.pages).toHaveLength(21);
+    expect(used.merged.panels[0].pageId).toBe("mine");
+    expect(used.left).toEqual([]);
   });
 });

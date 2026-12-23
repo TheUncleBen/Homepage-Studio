@@ -1163,7 +1163,7 @@ describe("Native board save and draft safety", () => {
         fields: { Width: "16", Column: "4" },
         change: (saved) => {
           panelIn(saved, "search").look = { header: "hidden" };
-          panelIn(saved, "notes").rect = { x: 16, y: 2, w: 8, h: 6 };
+          panelIn(saved, "notes").rect = { x: 16, y: dialog === "Create stack" ? 2 : 12, w: 8, h: 6 };
         },
       });
       const changed = dialog === "Size" ? panelIn(sent, "clock") : sent.stacks[0];
@@ -1317,6 +1317,216 @@ describe("Native board save and draft safety", () => {
       expect(screen.queryAllByText("1 selected", { exact: true })).toHaveLength(left);
     },
   );
+
+  const leftOut = () =>
+    [...document.querySelectorAll(".studio-status-message[role=status] p")].map((line) => line.textContent);
+  const handleOf = (title) => screen.getByRole("button", { name: new RegExp(`^Move ${title}\\.`) });
+  it("says which widget's change was left out until that message is closed", async () => {
+    const said = "Saved, except 1 change. Someone else changed “Clock” first. Check it and make your change again.";
+    const [sent] = await applyAfterTheirSave({
+      stale: true,
+      move: (handle) => {
+        fireEvent.keyDown(handle, { key: "ArrowUp" });
+        byKeyboard(handle);
+        fireEvent.keyDown(handleOf("Notes"), { key: "ArrowRight" });
+      },
+      change: (saved) => {
+        panelIn(saved, "clock").rect = { x: 0, y: 0, w: 6, h: 3 };
+      },
+    });
+    expect(panelIn(sent, "clock").rect).toEqual({ x: 0, y: 0, w: 6, h: 3 });
+    expect(panelIn(sent, "notes").rect.x).toBe(1);
+    expect(leftOut()).toEqual([said]);
+    fireEvent.keyDown(handleOf("Notes"), { key: "ArrowRight" });
+    expect(leftOut(), "stays through the next change").toEqual([said]);
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(leftOut()).toEqual([]);
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it("names every widget whose change was left out", async () => {
+    await applyAfterTheirSave({
+      stale: true,
+      move: () => {
+        for (const title of ["Notes", "Weather", "Clock"]) fireEvent.keyDown(handleOf(title), { key: "ArrowRight" });
+      },
+      change: (saved) => {
+        for (const id of ["clock", "weather", "notes"]) panelIn(saved, id).rect.h = 3;
+      },
+    });
+    expect(leftOut()).toHaveLength(1);
+    const [text] = leftOut();
+    expect(text).toMatch(/^Saved, except 3 changes\. Someone else changed these first: “\w+”, “\w+” and “\w+”\. /);
+    expect(text).toMatch(/\. Check them and make your changes again\.$/);
+    for (const title of ["Clock", "Weather", "Notes"]) expect(text).toContain(`“${title}”`);
+  });
+
+  it("says a new size was left out when it would push a widget another tab moved", async () => {
+    const accepted = await applyAfterTheirSave({
+      stale: true,
+      dialog: "Size",
+      fields: { Height: "8" },
+      before: (saved) => {
+        panelIn(saved, "weather").rect.y = 20;
+      },
+      change: (saved) => {
+        panelIn(saved, "notes").rect.y = 6;
+      },
+    });
+    expect(accepted).toEqual([]);
+    expect(leftOut()).toEqual([
+      "Saved, except the new size of “Clock”. It no longer fits beside a widget someone else moved. Resize it again.",
+    ]);
+  });
+
+  it("says a new page name was left out when another tab just gave it to a page", async () => {
+    await applyAfterTheirSave({
+      stale: true,
+      before: twoPages,
+      move: () => {
+        fireEvent.doubleClick(screen.getByRole("button", { name: "Home", exact: true }));
+        const name = screen.getByRole("textbox", { name: "Page name" });
+        fireEvent.change(name, { target: { value: "Garden" } });
+        fireEvent.keyDown(name, { key: "Enter" });
+      },
+      change: (saved) => {
+        saved.pages[1].name = "Garden";
+      },
+    });
+    expect(leftOut()).toEqual([
+      "Saved, except the new name “Garden”. Another page already uses it. Choose a different name.",
+    ]);
+  });
+
+  const nineteen = (saved) => {
+    for (let index = 2; index < 20; index += 1) saved.pages.push({ id: `p${index}`, name: `Page ${index}` });
+  };
+  const addGarden = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+    const name = await screen.findByRole("textbox", { name: "Page name" });
+    fireEvent.change(name, { target: { value: "Garden" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+  };
+  it("leaves an empty new page out when another tab added the last page allowed, and saves again", async () => {
+    try {
+      const accepted = await applyAfterTheirSave({
+        stale: true,
+        before: nineteen,
+        move: addGarden,
+        change: (saved) => {
+          saved.pages.push({ id: "shed", name: "Shed" });
+        },
+      });
+      expect(accepted).toEqual([]);
+      expect(leftOut()).toEqual([
+        "Saved, except the new page “Garden”. This dashboard already has 20 pages, the most allowed. Delete a page, then add it again.",
+      ]);
+      fireEvent.keyDown(handleOf("Clock"), { key: "ArrowDown" });
+      await waitFor(() => expect(accepted).toHaveLength(1));
+      expect(accepted[0].pages).toHaveLength(20);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("keeps the widgets of a new page past the most allowed in the tab, refused until a page is deleted", async () => {
+    const initial = structuredClone(initialState);
+    initial.board.pages = [{ id: "home", name: "Home" }];
+    nineteen(initial.board);
+    for (const panel of initial.board.panels) panel.pageId = "home";
+    const accepted = [];
+    let stored = "before";
+    const write = vi.fn(async (_, body) => {
+      if (body.revision !== stored)
+        throw Object.assign(new Error("Changed"), { status: 409, details: { code: "REVISION_CONFLICT" } });
+      if (body.board.pages.length > 20)
+        throw Object.assign(new Error("A dashboard has 1 to 20 pages."), { status: 422 });
+      accepted.push(body.board);
+      stored = "after";
+      return { ...initial, board: body.board, revision: stored };
+    });
+    const { setBackend, onLeave } = await mountBoard({ write, initial });
+    const theirs = structuredClone(initial);
+    theirs.revision = "their-save";
+    theirs.board.pages.push({ id: "shed", name: "Shed" });
+    setBackend(theirs);
+    stored = theirs.revision;
+    try {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+      await addGarden();
+      fireEvent.click(screen.getByRole("button", { name: "Move widgets here" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Clock" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Move/ }));
+      expect(await screen.findByText(/A dashboard has 1 to 20 pages\./)).toBeInTheDocument();
+      expect(screen.getByText("Not saved", { exact: true })).toBeInTheDocument();
+      expect(leftOut()).toEqual([]);
+      expect(screen.getByLabelText("Native state clock")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Done", exact: true }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Done", exact: true })).toBeEnabled());
+      expect(onLeave).not.toHaveBeenCalled();
+      expect(accepted).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Page 2", exact: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Page 2 page options" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /^Delete page/ }));
+      await waitFor(() => expect(accepted).toHaveLength(1));
+      const garden = accepted[0].pages.find((page) => page.name === "Garden");
+      expect(panelIn(accepted[0], "clock").pageId).toBe(garden.id);
+      expect(accepted[0].pages).toHaveLength(20);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("stays in the editor when Done leaves a change out, and goes back when Done is pressed again", async () => {
+    let onLeave;
+    const initial = structuredClone(initialState);
+    let stored = initial.revision;
+    const write = vi.fn(async (_, body) => {
+      if (body.revision !== stored)
+        throw Object.assign(new Error("Changed"), { status: 409, details: { code: "REVISION_CONFLICT" } });
+      return { ...initial, board: body.board, revision: "after" };
+    });
+    const mounted = await mountBoard({ write, initial });
+    ({ onLeave } = mounted);
+    const theirs = structuredClone(initial);
+    theirs.revision = stored = "their-save";
+    theirs.board.panels[0].rect.h = 3;
+    mounted.setBackend(theirs);
+    fireEvent.keyDown(handleOf("Clock"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("button", { name: "Done", exact: true }));
+    await waitFor(() => expect(leftOut()).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done", exact: true })).toBeEnabled());
+    expect(onLeave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done", exact: true }));
+    await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
+  });
+
+  describe.each([
+    ["had not seen", true],
+    ["had already seen", false],
+  ])("Edit stack in a tab that %s another tab's change to the stack", (_, stale) => {
+    it.each([
+      ["a member", (saved) => saved.stacks[0].panelIds.push("notes")],
+      ["the timing", (saved) => (saved.stacks[0].playback.intervalMs = 20000)],
+      ["the place", (saved) => (saved.stacks[0].rect.y = 30)],
+      ["the stack itself", (saved) => (saved.stacks = [])],
+    ])("leaves the dialog's change out when they changed %s", async (what, change) => {
+      let theirs;
+      const [sent = theirs] = await applyAfterTheirSave({
+        stale,
+        dialog: "Edit stack",
+        fields: { "Seconds per widget": "5", Row: "24" },
+        change: (saved) => {
+          change(saved);
+          theirs = structuredClone(saved);
+        },
+      });
+      expect((sent ?? theirs).stacks).toEqual(theirs.stacks);
+      expect(leftOut()).toEqual([
+        "Saved, except 1 change. Someone else changed “Stack: Clock, Weather” first. Check it and make your change again.",
+      ]);
+    });
+  });
 
   it("keeps another tab's save that this tab hears of between a move and its save", async () => {
     const [sent] = await applyAfterTheirSave({
@@ -2366,6 +2576,81 @@ describe("Rules the board keeps while it is arranged", () => {
     await pause(150);
     expect(screen.getByRole("dialog", { name: "Add to your dashboard" })).toBeInTheDocument();
   });
+
+  it("opens a widget's editor asked for during a content save once that save is in", async () => {
+    const gate = deferred();
+    const write = vi.fn(async (_, body) => {
+      await gate.promise;
+      return { ...saved(body), ids: [] };
+    });
+    await mountBoard({ write });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Clock" }));
+    press("Duplicate");
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    press("Edit Search");
+    await pause(150);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => gate.resolve());
+    expect(await screen.findByRole("dialog", { name: "Edit Search" })).toBeInTheDocument();
+  });
+
+  it.each(["Edit stack", "Size", "Stack", "Stack, with sizes to fit"])(
+    "does what %s asks for during a content save once that save is in",
+    async (tool) => {
+      const gate = deferred();
+      const initial = structuredClone(initialState);
+      const add = (id, title, y, h = 6) =>
+        initial.board.panels.push({
+          ...structuredClone(initial.board.panels[0]),
+          id,
+          title,
+          rect: { x: 0, y, w: 8, h },
+        });
+      add("notes", "Notes", 10);
+      add("weather", "Weather", 20, tool.includes("fit") ? 8 : 6);
+      if (tool === "Edit stack") initial.board = stackBoard(initial.board, ["notes", "weather"], "pair");
+      const added = structuredClone(initial.board);
+      added.panels.push({
+        ...structuredClone(added.panels[0]),
+        id: "copy",
+        title: "Copy",
+        rect: { x: 16, y: 0, w: 8, h: 6 },
+      });
+      const write = vi.fn(async (path, body) => {
+        if (path === "/studio/api/widgets-duplicate") await gate.promise;
+        return { ...initial, revision: `after-${write.mock.calls.length}`, board: body.board ?? added, ids: ["copy"] };
+      });
+      await mountBoard({ write, initial });
+      const tick = (title) => fireEvent.click(screen.getByRole("checkbox", { name: `Select ${title}` }));
+      tick("Clock");
+      press("Duplicate");
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      if (tool === "Edit stack") press("Edit stack");
+      else if (tool === "Size") press("Size");
+      else {
+        const select = screen.getByRole("button", { name: "Clear selection" });
+        expect(select).toBeEnabled();
+        fireEvent.keyDown(document.body, { key: "a", ctrlKey: true });
+        press("Stack");
+      }
+      await pause(150);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.querySelector("[data-stack-shell-id]:not([data-stack-shell-id=pair])")).toBeNull();
+      await act(async () => gate.resolve());
+      if (tool === "Stack") {
+        await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+        const { board: sent, revision } = write.mock.calls[1][1];
+        expect(revision).toBe("after-1");
+        expect(sent.stacks.map((stack) => stack.panelIds)).toEqual([["clock", "search", "notes", "weather"]]);
+        expect(sent.panels.map((panel) => panel.id)).toContain("copy");
+        return;
+      }
+      const name = tool === "Size" ? "Position & size" : "Edit widget stack";
+      expect(await screen.findByRole("dialog", { name })).toBeInTheDocument();
+      await pause(150);
+      expect(screen.getByRole("dialog", { name })).toBeInTheDocument();
+    },
+  );
 
   it("saves the arrangement before opening an editor, and opens nothing if that fails", async () => {
     let fail = true;

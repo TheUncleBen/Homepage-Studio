@@ -185,7 +185,9 @@ export default function StudioDialog({
         }
       }}
     >
-      <header className={`studio-dialog-header${onBack ? " studio-dialog-header-back" : ""}`}>
+      <header
+        className={`studio-dialog-header${onBack ? " studio-dialog-header-back" : ""}${title?.length > 80 ? " studio-dialog-header-long" : ""}`}
+      >
         {onBack && (
           <button className="studio-icon-button" aria-label="Back" disabled={busy} onClick={onBack}>
             <StudioIcon name="chevron" className="studio-back-chevron" />
@@ -193,9 +195,7 @@ export default function StudioDialog({
         )}
         <div>
           {eyebrow && <p className="studio-eyebrow">{eyebrow}</p>}
-          <h2 id="studio-dialog-title" title={title}>
-            {title}
-          </h2>
+          <h2 id="studio-dialog-title">{title}</h2>
         </div>
         <button className="studio-icon-button" aria-label="Close dialog" disabled={busy} onClick={onClose}>
           <StudioIcon name="close" />

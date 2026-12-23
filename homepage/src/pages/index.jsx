@@ -111,12 +111,13 @@ function StudioDashboard({
       } else if (
         event.target === document.body &&
         event.key.length === 1 &&
+        event.key !== " " &&
         !event.ctrlKey &&
         !event.metaKey &&
         !event.altKey
       ) {
         event.preventDefault();
-        setSearchString(event.key === " " || event.key === "/" ? "" : event.key);
+        setSearchString(event.key === "/" ? "" : event.key);
         setSearching(true);
       }
     };

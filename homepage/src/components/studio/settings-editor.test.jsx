@@ -510,3 +510,26 @@ describe("What an import says", () => {
     expect(importNote({ connectionsNeedingKeys: [] })).toBe("");
   });
 });
+
+describe("Export and import in one place", () => {
+  it("exports from Snapshots & restore, beside the import, and no longer from Configuration files", async () => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ version: 1, files: {} }) }));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+    let name;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function save() {
+      name = this.download;
+    });
+    const files = render(<FilesEditor state={{ revision: "r" }} onSaved={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Export dashboard" })).toBeNull();
+    files.unmount();
+    render(<SnapshotEditor state={{ revision: "r" }} backups={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+    const group = screen.getByRole("button", { name: "Export dashboard" }).closest("section");
+    expect(group).toContainElement(screen.getByRole("button", { name: "Choose a backup file" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export dashboard" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(fetch.mock.calls[0][0]).toBe("/studio/api/export");
+    expect(name).toBe("homepage-studio-configuration.json");
+    click.mockRestore();
+  });
+});

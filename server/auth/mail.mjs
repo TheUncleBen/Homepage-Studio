@@ -10,6 +10,22 @@ const LOGO_CID = "studio-logo@homepage-studio";
 const withoutBidiControls = (text) =>
   text?.replace(/[\u202a-\u202e\u2066-\u2069]/g, "");
 
+function withoutCredentials({ user, password }) {
+  const base64 = (text) => Buffer.from(text).toString("base64");
+  const secrets = [user, password].filter(Boolean);
+  if (!secrets.length) return (text) => text;
+  const hidden = [
+    ...secrets,
+    ...secrets.map(base64),
+    base64(`\u0000${user ?? ""}\u0000${password ?? ""}`),
+  ].sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(
+    hidden.map((text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("|"),
+    "gi",
+  );
+  return (text) => text.replace(pattern, "[redacted]");
+}
+
 export function createMailer(
   smtp,
   siteName,
@@ -30,10 +46,11 @@ export function createMailer(
       greetingTimeout: 15000,
       socketTimeout: 30000,
     });
+  const redact = withoutCredentials(smtp);
   return {
     async send({ to, subject, text, html }) {
       const colour = await accent().catch(() => DEFAULT_ACCENT);
-      await transport.sendMail({
+      const message = {
         from: {
           name: smtp.from.name ?? siteName(),
           address: smtp.from.address,
@@ -53,7 +70,15 @@ export function createMailer(
               },
             ]
           : undefined,
-      });
+      };
+      try {
+        await transport.sendMail(message);
+      } catch (error) {
+        for (const part of ["message", "response"])
+          if (typeof error?.[part] === "string")
+            error[part] = redact(error[part]);
+        throw error;
+      }
     },
   };
 }
@@ -192,6 +217,24 @@ export const mailMessages = (site) => {
         after: [`The link works once and expires in ${hours} hours.`],
       }),
     }),
+    reset: ({ name, link, hours }) => ({
+      subject: `Reset Your ${site} Sign-In`,
+      text: `Hello ${name},\n\nAn administrator reset your sign-in. Use this link to set it up again.\n\n${link}\n\nThe link works once and expires in ${hours} hours. If you weren't expecting this, contact your ${site} administrator.\n\n${site}\n`,
+      html: layout({
+        site,
+        footer,
+        preview: "Use this link to set it up again.",
+        title: "Your sign-in was reset",
+        paragraphs: [
+          `Hello ${escape(name)},`,
+          "An administrator reset your sign-in. Use this link to set it up again.",
+        ],
+        button: { href: link, label: "Set up my sign-in" },
+        after: [
+          `The link works once and expires in ${hours} hours. <strong>Weren’t expecting this?</strong> Contact your ${escape(site)} administrator.`,
+        ],
+      }),
+    }),
     recovery: ({ name, link, minutes }) => ({
       subject: `Reset Your ${site} Password`,
       text: `Hello ${name},\n\nSomeone asked to reset the password for your ${site} account. Open this link to choose a new one:\n\n${link}\n\nYou will still need your authenticator app, passkey or a backup code. The link works once and expires in ${minutes} minutes. If this wasn't you, ignore this email; your password has not changed.\n\n${site}\n`,
@@ -212,7 +255,7 @@ export const mailMessages = (site) => {
       }),
     }),
     code: ({ name, code, minutes }) => ({
-      subject: `Your ${site} Sign-In Code: ${code}`,
+      subject: `Your ${site} Sign-In Code`,
       text: `Hello ${name},\n\nYour sign-in code is ${code}. It expires in ${minutes} minutes.\n\nIf you didn't just try to sign in, change your password.\n\n${site}\n`,
       html: layout({
         site,

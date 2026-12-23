@@ -174,7 +174,13 @@ export function PositionEditor({ unit, columns, onApply, onClose, blocked = fals
   const [invalid, setInvalid] = useState(null);
   useEditorDraft(Boolean(invalid) || JSON.stringify(rect) !== JSON.stringify(unit.rect));
   return (
-    <>
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply(rect);
+      }}
+    >
       <div className="studio-dialog-body">
         {blocked && <BlockedNote />}
         <PositionFields
@@ -187,18 +193,14 @@ export function PositionEditor({ unit, columns, onApply, onClose, blocked = fals
       </div>
       <footer className="studio-dialog-footer">
         <span className="studio-footer-spacer" />
-        <button className="studio-button studio-quiet" onClick={onClose}>
+        <button type="button" className="studio-button studio-quiet" onClick={onClose}>
           Cancel
         </button>
-        <button
-          className="studio-button studio-primary"
-          disabled={blocked || Boolean(invalid)}
-          onClick={() => onApply(rect)}
-        >
+        <button type="submit" className="studio-button studio-primary" disabled={blocked || Boolean(invalid)}>
           Apply to arrangement
         </button>
       </footer>
-    </>
+    </form>
   );
 }
 
@@ -271,7 +273,8 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
     [ids[index], ids[other]] = [ids[other], ids[index]];
     setDraft({ ...draft, panelIds: ids });
   };
-  const apply = () => {
+  const apply = (event) => {
+    event.preventDefault();
     let next = {
       ...board,
       stacks:
@@ -289,7 +292,7 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
   };
   const manualWait = Math.max(draft.playback.intervalMs, draft.playback.manualHoldMs) / 1000;
   return (
-    <>
+    <form noValidate onSubmit={apply}>
       <div className="studio-dialog-body">
         {blocked && <BlockedNote />}
         {fitting && (
@@ -462,17 +465,17 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
       </div>
       <footer className="studio-dialog-footer">
         <span className="studio-footer-spacer" />
-        <button className="studio-button studio-quiet" onClick={onClose}>
+        <button type="button" className="studio-button studio-quiet" onClick={onClose}>
           Cancel
         </button>
         <button
+          type="submit"
           className="studio-button studio-primary"
-          onClick={apply}
           disabled={blocked || Boolean(invalid) || timingInvalid}
         >
           Apply to arrangement
         </button>
       </footer>
-    </>
+    </form>
   );
 }

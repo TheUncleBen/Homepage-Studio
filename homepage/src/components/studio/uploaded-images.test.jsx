@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StudioDialog from "./dialog";
+import { EditorDraftContext } from "./draft-guard";
 import { ImagesEditor, UploadedImages } from "./uploaded-images";
 
 const ours = { id: "a".repeat(24), kind: "logo", name: "ours.svg", type: "image/svg+xml", size: 10 };
@@ -152,6 +153,23 @@ describe("uploads in two places", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Upload" })));
   });
 
+  it("asks before it removes one of your own", async () => {
+    const { calls } = mount();
+    await screen.findByRole("radiogroup", { name: "Your logos" });
+    const removed = () => calls.filter((call) => call.path.endsWith("/my-images/delete"));
+    fireEvent.click(screen.getByRole("button", { name: `Remove ${mine.name}` }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Remove ${mine.name}?It is removed from your account. Dashboards that use it keep their own copy.`,
+    );
+    expect(removed()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Remove ${mine.name}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removed().map((call) => call.body)).toEqual([{ id: mine.id }]));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   it("clears a failed list's error once the list loads", async () => {
     let fail = true;
     vi.stubGlobal(
@@ -200,5 +218,26 @@ describe("uploads in two places", () => {
     expect(within(await screen.findByRole("list", { name: "Uploaded" })).getByText("sky.webp")).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.getByRole("button", { name: "Remove ours.svg" })).toBeTruthy();
+  });
+});
+
+describe("closing Images", () => {
+  it("reports a picture that waits to be saved, so the dialog asks before it closes", async () => {
+    mount();
+    cleanup();
+    const report = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <EditorDraftContext.Provider value={report}>
+          <ImagesEditor onClose={vi.fn()} />
+        </EditorDraftContext.Provider>
+      </SWRConfig>,
+    );
+    await screen.findByRole("list", { name: "Your logos" });
+    fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [svgFile()] } });
+    const place = await screen.findByRole("group", { name: "Who can reuse it?" });
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+    fireEvent.click(within(place).getByRole("button", { name: "Cancel" }));
+    expect(report).toHaveBeenLastCalledWith({ dirty: false, pending: false });
   });
 });

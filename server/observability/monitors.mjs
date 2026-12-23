@@ -89,7 +89,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
   }
 
   function transition(monitor, record, next, result, ts, writes) {
-    const previous = record.state;
+    const previous = record.state, { since } = record;
     const words = { up: 'Up', down: 'Down', pending: 'Not answering, checking again', maintenance: 'In maintenance', paused: 'Paused', unreachable: 'Unreachable because its parent is down', unknown: 'No data' };
     let incident = null, write = () => {}, failed = null;
     if (next === 'down') {
@@ -108,7 +108,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
         incidentEvent(id, next === 'up' ? 'up' : 'closed', next === 'up' ? 'Up again' : words[next], null, ts);
       };
       try { write(); } catch (error) { failed = error; }
-      incident = { id, closed: ts };
+      incident = { id, opened: since, closed: ts };
       record.incident_id = null;
     }
     writes.push(write);
@@ -116,7 +116,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     record.since = ts;
     const severity = next === 'down' ? 3 : next === 'up' && previous === 'down' ? 5 : 6;
     onEvent({ source_type: 'monitor', source_id: monitor.id, scope: monitor.scope, resource: monitor.name, panel: monitor.panel ?? null, category: 'monitoring', severity, event_type: `monitor.${next}`, error_class: next === 'down' ? result?.cls ?? null : null, message: `${monitor.name}: ${words[next]}${next === 'down' && result?.message ? ` · ${result.message}` : ''}`, fields: { monitor: monitor.id, previous, ...(Number.isFinite(result?.ms) ? { ms: result.ms } : {}), ...(result?.code ? { code: result.code } : {}) }, correlation: record.incident_id ?? incident?.id ?? null });
-    onTransition({ monitor, previous, state: next, result, incident, keep: fn => { writes.push(fn); if (!failed) fn(); } });
+    onTransition({ monitor, previous, since, state: next, result, incident, keep: fn => { writes.push(fn); if (!failed) fn(); } });
     if (failed) throw failed;
   }
 
@@ -284,10 +284,20 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     });
   }
 
+  function closeOrphans() {
+    const t = now();
+    db.transaction(() => {
+      for (const { id } of db.all('SELECT id FROM incident WHERE closed IS NULL AND id NOT IN (SELECT incident_id FROM monitor_state WHERE incident_id IS NOT NULL)')) {
+        db.run('UPDATE incident SET closed = ? WHERE id = ?', t, id);
+        incidentEvent(id, 'closed', 'Closed by Studio: no monitor is down for it', null, t);
+      }
+    });
+  }
+
   return {
-    start(intervalMs = 1000) { timer ??= setInterval(tick, intervalMs); timer.unref?.(); },
+    start(intervalMs = 1000) { attempt(closeOrphans); timer ??= setInterval(tick, intervalMs); timer.unref?.(); },
     stop() { if (timer) clearInterval(timer); timer = null; },
-    tick, apply, push, forget, evaluateGroup,
+    tick, apply, push, forget, evaluateGroup, closeOrphans,
     setBound(dashboardId, monitors) {
       const before = new Map((bound.get(dashboardId) ?? []).map(monitor => [monitor.id, JSON.stringify(monitor)]));
       bound.set(dashboardId, monitors);

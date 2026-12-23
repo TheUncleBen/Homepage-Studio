@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 
 import { resolvedBehaviour, resolvedLook } from "./card-look";
+import { useEditorDraft } from "./draft-guard";
 import { COLUMNS } from "./geometry.mjs";
 import LookEditor, { MIXED, sharedSections } from "./look-editor";
 import { setOverride } from "./look.mjs";
@@ -41,8 +42,8 @@ export function applyChanges(panels, { look = {}, behaviour = {} }, inherited) {
     const { look: _look, behaviour: _behaviour, ...rest } = panel;
     return {
       ...rest,
-      ...(Object.keys(nextLook).length ? { look: nextLook } : {}),
-      ...(Object.keys(nextBehaviour).length ? { behaviour: nextBehaviour } : {}),
+      ...(Object.keys(nextLook || {}).length ? { look: nextLook } : {}),
+      ...(Object.keys(nextBehaviour || {}).length ? { behaviour: nextBehaviour } : {}),
     };
   });
 }
@@ -57,6 +58,7 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
   const look = { ...shownLook, ...changes.look };
   const behaviour = { ...shownBehaviour, ...changes.behaviour };
   const count = Object.keys(changes.look).length + Object.keys(changes.behaviour).length;
+  useEditorDraft(count > 0);
   return (
     <form
       onSubmit={(event) => {
@@ -106,16 +108,23 @@ export function BulkLookEditor({ panels, savedLooks, onApply, onCancel }) {
 
 export function BulkSizeEditor({ units, columns = COLUMNS, onApply, onCancel }) {
   const common = commonValues(units.map((unit) => ({ w: unit.rect.w, h: unit.rect.h })));
-  const [w, setW] = useState(common.w === MIXED ? "" : String(common.w));
-  const [h, setH] = useState(common.h === MIXED ? "" : String(common.h));
+  const shown = { w: common.w === MIXED ? "" : String(common.w), h: common.h === MIXED ? "" : String(common.h) };
+  const [w, setW] = useState(shown.w);
+  const [h, setH] = useState(shown.h);
   const width = w === "" ? null : Number(w);
   const height = h === "" ? null : Number(h);
   const valid =
     (width === null || (Number.isInteger(width) && width >= 1 && width <= columns)) &&
     (height === null || (Number.isInteger(height) && height >= 1 && height <= 40));
   const changed = (width !== null && width !== common.w) || (height !== null && height !== common.h);
+  useEditorDraft(w !== shown.w || h !== shown.h);
   return (
-    <>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply({ w: width, h: height });
+      }}
+    >
       <div className="studio-dialog-body">
         <Group>
           <Row
@@ -158,16 +167,11 @@ export function BulkSizeEditor({ units, columns = COLUMNS, onApply, onCancel }) 
         <button type="button" className="studio-button studio-quiet" onClick={onCancel}>
           Cancel
         </button>
-        <button
-          type="button"
-          className="studio-button studio-primary"
-          disabled={!valid || !changed}
-          onClick={() => onApply({ w: width, h: height })}
-        >
+        <button type="submit" className="studio-button studio-primary" disabled={!valid || !changed}>
           Apply to {widgetCount(units.length)}
         </button>
       </footer>
-    </>
+    </form>
   );
 }
 

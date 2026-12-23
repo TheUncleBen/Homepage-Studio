@@ -301,3 +301,46 @@ test('a widget is named after its service, and only a service with several widge
   const sources = boardSources({ services, serviceWidgets: [widget('a', 'one', 'pfsense', 0), widget('b', 'two', 'glances', 0), widget('c', 'two', 'unifi_console', 1)], infoWidgets: [], bookmarks: [] });
   assert.deepEqual(sources.map((source) => source.title), ['Firewall', 'Host · Glances', 'Host · UniFi Controller']);
 });
+
+test('settings of a value are saved and read back for any normal label, and refused for one with control characters', async (t) => {
+  const { store } = await fixture(t);
+  let current = await store.save({ revision: (await store.load()).revision, servicesYaml: '- Lab:\n    - Disk:\n        widget:\n          type: customapi\n          url: https://disk.example.com\n', bookmarksYaml: '[]\n', widgetsYaml: '[]\n' });
+  const looked = (fields) => ({ ...current.board, panels: current.board.panels.map((panel) => ({ ...panel, look: { values: fields.map((field) => ({ field, label: 'Named' })), blocks: [{ id: 'b1', type: 'chart', values: fields }] } })) });
+  const labels = ['Disk I/O', '<', '>', '"quoted"', 'back\\slash', '`tick`', "it's", 'Température 🌡', 'x'.repeat(5000)];
+  current = await store.saveBoard({ revision: current.revision, board: looked(labels) });
+  const [{ look }] = (await store.load()).board.panels;
+  assert.deepEqual(look.values.map((value) => value.field), labels);
+  assert.deepEqual(look.blocks[0].values, labels);
+  await assert.rejects(store.saveBoard({ revision: current.revision, board: looked(['two\nlines']) }), { code: 'INVALID_BOARD' });
+});
+
+test('a dashboard whose saved look is empty opens with the default look, and opening it changes no file', async (t) => {
+  const { store, options } = await fixture(t);
+  const first = await store.load();
+  await store.saveBoard({ revision: first.revision, board: { ...first.board, looks: [{ id: 'mine', name: 'Mine', look: { fill: 'tint' } }] } });
+  const file = path.join(options.stateDir, 'state.json');
+  const state = JSON.parse(await fs.readFile(file, 'utf8'));
+  state.board.looks[0].look = {};
+  await fs.writeFile(file, JSON.stringify(state));
+  const text = await fs.readFile(file, 'utf8');
+  const again = createConfigStore(options);
+  const opened = await again.initialize();
+  assert.deepEqual(opened.board.looks, [{ id: 'mine', name: 'Mine', look: { blocks: [{ id: 'b1', type: 'big', first: true }, { id: 'b2', type: 'numbers' }] } }]);
+  assert.equal(await fs.readFile(file, 'utf8'), text);
+  const saved = await again.saveBoard({ revision: opened.revision, board: opened.board });
+  assert.deepEqual(saved.board.looks, opened.board.looks);
+  await assert.rejects(again.saveBoard({ revision: saved.revision, board: { ...saved.board, looks: [{ id: 'new', name: 'New', look: {} }] } }), { code: 'INVALID_BOARD' });
+});
+
+test('changing the type in a widget\'s settings is refused and changes nothing', async (t) => {
+  const { store } = await fixture(t);
+  for (const key of ['widget:\n          type: plex', 'widgets:\n          - type: plex']) {
+    const current = await store.save({ revision: (await store.load()).revision, servicesYaml: `- Lab:\n    - Films:\n        ${key}\n`, bookmarksYaml: '[]\n' });
+    const [widget] = current.serviceWidgets;
+    const change = (config) => ({ revision: current.revision, action: 'update', id: widget.id, type: 'plex', config });
+    await assert.rejects(store.mutateServiceWidget(change({ type: 'jellyfin', key: 'k' })), { code: 'WIDGET_TYPE_FIXED', status: 422, message: "A widget's type can't be changed. Add a new widget instead." });
+    assert.equal((await store.load()).servicesYaml, current.servicesYaml);
+    const saved = await store.mutateServiceWidget(change({ type: 'plex', key: 'k' }));
+    assert.deepEqual([saved.serviceWidgets[0].type, saved.serviceWidgets[0].config.key], ['plex', 'k']);
+  }
+});

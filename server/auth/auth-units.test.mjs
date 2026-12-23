@@ -328,3 +328,42 @@ test('checking a password for a missing account does the same hashing work as a 
   };
   assert.deepEqual(await work(undefined), await work(stored));
 });
+
+test('changing saved connections needs a recent sign-in, reading them does not', () => {
+  for (const path of ['/studio/api/connections', '/studio/api/my-connections']) {
+    assert.deepEqual(requiredLevel('POST', path), { level: 'admin', stepUp: true });
+    assert.deepEqual(requiredLevel('GET', path), { level: 'admin', stepUp: false });
+  }
+});
+
+test('a hashing failure at the first check does not stay, and never ends the process', async t => {
+  const { hashPassword: hash, verifyPassword: verify } = await import('./primitives.mjs?failing-first');
+  const stored = await hash('correct horse battery staple');
+  const unhandled = [];
+  const seen = error => unhandled.push(error);
+  process.on('unhandledRejection', seen);
+  t.after(() => process.off('unhandledRejection', seen));
+  const original = crypto.scrypt;
+  t.after(() => { crypto.scrypt = original; syncBuiltinESMExports(); });
+  let calls = 0;
+  crypto.scrypt = (password, salt, length, options, done) => { const first = ++calls === 1; setImmediate(() => (first ? done(new Error('out of memory')) : done(null, Buffer.alloc(length)))); };
+  syncBuiltinESMExports();
+  await verify('wrong password', stored).catch(() => {});
+  await settle();
+  assert.equal(await verify('anything', undefined), false);
+  await settle();
+  assert.deepEqual(unhandled, []);
+});
+
+test('the first check with one place left is not refused as too many attempts', async t => {
+  const { hashPassword: hash, verifyPassword: verify } = await import('./primitives.mjs?one-place');
+  const stored = await hash('correct horse battery staple');
+  const held = holdHashing(t);
+  const others = Array.from({ length: 9 }, () => hash('correct horse battery staple'));
+  let refused = null;
+  const checked = verify('wrong password', stored).catch(error => { refused = error.code; });
+  await settle();
+  for (let index = 0; index < 11; index++) { held[index]?.finish(); await settle(); }
+  await Promise.all([...others, checked]);
+  assert.equal(refused, null);
+});

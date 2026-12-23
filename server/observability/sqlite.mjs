@@ -21,14 +21,16 @@ const PRAGMAS = ['PRAGMA foreign_keys = ON', 'PRAGMA cache_size = -8192', 'PRAGM
 export function openDatabase(file, { readOnly = false, journal = 'WAL' } = {}) {
   const Db = Database();
   const db = new Db(file, readOnly ? { readOnly: true, timeout: 5000 } : { timeout: 5000 });
-  for (const pragma of PRAGMAS) db.exec(pragma);
-  if (!readOnly) {
-    if (journal === 'WAL') {
-      const mode = db.prepare('PRAGMA journal_mode = WAL').get();
-      if (String(Object.values(mode ?? {})[0]).toLowerCase() !== 'wal') db.exec('PRAGMA journal_mode = DELETE');
-    } else db.exec('PRAGMA journal_mode = DELETE');
-    db.exec('PRAGMA synchronous = NORMAL');
-  }
+  try {
+    for (const pragma of PRAGMAS) db.exec(pragma);
+    if (!readOnly) {
+      if (journal === 'WAL') {
+        const mode = db.prepare('PRAGMA journal_mode = WAL').get();
+        if (String(Object.values(mode ?? {})[0]).toLowerCase() !== 'wal') db.exec('PRAGMA journal_mode = DELETE');
+      } else db.exec('PRAGMA journal_mode = DELETE');
+      db.exec('PRAGMA synchronous = NORMAL');
+    }
+  } catch (error) { throw Object.assign(error, { close: () => db.close() }); }
   const cache = new Map();
   const statement = sql => {
     let prepared = cache.get(sql);

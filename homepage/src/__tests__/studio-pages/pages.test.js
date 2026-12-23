@@ -24,6 +24,13 @@ const groupTitles = (page) => page.all(".group-head h2").map((node) => node.text
 const before = (first, second) => Boolean(first.compareDocumentPosition(second) & 4);
 const factors = (more) => ({ user: person("robin", { factors: { ...person("x").factors, ...more } }) });
 const passkey = { id: "k1", name: "Laptop", createdAt: 1, lastUsedAt: null };
+const otherDevice = { id: "s2", current: false, userAgent: "", method: "local", ip: "", createdAt: 1, lastSeenAt: 1 };
+const withPasskeys = {
+  before: ({ window }) => {
+    window.SimpleWebAuthnBrowser = { browserSupportsWebAuthn: () => true };
+  },
+};
+const defaultRow = (page, name) => page.one(".row-title > :first-child", name).closest(".row-item");
 const enrollment = { passkeys: [], hasTotp: false, complete: false };
 
 const openAccount = async (answers, options) => {
@@ -255,20 +262,77 @@ describe("My account", () => {
 
   it("a redraw keeps the Saved list and its filter", async () => {
     const page = await openAccount({
+      "GET /studio/auth/account": account({ sessions: [otherDevice] }),
       "GET /studio/auth/account/saved": saved,
-      "POST /studio/auth/account/default-dashboard": account(),
+      "POST /studio/auth/account/sessions/revoke": account(),
     });
     page.one("[role=radio]", "Looks").click();
-    page.type(
-      page.one("select", undefined, page.one("label", "Opens at studio.example.test").closest(".row-item")),
-      "one",
-    );
-    await vi.waitFor(() => page.one(".notice", "Default dashboard saved."));
+    page.one("button", "Sign out other devices").click();
+    await vi.waitFor(() => page.one(".notice", "Other devices were signed out."));
     await settle();
     expect(page.one("[role=radio]", "Looks").getAttribute("aria-checked")).toBe("true");
     expect(page.has(".nav-title > span", "Calm")).toBe(true);
     expect(page.has(".nav-title > span", "Crest")).toBe(false);
     expect(page.sent("GET /studio/auth/account/saved")).toHaveLength(1);
+  });
+
+  it("Sign out other devices appears only with another device, and focus stays on the page when it goes", async () => {
+    expect((await openAccount()).has("button", "Sign out other devices")).toBe(false);
+    const page = await openAccount({
+      "GET /studio/auth/account": account({ sessions: [otherDevice] }),
+      "POST /studio/auth/account/sessions/revoke": account(),
+    });
+    const signOut = page.one("button", "Sign out other devices");
+    signOut.focus();
+    signOut.click();
+    await vi.waitFor(() => page.one(".notice", "Other devices were signed out."));
+    expect(page.has("button", "Sign out other devices")).toBe(false);
+    expect(page.active()).toBe(page.one("h1", "My account"));
+  });
+
+  it("Add a passkey appears only in a browser that supports passkeys", async () => {
+    const without = await openAccount();
+    expect(without.has("button", "Add a passkey")).toBe(false);
+    expect(groupTitles(without)).not.toContain("Passkeys");
+    const kept = await openAccount({ "GET /studio/auth/account": account(factors({ passkeys: [passkey] })) });
+    expect(kept.has(".nav-title > span", "Laptop")).toBe(true);
+    expect(kept.has("button", "Add a passkey")).toBe(false);
+    expect((await openAccount({}, withPasskeys)).has("button", "Add a passkey")).toBe(true);
+  });
+
+  it("the default dashboard is shown, and chosen on the Dashboards page", async () => {
+    const shown = async (more) => {
+      const page = await openAccount({ "GET /studio/auth/account": account({ user: person("robin", more) }) });
+      const row = defaultRow(page, "Opens at studio.example.test");
+      expect(row.querySelector("select")).toBeNull();
+      const links = page.all("a[href='/studio/dashboards']", row.closest(".group"));
+      expect(links.map((link) => link.textContent)).toEqual(["Choose on the Dashboards page"]);
+      return row.querySelector(".row-value").textContent;
+    };
+    expect(await shown({ defaultDashboardId: "one" })).toBe("One");
+    expect(await shown({ defaultDashboardId: null })).toBe("My group’s default");
+    expect(await shown({ defaultDashboardId: null, role: "admin" })).toBe("Dashboards page");
+  });
+
+  it("a saved connection or picture is deleted only after a question", async () => {
+    for (const [kind, one] of [
+      ["connection", "saved connection"],
+      ["logo", "logo"],
+      ["background", "background"],
+    ]) {
+      const page = await openAccount({
+        "GET /studio/auth/account/saved": { items: [{ kind, id: "x", name: "Mine" }] },
+        "POST /studio/auth/account/saved": { items: [] },
+      });
+      page.one(".nav-title > span", "Mine").closest("button").click();
+      page.one("button", `Delete this ${one}`).click();
+      await settle();
+      expect(page.dialog().getAttribute("aria-label")).toBe("Delete Mine?");
+      expect(page.dialog().textContent).toContain("Dashboards that use a copy of it keep theirs.");
+      expect(page.sent("POST /studio/auth/account/saved")).toHaveLength(0);
+      page.one("button", "Delete", page.dialog()).click();
+      await vi.waitFor(() => expect(page.sent("POST /studio/auth/account/saved")).toHaveLength(1));
+    }
   });
 
   it("Saved comes after Search and before Display", async () => {
@@ -328,14 +392,56 @@ describe("My account", () => {
     ]);
   });
 
-  it("an authenticator app without a passkey can be replaced but not removed", async () => {
+  it("an authenticator app can always be replaced, and removed once there is a passkey", async () => {
     const actions = (page) =>
       page
         .all("button", page.one(".row-title > span", "Authenticator app").closest(".row-item"))
         .map((b) => b.textContent);
     expect(actions(await openAccount())).toEqual(["Replace"]);
     const both = await openAccount({ "GET /studio/auth/account": account(factors({ passkeys: [passkey] })) });
-    expect(actions(both)).toEqual(["Remove"]);
+    expect(actions(both)).toEqual(["Replace", "Remove"]);
+  });
+
+  it("replacing the authenticator app beside a passkey says it replaces it", async () => {
+    const page = await openAccount({
+      "GET /studio/auth/account": account(factors({ passkeys: [passkey] })),
+      "POST /studio/auth/account/totp/start": {
+        token: TOKEN,
+        secret: "ABCDEFGH",
+        uri: "otpauth://totp/x",
+        qr: "data:,",
+      },
+    });
+    page.one("button", "Replace").click();
+    await vi.waitFor(() => expect(page.dialog().getAttribute("aria-label")).toBe("Replace your authenticator app"));
+  });
+
+  it("the link question says what happens to the name, as it does for the email", async () => {
+    const lines = async (displayName) => {
+      const page = await openAccount({
+        "GET /studio/auth/account": account({
+          oidc: { name: "Example SSO" },
+          pendingLink: {
+            local: { username: "robin", displayName: "Robin", email: "robin@example.test" },
+            provider: { name: "Example SSO", username: "r", displayName, email: "robin@example.test" },
+            merge: null,
+          },
+        }),
+      });
+      return page.all(".link-confirm li").map((node) => node.textContent);
+    };
+    expect(await lines("Robin Doe")).toContain(
+      "Your name changes from Robin to Robin Doe, and follows Example SSO from now on.",
+    );
+    expect(await lines("Robin")).toContain("Your name stays Robin and follows Example SSO from now on.");
+    expect((await lines(null)).join(" ")).not.toContain("Your name");
+  });
+
+  it("the limits on staying signed in are called Session policy, and sign-ins Devices", async () => {
+    const titles = groupTitles(await openAccount());
+    expect(titles).toContain("Session policy");
+    expect(titles).toContain("Devices");
+    expect(titles).not.toContain("Sign-in policy");
   });
 
   it("the last passkey stays until there is another way to sign in", async () => {
@@ -359,6 +465,124 @@ describe("My account", () => {
 });
 
 describe("Administration", () => {
+  it("what needs email appears once email is set up", async () => {
+    for (const email of [false, true]) {
+      const answers = { "GET /studio/auth/admin/overview": admins({ email }) };
+      const settings = await openAdmin("#sign-in", answers);
+      expect(settings.has("[aria-label='Emailed codes as a second step']"), String(email)).toBe(email);
+      expect(settings.one(".row-title > span", "Email")).toBeTruthy();
+      const people = await openAdmin("#people", answers);
+      people.one("button", "Invite a person").click();
+      expect(people.has("dialog [aria-label='Email the invitation']"), String(email)).toBe(email);
+      expect(people.dialog().textContent.includes("Email is not set up on this server.")).toBe(false);
+    }
+  });
+
+  it("a person's dialog leaves out what can't apply to them", async () => {
+    const users = [
+      person("robin", { role: "admin", manualRole: "admin" }),
+      person("sam", { sessionCount: 0 }),
+      person("alex", { sessionCount: 2 }),
+    ];
+    const actions = async (name) => {
+      const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": admins({ users }) });
+      page.one(".nav-title > span", name).closest("button").click();
+      expect(page.all("dialog .group-body").every((body) => body.childElementCount)).toBe(true);
+      return page.all("dialog button.action-row").map((button) => button.textContent);
+    };
+    expect(await actions("robin")).toEqual([]);
+    expect(await actions("sam")).toEqual(["Reset sign-in", "Disable account", "Delete"]);
+    expect(await actions("alex")).toEqual(["Reset sign-in", "Sign out everywhere (2)", "Disable account", "Delete"]);
+  });
+
+  it("your own default dashboard is chosen on the Dashboards page, another person's in their dialog", async () => {
+    const users = [person("robin", { role: "admin", manualRole: "admin", defaultDashboardId: "one" }), person("sam")];
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": admins({ users, dashboards: [dashboard("one", { name: "One" })] }),
+      "POST /studio/auth/admin/update": admins({ users, dashboards: [dashboard("one", { name: "One" })] }),
+    });
+    const edit = async (name) => {
+      page.one(".nav-title > span", name).closest("button").click();
+      const row = defaultRow(page, "Default dashboard");
+      const links = page.all("dialog a[href='/studio/dashboards']").map((link) => link.textContent);
+      if (row.querySelector("select")) page.type(row.querySelector("select"), "one");
+      const seen = [row.querySelector("select") ? "select" : row.querySelector(".row-value").textContent, links];
+      page.one("dialog form").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+      await vi.waitFor(() => expect(page.dialog()).toBeUndefined());
+      return [...seen, "defaultDashboardId" in page.sent("POST /studio/auth/admin/update").at(-1).body];
+    };
+    expect(await edit("robin")).toEqual(["One", ["Choose on the Dashboards page"], false]);
+    expect(await edit("sam")).toEqual(["select", [], true]);
+  });
+
+  it("every page and Administration section has its own tab title, ending in the deployment's name", async () => {
+    expect((await openAccount()).document.title).toBe("My account · Studio");
+    expect((await openDashboards(overview())).document.title).toBe("Dashboards · Studio");
+    const signIn = openStudioPage("/studio/auth/sign-in", "sign-in", {
+      "GET /studio/auth/state": { localSignIn: true },
+    });
+    await vi.waitFor(() => signIn.one("h1", "Sign in"));
+    expect(signIn.document.title).toBe("Sign in · Studio");
+
+    const page = await openAdmin("", { "POST /studio/auth/admin/settings": admins() });
+    const titles = page.all(".admin-section").map((_, index) => {
+      page.all(".admin-section")[index].click();
+      return page.document.title;
+    });
+    const names = page.all(".admin-section-label").map((node) => node.textContent);
+    expect(titles).toEqual(names.map((name) => `${name} · Administration · Studio`));
+    expect(new Set(titles).size).toBe(11);
+
+    const phone = await openAdmin("", {}, { media: [PHONE] });
+    expect(phone.document.title).toBe("Administration · Studio");
+    phone.one(".admin-section", "Groups").click();
+    expect(phone.document.title).toBe("Groups · Administration · Studio");
+  });
+
+  it("a new deployment name reaches the tab title behind the section's name", async () => {
+    const saved = admins();
+    const page = await openAdmin("#sign-in", {
+      "POST /studio/auth/admin/settings": { ...saved, settings: { ...saved.settings, deploymentName: "Home" } },
+    });
+    page.type(page.field("Name"), "Home");
+    page.field("Name").form.requestSubmit();
+    await vi.waitFor(() => page.one(".notice", "Name saved."));
+    expect(page.document.title).toBe("Sign-in settings · Administration · Home");
+  });
+
+  it("Enter saves a changed Storage or Syslog field, and nothing when nothing changed", async () => {
+    const config = {
+      dashboards: [],
+      channels: [],
+      alerts: [],
+      sources: [],
+      settings: {
+        logDays: 30,
+        auditDays: 90,
+        metricDays: 30,
+        budgetMB: 1024,
+        syslog: { enabled: true, port: 5514, udp: true, tcp: true },
+      },
+    };
+    const page = await openAdmin("#monitoring", {
+      "GET /studio/api/ops/config": config,
+      "POST /studio/api/ops/config": {},
+    });
+    const enter = async (name, value) => {
+      const field = page.one(`input[aria-label="${name}"]`);
+      expect(field.form, `${name} is in a form`).toBeTruthy();
+      expect(field.form.noValidate).toBe(true);
+      if (value) page.type(field, value);
+      field.form.requestSubmit();
+      await settle();
+      return page.sent("POST /studio/api/ops/config").map((request) => request.body.settings);
+    };
+    expect(await enter("Keep logs for (days)")).toEqual([]);
+    expect(await enter("Port")).toEqual([]);
+    expect(await enter("Keep logs for (days)", "14")).toEqual([{ logDays: "14" }]);
+    expect(await enter("Port", "5515")).toEqual([{ logDays: "14" }, { syslog: { port: "5515" } }]);
+  });
+
   const platform = {
     mode: "system",
     accent: "#b299be",
@@ -503,6 +727,33 @@ describe("Administration", () => {
     }
   });
 
+  it("Administration and Activity use the same names as My account: Session policy and Devices", async () => {
+    const at = (second) => `2026-01-01T00:00:0${second}Z`;
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/audit": {
+        events: [
+          { type: "policy-changed", at: at(3) },
+          { type: "sessions-revoked", at: at(2) },
+          { type: "session-ended", reason: "expired", at: at(1) },
+          { type: "signed-in", at: at(0) },
+        ],
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(page.all(".item-row .nav-title").map((node) => node.textContent)).toEqual([
+      "Session policy changed",
+      "Devices signed out",
+      "Device signed out",
+      "Signed in",
+    ]);
+    const policies = await openAdmin("#policies");
+    expect(policies.has("button", "New session policy")).toBe(true);
+    policies.one("button", "New session policy").click();
+    expect(policies.dialog().getAttribute("aria-label")).toBe("New session policy");
+    expect(policies.dialog().textContent).toContain("Signing in on one more device signs out the oldest one.");
+    expect(policies.has("button", "Save session policy")).toBe(true);
+  });
+
   it("only events Studio or the provider record by themselves say Studio itself", async () => {
     const at = (second) => `2026-01-01T00:00:0${second}Z`;
     const page = await openAdmin("#activity", {
@@ -625,5 +876,275 @@ describe("Dashboards page", () => {
       expect(page.visited, name).toEqual(["/studio/dashboards"]);
       expect(page.has("h1"), name).toBe(false);
     }
+  });
+});
+
+describe("someone else changed the same setting while the page was open", () => {
+  const except = (name) =>
+    `Saved, except “${name}”. Someone else changed it while this page was open. It now shows their value. Change it again if you still want yours.`;
+  const nothing = (name) =>
+    `Not saved. Someone else changed “${name}” while this page was open. It now shows their value. Change it again if you still want yours.`;
+  const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
+  const saves = (page) => page.all("button", page.document).filter((node) => node.textContent === "Save");
+  const sso = { name: "Example SSO", redirectUri: "", backchannelLogoutUri: "", refreshMinutes: 5 };
+
+  it("Sign-in settings show the stored value and a notice that stays until it is closed", async () => {
+    const theirs = admins();
+    theirs.settings.deploymentName = "Theirs";
+    const page = await openAdmin("#sign-in", {
+      "POST /studio/auth/admin/settings": ({ body }) =>
+        "deploymentName" in body ? { ...theirs, changedElsewhere: ["deploymentName"] } : theirs,
+    });
+    page.type(page.field("Name"), "Mine");
+    page.field("Name").form.requestSubmit();
+    await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Name")]));
+    expect(page.sent("POST /studio/auth/admin/settings")[0].body).toEqual({
+      deploymentName: "Mine",
+      loaded: { deploymentName: "" },
+    });
+    expect(page.field("Name").value).toBe("Theirs");
+    expect(page.has(".notice", "Name saved.")).toBe(false);
+    expect(page.one(".notices").getAttribute("role")).toBe("status");
+
+    page.one("button[role=switch]", "Emailed codes as a second step").click();
+    await vi.waitFor(() => page.one(".notice", "Saved."));
+    expect(page.sent("POST /studio/auth/admin/settings")[1].body).toEqual({
+      emailCode: true,
+      loaded: { emailCode: false },
+    });
+    page.one(".admin-section", "Groups").click();
+    expect(bars(page)).toEqual([nothing("Name")]);
+    page.one(".notices button", "Close").click();
+    expect(bars(page)).toEqual([]);
+    expect(page.active()).not.toBe(page.document.body);
+  });
+
+  it("each single sign-on list has its own notice, and an entry typed meanwhile stays", async () => {
+    const view = admins({ oidc: sso });
+    const stored = admins({ oidc: sso });
+    stored.settings.oidc = { adminGroups: ["theirs"], allowedGroups: ["family"], autoCreate: true };
+    const answer = deferred();
+    const page = await openAdmin("#sign-in", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/settings": () => answer.promise,
+    });
+    const add = (name, text) => {
+      const input = page.one("input", name);
+      input.value = text;
+      input.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    };
+    add("Add an administrator group", "mine");
+    page.one("button[role=switch]", "Create accounts at first sign-in").click();
+    saves(page).at(-1).click();
+    await settle();
+    expect(page.sent("POST /studio/auth/admin/settings")[0].body).toEqual({
+      oidc: { adminGroups: ["mine"], autoCreate: true },
+      loaded: { oidc: { adminGroups: [], autoCreate: false } },
+    });
+    add("Add an allowed group", "typed later");
+    answer.resolve({ ...stored, changedElsewhere: ["adminGroups"] });
+    await vi.waitFor(() => expect(bars(page)).toEqual([except("Administrator groups")]));
+    expect(page.all(".chip").map((node) => node.textContent)).toEqual(["theirs", "typed later"]);
+  });
+
+  it("Storage and Syslog name every field that was left out", async () => {
+    const settings = {
+      logDays: 30,
+      auditDays: 90,
+      metricDays: 30,
+      budgetMB: 1024,
+      syslog: { enabled: true, port: 5514, udp: true, tcp: true },
+    };
+    const config = { dashboards: [], channels: [], alerts: [], sources: [], settings };
+    const page = await openAdmin("#monitoring", {
+      "GET /studio/api/ops/config": () => config,
+      "POST /studio/api/ops/config": ({ body }) => {
+        const port = body.settings.syslog ? 6000 : 5514;
+        config.settings = { ...settings, logDays: 7, metricDays: 8, syslog: { ...settings.syslog, port } };
+        return {
+          settings: config.settings,
+          changedElsewhere: body.settings.syslog ? ["port"] : ["logDays", "metricDays"],
+        };
+      },
+    });
+    const field = (name) => page.one(`input[aria-label="${name}"]`);
+    page.type(field("Keep logs for (days)"), "14");
+    page.type(field("Keep metrics for (days)"), "15");
+    page.type(field("Disk budget (MB)"), "2048");
+    saves(page)[0].click();
+    const storage = [except("Keep logs for (days)"), except("Keep metrics for (days)")];
+    await vi.waitFor(() => expect(bars(page)).toEqual(storage));
+    expect(page.sent("POST /studio/api/ops/config")[0].body.loaded).toEqual({
+      logDays: "30",
+      metricDays: "30",
+      budgetMB: "1024",
+    });
+    await vi.waitFor(() => expect(field("Keep logs for (days)").value).toBe("7"));
+    page.type(field("Port"), "5515");
+    saves(page)[1].click();
+    await vi.waitFor(() => expect(bars(page)).toEqual([...storage, nothing("Port")]));
+    expect(page.sent("POST /studio/api/ops/config")[1].body.loaded.syslog).toEqual({ port: "5514" });
+    await vi.waitFor(() => expect(field("Port").value).toBe("6000"));
+  });
+
+  it("My account keeps the stored name and saves the rest", async () => {
+    const page = await openAccount({
+      "POST /studio/auth/account/profile": account({
+        user: person("robin", { displayName: "Theirs", email: "robin@example.com" }),
+        changedElsewhere: ["displayName"],
+      }),
+    });
+    page.type(page.field("Name"), "Mine");
+    page.type(page.field("Email"), "robin@example.com");
+    page.field("Name").form.requestSubmit();
+    await vi.waitFor(() => expect(bars(page)).toEqual([except("Name")]));
+    expect(page.sent("POST /studio/auth/account/profile")[0].body.loaded).toEqual({ displayName: "robin", email: "" });
+    expect(page.field("Name").value).toBe("Theirs");
+    expect(page.has(".notice", "Profile saved.")).toBe(false);
+  });
+
+  const openEntry = async (page, name) => {
+    page.one(".nav-title > span", name).closest("button").click();
+    await settle();
+  };
+  const submit = async (page) => {
+    page.one("dialog form").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(page.dialog()).toBeUndefined());
+  };
+
+  it("the session policy dialog sends only what was changed and names each field left out", async () => {
+    const view = admins();
+    const [policy] = view.policies;
+    const stored = { ...policy, absoluteMinutes: 1440, maxSessions: 2 };
+    const answers = [["absoluteMinutes"], ["maxSessions"], []];
+    const page = await openAdmin("#policies", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/policy": () => ({ ...view, policies: [stored], changedElsewhere: answers.shift() }),
+    });
+    const sent = () => page.sent("POST /studio/auth/admin/policy").at(-1).body;
+    await openEntry(page, "Default");
+    page.type(page.field("Maximum session"), "2");
+    page.one("dialog button[role=switch]", "After the browser closes").click();
+    await submit(page);
+    expect(sent()).toEqual({
+      action: "update",
+      id: "default",
+      absoluteMinutes: 2880,
+      persistent: !policy.persistent,
+      loaded: { absoluteMinutes: policy.absoluteMinutes, persistent: policy.persistent },
+    });
+    expect(bars(page)).toEqual([except("Maximum session")]);
+    expect(page.has(".notice", "Session policy saved.")).toBe(false);
+
+    await openEntry(page, "Default");
+    expect(page.field("Maximum session").value).toBe("1");
+    page.type(page.field("Devices at once"), "5");
+    await submit(page);
+    expect(sent().loaded).toEqual({ maxSessions: 2 });
+    expect(bars(page)).toEqual([except("Maximum session"), nothing("Devices at once")]);
+
+    await openEntry(page, "Default");
+    await submit(page);
+    expect(sent()).toEqual({ action: "update", id: "default", loaded: {} });
+    expect(page.has(".notice", "Session policy saved.")).toBe(true);
+  });
+
+  it("the person dialog sends only what was changed and names each field left out", async () => {
+    const groups = [{ id: "family", name: "Family", kind: "local", policyId: null, memberCount: 0 }];
+    const dashboards = [dashboard("one", { name: "One" }), dashboard("old", { name: "Old", archived: true })];
+    const sam = person("sam", { defaultDashboardId: "old" });
+    const view = admins({ users: [sam], groups, dashboards });
+    const all = ["displayName", "username", "email", "role", "policyId", "defaultDashboardId", "groupIds"];
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/update": () => ({ ...view, changedElsewhere: all }),
+    });
+    await openEntry(page, "sam");
+    page.type(page.field("Name"), "Mine");
+    page.type(page.field("Username"), "mine");
+    page.type(page.field("Email"), "mine@example.com");
+    page.one("dialog [role=radio]", "Administrator").click();
+    page.type(defaultRow(page, "Session policy").querySelector("select"), "default");
+    page.type(defaultRow(page, "Default dashboard").querySelector("select"), "one");
+    page.one("dialog button[role=switch]", "Family").click();
+    await submit(page);
+    expect(page.sent("POST /studio/auth/admin/update")[0].body).toEqual({
+      id: "sam",
+      displayName: "Mine",
+      username: "mine",
+      email: "mine@example.com",
+      role: "admin",
+      policyId: "default",
+      defaultDashboardId: "one",
+      groupIds: ["family"],
+      loaded: {
+        displayName: "sam",
+        username: "sam",
+        email: null,
+        role: "member",
+        policyId: null,
+        defaultDashboardId: "old",
+        groupIds: [],
+      },
+    });
+    const labels = ["Name", "Username", "Email", "Role", "Session policy", "Default dashboard", "Groups"];
+    expect(bars(page)).toEqual(labels.map(nothing));
+
+    await openEntry(page, "sam");
+    page.type(page.field("Name"), "Again");
+    await submit(page);
+    expect(page.sent("POST /studio/auth/admin/update")[1].body).toEqual({
+      id: "sam",
+      displayName: "Again",
+      loaded: { displayName: "sam" },
+    });
+  });
+
+  it("the group dialog sends only what was changed and names each field left out", async () => {
+    const group = { id: "family", name: "Family", kind: "local", policyId: null, memberCount: 0 };
+    const view = admins({ groups: [group], dashboards: [dashboard("one", { name: "One" })] });
+    const theirs = { ...group, name: "Theirs", defaultDashboardId: "one" };
+    const page = await openAdmin("#groups", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/group": { ...view, groups: [theirs], changedElsewhere: ["name"] },
+    });
+    await openEntry(page, "Family");
+    page.type(page.field("Name"), "Mine");
+    page.type(defaultRow(page, "Default dashboard").querySelector("select"), "one");
+    await submit(page);
+    expect(page.sent("POST /studio/auth/admin/group")[0].body).toEqual({
+      action: "update",
+      id: "family",
+      name: "Mine",
+      defaultDashboardId: "one",
+      loaded: { name: "Family", defaultDashboardId: null },
+    });
+    expect(bars(page)).toEqual([except("Name")]);
+    expect(page.has(".notice", "Group saved.")).toBe(false);
+    await openEntry(page, "Theirs");
+    expect(page.field("Name").value).toBe("Theirs");
+  });
+
+  it("dashboard access shows the other administrator's list, with people added since", async () => {
+    const view = admins({ dashboards: [dashboard("one", { name: "Home" }), dashboard("two", { name: "Lab" })] });
+    const later = { ...view, users: [...view.users, person("kim", { displayName: "Kim" })] };
+    let opened = false;
+    const grants = [{ subject: "user:kim", level: "arrange" }];
+    const page = await openAdmin("#access", {
+      "GET /studio/auth/admin/overview": () => (opened ? later : view),
+      "POST /studio/auth/admin/grants": { grants, changedElsewhere: ["grants"] },
+    });
+    opened = true;
+    for (const name of ["Home", "Lab"]) page.type(page.one("select", `Add a person or group to ${name}`), "user:sam");
+    saves(page)[0].click();
+    await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Home")]));
+    expect(page.sent("POST /studio/auth/admin/grants")[0].body).toEqual({
+      dashboardId: "one",
+      grants: [{ subject: "user:sam", level: "view" }],
+      loaded: [],
+    });
+    expect(page.all(".grant-name").map((node) => node.textContent)).toEqual(["Kim", "sam"]);
+    expect(page.has(".notice", "Access saved.")).toBe(false);
+    expect(saves(page)[1].hidden).toBe(false);
   });
 });

@@ -483,8 +483,9 @@ export function pageFromHash(board, hash) {
 export const pageHash = (board, pageId) => {
   const page = board?.pages?.find((item) => item.id === pageId);
   if (!page) return "";
-  const hash = `#${pageSlug(page.name)}`;
-  return pageFromHash(board, hash) === pageId ? hash : `#~${pageId}`;
+  const slug = pageSlug(page.name);
+  const shared = board.pages.some((item) => item.id !== pageId && pageSlug(item.name) === slug);
+  return shared ? `#~${pageId}` : `#${slug}`;
 };
 
 export function pageNameProblem(board, name, exceptId) {
@@ -548,6 +549,12 @@ export function movePage(board, pageId, toIndex) {
   const pin = (unit) => (unit.pageId ? unit : { ...unit, pageId: first });
   return { ...board, pages, panels: board.panels.map(pin), stacks: board.stacks.map(pin) };
 }
+
+export const unitTitle = (board, id) => {
+  const title = (panelId) => board.panels.find((panel) => panel.id === panelId)?.title;
+  const stack = board.stacks.find((item) => item.id === id);
+  return stack ? `Stack: ${stack.panelIds.map(title).filter(Boolean).join(", ")}` : title(id) || "Widget";
+};
 
 export const unitsOnPage = (board, pageId) => unitsForBoard(pageBoard(board, pageId));
 

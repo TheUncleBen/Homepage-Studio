@@ -42,7 +42,7 @@ export function widgetPage(kind, widget) {
   const lines = [`# ${widget.name}`, '', ...(widget.description ? [widget.description, ''] : []), `${KIND[kind]} · type ${code(widget.type)} · ${widget.documentationStatus === 'studio' ? 'Made by Studio' : `[Homepage documentation](${widget.docs})`}`, ''];
   lines.push('[All widgets](README.md)', '');
   if (!['documented-example', 'studio'].includes(widget.documentationStatus)) {
-    lines.push('> **Set up in YAML.** Homepage has no complete documented example for this widget, so Studio shows no form for it. Add it, then write its options in the dialog\'s YAML view.', '');
+    lines.push(widget.fields?.length ? '> **Set up in YAML.** Homepage has no complete documented example for this widget, so Studio shows only its address. Add it, then write its other options in the dialog\'s YAML view.' : '> **Set up in YAML.** Homepage has no complete documented example for this widget, so Studio shows no form for it. Add it, then write its options in the dialog\'s YAML view.', '');
   }
   if (widget.setupNotes?.length || widget.guide?.length) {
     lines.push('## What it needs', '');
@@ -84,7 +84,7 @@ export function indexPage(catalog) {
     for (const widget of catalog[kind]) {
       const keys = (widget.fields || []).filter(field => field.key !== 'type');
       const needs = keys.filter(field => ['url', 'key', 'username', 'password', 'token'].includes(field.key)).map(field => field.label);
-      lines.push(`| [${cell(widget.name)}](${pageName(kind, widget.type)}) | ${cell(needs.join(', ') || '—')} | ${['documented-example', 'studio'].includes(widget.documentationStatus) ? keys.length : 'YAML only'} |`);
+      lines.push(`| [${cell(widget.name)}](${pageName(kind, widget.type)}) | ${cell(needs.join(', ') || '—')} | ${keys.length || ['documented-example', 'studio'].includes(widget.documentationStatus) ? keys.length : 'YAML only'} |`);
     }
     lines.push('');
   }

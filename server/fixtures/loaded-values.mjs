@@ -1,0 +1,15 @@
+export async function withLoadedValues(request, target, value, cookie) {
+  if (!value || 'loaded' in value) return value;
+  const read = async path => (await request(path, { cookie })).json ?? {};
+  if (target === '/studio/auth/admin/settings') return { ...value, loaded: (await read('/studio/auth/admin/overview')).settings };
+  if (target === '/studio/auth/admin/grants') return { ...value, loaded: (await read('/studio/auth/admin/overview')).grants?.[value.dashboardId] ?? [] };
+  const entry = async list => (await read('/studio/auth/admin/overview'))[list]?.find(item => item.id === value.id);
+  if (target === '/studio/auth/admin/update') {
+    const user = await entry('users');
+    return { ...value, loaded: { ...user, role: user?.manualRole } };
+  }
+  if (target === '/studio/auth/admin/group' && value.action === 'update') return { ...value, loaded: { policyId: null, defaultDashboardId: null, ...await entry('groups') } };
+  if (target === '/studio/auth/admin/policy' && value.action === 'update') return { ...value, loaded: await entry('policies') };
+  if (target === '/studio/auth/account/profile') return { ...value, loaded: (await read('/studio/auth/account')).user };
+  return value;
+}

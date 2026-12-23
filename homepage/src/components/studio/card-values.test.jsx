@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import CardError from "./card-error";
 import { CardFitContext } from "./card-look";
 import CardValues, { blockFields } from "./card-values";
+import { readLook } from "./look.mjs";
 
 import Block from "components/services/widget/block";
 
@@ -82,7 +83,7 @@ describe("card values", () => {
 });
 
 describe("bars", () => {
-  it("gives each label, which may be cut, its full text as title", () => {
+  it("shows each label in full, with no tooltip repeating it", () => {
     const { container } = render(
       <CardValues
         card={{
@@ -94,7 +95,45 @@ describe("bars", () => {
         items={[<Block key="a" field="a" label="A long label" value="5" />]}
       />,
     );
-    expect(container.querySelector(".studio-bar-label").title).toBe("A long label");
+    const label = container.querySelector(".studio-bar-label");
+    expect(label.textContent).toBe("A long label");
+    expect(label.hasAttribute("title")).toBe(false);
+  });
+});
+
+describe("labels with any normal character", () => {
+  const labels = ["Disk I/O", "<b>1 > 0</b>", '"q" \\ `c`', `Long ${"name ".repeat(30)}end`];
+  it("draws the block that picks such a value and matches it to its history", () => {
+    for (const label of labels) {
+      const look = readLook({
+        blocks: [
+          { id: "n", type: "numbers", values: [label] },
+          { id: "b", type: "bars", values: [label] },
+        ],
+        values: [{ field: label, colour: "#aa0000" }],
+      });
+      const { container, unmount } = render(
+        <CardValues
+          card={{
+            id: "labels",
+            look,
+            ...look,
+            history: { fields: [{ field: label, label }], points: [], latest: { at: 1, values: { [label]: 5 } } },
+          }}
+          items={[<Block key="a" label={label} value="5" />, <Block key="o" label="Other" value="6" />]}
+        />,
+      );
+      expect([...container.querySelectorAll(".studio-block")].map((block) => block.dataset.type)).toEqual([
+        "numbers",
+        "bars",
+      ]);
+      const [numbers, bars] = container.querySelectorAll(".studio-block");
+      expect(numbers.textContent).toBe(`${label} 5`);
+      expect(container.querySelector(".studio-bar-label")?.textContent).toBe(label);
+      expect(bars.querySelector(".studio-bar-track i").style.background).toBe("rgb(170, 0, 0)");
+      expect(container.querySelector("b")).toBeNull();
+      unmount();
+    }
   });
 });
 

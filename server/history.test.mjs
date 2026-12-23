@@ -28,9 +28,9 @@ test('chart history reads a range, at most about 300 points, with the latest sam
   t.after(() => fs.rm(stateDir, { recursive: true, force: true }));
   const store = createHistoryStore({ stateDir });
   const now = Date.now();
-  for (let i = 120; i >= 0; i--) await store.record('p', [{ field: 'rx', format: 'byterate', value: i }, { field: 'name', value: 'text' }, { field: '../x', value: 1 }, { field: 'Blocked today', format: 'percent', value: 5 }], { at: now - i * 60e3 });
+  for (let i = 120; i >= 0; i--) await store.record('p', [{ field: 'rx', format: 'byterate', value: i }, { field: 'name', value: 'text' }, { field: 'bad\u0007name', value: 1 }, { field: 'Blocked today', format: 'percent', value: 5 }], { at: now - i * 60e3 });
   const hour = await store.read('p', '1h');
-  assert.deepEqual(hour.fields, [{ field: 'rx', label: '', format: 'byterate' }, { field: 'Blocked today', label: '', format: 'percent' }], 'text and unsafe fields are never kept');
+  assert.deepEqual(hour.fields, [{ field: 'rx', label: '', format: 'byterate' }, { field: 'Blocked today', label: '', format: 'percent' }], 'text values and names with control characters are never kept');
   assert.ok(hour.points.length <= 61 && hour.points.length >= 59);
   assert.equal(hour.latest.values.rx, 0);
   const day = await store.read('p', '24h');
@@ -52,4 +52,16 @@ test('averages skip missing values and retention follows the dashboard setting',
   assert.equal(retentionDays({}), 30);
   assert.equal(retentionDays({ studioDefaults: { chartDays: 90 } }), 90);
   assert.equal(retentionDays({ studioDefaults: { chartDays: 12 } }), 30);
+});
+
+test('the history of a value is kept under its label, whatever characters or length the label has', async t => {
+  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-history-'));
+  t.after(() => fs.rm(stateDir, { recursive: true, force: true }));
+  const labels = ['Disk I/O', '<b>5 > 3</b>', '"quoted" \\ `code`', '../../state', '__proto__', 'Long '.repeat(1000).trim()];
+  await createHistoryStore({ stateDir }).record('p', labels.map((label, value) => ({ field: label, label, value })));
+  const read = await createHistoryStore({ stateDir }).read('p', '1h');
+  assert.deepEqual(read.fields.map(entry => [entry.field, entry.label]), labels.map(label => [label, label]));
+  assert.deepEqual(labels.map(label => Object.getOwnPropertyDescriptor(read.latest.values, label)?.value), labels.map((_, value) => value));
+  assert.match((await fs.readdir(path.join(stateDir, 'history'))).join(), /^[a-f0-9]{32}\.json$/);
+  assert.deepEqual((await fs.readdir(stateDir)), ['history']);
 });

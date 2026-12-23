@@ -135,9 +135,9 @@ export default function StudioTopBar({ title, dashboardId, logo, access, onSearc
   return (
     <header className={`studio-topbar${onSearch ? " studio-topbar-search" : ""}`}>
       <div className="studio-top-start">
-        <a className="studio-brand" href={DASHBOARDS_PAGE} aria-label="All dashboards">
+        <span className="studio-brand">
           <img className="studio-brand-logo" src={logo || STUDIO_LOGO} alt="" width={30} height={30} />
-        </a>
+        </span>
         <DashboardSwitcher name={title} currentId={dashboardId} isAdmin={isAdmin} />
         {children}
       </div>

@@ -300,3 +300,15 @@ describe("a save that needs the person to sign in", () => {
     expect(screen.getByRole("link", { name })).toHaveAttribute("target", "_blank");
   });
 });
+
+describe("a dialog's title", () => {
+  it("shows a long name in full, without a tooltip, in a header that scrolls away with the rest", () => {
+    const name = "W".repeat(200);
+    const { rerender } = render(<StudioDialog title={name} onClose={vi.fn()} />);
+    const heading = screen.getByRole("heading", { name });
+    expect(heading).not.toHaveAttribute("title");
+    expect(heading.closest("header")).toHaveClass("studio-dialog-header-long");
+    rerender(<StudioDialog title="Edit Media server" onClose={vi.fn()} />);
+    expect(heading.closest("header")).not.toHaveClass("studio-dialog-header-long");
+  });
+});

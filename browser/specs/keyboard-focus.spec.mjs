@@ -114,9 +114,9 @@ test('Studio controls use one focus style while native widgets keep their own', 
   const expected = { outline: `solid 2px ${studioFocus}`, offset: '4px', shadow: 'none' };
 
   await page.keyboard.press('Tab');
-  const brand = page.locator('a.studio-brand');
-  await brand.focus();
-  expect(await focusStyle(brand)).toEqual(expected);
+  const menu = page.locator('.studio-switcher-button');
+  await menu.focus();
+  expect(await focusStyle(menu)).toEqual(expected);
 
   const search = page.getByRole('combobox').first();
   await search.click();

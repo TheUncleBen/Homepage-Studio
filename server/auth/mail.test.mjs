@@ -33,7 +33,7 @@ test("subjects are in title case and keep the deployment name as written", () =>
   );
   assert.equal(
     messages.code({ name: "Ann", code: "123456", minutes: 10 }).subject,
-    "Your the Lab Sign-In Code: 123456",
+    "Your the Lab Sign-In Code",
   );
   assert.equal(
     messages.alert({ name: "Ann", title: "A backup code was used", event: "x" })
@@ -275,4 +275,66 @@ test("a mail failure is described in one short line, without the sign-in it was 
   assert.equal(answer.length, 200);
   assert.doesNotMatch(described, /[\u0000-\u001f\u007f]/);
   assert.doesNotMatch(described, /AUTH PLAIN|smtp-user|mail-password/);
+});
+
+test("a sign-in reset has its own email, not the invitation", () => {
+  const link = "https://x.test/a";
+  const message = mailMessages("Family Hub").reset({
+    name: "Ann",
+    link,
+    hours: 72,
+  });
+  assert.equal(message.subject, "Reset Your Family Hub Sign-In");
+  const html = message.html("#203040");
+  for (const text of [message.text, html]) {
+    assert.ok(
+      text.includes(
+        "An administrator reset your sign-in. Use this link to set it up again.",
+      ),
+    );
+    assert.ok(text.includes(link));
+    assert.doesNotMatch(text, /created|invited/);
+  }
+});
+
+test("a mail server's answer never passes on the user name or password it was sent, plain or encoded", async () => {
+  const user = "smtp-user";
+  const password = "p+ss(word)$";
+  const base64 = (text) => Buffer.from(text).toString("base64");
+  const echoes = [
+    user,
+    "SMTP-User",
+    password,
+    base64(user),
+    base64(password),
+    base64(`\u0000${user}\u0000${password}`),
+  ];
+  const answer = `535 5.7.8 Authentication failed for ${echoes.join(" and ")}`;
+  const mailer = createMailer(
+    {
+      from: { name: null, address: "studio@example.test" },
+      user,
+      password,
+      transport: {
+        sendMail: async () => {
+          throw Object.assign(new Error(`Invalid login: ${answer}`), {
+            code: "EAUTH",
+            responseCode: 535,
+            response: answer,
+          });
+        },
+      },
+    },
+    () => "Hub",
+  );
+  const failure = await mailer
+    .send({ to: "ann@example.test", subject: "x", text: "x" })
+    .then(
+      () => null,
+      (error) => error,
+    );
+  const described = describeMailError(failure);
+  assert.match(described, /^EAUTH 535: 535 5\.7\.8 Authentication failed for /);
+  for (const text of [described, failure.message, failure.response])
+    for (const echo of echoes) assert.ok(!text.includes(echo), echo);
 });

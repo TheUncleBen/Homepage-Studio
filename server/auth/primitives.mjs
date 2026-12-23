@@ -39,10 +39,9 @@ export async function hashPassword(password) {
   return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64url')}$${key.toString('base64url')}`;
 }
 
-let dummyHash;
+const dummyHash = `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${randomBytes(SCRYPT.saltLength).toString('base64url')}$${randomBytes(SCRYPT.keyLength).toString('base64url')}`;
 export async function verifyPassword(password, stored) {
-  dummyHash ||= hashPassword('studio-placeholder-password');
-  const encoded = typeof stored === 'string' ? stored : await dummyHash;
+  const encoded = typeof stored === 'string' ? stored : dummyHash;
   const parts = encoded.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const [N, r, p] = parts.slice(1, 4).map(Number);

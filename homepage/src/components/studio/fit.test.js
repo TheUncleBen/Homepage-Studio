@@ -30,37 +30,50 @@ describe("standsUp", () => {
   });
 });
 
-describe("fits", () => {
-  const labelled = (clientWidth, className = "studio-value-label", scrollWidth = 1300) => {
+describe("a value's name", () => {
+  const named = (className, { lines = 1, size = 12, width = 100, whole = false, broken = false, scale = 1 } = {}) => {
     const root = card([{}]);
-    const label = sized(document.createElement("span"), { sw: scrollWidth, cw: clientWidth });
-    label.className = className;
-    label.style.maxWidth = "280px";
-    const item = document.createElement("li");
-    const legend = document.createElement("ul");
-    legend.className = "studio-chart-legend";
-    item.append(label);
-    legend.append(item);
-    root.querySelector(".studio-block").append(legend);
-    return fits(root);
+    root.style.setProperty("--s", String(scale));
+    const name = document.createElement("span");
+    name.className = className;
+    name.style.fontSize = `${size}px`;
+    name.style.lineHeight = `${size * 1.3}px`;
+    sized(name, { cw: width, ch: Math.round(lines * size * 1.3) });
+    Object.defineProperty(name, "scrollWidth", {
+      configurable: true,
+      get: () => (broken && name.style.overflowWrap === "normal" ? width + 40 : width),
+    });
+    root.querySelector(".studio-block").append(name);
+    return fits(root, whole);
   };
-  it.each(["studio-value-label", "studio-bar-label", "studio-chart-name"])(
-    "accepts a very long label cut at its own widest (%s)",
-    (className) => {
-      expect(labelled(280, className)).toBe(true);
-    },
-  );
-  it("fails a label squeezed below that", () => {
-    expect(labelled(120)).toBe(false);
+  const NAMES = ["studio-value-label", "studio-bar-label", "studio-chart-name"];
+  it.each(NAMES)("takes two lines at any size, and more only once it is at 10 px (%s)", (className) => {
+    expect(named(className, { lines: 2, size: 18 })).toBe(true);
+    expect(named(className, { lines: 3, size: 10.5 })).toBe(false);
+    expect(named(className, { lines: 3, size: 10 })).toBe(true);
+    expect(named(className, { lines: 40, size: 10 })).toBe(true);
   });
-  it.each(["studio-bar-label", "studio-chart-name"])(
-    "lets a very long name give way to its bar or number, to a third of that (%s)",
+  it.each(NAMES)("never takes a third line where the numbers would go under 10 px (%s)", (className) => {
+    expect(named(className, { lines: 3, size: 10, scale: 0.67 })).toBe(true);
+    expect(named(className, { lines: 3, size: 10, scale: 0.65 })).toBe(false);
+  });
+  it.each(NAMES)(
+    "breaks inside a word only when asked to, and never in a column of a few letters (%s)",
     (className) => {
-      expect(labelled(120, className)).toBe(true);
-      expect(labelled(80, className)).toBe(false);
-      expect(labelled(120, className, 200)).toBe(false);
+      expect(named(className, { lines: 2, broken: true, whole: true })).toBe(false);
+      expect(named(className, { lines: 2, broken: false, whole: true })).toBe(true);
+      expect(named(className, { lines: 2, broken: true })).toBe(true);
+      expect(named(className, { lines: 2, broken: true, width: 35 })).toBe(false);
     },
   );
+  it("fails when it is wider than its place, however long it is", () => {
+    const root = card([{}]);
+    const name = sized(document.createElement("span"), { sw: 1300, cw: 280 });
+    name.className = "studio-value-label";
+    name.style.maxWidth = "280px";
+    root.querySelector(".studio-block").append(name);
+    expect(fits(root)).toBe(false);
+  });
 });
 
 describe("relaxed", () => {
@@ -250,6 +263,27 @@ describe("fitting a card", () => {
     expect(dir()).toBe("col");
     expect(scaleOf(root)).toBeGreaterThanOrEqual(0.9);
     expect(fitCard(wide({ row: 0.6, col: 0.5 }).root, {}, blocks, counts).squeezed).toBe(true);
+  });
+
+  it("keeps words whole while any way of drawing can, and breaks one at the owner's smallest text before going under it", () => {
+    const word = (wholeAt) => {
+      const { root, dir } = wide({ row: 1.6, col: 1.6 });
+      const name = sized(document.createElement("span"), { ch: 26 });
+      name.className = "studio-value-label";
+      name.style.cssText = "font-size: 10px; line-height: 13px";
+      Object.defineProperty(name, "scrollWidth", {
+        get: () => (name.style.overflowWrap === "normal" && scaleOf(root) > (wholeAt[dir()] ?? 0) ? 140 : 100),
+      });
+      root.querySelector(".studio-block").append(name);
+      return { root, dir };
+    };
+    const whole = word({ col: 1.2 });
+    expect(fitCard(whole.root, {}, blocks, counts)).toMatchObject({ squeezed: false });
+    expect(whole.dir()).toBe("col");
+    expect(scaleOf(whole.root)).toBeGreaterThan(1.1);
+    const broken = word({});
+    expect(fitCard(broken.root, {}, blocks, counts)).toMatchObject({ fits: true, squeezed: false, scale: 0.9 });
+    expect(broken.dir()).toBe("row");
   });
 
   it("tries a way of drawing with attributes and styles only, never by drawing the card again", () => {

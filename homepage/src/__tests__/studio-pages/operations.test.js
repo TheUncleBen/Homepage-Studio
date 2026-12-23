@@ -269,3 +269,222 @@ describe("maintenance windows", () => {
     ]);
   });
 });
+
+const settings = {
+  logDays: 30,
+  auditDays: 365,
+  metricDays: 30,
+  budgetMB: 2560,
+  syslog: { enabled: true, port: 5514, udp: true, tcp: true },
+};
+const configuration = (more = {}) => ({
+  monitors: [monitor()],
+  maintenance: [],
+  channels: [{ id: "c", name: "Phone", type: "ntfy", urlSet: true }],
+  sources: [],
+  alerts: [],
+  views: [],
+  dashboards: [
+    { id: "one", name: "One" },
+    { id: "old", name: "Old", archived: true },
+  ],
+  timeZone: "UTC",
+  settings,
+  storage: {},
+  ...more,
+});
+const openAdmin = async (more) => {
+  const page = await open("#overview", { "GET /studio/api/ops/config": configuration(more) });
+  let shown;
+  const kept = {};
+  const keep = Object.assign((name, make) => (kept[name] ??= make()), {
+    get shown() {
+      return shown;
+    },
+    set shown(value) {
+      shown = value;
+    },
+  });
+  page.document.body.append(page.window.StudioOps.adminPanel(keep));
+  await settle();
+  return page;
+};
+const enter = (page, name) => {
+  const input = page.field(name, page.dialog());
+  const event = new page.window.Event("submit", { bubbles: true, cancelable: true });
+  const save = page.dialog().querySelector("button.primary");
+  if (save.type === "submit" && save.form && save.form === input.form) save.form.dispatchEvent(event);
+  return event;
+};
+
+describe("archived dashboards", () => {
+  const choices = (page) => page.all("option", page.field("Dashboard", page.dialog())).map((node) => node.textContent);
+
+  it("aren't offered for a new monitor or window, and stay in the filter", async () => {
+    const page = await open("#monitors", {
+      "GET /studio/api/ops/access": access({ dashboards: configuration().dashboards }),
+      "GET /studio/api/ops/config": configuration(),
+    });
+    expect(page.all("option", page.one("select[aria-label=Show]")).map((node) => node.value)).toContain("old");
+    page.one("button", "New monitor").click();
+    await settle();
+    expect(choices(page)).toEqual(["One", "Studio only"]);
+    page.one("button", "Cancel", page.dialog()).click();
+    await settle();
+    page.one("button", "Maintenance").click();
+    await settle();
+    page.one("dialog button", "New window").click();
+    await settle();
+    expect(choices(page)).toEqual(["One", "Studio only"]);
+  });
+
+  it("aren't offered for a new source; a source that has one keeps it", async () => {
+    const source = { id: "s", name: "App", kind: "https", scope: "old" };
+    const page = await openAdmin({ sources: [source] });
+    const group = page.all(".group").find((node) => node.textContent.startsWith("Send logs to Studio"));
+    page.one("button", "Add", group).click();
+    expect(choices(page)).toEqual(["One", "Studio only"]);
+    page.one("button", "Cancel", page.dialog()).click();
+    await settle();
+    page.one(".nav-title > span", "App", group).closest("button").click();
+    expect(choices(page)).toEqual(["One", "Old", "Studio only"]);
+    expect(page.field("Dashboard", page.dialog()).value).toBe("old");
+  });
+});
+
+describe("Enter in a single-line field", () => {
+  it("saves a monitor", async () => {
+    const page = await open("#monitors", {
+      "GET /studio/api/ops/config": configuration(),
+      "POST /studio/api/ops/config": { item: monitor() },
+    });
+    page.one("button", "New monitor").click();
+    await settle();
+    page.type(page.field("Name", page.dialog()), "Router");
+    const event = enter(page, "Name");
+    await settle();
+    const saved = page.sent("POST /studio/api/ops/config").map(({ body }) => [body.kind, body.item.name]);
+    expect(saved).toEqual([["monitor", "Router"]]);
+    expect(event.defaultPrevented).toBe(true);
+    expect(page.has("dialog[open]")).toBe(false);
+  });
+
+  it("saves a channel, a log alert and a source", async () => {
+    for (const [title, kind] of [
+      ["Notification channels", "channel"],
+      ["Log alerts", "alert"],
+      ["Send logs to Studio", "source"],
+    ]) {
+      const page = await openAdmin();
+      const group = page.all(".group").find((node) => node.textContent.startsWith(title));
+      page.one("button", "Add", group).click();
+      page.type(page.field("Name", page.dialog()), "New");
+      enter(page, "Name");
+      await settle();
+      expect(page.sent("POST /studio/api/ops/config").map(({ body }) => [body.kind, body.item.name])).toEqual([
+        [kind, "New"],
+      ]);
+    }
+  });
+
+  it("only the Save button submits, so the others do what they say", async () => {
+    const page = await open("#monitors", { "GET /studio/api/ops/config": configuration() });
+    page.one("button", "New monitor").click();
+    await settle();
+    const submits = page.all("button", page.dialog()).filter((button) => button.type === "submit");
+    expect(submits.map((button) => button.textContent)).toEqual(["Save"]);
+  });
+});
+
+describe("numbers, dates and times follow the viewer's language", () => {
+  const inGerman = async (hash, answers) => {
+    const page = openStudioPage(
+      `/studio/operations${hash}`,
+      "operations",
+      {
+        "GET /studio/api/overview": overview({ operations: true }),
+        "GET /studio/api/ops/access": access(),
+        ...answers,
+      },
+      {
+        before: ({ window }) => {
+          const german = (prototype, method) => {
+            const original = prototype[method];
+            prototype[method] = function local(locales, options) {
+              return original.call(this, locales?.length ? locales : "de-DE", options);
+            };
+          };
+          german(window.Number.prototype, "toLocaleString");
+          for (const method of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"])
+            german(window.Date.prototype, method);
+        },
+      },
+    );
+    await vi.waitFor(() => page.one("h1", "Operations"));
+    await settle();
+    return page;
+  };
+  const plain = (text) => text.replace(/\s/g, " ");
+
+  it("on a monitor", async () => {
+    const shown = detail({ ms: 1234.4, lastCheck: Date.now(), interval: 86400 }, 1);
+    shown.history.availability.day = 0.99955;
+    const page = await inGerman("#monitor/m", {
+      "GET /studio/api/ops/monitors/m": shown,
+      "GET /studio/api/ops/metrics": {
+        points: [
+          [1, 1000],
+          [2, 3000],
+        ],
+      },
+    });
+    const text = plain(page.document.body.textContent);
+    expect(page.all(".ops-avail strong").map((node) => plain(node.textContent))[0]).toBe("99,95 %");
+    expect(text).toContain("1.234 ms");
+    expect(text).toContain("Average 2.000 ms");
+    expect(text).toContain("86.400 s");
+  });
+
+  it("in Overview, in Logs and in maintenance windows", async () => {
+    const overviewPage = await inGerman("#overview", {
+      "GET /studio/api/ops/overview": {
+        total: 1500,
+        counts: { up: 1500 },
+        incidents: [],
+        attention: [],
+        health: { status: "ok", running: 0, queue: 1200, dropped: 2300 },
+      },
+    });
+    const text = overviewPage.document.body.textContent;
+    for (const part of ["1.500", "1.200 events", "Not kept", "2.300 events"]) expect(text).toContain(part);
+    expect(text).not.toContain("too many at once");
+    const logs = await inGerman("#logs", {
+      "GET /studio/api/ops/views": { views: [] },
+      "GET /studio/api/ops/logs/histogram": { bars: [], step: 60000 },
+      "GET /studio/api/ops/logs/facets": { facets: { resource: [{ value: "plex", count: 4321 }] }, total: 12345 },
+      "GET /studio/api/ops/logs/search": { next: null, events: [event({ repeat: 1200 })] },
+    });
+    for (const part of ["12.345 events", "×1.200", "4.321"]) expect(logs.document.body.textContent).toContain(part);
+    const windows = await inGerman("#monitors", {
+      "GET /studio/api/ops/monitors": { monitors: [] },
+      "GET /studio/api/ops/config": configuration({
+        maintenance: [
+          {
+            id: "w",
+            name: "Update",
+            scope: "one",
+            kind: "weekly",
+            days: [0, 2],
+            from: "02:00",
+            to: "14:30",
+            monitors: [],
+            tags: [],
+          },
+        ],
+      }),
+    });
+    windows.one("button", "Maintenance").click();
+    await settle();
+    expect(windows.one("dialog .nav-row small").textContent).toBe("One · So, Di 02:00–14:30");
+  });
+});

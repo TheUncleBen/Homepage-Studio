@@ -9,10 +9,12 @@ import {
   certificateRemedy,
   ConnectionChooser,
   connectionPlaceholder,
+  ConnectionSave,
   ConnectionsEditor,
   withConnection,
   withoutConnection,
 } from "./connections";
+import { EditorDraftContext } from "./draft-guard";
 
 const ID = "ABCDEF0123456789";
 const MINE = "0123456789ABCDEF";
@@ -217,6 +219,72 @@ describe("saved connections in dashboard settings", () => {
     );
   });
 
+  describe("when the sign-in is no longer recent", () => {
+    const fail = {
+      path: "/studio/api/connections",
+      status: 401,
+      value: { error: "Confirm it’s you to continue.", code: "REAUTH_REQUIRED" },
+    };
+    const confirms = async () => {
+      const alert = await screen.findByRole("alert");
+      expect(within(alert).getByText("Confirm it’s you")).toBeTruthy();
+      expect(within(alert).getByRole("link", { name: "Confirm in a new tab" }).getAttribute("href")).toContain(
+        "/studio/auth/sign-in?reauth=1",
+      );
+    };
+    const editor = () =>
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConnectionsEditor onClose={() => {}} />
+        </SWRConfig>,
+      );
+
+    it("removing a connection offers to confirm it's you", async () => {
+      stub({ fail });
+      editor();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Router" }));
+      await confirms();
+    });
+
+    it("changing a connection offers it too and keeps what was typed", async () => {
+      stub({ fail });
+      editor();
+      fireEvent.click(await screen.findByRole("button", { name: "Change Router" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Main router" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await confirms();
+      expect(screen.getByLabelText("Name")).toHaveValue("Main router");
+    });
+
+    it("saving a widget's address as a connection offers it too", async () => {
+      stub({ authEnabled: false, fail });
+      mount({ type: "x", url: "https://nas.example.org" });
+      fireEvent.click(await screen.findByRole("button", { name: "Save as a connection…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save connection" }));
+      await confirms();
+      expect(screen.getByLabelText("Name")).toHaveValue("nas.example.org");
+    });
+  });
+
+  it("asks before it removes one of your own", async () => {
+    const calls = stub();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConnectionsEditor onClose={vi.fn()} />
+      </SWRConfig>,
+    );
+    const removed = () => calls.filter((call) => call.path.endsWith("/my-connections") && call.body);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Media" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Remove Media?It is removed from your account. Dashboards that use it keep their own copy.",
+    );
+    expect(removed()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Media" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removed().map((call) => call.body)).toEqual([{ action: "delete", id: MINE }]));
+  });
+
   it("changes a connection without sending the saved key back", async () => {
     const calls = stub();
     render(
@@ -312,5 +380,46 @@ describe("the Save as a connection form", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "NAS" } });
     fireEvent.click(screen.getByRole("button", { name: "Save connection" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+});
+
+describe("closing Saved connections", () => {
+  it("reports a half-filled connection, so the dialog asks before it closes", async () => {
+    stub();
+    const report = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <EditorDraftContext.Provider value={report}>
+          <ConnectionsEditor onClose={vi.fn()} />
+        </EditorDraftContext.Provider>
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Router" }));
+    expect(report.mock.lastCall?.[0].dirty ?? false).toBe(false);
+    fireEvent.change(screen.getByLabelText("Key"), { target: { value: "typed" } });
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(report).toHaveBeenLastCalledWith({ dirty: false, pending: false });
+  });
+
+  it("reports a changed name while a widget's address is saved as a connection", async () => {
+    stub({ authEnabled: false });
+    const report = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <EditorDraftContext.Provider value={report}>
+          <ConnectionSave
+            value={{ type: "x", url: "https://nas.example.org" }}
+            keys={["url", "key"]}
+            onChange={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </EditorDraftContext.Provider>
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Save as a connection…" }));
+    expect(report.mock.lastCall?.[0].dirty ?? false).toBe(false);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Storage" } });
+    expect(report).toHaveBeenLastCalledWith({ dirty: true, pending: false });
   });
 });

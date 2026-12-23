@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
@@ -787,4 +787,258 @@ test('a card whose check is paused, or given a channel, follows that without its
   assert.ok(await until(async () => (await state()) === 'paused'));
   await define({});
   assert.ok(await until(async () => (await state()) === 'down'));
+});
+
+const enginePath = JSON.stringify(new URL('./engine.mjs', import.meta.url).href);
+const scripted = (root, run, before = '') => {
+  const entry = join(root, 'scripted.mjs');
+  writeFileSync(entry, `import { parentPort } from 'node:worker_threads';
+    import fs from 'node:fs';
+    const minutely = [], real = setInterval;
+    let clock = Date.now();
+    Date.now = () => clock;
+    globalThis.setInterval = (fn, ms) => (ms === 60000 ? minutely.push(fn) : real(fn, ms));
+    const pass = ms => { clock += ms; };
+    const minute = () => minutely.forEach(fn => fn());
+    const say = (cast, params) => parentPort.emit('message', { cast, params });
+    const line = (message = 'Plex: connection refused') => say('log', { source_type: 'renderer', severity: 3, message });
+    const rest = ms => new Promise(resolve => setTimeout(resolve, ms));
+    ${before}
+    await import(${enginePath});
+    parentPort.on('message', async message => { if (message.call === 'definitions') { await rest(50); await (${run})({ pass, minute, say, line, rest }); fs.writeFileSync(${JSON.stringify(join(root, 'done'))}, ''); } });`);
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir: join(root, 'observability'), stateRoot: root } });
+  return { host, done: () => until(() => existsSync(join(root, 'done'))) };
+};
+const temporary = t => { const root = mkdtempSync(join(tmpdir(), 'engine-')); t.after(() => rmSync(root, { recursive: true, force: true })); return root; };
+const home = [{ id: 'default', name: 'Home' }];
+const logAlert = (minutes, threshold) => ({ id: `a${minutes}`, name: `${minutes} min`, query: 'refused', threshold, minutes, quietMinutes: 60, channels: ['c1'] });
+
+for (const [name, alerts, run, real] of [
+  ['a line that repeats steadily fires a 1-minute and a 4-minute alert', [logAlert(1, 5), logAlert(4, 20)], ({ pass, minute, line }) => { for (let i = 1; i <= 90; i++) { line(); pass(10000); if (i % 6 === 1) minute(); } }, { '1 min': 7, '4 min': 25 }],
+  ['a short burst split over two checks fires, once', [logAlert(1, 5)], ({ pass, minute, line }) => { minute(); pass(50000); for (let i = 0; i < 3; i++) line(); pass(10000); minute(); pass(5000); line(); line(); pass(55000); minute(); pass(60000); minute(); }, { '1 min': 5 }],
+  ['lines too far apart for the window do not fire', [logAlert(1, 5)], ({ pass, minute, line }) => { minute(); for (let i = 0; i < 40; i++) { line(); pass(20000); if (i % 3 === 0) minute(); } }, {}],
+]) test(name, async t => {
+  const root = temporary(t);
+  const { host, done } = scripted(root, run);
+  const { received, close, channel } = await hook();
+  t.after(async () => { await host.stop(); close(); });
+  host.start();
+  await host.set('definitions', { definitions: { alerts, channels: [channel] }, dashboards: home, docker: {} });
+  assert.ok(await done());
+  await wait(200);
+  assert.deepEqual(received.map(item => item.title).sort(), Object.keys(real).map(alert => `Log alert: ${alert}`));
+  for (const { title, message, count } of received) {
+    const window = title.slice('Log alert: '.length);
+    assert.ok(count <= real[window], `${count} counted of ${real[window]}`);
+    assert.match(message, new RegExp(`^${count} events matched “refused” within ${parseInt(window)} minutes?\\.$`));
+  }
+});
+
+const refuseIncidents = db => db.exec("CREATE TRIGGER full BEFORE INSERT ON incident BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+
+test('an outage that can\'t be saved is reminded about, and its recovery reaches the timeline once it is saved', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  mkdirSync(dir);
+  const db = openMain(dir);
+  db.run("INSERT INTO incident (id, monitor_id, scope, name, opened, closed) VALUES ('earlier', 'router', 'default', 'Router', 1, 2)");
+  refuseIncidents(db);
+  const signal = value => `say('push', { tokenHash: '${pushMonitor.push.tokenHash}', signal: '${value}' });`;
+  const { host, done } = scripted(root, `async ({ pass, minute, say, rest }) => { ${signal('down')} for (let i = 0; i < 25; i++) { pass(60000); minute(); } ${signal('up')} minute(); }`);
+  const { received, close, channel } = await hook();
+  t.after(async () => { db.close(); await host.stop(); close(); });
+  host.start();
+  await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1'], resendMinutes: 10 } }], channels: [channel] }, dashboards: home, docker: {} });
+  assert.ok(await done());
+  assert.ok(await until(() => received.length >= 4));
+  await wait(200);
+  assert.deepEqual(received.map(item => item.title).sort(), ['Router is down', 'Router is still down', 'Router is still down', 'Router is up again']);
+  assert.match(received.find(item => item.title === 'Router is up again').message, /^Down for 25 minutes\n/);
+  db.exec('DROP TRIGGER full');
+  const events = () => db.all("SELECT text FROM incident_event WHERE incident_id != 'earlier' ORDER BY ts, seq").map(row => row.text);
+  assert.ok(await until(() => events().length >= 4));
+  assert.deepEqual(events(), ['Down · The job reported a failure', 'Down notice sent to Hook', 'Up again', 'Recovery notice sent to Hook']);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM incident_event WHERE incident_id = 'earlier'").n, 0);
+});
+
+test('a monitor reported down that recovers in a maintenance window is reported up when the window ends, also after a restart', async t => {
+  const window = (start, end) => ({ id: 'w', name: 'Update', kind: 'once', scope: 'default', monitors: ['web'], tags: [], start, end });
+  let answer = 500;
+  const web = http.createServer((req, res) => { res.writeHead(answer); res.end(); });
+  await new Promise(resolve => web.listen(0, '127.0.0.1', resolve));
+  t.after(() => web.close());
+  for (const { name, during, titles } of [
+    { name: 'up at the end', during: 200, titles: ['Web is down', 'Web is up again'] },
+    { name: 'still down at the end', during: 500, titles: ['Web is down', 'Web is down'] },
+    { name: 'never reported', during: 200, titles: [] },
+  ]) await t.test(name, async t => {
+    const root = temporary(t), dir = join(root, 'observability');
+    const { received, close, channel } = await hook();
+    let host = createEngineHost({ dir, stateRoot: root });
+    t.after(async () => { await host.stop(); close(); });
+    const monitor = { ...pushMonitor, id: 'web', name: 'Web', type: 'http', push: undefined, timeout: 5, notify: { channels: ['c1'], down: name !== 'never reported' }, http: { url: `http://127.0.0.1:${web.address().port}/` } };
+    const set = maintenance => host.set('definitions', { definitions: { monitors: [monitor], channels: [channel], maintenance }, dashboards: home, docker: {} });
+    const state = wanted => until(async () => { await host.call('checkNow', { id: 'web', scopes: null }); return (await host.call('monitor', { id: 'web', scopes: null })).monitor.state === wanted; });
+    answer = 500;
+    host.start();
+    await set([]);
+    assert.ok(await state('down'));
+    await wait(200);
+    await set([window(Date.now() - 1000, Date.now() + 3600e3)]);
+    assert.ok(await state('maintenance'));
+    answer = during;
+    await host.stop();
+    host = createEngineHost({ dir, stateRoot: root });
+    host.start();
+    await set([window(Date.now() - 1000, Date.now() + 3600e3)]);
+    assert.ok(await state('maintenance'));
+    await wait(300);
+    assert.equal(received.length, titles.length ? 1 : 0, 'nothing is sent during the window');
+    await set([]);
+    assert.ok(await state(during === 200 ? 'up' : 'down'));
+    await wait(300);
+    assert.deepEqual(received.map(item => item.title), titles);
+    if (titles[1] !== 'Web is up again') return;
+    assert.doesNotMatch(received[1].message, /Down for/);
+    const { incidents } = await host.call('incidents', { scopes: null });
+    const { timeline } = await host.call('incident', { id: incidents[0].id, scopes: null });
+    assert.equal(timeline.at(-1).text, 'Recovery notice sent to Hook');
+    await set([window(Date.now() - 1000, Date.now() + 3600e3)]);
+    assert.ok(await state('maintenance'));
+    await set([]);
+    assert.ok(await state('up'));
+    await wait(300);
+    assert.equal(received.length, 2, 'a later window sends nothing about it');
+  });
+});
+
+test('Overview says that the disk is full while nothing can be saved, and stops once it can', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  mkdirSync(dir);
+  const db = openMain(dir);
+  db.exec("CREATE TRIGGER full BEFORE INSERT ON metric_point BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+  const entry = join(root, 'fast.mjs');
+  writeFileSync(entry, `const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 15000 ? 100 : ms); await import(${enginePath});`);
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root } });
+  t.after(async () => { db.close(); await host.stop(); });
+  host.start();
+  const view = () => host.call('overview', { scopes: null, admin: true });
+  const shown = { kind: 'storage', name: 'Studio', text: 'History and logs are paused: the disk is full. Monitoring keeps running.' };
+  await until(async () => (await view()).attention.length);
+  const full = await view();
+  assert.deepEqual(full.attention, [shown]);
+  assert.deepEqual([full.health.status, full.health.storage, full.health.reason], ['degraded', 'full', shown.text]);
+  assert.equal((await host.call('overview', { scopes: null, admin: false })).attention.length, 0);
+  db.exec('DROP TRIGGER full');
+  assert.ok(await until(async () => (await view()).health.status === 'ok'));
+  assert.deepEqual((await view()).attention, []);
+});
+
+test('lines beyond the 1,000 held while the engine starts are counted as not kept', async t => {
+  const root = temporary(t);
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root });
+  t.after(() => host.stop());
+  for (let i = 0; i < 1200; i++) host.cast('log', { source_type: 'renderer', source_id: `r${i % 10}`, message: `held ${i}` });
+  host.cast('log', [{ message: 'one' }, { message: 'two' }]);
+  host.start();
+  const dropped = async () => (await host.call('overview', { scopes: null, admin: true })).health.dropped;
+  assert.ok(await until(dropped), 'something is counted');
+  assert.equal(await dropped(), 202);
+  await wait(2500);
+  assert.equal(await dropped(), 202, 'the number stays');
+});
+
+test('a damaged history database is set aside whole, history starts fresh, and administrators see it until that copy is deleted', async t => {
+  for (const [name, damage] of [
+    ['not a database', file => writeFileSync(file, 'not a database at all '.repeat(500))],
+    ['damaged pages', file => { const bytes = readFileSync(file); bytes.fill(0xa5, 4096 * 4, 4096 * 20); writeFileSync(file, bytes); }],
+  ]) await t.test(name, async t => {
+    const root = temporary(t), dir = join(root, 'observability');
+    const start = async () => { const host = createEngineHost({ dir, stateRoot: root }); host.start(); await host.call('health'); return host; };
+    let host = await start();
+    t.after(() => host.stop());
+    host.cast('log', { message: 'from before' });
+    await host.stop();
+    const file = join(dir, 'main.db');
+    damage(file);
+    writeFileSync(`${file}-wal`, 'kept too');
+    const bytes = readFileSync(file);
+    host = await start();
+    const view = () => host.call('overview', { scopes: null, admin: true });
+    const aside = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+    assert.equal(aside.length, 1);
+    assert.equal((await view()).health.storage, 'ok');
+    if (name === 'not a database') assert.ok(readFileSync(join(dir, aside[0], 'main.db')).equals(bytes));
+    assert.ok(existsSync(join(dir, aside[0], 'main.db-wal')));
+    assert.ok(existsSync(join(dir, aside[0], 'logs', '000001.db')));
+    const shown = [{ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${aside[0]} and started a new one. Delete that folder to clear this notice.` }];
+    assert.deepEqual((await view()).attention, shown);
+    await host.stop();
+    host = await start();
+    assert.deepEqual((await view()).attention, shown, 'also after another start');
+    rmSync(join(dir, aside[0]), { recursive: true });
+    assert.deepEqual((await view()).attention, []);
+  });
+});
+
+test('started on a full disk, history and logs begin by themselves once there is space, with the outage that began meanwhile', async t => {
+  const root = temporary(t), dir = join(root, 'observability'), full = join(root, 'full');
+  mkdirSync(dir);
+  const db = openMain(dir);
+  const hour = Math.floor(Date.now() / 3600e3) * 3600e3;
+  db.run("INSERT INTO check_hour (monitor_id, start, up) VALUES ('router', ?, 1200), ('router', ?, 1200)", hour, hour - 3600e3);
+  db.run("INSERT INTO monitor_state (monitor_id, scope, state, since) VALUES ('other', 'default', 'up', 1)");
+  db.close();
+  writeFileSync(full, '');
+  writeFileSync(join(dir, '.probe-left-behind'), '');
+  const entry = join(root, 'fast.mjs');
+  writeFileSync(entry, `import fs from 'node:fs'; const { writeSync } = fs; fs.writeSync = (...args) => { if (fs.existsSync(${JSON.stringify(full)})) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }); return writeSync(...args); };
+    const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 300000 ? 300 : ms); await import(${enginePath});`);
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root } });
+  const { received, close, channel } = await hook();
+  t.after(async () => { await host.stop(); close(); });
+  host.start();
+  await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1'] } }, { ...pushMonitor, id: 'other', push: { tokenHash: hashToken('push-token-other') }, notify: { channels: [] } }], channels: [channel] }, dashboards: home, docker: {} });
+  assert.equal((await host.call('health')).reason, 'History and logs are paused: the disk is full. Monitoring keeps running.');
+  assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('.probe-')), []);
+  await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' });
+  await wait(700);
+  assert.equal((await host.call('health')).storage, 'unavailable');
+  rmSync(full);
+  assert.ok(await until(async () => (await host.call('health')).status === 'ok'));
+  assert.equal((await host.call('health')).reason, null);
+  host.cast('log', { source_type: 'studio', message: 'stored again' });
+  await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'up' });
+  await wait(200);
+  await host.stop();
+  assert.deepEqual(received.map(item => item.title), ['Router is down', 'Router is up again']);
+  const after = openDatabase(join(dir, 'main.db'), { readOnly: true });
+  try {
+    assert.deepEqual(after.all('SELECT text FROM incident_event ORDER BY ts, seq').map(row => row.text), ['Down · The job reported a failure', 'Down notice sent to Hook', 'Up again', 'Recovery notice sent to Hook']);
+    assert.ok(after.get('SELECT closed FROM incident').closed);
+    const { up, down } = after.get("SELECT SUM(up) AS up, SUM(down) AS down FROM check_hour WHERE monitor_id = 'router'");
+    assert.ok(up >= 2400 && down > 0, 'what was known before the start is kept');
+    assert.equal(after.get("SELECT state FROM monitor_state WHERE monitor_id = 'other'").state, 'up');
+  } finally { after.close(); }
+  assert.ok(filesText(dir).includes('stored again'));
+  assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('.probe-')), []);
+});
+
+test('a notice gives its time with the server\'s time zone', async t => {
+  const root = temporary(t);
+  const before = process.env.TZ;
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  for (const [zone, shown] of [['Pacific/Kiritimati', 'Pacific/Kiritimati'], ['', 'UTC']]) {
+    process.env.TZ = zone;
+    const host = createEngineHost({ dir: join(root, `observability-${shown.length}`), stateRoot: root });
+    const { received, close, channel } = await hook();
+    try {
+      host.start();
+      await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1'] } }], channels: [channel] }, dashboards: home, docker: {} });
+      await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' });
+      assert.ok(await until(() => received.length));
+      const lines = received[0].message.split('\n');
+      assert.match(lines.at(-1), /^At \d{1,2} \w+,? (?:at )?\d\d:\d\d \(.+\)$/);
+      assert.ok(lines.at(-1).endsWith(` (${shown})`), lines.at(-1));
+    } finally { await host.stop(); close(); }
+  }
 });

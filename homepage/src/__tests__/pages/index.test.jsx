@@ -346,6 +346,12 @@ describe("Studio main-page composition", () => {
     expect(state.boardProps.search.open).toBe(false);
   });
 
+  it("leaves Space to the browser, which scrolls the page", async () => {
+    await mount();
+    expect(fireEvent.keyDown(document.body, { key: " " })).toBe(true);
+    expect(state.boardProps.search.open).toBe(false);
+  });
+
   it("refreshes native render data and CSS after editing without replacing healthy board nodes", async () => {
     state.data = {
       settings: {},

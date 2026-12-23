@@ -84,6 +84,12 @@ services:
       - ${STUDIO_CONFIG_PATH:-config}:/app/config
       - ${STUDIO_STATE_PATH:-state}:/app/state
       - ${STUDIO_SECRETS_DIR:?Set STUDIO_SECRETS_DIR to the absolute folder that holds the four secret files}:/run/secrets:ro
+    # The container's own file system is read-only. Studio writes only to the two
+    # volumes; /tmp is a small in-memory folder, emptied at every start, where the
+    # monitoring database sorts large results.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
     restart: unless-stopped
     # A minimal init (docker-init) is PID 1 and reaps orphaned processes.
     init: true

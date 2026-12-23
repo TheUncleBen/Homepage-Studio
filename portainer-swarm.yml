@@ -116,6 +116,14 @@ services:
     volumes:
       - ${STUDIO_CONFIG_PATH:-config}:/app/config
       - ${STUDIO_STATE_PATH:-state}:/app/state
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 268435456
+    # The container's own file system is read-only. Studio writes only to the two
+    # volumes; /tmp above is a small in-memory folder, emptied at every start, where the
+    # monitoring database sorts large results.
+    read_only: true
     stop_grace_period: 30s
     # A minimal init (docker-init) is PID 1 and reaps orphaned processes.
     init: true

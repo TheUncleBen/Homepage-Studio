@@ -201,3 +201,19 @@ test('a snapshot taken before the migration restores to a dashboard that loads',
   assert.deepEqual(restored.board.panels[0].look, { blocks: [{ id: 'b1', type: 'gauge' }] });
   assert.equal((await again.load()).revision, restored.revision);
 });
+
+test('a save cut off after it replaced a file is settled first, so the converted dashboard loads', async (t) => {
+  const base = await fs.mkdtemp(join(os.tmpdir(), 'legacy-replaced-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const configRoot = join(base, 'config'), stateRoot = join(base, 'state');
+  const store = createConfigStore({ configDir: configRoot, stateDir: stateRoot });
+  let current = await store.initialize();
+  current = await store.save({ revision: current.revision, settingsYaml: 'title: Before\nstudioTheme:\n  card:\n    layout: quiet\n    fill: tint\n' });
+  await store.save({ revision: current.revision, settingsYaml: 'title: After\nstudioTheme:\n  card:\n    show: line\n' });
+  const [{ id }] = await store.listBackups();
+  await fs.writeFile(join(stateRoot, 'transaction.json'), JSON.stringify({ version: 1, backupId: id }));
+  await migrateLegacyLooks({ configRoot, stateRoot, log: quiet });
+  const loaded = await createConfigStore({ configDir: configRoot, stateDir: stateRoot }).initialize();
+  assert.equal(loaded.settingsYaml, 'title: Before\nstudioTheme:\n  card:\n    fill: tint\n');
+  await assert.rejects(fs.access(join(stateRoot, 'transaction.json')), { code: 'ENOENT' });
+});

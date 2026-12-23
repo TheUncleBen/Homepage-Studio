@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
+import { readable } from "./appearance.mjs";
 import CardBackground, { backgroundSource } from "./card-background";
 import { useCardHistory } from "./card-chart";
 import {
@@ -70,7 +71,16 @@ export function useCardPresentation(panel, data, onEdit, onFullView) {
     "data-align": look.align,
   };
   const colourStyle = colours
-    ? { "--card-fill": colours.fill, "--card-ink": colours.ink, "--card-muted": colours.muted }
+    ? {
+        "--card-fill": colours.fill,
+        "--card-ink": colours.ink,
+        "--card-muted": colours.muted,
+        ...Object.fromEntries(
+          ["good", "warn", "problem"]
+            .filter((name) => theme[`${name}-text`])
+            .map((name) => [`--card-${name}`, readable(theme[`${name}-text`], [colours.fill])]),
+        ),
+      }
     : {};
   return { look, behaviour, colours, card, attributes, colourStyle, backdrop };
 }
@@ -136,12 +146,14 @@ export default function PanelHost({
   onManipulate,
   onUnitKey,
   onLongPress,
+  onInvestigate,
   renderNative: RenderNative = NativePanel,
   toolsShown = false,
   offLayout = false,
   override = null,
   baseHeight,
 }) {
+  const investigable = Boolean(onInvestigate) && !editing;
   const nativeContent = useRef(null);
   const slide = useRef(null);
   const presentation = useCardPresentation(panel, data, canEdit ? onEdit : undefined, onFullView);
@@ -320,7 +332,7 @@ export default function PanelHost({
   useEffect(() => () => slideAnimation.current?.cancel(), []);
   return (
     <section
-      className={`studio-panel${stack ? " studio-stacked-panel" : ""}${selected ? " studio-selected" : ""}${toolsShown ? " studio-tools-shown" : ""}${moving ? " studio-moving" : ""}${!presented ? " studio-inactive" : ""}${!active ? " studio-noninteractive" : ""}${offLayout ? " studio-off-layout" : ""}`}
+      className={`studio-panel${stack ? " studio-stacked-panel" : ""}${selected ? " studio-selected" : ""}${toolsShown ? " studio-tools-shown" : ""}${moving ? " studio-moving" : ""}${!presented ? " studio-inactive" : ""}${!active ? " studio-noninteractive" : ""}${offLayout ? " studio-off-layout" : ""}${investigable ? " studio-investigable" : ""}`}
       data-panel-id={panel.id}
       data-panel-kind={panel.kind}
       {...attributes}
@@ -437,6 +449,20 @@ export default function PanelHost({
             <RenderNative panel={panel} data={data} {...(override ? { override } : {})} />
           </CardLookContext.Provider>
         </div>
+        {investigable && (
+          <button
+            type="button"
+            className="studio-icon-button studio-investigate-button"
+            disabled={busy}
+            aria-label={`Investigate ${panel.title}`}
+            title="Investigate"
+            onClick={() => onInvestigate(panel)}
+            onFocus={() => controller?.()?.setBlocked("content-focus", true)}
+            onBlur={() => controller?.()?.setBlocked("content-focus", false)}
+          >
+            <StudioIcon name="pulse" />
+          </button>
+        )}
         {!editing && !stale && <Freshness panelId={panel.id} title={panel.title} />}
         {stale && (
           <div

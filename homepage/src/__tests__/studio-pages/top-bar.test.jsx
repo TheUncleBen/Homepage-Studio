@@ -8,7 +8,7 @@ import { dashboard, openStudioPage, overview } from "../../test-utils/studio-pag
 afterEach(() => vi.unstubAllGlobals());
 
 const describeBar = (bar) => ({
-  logo: [bar.querySelector("a[aria-label]").getAttribute("aria-label"), bar.querySelector("a").getAttribute("href")],
+  logo: bar.querySelector("img").closest("a"),
   buttons: [...bar.querySelectorAll("button[aria-haspopup]")].map((button) => [
     button.getAttribute("aria-label"),
     button.querySelector("path").getAttribute("d"),
@@ -41,6 +41,8 @@ it("a dashboard's top bar and the Studio pages' have the same menus", async () =
   fireEvent.click(screen.getByRole("button", { name: "Account: Robin" }));
   const personal = describeBar(container.querySelector("header"));
 
+  expect(studio.logo).toBeNull();
+  expect(studio.items.filter(([, href]) => href === "/studio/dashboards")).toHaveLength(1);
   expect({ ...named, items: [...named.items, ...personal.items.slice(-2)] }).toEqual(studio);
   expect(studio.items.map(([name]) => name)).toEqual([
     "All dashboards",

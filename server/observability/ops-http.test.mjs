@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from '../auth/primitives.mjs';
+import { withLoadedValues } from '../fixtures/loaded-values.mjs';
 const onPrimary = target => (/^\/(?:api\/|studio\/(?:api\/(?!dashboards|overview|preview|platform|backups|saved-items|trusted-certificates|ops\/)|catalog\.json|edit|settings)|_next\/(?!static\/))/.test(target) ? '/home' + target : target);
 
 const HOST = 'localhost:3001';
@@ -64,7 +65,7 @@ async function setup(t, options = {}) {
       req.end(body);
     });
   }
-  const post = (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(value ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
+  const post = async (target, value, { cookie, headers = {} } = {}) => request(target, { method: 'POST', cookie, body: JSON.stringify(await withLoadedValues(request, target, value, cookie) ?? {}), headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1', ...headers } });
   return { request, post, stateDir, upstreamCalls, app };
 }
 
@@ -337,4 +338,30 @@ test('with sign-in off, Operations, export and log intake are closed', async t =
   await post('/studio/api/dashboards', { revision: registry.json.revision, action: 'update', id: 'default', name: 'Main dashboard', slug: 'home' });
   const panels = await request('/studio/api/panel-status');
   assert.equal(panels.status, 200, 'cards still get their status');
+});
+
+test('reports a browser left out for their size are counted under Not kept', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const dropped = async () => (await request('/studio/api/ops/overview', { cookie: admin.cookie })).json.health?.dropped;
+  assert.equal(await eventually(async () => (await dropped()) === 0), true);
+  for (const leftOut of [2, -5, 1.5, 'x']) assert.equal((await post('/studio/api/client-errors', { errors: [], leftOut }, { cookie: admin.cookie })).status, 202);
+  assert.equal(await eventually(async () => (await dropped()) >= 2, { tries: 8 }), true);
+  assert.equal(await dropped(), 2);
+});
+
+test('the settings say which dashboards are archived, and a second syslog source with one address is refused by name', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const change = async body => post('/studio/api/dashboards', { revision: (await request('/studio/api/dashboards', { cookie: admin.cookie })).json.revision, ...body }, { cookie: admin.cookie });
+  const { id } = (await change({ action: 'create', name: 'Old', slug: 'old' })).json.dashboard;
+  assert.equal((await change({ action: 'archive', id, confirmed: true })).status, 200);
+  const { dashboards } = (await request('/studio/api/ops/config', { cookie: admin.cookie })).json;
+  assert.deepEqual(dashboards.map(({ name, archived }) => [name, archived]), [['Main dashboard', undefined], ['Old', true]]);
+  const source = (name, address) => post('/studio/api/ops/config', { kind: 'source', action: 'save', item: { name, kind: 'syslog', scope: 'default', address } }, { cookie: admin.cookie });
+  assert.equal((await source('Router', '192.0.2.1')).status, 200);
+  const refused = await source('Second', '192.0.2.1');
+  assert.deepEqual([refused.status, refused.json.error], [400, '“Router” already uses this sender address. Enter another address, or change that sender.']);
 });

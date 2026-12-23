@@ -16,6 +16,7 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
   let worker = null, port = null, caughtUp = false, failures = 0, stopped = false, restartTimer = null, ready = null;
   const replay = new Map();
   const queued = [];
+  let notKept = 0;
 
   function start() {
     if (stopped) return;
@@ -34,6 +35,7 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
         await own.call(method, params, 30000).catch(() => {});
       }
       while (queued.length && port === own) { const [method, params] = queued.shift(); own.cast(method, params); }
+      if (notKept && port === own) { own.cast('notKept', { count: notKept }); notKept = 0; }
       if (port === own) caughtUp = true;
     })().catch(() => {});
     current.on('error', error => onLog({ severity: 3, message: `The ${name} stopped: ${error.message}` }));
@@ -66,6 +68,8 @@ export function createWorkerHost({ entry, name, workerData, extraCaFile = null, 
     cast(method, params) {
       if (port && caughtUp) return port.cast(method, params);
       if (queued.length < 1000) queued.push([method, params]);
+      else if (method === 'log') notKept += [].concat(params).length;
+      else if (method === 'notKept') notKept += params.count;
     },
     async set(method, params, key = method) {
       replay.set(key, [method, params]);

@@ -547,3 +547,66 @@ test('a clock set back keeps writing to the current file', async t => {
   assert.deepEqual(storage.main.all("SELECT seq, day, closed, events FROM segment WHERE stream = 'logs'").map(row => ({ ...row })), [{ seq: 1, day: '20261005', closed: 0, events: 4 }]);
   assert.equal(write('2026-10-06').seq, 2);
 });
+
+const steady = (env, message, every, times) => { for (let i = 0; i < times; i++) { env.ingest.add({ message, severity: 'error' }); env.ingest.flush(); if (i < times - 1) env.tick(every); } };
+
+test('a log alert counts a repeat at its own time, also when its entry began before the window or in an earlier file', async t => {
+  const env = await setup(t, { now: Date.parse('2026-10-01T23:58:00') });
+  steady(env, 'Plex: connection refused', 10000, 19);
+  assert.equal(env.query.search({ query: 'refused', ...range(env.now), scopes: null }).events.length, 1);
+  env.ingest.add({ message: 'a line of the next day' });
+  env.ingest.flush();
+  assert.equal(env.storage.main.get("SELECT COUNT(*) AS n FROM segment WHERE stream = 'logs'").n, 2);
+  const count = (from, to = env.now) => env.query.count({ query: 'refused', from, to, scopes: null, restricted: true });
+  assert.deepEqual([count(env.now - 60e3), count(env.now - 180e3), count(env.now - 150e3, env.now - 100e3)], [7, 19, 6]);
+  const [group] = env.query.groups({ query: 'refused', from: env.now - 60e3, to: env.now, scopes: null }).groups;
+  assert.deepEqual([group.event.message, group.count, group.first, group.last], ['Plex: connection refused', 7, env.now - 60e3, env.now]);
+});
+
+test('a count is never above the real number, whatever the window', async t => {
+  const env = await setup(t);
+  const at = [];
+  for (let i = 0; i < 300; i++) { env.ingest.add({ message: 'refused', severity: 'error' }); at.push(env.now); if (i % 7 === 0) env.ingest.flush(); env.tick((i * 7919) % 4300); }
+  env.ingest.flush();
+  for (let i = 0; i < 200; i++) {
+    const from = at[0] - 5000 + i * 3000, to = from + 1000 + ((i * 104729) % 240000);
+    const real = at.filter(ts => ts >= from && ts <= to).length;
+    const seen = env.query.count({ query: 'refused', from, to, scopes: null });
+    assert.ok(seen <= real && seen >= real - 3, `${seen} counted of ${real}`);
+    assert.equal(env.query.groups({ query: 'refused', from, to, scopes: null }).groups[0]?.count ?? 0, seen);
+  }
+  assert.equal(env.query.count({ query: 'refused', from: at[0], to: env.now, scopes: null }), 300);
+});
+
+test('repeats stored before their times were kept still count, by when their entry began, and only once they are all inside the window', async t => {
+  const env = await setup(t);
+  steady(env, 'Plex: connection refused', 10000, 7);
+  env.storage.main.exec('DROP TABLE IF EXISTS event_repeat_time');
+  createStorage({ dir: env.dir }).close();
+  const began = env.now - 60e3;
+  const count = (from, to) => env.query.count({ query: 'refused', from, to, scopes: null });
+  assert.deepEqual([count(began, env.now), count(began - 1000, env.now + 1000), count(began + 1, env.now), count(began, env.now - 1000)], [7, 7, 0, 1]);
+  assert.equal(env.query.groups({ query: 'refused', ...range(env.now), scopes: null }).groups[0].count, 7);
+});
+
+test('the times of repeats go with the log file they belong to', async t => {
+  const env = await setup(t);
+  steady(env, 'refused', 1000, 5);
+  env.tick(3 * 86400e3);
+  env.ingest.add({ message: 'later' });
+  env.ingest.flush();
+  assert.ok(env.storage.main.get("SELECT 1 AS ok FROM sqlite_master WHERE name = 'event_repeat_time'"), 'the times are stored');
+  const kept = () => env.storage.main.get('SELECT COUNT(*) AS n FROM event_repeat_time').n;
+  assert.equal(kept(), 4);
+  env.storage.retain({ logDays: 1, auditDays: 400, budgetBytes: 1e12, now: env.now });
+  assert.equal(kept(), 0);
+});
+
+test('events are accepted when the clock is set back', async t => {
+  const env = await setup(t);
+  const add = count => Array.from({ length: count }, (_, i) => env.ingest.add({ message: `line ${env.now} ${i}`, source_id: 'app' })).filter(Boolean).length;
+  assert.equal(add(3), 3);
+  env.tick(-3600e3);
+  assert.equal(add(3), 3);
+  assert.equal(add(2000), 994, 'the limit itself still holds');
+});
