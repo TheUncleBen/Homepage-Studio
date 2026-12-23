@@ -260,3 +260,215 @@ test('Copy on a log event reports beside the event', async ({ page }) => {
   await expect(last.locator('.notice')).not.toBeEmpty();
   await expect(last.locator('.notice')).toBeInViewport();
 });
+
+// ---- Operations: what it shows, sends and fits ----
+const LONG = 'M'.repeat(100);
+const monitor = (more = {}, detail = {}) => ({ monitor: { id: 'web', name: 'Web', scope: 'one', type: 'http', card: false, state: 'up', interval: 60, target: 'https://service.example.com/health/of/a/long/address', ms: 12, ...more }, override: null, incidents: [], definition: null, history: { availability: { day: null }, first: null, hourly: [], daily: [], recent: [] }, ...detail });
+const twoDashboards = (one = {}, two = {}, more = {}) => ({ admin: true, monitoring: true, logs: true, dashboards: [{ id: 'one', name: 'One', monitoring: true, logs: true, ...one }, { id: 'two', name: 'Two', monitoring: true, logs: true, ...two }], ...more });
+const remember = (page, id) => page.addInitScript(value => { if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('studio-ops-dashboard', value); } }, id);
+const widerThanPage = page => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('editing a web monitor shows and keeps the status codes it was saved with', async ({ page }) => {
+  const definition = { id: 'web', name: 'Web', scope: 'one', type: 'http', http: { url: 'https://service.example.com', accept: '200,204' } };
+  let saved;
+  await open(page, '/studio/operations#monitor/web', 'operations', { ...operations(), 'GET /studio/api/ops/monitors/web': monitor({}, { definition }),
+    'GET /studio/api/ops/config': { dashboards: [{ id: 'one', name: 'One' }], monitors: [definition], channels: [], maintenance: [] }, 'POST /studio/api/ops/config': body => { saved = body; return {}; } });
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Up when it answers' })).toHaveValue('200,204');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved?.item.http.accept).toBe('200,204');
+});
+
+test('a slow monitor or incident, or its redraw after a check, never replaces the section opened since', async ({ page }) => {
+  let answered = 0, release;
+  const slow = value => async () => { await new Promise(resolve => { release = resolve; }); answered++; return value; };
+  const incident = { incident: { id: 'late', name: 'Late incident', scope: 'one', opened: 1, monitor_id: 'web' }, monitor: null, timeline: [] };
+  const answers = { ...operations(), 'GET /studio/api/ops/monitors/web': slow(monitor()), 'GET /studio/api/ops/incidents/late': slow(incident), 'POST /studio/api/ops/monitors/web/check': {} };
+  await open(page, '/studio/operations#overview', 'operations', answers);
+  const search = page.getByRole('searchbox', { name: 'Search the logs' });
+  for (const address of ['monitor/web', 'incident/late']) {
+    release = null;
+    await page.evaluate(hash => { location.hash = hash; }, address);
+    await expect.poll(() => Boolean(release)).toBe(true);
+    await page.getByRole('button', { name: 'Logs', exact: true }).click();
+    await expect(search).toBeVisible();
+    const before = answered;
+    release();
+    await expect.poll(() => answered).toBe(before + 1);
+    await page.waitForTimeout(300);
+    await expect(search).toBeVisible();
+  }
+  answers['GET /studio/api/ops/monitors/web'] = monitor();
+  await page.unrouteAll();
+  await open(page, '/studio/operations#monitor/web', 'operations', answers);
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Logs', exact: true }).click();
+  await page.waitForTimeout(3000);
+  await expect(search).toBeVisible();
+});
+
+test('long names and log values fit a 320 px Operations page', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const facets = { facets: { resource: [{ value: LONG + LONG, count: 3 }] }, total: 3 };
+  const event = { id: 1, seq: 1, stream: 's', ts: Date.now(), severity: 6, scope: 'one', source_type: 'studio', event_type: 'test', message: 'line', repeat: 1, fields: { [LONG]: LONG } };
+  await open(page, '/studio/operations#overview', 'operations', { ...operations(), 'GET /studio/api/ops/access': twoDashboards({ name: LONG }), 'GET /studio/api/ops/incidents': { incidents: [] }, 'GET /studio/api/ops/logs/facets': facets, 'GET /studio/api/ops/logs/search': { next: null, events: [event] } });
+  for (const section of ['overview', 'monitors', 'incidents', 'logs']) {
+    await page.goto('/studio/operations#' + section);
+    await expect(page.getByRole('combobox', { name: 'Show' })).toBeVisible();
+    if (section === 'logs') {
+      await expect(page.locator('.ops-chip', { hasText: LONG })).toBeVisible();
+      await page.locator('.ops-event-row').click();
+      await expect(page.locator('.ops-event-detail')).toBeVisible();
+    }
+    expect(await widerThanPage(page), section).toBeLessThanOrEqual(0);
+  }
+});
+
+test('a monitor’s labels are whole at 320 px, and its name stays when the screen turns', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await open(page, '/studio/operations#monitor/web', 'operations', { ...operations(), 'GET /studio/api/ops/monitors/web': monitor(), 'GET /studio/api/ops/metrics': { points: [] } });
+  await expect(page.locator('.admin-section-title')).toHaveText('Web');
+  const cut = () => page.evaluate(() => [...document.querySelectorAll('.row-title > span, .group-head h2')].filter(node => node.getClientRects().length && node.scrollWidth > node.clientWidth).map(node => node.textContent));
+  await expect(page.getByText('Target')).toBeVisible();
+  expect(await cut()).toEqual([]);
+  await page.setViewportSize({ width: 800, height: 700 });
+  await expect(page.locator('.ops-name')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(page.locator('.admin-section-title')).toHaveText('Web');
+  await page.getByRole('button', { name: 'Monitors', exact: true }).click();
+  await expect(page.locator('.admin-section-title')).toHaveText('Monitors');
+});
+
+test('a link to one dashboard’s lines isn’t narrowed to the remembered dashboard', async ({ page }) => {
+  await remember(page, 'two');
+  const asked = [];
+  const incident = { incident: { id: 'i', name: 'Web', scope: 'one', opened: Date.now() - 60e3, monitor_id: 'web' }, monitor: null, timeline: [] };
+  await open(page, '/studio/operations#logs?panel=p1&scope=one&name=Card', 'operations', { ...operations(), 'GET /studio/api/ops/access': twoDashboards(), 'GET /studio/api/ops/incidents/i': incident,
+    'GET /studio/api/ops/logs/search': (body, request) => { asked.push(new URL(request.url()).searchParams.get('dashboard')); return { next: null, events: [] }; } });
+  const show = page.getByRole('combobox', { name: 'Show' });
+  await expect.poll(() => asked).toEqual(['one']);
+  await expect(show).toHaveValue('one');
+  await page.goto('/studio/operations#incident/i');
+  await page.getByRole('button', { name: 'Logs around it' }).click();
+  await expect.poll(() => asked.length).toBeGreaterThan(1);
+  asked.push('reload');
+  await page.reload();
+  await expect.poll(() => asked.at(-1)).not.toBe('reload');
+  expect(asked.filter(id => id !== 'reload').every(id => id === 'one')).toBe(true);
+  // A choice under Show still wins, and other sections keep the remembered one.
+  await show.selectOption('two');
+  await expect.poll(() => asked.at(-1)).toBe('two');
+  await page.getByRole('button', { name: 'Overview' }).click();
+  await expect(show).toHaveValue('two');
+});
+
+test('each Operations section offers only the dashboards it can show', async ({ page }) => {
+  await remember(page, 'two');
+  const asked = [];
+  const access = twoDashboards({}, { monitoring: false }, { admin: false });
+  access.dashboards.push({ id: 'three', name: 'Three', monitoring: true, logs: false });
+  await open(page, '/studio/operations#overview', 'operations', { ...operations(), 'GET /studio/api/ops/access': access,
+    'GET /studio/api/ops/overview': (body, request) => { asked.push(new URL(request.url()).searchParams.get('dashboard')); return { total: 0, counts: {}, incidents: [], attention: [], health: null }; } });
+  const show = page.getByRole('combobox', { name: 'Show' });
+  await expect(show.locator('option')).toHaveText(['All my dashboards', 'One', 'Three']);
+  await expect(show).toHaveValue('');
+  expect(asked).toEqual([null]);
+  await page.getByRole('button', { name: 'Logs', exact: true }).click();
+  await expect(show.locator('option')).toHaveText(['All my dashboards', 'One', 'Two']);
+  await expect(show).toHaveValue('two');
+});
+
+test('an address Studio can’t read opens the list', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await open(page, '/studio/operations#overview', 'operations', operations());
+  await expect(page.getByText('Nothing is down.')).toBeVisible();
+  await page.evaluate(() => { location.hash = 'monitor/%'; });
+  await expect(page.getByRole('searchbox', { name: 'Find a monitor' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+for (const timezoneId of ['America/Los_Angeles', 'Asia/Tokyo']) test.describe(timezoneId, () => {
+  test.use({ timezoneId });
+  test('days are named by the server’s date, and 100% means every check', async ({ page }) => {
+    const today = Math.floor(Date.now() / 86400e3) * 86400e3; // a server in UTC
+    const daily = [2, 1, 0].map(ago => ({ start: today - ago * 86400e3, up: 10, down: 0, maint: 0 }));
+    await open(page, '/studio/operations#monitor/web', 'operations', { ...operations(), 'GET /studio/api/ops/monitors/web': monitor({}, { history: { availability: { day: 0.99995, week: 1 }, first: 1, hourly: [], daily, recent: [] } }) });
+    await expect(page.getByText('Last 90 days')).toBeVisible();
+    const titles = await page.locator('svg[aria-label^="Status each day"] title').allTextContents();
+    const named = start => new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    expect(titles).toHaveLength(90);
+    expect(titles.slice(-3)).toEqual(daily.map(day => `${named(day.start)}: up`));
+    expect(titles.at(-4)).toBe(`${named(today - 3 * 86400e3)}: not checked`);
+    await expect(page.locator('.ops-avail strong').nth(0)).toHaveText('99.99%');
+    await expect(page.locator('.ops-avail strong').nth(1)).toHaveText('100%');
+  });
+});
+
+test('Find similar moves to the search box', async ({ page }) => {
+  await open(page, '/studio/operations#logs', 'operations', operations());
+  await page.locator('.ops-event-row').first().click();
+  await page.getByRole('button', { name: 'Find similar' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.ops-event-detail')).toHaveCount(0);
+  expect(await focused(page)).toBe('Search the logs');
+});
+
+// ---- Names in sentences, menus and backup codes ----
+
+test('long names wrap at 320 px, and a direction control in one leaves the sentence alone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const name = LONG + '\u202Eabc';
+  let archived = false;
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': () => overview({ dashboards: [dashboard('d1', { name, archived, path: archived ? null : '/d1' })] }), 'POST /studio/api/dashboards': () => { archived = true; return {}; } });
+  await page.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  const title = page.getByRole('dialog').getByRole('heading');
+  await expect(title).toHaveText(`Archive ${name}?`);
+  await expect(title.locator('bdi')).toHaveText(name);
+  await page.getByRole('dialog').getByRole('button', { name: 'Archive' }).click();
+  const said = page.locator('.notice', { hasText: 'is archived.' });
+  await expect(said).toHaveText(`${name} is archived.`);
+  await expect(said.locator('bdi')).toHaveText(name);
+  expect(await widerThanPage(page)).toBeLessThanOrEqual(0);
+  await page.unrouteAll();
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': account({ user: person('robin', { displayName: LONG, defaultDashboardId: null }) }) });
+  await expect(page.locator('.identity-name')).toBeVisible();
+  expect(await widerThanPage(page)).toBeLessThanOrEqual(0);
+});
+
+test('menus open on their first item and move with the arrow keys', async ({ page }) => {
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': overview({ dashboards: [dashboard('Live')] }) });
+  for (const [opener, first, second, last] of [['Studio. Open the menu', 'All dashboards', 'Administration', 'Live'], ['Account: Robin', 'My account', 'Sign out', 'Sign out'], ['More for Live', 'Make my default', 'Rename or change address', 'Archive']]) {
+    const button = page.getByRole('button', { name: opener });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => focused(page)).toBe(first);
+    await expect(page.getByRole('menuitem', { name: last, exact: true })).toBeVisible();
+    for (const [key, item] of [['ArrowDown', second], ['ArrowUp', first], ['ArrowUp', last], ['ArrowDown', first], ['End', last], ['Home', first]]) {
+      await page.keyboard.press(key);
+      expect(await focused(page), key).toBe(item);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(button).toBeFocused();
+  }
+});
+
+test('new backup codes stay until they are saved, and the count is current afterwards', async ({ page }) => {
+  let left = 9;
+  await open(page, '/studio/account', 'account', { 'GET /studio/auth/account': () => account({ user: person('robin', { defaultDashboardId: null, factors: { password: true, totp: true, passkeys: [], backupCodesLeft: left } }) }),
+    'POST /studio/auth/account/backup-codes': () => { left = 10; return { backupCodes: ['aaaa-bbbb'] }; } });
+  await page.getByRole('button', { name: 'New codes' }).click();
+  await page.getByRole('button', { name: 'Create new codes' }).click();
+  const codes = page.getByRole('dialog', { name: 'New backup codes' });
+  await expect(codes).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(codes).toBeVisible();
+  await codes.getByLabel('I have saved these codes').check();
+  await page.keyboard.press('Escape');
+  await expect(codes).toHaveCount(0);
+  await expect(page.getByText('10 of 10 left')).toBeVisible();
+});

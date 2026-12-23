@@ -76,7 +76,7 @@ h1 { font-size: 1.5rem; }
 h2 { font-size: 1.125rem; }
 /* A long unbroken name (a username, a certificate's subject) wraps instead
    of widening a dialog past the screen. */
-h1, h2 { overflow-wrap: anywhere; }
+h1, h2, p, .notice, .identity, .facts { overflow-wrap: anywhere; }
 h3 { font-size: 1rem; }
 p { margin: 0; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; overflow-wrap: anywhere; }
@@ -356,7 +356,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
   button, .button { transition: border-color 120ms ease, filter 120ms ease; }
 }
 .narrow-input { max-width: 20rem; }
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.facts { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 4px 16px; margin: 0; }
 .facts dd { margin: 0; }
 strong .badge, h3 .badge, strong + .badge { margin-left: 8px; vertical-align: 1px; }
 .link-confirm li.warn-text { color: var(--warn-text); font-weight: 600; }
@@ -520,6 +520,9 @@ dialog .notice { scroll-margin-bottom: 150px; }
 @media (max-width: 560px) {
   .row-main { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 8px 0; }
   .row-main:has(> .row-control > :is(.switch, .pill, .row-value)) { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  /* A long value wraps before its label is cut. */
+  .row-main:has(> .row-control > .row-value) { grid-template-columns: minmax(min-content, 1fr) auto; }
+  .row-main:has(> .row-control > .row-value) .row-title { min-width: min-content; }
   .row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select) { min-height: 36px; }
   .segmented { flex-wrap: wrap; }
   .row-control > .segmented { justify-self: stretch; flex-wrap: nowrap; }
@@ -651,11 +654,12 @@ input.ops-search { width: auto; flex: 1 1 12rem; min-height: 34px; padding-block
 .ops-hist-warn { fill: var(--warn-line); }
 .ops-hist-error { fill: var(--danger-line); }
 .ops-histogram rect:hover { opacity: 1; filter: brightness(1.15); }
-.ops-facets { display: grid; gap: 8px; }
+.ops-facets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .ops-facets:empty, .ops-status:empty { display: none; }
 .ops-facet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ops-facet-label { min-width: 5.5rem; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
-.ops-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--raised); color: var(--text); font-size: 0.8125rem; font-weight: 600; }
+.ops-chip { max-width: 100%; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--raised); color: var(--text); font-size: 0.8125rem; font-weight: 600; }
+.ops-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ops-chip small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ops-chip:hover { border: 0; background: var(--accent-soft); }
 .ops-chip[aria-pressed="true"] { background: var(--accent-solid); color: var(--accent-contrast); }
@@ -688,7 +692,7 @@ input.ops-search { width: auto; flex: 1 1 12rem; min-height: 34px; padding-block
   .ops-event-row { flex-wrap: wrap; }
   .ops-event-text { flex-basis: 100%; }
   .ops-facet-label { min-width: 100%; }
-  .ops-filter, .ops-views { max-width: 100%; }
+  .ops-filter, .ops-views { max-width: calc(100vw - 7rem); }
 }
 .ops-name { flex-basis: 100%; font-size: 1.25rem; }
 /* On a phone the section title already names the monitor or incident. */

@@ -18,7 +18,7 @@
     for (const [key, value] of Object.entries(attrs ?? {})) {
       if (value === undefined || value === null || value === false) continue;
       if (key === 'class') element.className = value;
-      else if (key === 'text') element.textContent = value;
+      else if (key === 'text') setText(element, value);
       else if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
       else if (key === 'checked' || key === 'disabled' || key === 'selected' || key === 'value') element[key] = value;
       else element.setAttribute(key, value === true ? '' : String(value));
@@ -28,6 +28,18 @@
       element.append(child instanceof Node ? child : document.createTextNode(String(child)));
     }
     return element;
+  }
+  // Names come from people. A word with a text-direction control in it is
+  // isolated, so it can't reorder the rest of the sentence.
+  const DIRECTION = /[\u202A-\u202E\u2066-\u2069]/;
+  function setText(element, text) {
+    element.textContent = text;
+    if (!DIRECTION.test(element.textContent)) return;
+    element.replaceChildren(...element.textContent.split(/(\s+)/).flatMap(word => {
+      if (!DIRECTION.test(word)) return word;
+      const end = /[?.,:”]*$/.exec(word).index;
+      return [h('bdi', {}, word.slice(0, end)), word.slice(end)];
+    }));
   }
   // Closing a dialog returns focus to what opened it; when a save redraws
   // that, focus moves to the page's title instead of nowhere.
@@ -48,7 +60,7 @@
   // A message below the fold (a long dialog on a phone) is brought into view,
   // so Save never seems to do nothing.
   function say(box, message, kind = 'error') {
-    box.className = 'notice ' + kind; box.setAttribute('role', kind === 'error' ? 'alert' : 'status'); box.textContent = message ?? '';
+    box.className = 'notice ' + kind; box.setAttribute('role', kind === 'error' ? 'alert' : 'status'); setText(box, message ?? '');
     if (message && box.isConnected) box.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   // The deployment's name (STUDIO_DEPLOYMENT_NAME), shown with the Studio logo.
@@ -691,6 +703,7 @@
       const opening = list.hidden;
       list.hidden = !opening;
       button.setAttribute('aria-expanded', String(opening));
+      if (opening) list.querySelector('[role=menuitem]').focus();
       if (!opening || loaded) return;
       loaded = true;
       const note = h('p', { class: 'switcher-note', text: 'Loading…' });
@@ -722,6 +735,7 @@
         const opening = popover.hidden;
         popover.hidden = !opening;
         button.setAttribute('aria-expanded', String(opening));
+        if (opening) popover.querySelector('[role=menuitem]').focus();
       });
       menu = h('div', { class: 'account-menu' }, button, popover);
       popovers.push({ holder: menu, button, popover, close });
@@ -742,8 +756,12 @@
   let popovers = [];
   document.addEventListener('pointerdown', event => { for (const item of popovers) if (!item.holder.contains(event.target)) item.close(); });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    for (const item of popovers) if (!item.popover.hidden) { item.close(); item.button.focus(); }
+    const shown = popovers.filter(item => !item.popover.hidden);
+    if (event.key === 'Escape') { for (const item of shown) { item.close(); item.button.focus(); } return; }
+    const items = [...shown.find(item => item.holder.contains(event.target))?.popover.querySelectorAll('[role=menuitem]') ?? []];
+    const at = items.indexOf(event.target);
+    const next = { ArrowDown: items[at + 1] ?? items[0], ArrowUp: items[at - 1] ?? items.at(-1), Home: items[0], End: items.at(-1) }[event.key];
+    if (next) { event.preventDefault(); next.focus(); }
   });
   function pageChrome(current, user, ...body) {
     return [topBar(current, user), h('div', { class: 'page-body' + (['/studio/dashboards', '/studio/admin', '/studio/operations'].includes(current) ? '' : ' narrow') }, ...body)];
@@ -1099,7 +1117,12 @@
       }));
       const regenerate = pill('New codes', { onclick: () => confirmDialog('Create new backup codes?', 'Your current backup codes will stop working.', 'Create new codes', async () => {
         const { backupCodes } = await api('account/backup-codes', {});
-        openDialog('New backup codes', close => backupCodesView(backupCodes, { onDone: async () => { close(); view = await api('account'); draw(); }, doneLabel: 'Done' }));
+        const dialog = openDialog('New backup codes', close => backupCodesView(backupCodes, { onDone: close, doneLabel: 'Done' }));
+        // Escape waits for the codes to be saved, as Done does.
+        const hold = event => { if ((event.type === 'cancel' || event.key === 'Escape') && dialog.querySelector('button.primary').disabled) event.preventDefault(); };
+        dialog.addEventListener('keydown', hold);
+        dialog.addEventListener('cancel', hold);
+        dialog.addEventListener('close', async () => { view = await api('account'); draw(); });
       }, { danger: false }) });
       return [group({ title: 'Sign-in methods', info: 'Keep at least a passkey, or a password with an authenticator app.' },
         row('Password', pill(factors.password ? 'Change' : 'Set', { onclick: changePassword }), { detail: factors.password ? 'Set' : 'Not set: you sign in with a passkey' }),

@@ -27,7 +27,7 @@
   }
   const SEVERITY = { 0: 'Critical', 1: 'Critical', 2: 'Critical', 3: 'Error', 4: 'Warning', 5: 'Notice', 6: 'Info', 7: 'Debug' };
   const severityBadge = n => badge(SEVERITY[n] ?? 'Info', n <= 3 ? 'danger' : n === 4 ? 'warn' : '');
-  const percent = v => (v === null || v === undefined ? '—' : v <= 0 ? '0%' : `${(Math.floor(v * 10000) / 100).toFixed(v >= 0.9999 ? 0 : 2)}%`);
+  const percent = v => (v === null || v === undefined ? '—' : v <= 0 ? '0%' : v >= 1 ? '100%' : `${(Math.floor(v * 10000) / 100).toFixed(2)}%`);
   // Availability ranges the monitor has history for; the first longer one
   // reads "Since <when>" and longer ones are left out (no 90-day claim for a
   // monitor added today).
@@ -47,6 +47,9 @@
   const bytes = n => (!Number.isFinite(n) ? '—' : n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const time = ts => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
   const shortTime = ts => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // A day bucket starts at the server's midnight. The nearest date is the
+  // server's own for zones from UTC-10 to UTC+13, whatever zone this browser is in.
+  const dayName = ts => new Date(ts + 13 * 3600e3).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const minutes = m => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
   // A sentence-long value goes under its label instead of squeezing it.
   const longRow = (label, text) => row(label, value(text), { className: String(text).length > 32 ? 'ops-long' : '' });
@@ -78,14 +81,14 @@
       return rows.find(item => Math.abs(item.start - start) < step / 2) ?? { start, up: 0, down: 0, maint: 0 };
     });
   }
-  function bars(rows, { label }) {
+  function bars(rows, { label, name = shortTime }) {
     const total = rows.length || 1;
     const width = 100 / total;
     const holder = svg('svg', { class: 'ops-bars', viewBox: '0 0 100 24', preserveAspectRatio: 'none', role: 'img', 'aria-label': label });
     rows.forEach((item, index) => {
       const known = item.up + item.down + item.maint;
       const kind = !known ? 'none' : item.down ? (item.down / known > 0.5 ? 'down' : 'partial') : item.maint ? 'maint' : 'up';
-      holder.append(svg('rect', { x: index * width + 0.3, y: 0, width: Math.max(0.4, width - 0.6), height: 24, rx: 0.6, class: `ops-bar ops-bar-${kind}` }, svg('title', {}, document.createTextNode(`${shortTime(item.start)}: ${kind === 'none' ? 'not checked' : kind === 'up' ? 'up' : kind === 'maint' ? 'maintenance' : `down ${Math.round((item.down / known) * 100)}% of checks`}`))));
+      holder.append(svg('rect', { x: index * width + 0.3, y: 0, width: Math.max(0.4, width - 0.6), height: 24, rx: 0.6, class: `ops-bar ops-bar-${kind}` }, svg('title', {}, document.createTextNode(`${name(item.start)}: ${kind === 'none' ? 'not checked' : kind === 'up' ? 'up' : kind === 'maint' ? 'maintenance' : `down ${Math.round((item.down / known) * 100)}% of checks`}`))));
     });
     return holder;
   }
@@ -153,12 +156,17 @@
     const pageTitle = h('h1', { class: 'admin-title', text: 'Operations' });
     const message = notice();
     // One dashboard filter for every section; remembered in this browser.
+    let remembered = '';
+    try { remembered = localStorage.getItem('studio-ops-dashboard') ?? ''; } catch {}
+    // The one in force: a section only offers the dashboards it can show.
     let filter = '';
-    try { filter = localStorage.getItem('studio-ops-dashboard') ?? ''; } catch {}
-    if (filter && !names.has(filter)) filter = '';
-    const filterChoices = [['', admin ? 'Everything' : 'All my dashboards'], ...access.dashboards.map(entry => [entry.id, entry.name]), ...(admin ? [['studio', 'Studio only']] : [])];
-    const filterSelect = filterChoices.length > 2 ? h('select', { class: 'ops-filter', 'aria-label': 'Show', onchange: event => { filter = event.target.value; try { localStorage.setItem('studio-ops-dashboard', filter); } catch {} drawPanel(); } }, filterChoices.map(([val, text]) => h('option', { value: val, text, selected: val === filter ? true : undefined }))) : null;
+    const filterChoices = () => [['', admin ? 'Everything' : 'All my dashboards'], ...access.dashboards.filter(entry => admin || entry[tab === 'logs' ? 'logs' : 'monitoring']).map(entry => [entry.id, entry.name]), ...(admin ? [['studio', 'Studio only']] : [])];
+    const offered = id => filterChoices().some(([val]) => val === id);
+    const filterSelect = () => filterChoices().length > 2 ? h('select', { class: 'ops-filter', 'aria-label': 'Show', onchange: event => { remembered = event.target.value; try { localStorage.setItem('studio-ops-dashboard', remembered); } catch {} drawPanel(true); } }, filterChoices().map(([val, text]) => h('option', { value: val, text, selected: val === filter ? true : undefined }))) : null;
     let timer = null;
+    // Counts what the panel shows, so a slow answer never replaces something newer.
+    let shown = 0;
+    let detailTitle = ''; // the open monitor's or incident's name
     let monitorsState = null; // a state chosen on Overview
     const refreshEvery = (fn, msInterval) => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) fn(); }, msInterval); };
 
@@ -168,12 +176,12 @@
         h('span', { class: 'admin-section-icon' }, icon(iconName)), h('span', { class: 'admin-section-label', text: label }), icon('chevron', 15))));
       layout.classList.toggle('listing', listing);
       pageTitle.classList.toggle('in-section', !listing);
-      sectionTitle.textContent = tabs.find(([key]) => key === tab)[1];
+      sectionTitle.textContent = detailTitle || tabs.find(([key]) => key === tab)[1];
     }
     narrow.addEventListener('change', drawTabs);
     function select(key, fromList = false) {
       const opening = listing && narrow.matches && fromList;
-      tab = key; listing = false;
+      tab = key; listing = false; detailTitle = '';
       if (opening) history.pushState({ opsSection: key }, '', '#' + key); else history.replaceState(null, '', '#' + key);
       drawTabs(); drawPanel();
       if (opening) { window.scrollTo(0, 0); back.focus(); }
@@ -186,25 +194,31 @@
     function open(path) { location.hash = path; }
     function route() {
       const [section, ...rest] = location.hash.slice(1).split('/');
+      detailTitle = '';
+      let id = '';
+      try { id = decodeURIComponent(rest.join('/')); } catch { /* not an address Studio made: show the list */ }
       // A detail page has one Back, to its section (its own ‹ Monitors / ‹ Incidents).
-      if (section === 'monitor' && rest[0]) { tab = 'monitors'; listing = false; drawTabs(); back.hidden = true; return monitorDetail(decodeURIComponent(rest.join('/'))); }
+      if (section === 'monitor' && rest[0]) { tab = 'monitors'; listing = false; drawTabs(); if (!id) return drawPanel(); back.hidden = true; return monitorDetail(id); }
       if (section === 'incident' && rest[0]) { tab = 'incidents'; listing = false; drawTabs(); back.hidden = true; return incidentDetail(rest[0]); }
       if (section.startsWith('logs') && access.logs) { tab = 'logs'; listing = false; drawTabs(); return drawPanel(); }
-      if (tabs.some(([key]) => key === section)) { if (section !== tab || listing) { tab = section; listing = false; drawTabs(); } return drawPanel(); }
+      if (tabs.some(([key]) => key === section)) { tab = section; listing = false; drawTabs(); return drawPanel(); }
       if (!section && narrow.matches) { listing = true; drawTabs(); }
     }
     window.addEventListener('hashchange', route);
     window.addEventListener('popstate', route);
 
-    function drawPanel() {
+    // `picked`: redrawn because the person picked a dashboard under Show.
+    function drawPanel(picked = false) {
       clearInterval(timer);
+      shown++;
+      filter = offered(remembered) ? remembered : '';
       back.hidden = false;
       say(message, '');
       const builders = { overview: overviewTab, monitors: monitorsTab, incidents: incidentsTab, logs: logsTab };
-      put(panel, ...[].concat(builders[tab]()));
+      put(panel, ...[].concat(builders[tab](picked)));
     }
     const withFilter = extra => qs({ dashboard: filter, ...extra });
-    const filterBar = (...extra) => toolbar(filterSelect ? h('label', { class: 'toolbar-info' }, h('span', { text: 'Show' }), filterSelect) : null, ...extra);
+    const filterBar = (...extra) => { const select = filterSelect(); return toolbar(select ? h('label', { class: 'toolbar-info' }, h('span', { text: 'Show' }), select) : null, ...extra); };
 
     // ---- Overview ----
     function overviewTab() {
@@ -271,17 +285,20 @@
 
     async function monitorDetail(id) {
       clearInterval(timer);
+      const mine = ++shown;
+      const again = () => { if (mine === shown) monitorDetail(id); };
       put(panel, loading());
       let detail;
       try { detail = await ops('monitors/' + encodeURIComponent(id)); }
-      catch (error) { put(panel, backTo('monitors', 'Monitors'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This monitor no longer exists, or isn’t on your dashboards.' : error.message })); return; }
+      catch (error) { if (mine === shown) put(panel, backTo('monitors', 'Monitors'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This monitor no longer exists, or isn’t on your dashboards.' : error.message })); return; }
+      if (mine !== shown) return;
       const m = detail.monitor;
-      sectionTitle.textContent = m.name;
+      sectionTitle.textContent = detailTitle = m.name;
       const box = notice();
-      const checkNow = pill('Check now', { iconName: 'refresh', onclick: () => busy(checkNow, 'Checking…', async () => { try { await ops(`monitors/${encodeURIComponent(id)}/check`, {}); setTimeout(() => monitorDetail(id), 2500); } catch (error) { failure(box, error); } }) });
-      const edit = admin && detail.definition ? pill('Edit', { iconName: 'settings', onclick: () => monitorEditor(detail.definition, { onSaved: () => monitorDetail(id), onDeleted: () => open('monitors') }) }) : null;
-      const cardSettings = admin && m.card ? pill('Notifications', { iconName: 'bell', onclick: () => cardMonitorDialog(m, detail.override, () => monitorDetail(id)) }) : null;
-      const pause = admin && detail.definition ? pill(m.paused ? 'Resume' : 'Pause', { iconName: m.paused ? 'play' : 'pause', onclick: () => busy(pause, 'Saving…', async () => { try { await ops('config', { kind: 'monitor', action: m.paused ? 'resume' : 'pause', id }); monitorDetail(id); } catch (error) { failure(box, error); } }) }) : null;
+      const checkNow = pill('Check now', { iconName: 'refresh', onclick: () => busy(checkNow, 'Checking…', async () => { try { await ops(`monitors/${encodeURIComponent(id)}/check`, {}); setTimeout(again, 2500); } catch (error) { failure(box, error); } }) });
+      const edit = admin && detail.definition ? pill('Edit', { iconName: 'settings', onclick: () => monitorEditor(detail.definition, { onSaved: again, onDeleted: () => open('monitors') }) }) : null;
+      const cardSettings = admin && m.card ? pill('Notifications', { iconName: 'bell', onclick: () => cardMonitorDialog(m, detail.override, again) }) : null;
+      const pause = admin && detail.definition ? pill(m.paused ? 'Resume' : 'Pause', { iconName: m.paused ? 'play' : 'pause', onclick: () => busy(pause, 'Saving…', async () => { try { await ops('config', { kind: 'monitor', action: m.paused ? 'resume' : 'pause', id }); again(); } catch (error) { failure(box, error); } }) }) : null;
       const a = detail.history.availability;
       const head = h('div', { class: 'ops-head' }, h('h2', { class: 'ops-name', text: m.name }), stateMark(m.paused ? 'paused' : m.state), h('span', { class: 'muted small', text: m.since ? `since ${shortTime(m.since)}` : '' }));
       const facts = group({ title: 'Now' },
@@ -297,7 +314,10 @@
       const avail = group({ title: 'Availability', info: 'Up time ÷ (up + down). Maintenance and time not checked are left out.' },
         h('div', { class: 'ops-avail', 'data-count': String(availabilityRanges(a, detail.history.first).length) }, ...availabilityRanges(a, detail.history.first).map(([label, v]) => h('div', {}, h('strong', { text: percent(v) }), h('small', { text: label })))));
       const hourly = group({ title: 'Last 24 hours' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.hourly, 24, 3600e3, Math.floor(Date.now() / 3600e3) * 3600e3), { label: 'Status each hour for the last 24 hours' })));
-      const daily = detail.history.daily.length > 1 ? group({ title: 'Last 90 days' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.daily, 90, 86400e3, new Date().setHours(0, 0, 0, 0)), { label: 'Status each day for the last 90 days' }))) : null;
+      // The server's today, counted on from its newest day.
+      const newest = detail.history.daily.at(-1)?.start;
+      const today = newest + Math.floor((Date.now() - newest) / 86400e3) * 86400e3;
+      const daily = detail.history.daily.length > 1 ? group({ title: 'Last 90 days' }, h('div', { class: 'ops-pad' }, bars(slots(detail.history.daily, 90, 86400e3, today), { label: 'Status each day for the last 90 days', name: dayName }))) : null;
       const chartHolder = h('div', { class: 'ops-pad' }, loading());
       const response = group({ title: 'Response time', aside: rangePicker('24h', range => loadChart(range)) }, chartHolder);
       async function loadChart(range) {
@@ -353,17 +373,20 @@
     }
     async function incidentDetail(id) {
       clearInterval(timer);
+      const mine = ++shown;
+      const again = () => { if (mine === shown) incidentDetail(id); };
       put(panel, loading());
       let detail;
       try { detail = await ops('incidents/' + id); }
-      catch (error) { put(panel, backTo('incidents', 'Incidents'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This incident isn’t on your dashboards.' : error.message })); return; }
+      catch (error) { if (mine === shown) put(panel, backTo('incidents', 'Incidents'), h('div', { class: 'notice error', role: 'alert', text: error.status === 404 ? 'This incident isn’t on your dashboards.' : error.message })); return; }
+      if (mine !== shown) return;
       const incident = detail.incident;
-      sectionTitle.textContent = incident.name;
+      sectionTitle.textContent = detailTitle = incident.name;
       const box = notice();
-      const ack = !incident.closed && !incident.ack_at ? pill('I’m on it', { primary: true, iconName: 'check', onclick: () => busy(ack, 'Saving…', async () => { try { await ops(`incidents/${id}/ack`, {}); incidentDetail(id); } catch (error) { failure(box, error); } }) }) : null;
+      const ack = !incident.closed && !incident.ack_at ? pill('I’m on it', { primary: true, iconName: 'check', onclick: () => busy(ack, 'Saving…', async () => { try { await ops(`incidents/${id}/ack`, {}); again(); } catch (error) { failure(box, error); } }) }) : null;
       const note = h('textarea', { rows: 2, maxlength: 1000, placeholder: 'Add a note for the timeline', 'aria-label': 'Note' });
       const addNote = h('button', { type: 'button', class: 'primary small-button', text: 'Add note' });
-      addNote.addEventListener('click', () => busy(addNote, 'Adding…', async () => { if (!note.value.trim()) return; try { await ops(`incidents/${id}/note`, { text: note.value }); incidentDetail(id); } catch (error) { failure(box, error); } }));
+      addNote.addEventListener('click', () => busy(addNote, 'Adding…', async () => { if (!note.value.trim()) return; try { await ops(`incidents/${id}/note`, { text: note.value }); again(); } catch (error) { failure(box, error); } }));
       const KIND_TEXT = { down: 'Down', up: 'Back up', closed: 'Ended', ack: 'Acknowledged', note: 'Note', notified: 'Notified' };
       // The entry's own words, without repeating its title.
       const entryText = item => { const title = KIND_TEXT[item.kind] ?? item.kind; const text = String(item.text ?? '').replace(new RegExp(`^${title} · `), ''); return text === title ? '' : text; };
@@ -379,7 +402,7 @@
     // ---- Logs ----
     let pendingLogs = null;
     const RANGES = [['15m', '15 min'], ['1h', '1 h'], ['24h', '24 h'], ['7d', '7 d']];
-    function logsTab() {
+    function logsTab(picked) {
       const start = pendingLogs; pendingLogs = null;
       const hashQuery = new URLSearchParams(location.hash.split('?')[1] ?? '');
       const fromHash = key => (start ? '' : hashQuery.get(key) ?? '');
@@ -391,6 +414,10 @@
       // Opened from a widget's Logs block or Investigate: only that widget's
       // lines, shown as a chip that can be taken off. The name is only a label.
       let widget = fromHash('panel') ? { panel: fromHash('panel'), scope: fromHash('scope'), name: fromHash('name').slice(0, 80) } : null;
+      // A link to one dashboard's lines shows that dashboard, not the
+      // remembered one: the two together would find nothing.
+      const linked = widget?.scope || /(?:^|\s)dashboard:"?([^\s"]+)/.exec(queryInput.value)?.[1];
+      if (filter && linked && !picked && offered(linked)) filter = linked;
       let range = RANGES.some(([option]) => option === fromHash('range')) ? fromHash('range') : '1h';
       let window_ = start ? { from: start.from, to: start.to } : null;
       const rangeControl = segmented({ value: range, label: 'Time range', options: RANGES, onChange: option => { range = option; window_ = null; search(); } });
@@ -536,13 +563,15 @@
                 .filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: 'ops-wrap', text: v })])),
             h('div', { class: 'row' },
               h('button', { type: 'button', class: 'small-button', text: 'Show surrounding', onclick: () => surrounding(event) }),
-              h('button', { type: 'button', class: 'small-button', text: 'Find similar', onclick: () => { queryInput.value = `group:${event.fingerprint}`; search(); } }),
+              h('button', { type: 'button', class: 'small-button', text: 'Find similar', onclick: () => { queryInput.value = `group:${event.fingerprint}`; search(); keepFocus(); } }),
               h('button', { type: 'button', class: 'small-button', text: 'Copy', onclick: event2 => copyText(JSON.stringify(event, null, 2), copied) })), copied);
           holder.append(detail);
         });
         holder.append(summary);
         return holder;
       }
+      // The button pressed goes with the old results. (A touch screen's keyboard stays away.)
+      const keepFocus = () => { if (!matchMedia('(pointer: coarse)').matches) queryInput.focus(); };
       async function surrounding(event) {
         openDialog('Around this event', close => {
           const body = h('div', { class: 'ops-context' }, loading());
@@ -557,7 +586,7 @@
         put(results, group({}, groups.length ? groups.map(item => navRow({
           leading: severityBadge(item.severity), title: item.event?.message ?? '(no words)',
           badges: [badge(`×${item.count}`)], detail: `${item.event?.resource ?? item.event?.source_type ?? ''} · last ${ago(item.last)}`,
-          onClick: () => { queryInput.value = `group:${item.fingerprint}`; groupToggle.querySelector('[role=radio]')?.click(); },
+          onClick: () => { queryInput.value = `group:${item.fingerprint}`; groupToggle.querySelector('[role=radio]')?.click(); keepFocus(); },
         })) : [emptyRow('No events match.')]));
       }
       // Saved searches, shared between administrators.
@@ -633,7 +662,7 @@
           if (type === 'http') {
             const url = field('Address', 'url', { type: 'url', placeholder: 'https://service.example/health' });
             const method = selectRow('Method', [['GET', 'GET'], ['HEAD', 'HEAD'], ['POST', 'POST']], s.method ?? 'GET'); rows.push(method.row);
-            const accept = field('Up when it answers', 'accept', { value: '200-399', placeholder: '200-399' }, { info: 'Status codes that count as up, such as 200-399 or 200,204.' });
+            const accept = field('Up when it answers', 'accept', { value: s.accept ?? '200-399', placeholder: '200-399' }, { info: 'Status codes that count as up, such as 200-399 or 200,204.' });
             basic = rows.length;
             const keyword = field('Must contain', 'keyword', { placeholder: 'optional' });
             const absent = toggle({ checked: Boolean(s.keywordAbsent), label: 'Down when the words appear instead' }); rows.push(row('Down when it appears instead', absent));
