@@ -3,6 +3,7 @@
 // with the main database; check runners are injected so tests stay offline.
 import { randomUUID } from 'node:crypto';
 import { localDay } from './storage.mjs';
+import { plural } from './model.mjs';
 
 export const STATES = ['up', 'pending', 'down', 'maintenance', 'paused', 'unreachable', 'unknown'];
 const HOUR = 3600e3;
@@ -47,6 +48,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
   const hostRunning = new Map();
   const due = new Map(); // monitor id → next run time
   const pushes = new Map(); // monitor id → { started }
+  const unsaved = new Map(); // monitor id → incident writes that were undone
   let timer = null, lastPrune = 0, overloadedAt = 0, writeFailedAt = 0;
 
   for (const row of db.all('SELECT * FROM monitor_state')) states.set(row.monitor_id, { ...row, details: row.details ? JSON.parse(row.details) : null });
@@ -81,24 +83,42 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     db.run('INSERT INTO incident_event (incident_id, ts, seq, kind, text, actor) VALUES (?, ?, ?, ?, ?, ?)', incidentId, ts, seq, kind, text, actor);
   }
 
-  function transition(monitor, record, next, result, ts) {
+  // Saves one monitor's change. A full disk is reported at the commit, when
+  // the record and its notice have moved on already: the incident writes
+  // undone with it are kept and written first the next time.
+  function save(id, change) {
+    const writes = [...(unsaved.get(id) ?? [])];
+    try { db.transaction(() => { for (const write of [...writes]) write(); change(writes); }); }
+    catch (error) { unsaved.set(id, writes); throw error; }
+    unsaved.delete(id);
+  }
+
+  function transition(monitor, record, next, result, ts, writes) {
     const previous = record.state;
     const words = { up: 'Up', down: 'Down', pending: 'Not answering, checking again', maintenance: 'In maintenance', paused: 'Paused', unreachable: 'Unreachable because its parent is down', unknown: 'No data' };
-    let incident = null;
+    let incident = null, write = () => {};
     if (next === 'down') {
       // Down again after "unreachable": the same incident goes on.
-      const id = record.incident_id ?? randomUUID();
-      if (!record.incident_id) db.run('INSERT INTO incident (id, monitor_id, scope, name, opened, cause, error_class) VALUES (?, ?, ?, ?, ?, ?, ?)', id, monitor.id, monitor.scope, monitor.name, ts, result?.message ?? null, result?.cls ?? null);
-      incidentEvent(id, 'down', `Down · ${result?.message ?? 'no answer'}`, null, ts);
+      const id = record.incident_id ?? randomUUID(), opens = !record.incident_id;
+      write = () => {
+        if (opens) db.run('INSERT INTO incident (id, monitor_id, scope, name, opened, cause, error_class) VALUES (?, ?, ?, ?, ?, ?, ?)', id, monitor.id, monitor.scope, monitor.name, ts, result?.message ?? null, result?.cls ?? null);
+        incidentEvent(id, 'down', `Down · ${result?.message ?? 'no answer'}`, null, ts);
+      };
+      write();
       record.incident_id = id;
       incident = { id, opened: ts };
     } else if (record.incident_id && next !== 'pending' && next !== 'unreachable') {
-      db.run('UPDATE incident SET closed = ? WHERE id = ? AND closed IS NULL', ts, record.incident_id);
-      incidentEvent(record.incident_id, next === 'up' ? 'up' : 'closed', next === 'up' ? 'Up again' : words[next], null, ts);
-      incident = { id: record.incident_id, closed: ts };
+      const id = record.incident_id;
+      write = () => {
+        db.run('UPDATE incident SET closed = ? WHERE id = ? AND closed IS NULL', ts, id);
+        incidentEvent(id, next === 'up' ? 'up' : 'closed', next === 'up' ? 'Up again' : words[next], null, ts);
+      };
+      write();
+      incident = { id, closed: ts };
       record.incident_id = null;
     }
     // Only once the incident is written, so a failed write is tried again.
+    writes.push(write);
     record.state = next;
     record.since = ts;
     const severity = next === 'down' ? 3 : next === 'up' && previous === 'down' ? 5 : 6;
@@ -133,10 +153,10 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       if (record.failures >= monitor.failures) next = parentDown ? 'unreachable' : 'down';
       else if (record.state !== 'down' && record.state !== 'unreachable') next = 'pending';
     }
-    db.transaction(() => {
+    save(monitor.id, writes => {
       db.run('INSERT OR REPLACE INTO check_result (monitor_id, ts, state, ms, code, error_class, message) VALUES (?, ?, ?, ?, ?, ?, ?)', monitor.id, ts, window ? 'maintenance' : result.ok ? 'up' : 'down', record.last_ms, record.last_code, result.ok ? null : result.cls ?? null, result.ok ? null : (result.message ?? '').slice(0, 300));
       rollup(monitor.id, window ? 'maintenance' : result.ok ? 'up' : 'down', record.last_ms, Math.round(elapsed / 1000), ts);
-      if (next !== record.state) transition(monitor, record, next, result, ts);
+      if (next !== record.state) transition(monitor, record, next, result, ts, writes);
       persist(monitor.id, record);
     });
     // Next run: sooner while confirming a failure.
@@ -194,11 +214,13 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     const monitors = all();
     const ids = new Set(monitors.map(monitor => monitor.id));
     for (const id of [...due.keys()]) if (!ids.has(id)) due.delete(id);
+    // The first one that fails again says the disk is still full.
+    attempt(() => { for (const id of [...unsaved.keys()]) save(id, () => persist(id, states.get(id))); });
     let behind = 0;
     for (const monitor of monitors) {
       const record = states.get(monitor.id);
       if (monitor.paused) {
-        if (record?.state !== 'paused') { const r = record ?? { monitor_id: monitor.id, scope: monitor.scope, state: 'unknown', since: t, failures: 0, successes: 0 }; states.set(monitor.id, r); attempt(() => db.transaction(() => { transition(monitor, r, 'paused', null, t); persist(monitor.id, r); })); }
+        if (record?.state !== 'paused') { const r = record ?? { monitor_id: monitor.id, scope: monitor.scope, state: 'unknown', since: t, failures: 0, successes: 0 }; states.set(monitor.id, r); attempt(() => save(monitor.id, writes => { transition(monitor, r, 'paused', null, t, writes); persist(monitor.id, r); })); }
         continue;
       }
       if (monitor.type === 'group') { if (!due.has(monitor.id) || due.get(monitor.id) <= t) { attempt(() => evaluateGroup(monitor, t)); due.set(monitor.id, t + 30000); } continue; }
@@ -215,14 +237,14 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     }
     if (behind && t - overloadedAt > 600000) {
       overloadedAt = t;
-      onEvent({ source_type: 'studio', source_id: 'monitoring', category: 'monitoring', severity: 4, event_type: 'monitoring.overloaded', message: `Monitoring is behind: ${behind} checks are late. Lower the number of monitors or lengthen their intervals.` });
+      onEvent({ source_type: 'studio', source_id: 'monitoring', category: 'monitoring', severity: 4, event_type: 'monitoring.overloaded', message: `Monitoring is behind: ${plural(behind, 'check')} ${behind === 1 ? 'is' : 'are'} late. Lower the number of monitors or lengthen their intervals.` });
     }
     // Maintenance starts and ends change state even between checks.
     for (const monitor of monitors) {
       const record = states.get(monitor.id);
       if (!record || monitor.paused) continue;
       const active = inMaintenance(monitor, t);
-      if (active && record.state !== 'maintenance') attempt(() => db.transaction(() => { transition(monitor, record, 'maintenance', null, t); persist(monitor.id, record); }));
+      if (active && record.state !== 'maintenance') attempt(() => save(monitor.id, writes => { transition(monitor, record, 'maintenance', null, t, writes); persist(monitor.id, record); }));
       if (!active && record.state === 'maintenance' && monitor.type !== 'push') due.set(monitor.id, Math.min(due.get(monitor.id) ?? t, t));
     }
     if (t - lastPrune > HOUR) { lastPrune = t; attempt(() => prune(t)); }
@@ -235,7 +257,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     if (late && record?.state !== 'down' && !inMaintenance(monitor, t) && (due.get(monitor.id) ?? 0) <= t) {
       due.set(monitor.id, t + 60000);
       const checked = record?.last_check;
-      try { apply({ ...monitor, failures: 1 }, { ok: false, cls: 'timeout', message: `No ping for ${Math.round((t - last) / 60000)} minutes` }, t); }
+      try { apply({ ...monitor, failures: 1 }, { ok: false, cls: 'timeout', message: `No ping for ${plural(Math.round((t - last) / 60000), 'minute')}` }, t); }
       catch (error) { states.get(monitor.id).last_check = checked; throw error; } // still late, so tried again
     }
   }
@@ -277,7 +299,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
     }
   }
   function forget(id) {
-    states.delete(id); due.delete(id);
+    states.delete(id); due.delete(id); unsaved.delete(id);
     db.transaction(() => {
       for (const table of ['monitor_state', 'check_result', 'check_hour', 'check_day']) db.run(`DELETE FROM ${table} WHERE monitor_id = ?`, id);
       db.run('UPDATE incident SET closed = ? WHERE monitor_id = ? AND closed IS NULL', now(), id);
@@ -322,7 +344,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       const hourFirst = db.get('SELECT MIN(start) AS t FROM check_hour WHERE monitor_id = ?', id)?.t ?? null;
       const resultFirst = db.get('SELECT MIN(ts) AS t FROM check_result WHERE monitor_id = ?', id)?.t ?? null;
       const first = hourFirst !== null && resultFirst !== null && resultFirst - hourFirst < HOUR ? resultFirst : hourFirst ?? db.get('SELECT MIN(start) AS t FROM check_day WHERE monitor_id = ?', id)?.t ?? null;
-      return { daily, hourly, recent, first, availability: { day: availability(hourly.filter(row => row.start >= t - 24 * HOUR)), week: availability(daily.filter(row => row.start >= dayStart(t) - 6 * 86400e3)), month: availability(daily.filter(row => row.start >= dayStart(t) - 29 * 86400e3)), quarter: availability(daily) } };
+      return { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, daily, hourly, recent, first, availability: { day: availability(hourly.filter(row => row.start >= t - 24 * HOUR)), week: availability(daily.filter(row => row.start >= dayStart(t) - 6 * 86400e3)), month: availability(daily.filter(row => row.start >= dayStart(t) - 29 * 86400e3)), quarter: availability(daily) } };
     },
     incidentEvent,
     localDay,

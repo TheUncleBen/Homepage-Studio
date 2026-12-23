@@ -198,6 +198,14 @@ test('secrets are masked under prefixed names, after a colon, in quotes and in J
     ['AWS_SECRET_ACCESS_KEY: wJalrXUtnFEMIK7MDENGbPxRfiCY', 'AWS_SECRET_ACCESS_KEY: [redacted]'],
     ['login failed password: hunter2hunter2', 'login failed password: [redacted]'],
     ["config { password: 'hunter2hunter2', token: 'tok_abcdef123456' }", "config { password: '[redacted]', token: '[redacted]' }"],
+    // Without a separator before the name, in any case.
+    ['PGPASSWORD=hunter2hunter2 psql', 'PGPASSWORD=[redacted] psql'],
+    ['PGPASSWORD: hunter2hunter2', 'PGPASSWORD: [redacted]'],
+    ["PGPASSWORD='two words' {\"PGPASSWORD\":\"hunter2hunter2\"}", "PGPASSWORD='[redacted]' {\"PGPASSWORD\":\"[redacted]\"}"],
+    ['dbpassword=hunter2 GITHUBTOKEN=ghp_abcdef', 'dbpassword=[redacted] GITHUBTOKEN=[redacted]'],
+    ['passphrase=hunter2hunter2', 'passphrase=[redacted]'],
+    ['PASSPHRASE: hunter2hunter2', 'PASSPHRASE: [redacted]'],
+    ['{"passphrase":"hunter2hunter2"}', '{"passphrase":"[redacted]"}'],
     ['DB_PASSWORD="two words" next', 'DB_PASSWORD="[redacted]" next'],
     ['{"cookie":"studio_session=abcdef0123456789"}', '{"cookie":"[redacted]"}'],
     ['{"x-api-key":"abcdef0123456789"}', '{"x-api-key":"[redacted]"}'],
@@ -260,7 +268,7 @@ test('ordinary text next to those forms is not masked', () => {
 });
 
 test('a megabyte of near misses is masked in linear time', () => {
-  for (const part of ['set-cookie:["a', 'cookie":["a","', "cookie:['a',", 'cookie:[', 'cookie  ', '\\', 'password\\', 'password=\\"', 'password=\\"\\\\\\"', '"password":1', '"password":', 'a', 'A', 'aToken', 'dbPassword=', 'dbPassword: ', 'dbPassword ', 'secretKey', '://:', '://:a', 'curl ', 'curl\n', 'curl -u ', 'curl -u "a', "curl -u 'a:", 'curl -u a:[secret: ', ' -u ', '-uuuuuuuu', 'curl -u a:b', 'curl \\\n']) {
+  for (const part of ['set-cookie:["a', 'cookie":["a","', "cookie:['a',", 'cookie:[', 'cookie  ', '\\', 'password\\', 'password=\\"', 'password=\\"\\\\\\"', '"password":1', '"password":', 'a', 'A', 'aToken', 'dbPassword=', 'dbPassword: ', 'dbPassword ', 'PGPASSWORD', 'PGPASSWORD=', 'PGPASSWORD: ', 'A ', 'passphrase', 'secretKey', '://:', '://:a', 'curl ', 'curl\n', 'curl -u ', 'curl -u "a', "curl -u 'a:", 'curl -u a:[secret: ', ' -u ', '-uuuuuuuu', 'curl -u a:b', 'curl \\\n']) {
     const text = part.repeat(1024 * 1024 / part.length);
     for (const line of [text, `curl ${text}`]) {
       const start = performance.now();

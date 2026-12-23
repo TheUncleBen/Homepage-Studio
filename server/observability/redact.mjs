@@ -4,7 +4,7 @@
 
 // Every pattern reads its text in linear time: whole messages are masked
 // before they are cut, however long a sender made them.
-const NAMES = 'api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|client[_-]?secret|secret|password|passwd|pwd';
+const NAMES = 'api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|client[_-]?secret|secret|password|passwd|passphrase|pwd';
 // Ordinary words too ("primary key: id"), so an unquoted value after a colon
 // counts only when they end a longer name (SECRET_KEY: …).
 const SHORT_NAMES = 'pass|key|sig|signature';
@@ -13,7 +13,10 @@ const SHORT_NAMES = 'pass|key|sig|signature';
 // count here, so patterns that use NAME are case-sensitive.
 const CAMEL = '(?:Api|API)Key|(?:[Ss]ecret|[Pp]rivate|[Aa]ccess)Key|Token|Secret|Password|Passwd|Pwd|Pass';
 const anyCase = names => names.replace(/[a-z]/g, c => `[${c}${c.toUpperCase()}]`);
-const NAME = `(?:(?<![A-Za-z0-9])(?:${anyCase(`${NAMES}|${SHORT_NAMES}|authorization|cookie`)})|${CAMEL})`;
+// NAMES may end a longer word in any case (PGPASSWORD); the short ones may
+// not (monkey, bypass).
+const ENDING = `${anyCase(NAMES)}|${CAMEL}`;
+const NAME = `(?:(?<![A-Za-z0-9])(?:${anyCase(`${SHORT_NAMES}|authorization|cookie`)})|${ENDING})`;
 const HEADERS = 'authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|api-key';
 // The rest of a quoted text, up to the quote that opened it with as many
 // backslashes (or the end): a and b are the opening's group numbers.
@@ -41,15 +44,15 @@ const PATTERNS = [
   // curl -u name:password.
   [/\bcurl\b(?:\\\n|[^\n])*/g, line => line.replace(CURL_QUOTED, '$1$2$3[redacted]$2$3').replace(CURL_PLAIN, '$1[redacted]')],
   // "password": 12345678, as a text so that JSON stays JSON.
-  [new RegExp(`((?:(?<![A-Za-z0-9])(?:${anyCase(NAMES)})|${CAMEL})(\\\\*["'])\\s*[:=]\\s*)-?\\d[\\w.+-]*`, 'g'), '$1$2[redacted]$2'],
+  [new RegExp(`((?:${ENDING})(\\\\*["'])\\s*[:=]\\s*)-?\\d[\\w.+-]*`, 'g'), '$1$2[redacted]$2'],
   // password: '…', DB_PASSWORD="…" and "password": "…", up to the closing
   // quote (or the end, when it is missing).
   ...['"', "'"].map(q => [new RegExp(`(${NAME}["']?\\s*[:=]\\s*${q})[^${q}\\\\]*(?:\\\\[\\s\\S][^${q}\\\\]*)*`, 'g'), '$1[redacted]']),
   // key=value and password: value in query strings, forms and logs; not the
   // [secret: …] label an exact match left.
   [new RegExp(`(?<![A-Za-z0-9])(?!(?<=\\[)secret: )((?:${NAMES})[ \\t]*[:=][ \\t]*|(?:${SHORT_NAMES})=|(?<=[_-])(?:${SHORT_NAMES})[ \\t]*[:=][ \\t]*)(?!\\[secret: |\\\\+["'])[^&\\s"'<>]+`, 'gi'), '$1[redacted]'],
-  // dbPassword=value and dbPassword: value; not "ExpiredToken: …", an error's name.
-  [new RegExp(`(?<![A-Za-z0-9])([A-Za-z0-9]*(?:${CAMEL})[ \\t]*=[ \\t]*|(?=[a-z])[A-Za-z0-9]*(?:${CAMEL})[ \\t]*:[ \\t]*)(?!\\[secret: |\\\\+["'])[^&\\s"'<>]+`, 'g'), '$1[redacted]'],
+  // dbPassword=value, PGPASSWORD=value and dbPassword: value; not "ExpiredToken: …", an error's name.
+  [new RegExp(`(?<![A-Za-z0-9])(?!(?<=\\[)secret: )([A-Za-z0-9]*(?:${ENDING})[ \\t]*=[ \\t]*|(?=[a-z]|[A-Z0-9]+[ \\t]*:)[A-Za-z0-9]*(?:${ENDING})[ \\t]*:[ \\t]*)(?!\\[secret: |\\\\+["'])[^&\\s"'<>]+`, 'g'), '$1[redacted]'],
 ];
 
 // ANSI colour and cursor codes, then other control characters except tab

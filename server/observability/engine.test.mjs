@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
@@ -157,6 +158,59 @@ test('a recovery notice counts one minute as "1 minute", and a "down" that faile
   }
 });
 
+test('a saved key that a service repeats is masked in the notice and in the files', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const dir = join(root, 'observability');
+  const key = 'headerkey-0123456789';
+  const received = [];
+  const server = http.createServer(async (req, res) => {
+    // The second value is longer than what a message quotes: cut inside the key.
+    if (req.method === 'GET') return res.end(JSON.stringify({ status: `rejected key ${key}`, long: `${'x'.repeat(45)} ${key}` }));
+    let body = ''; for await (const chunk of req) body += chunk;
+    received.push(JSON.parse(body).message);
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const host = createEngineHost({ dir, stateRoot: root });
+  try {
+    host.start();
+    await host.set('secrets', { list: [[key, 'API header']] });
+    const monitor = jsonPath => ({ id: jsonPath, name: jsonPath, scope: 'default', type: 'http', interval: 60, timeout: 5, failures: 1, retryInterval: 20, successes: 1, notify: { channels: ['c1'] }, http: { url, method: 'GET', accept: '200-399', jsonPath, jsonExpect: 'ok' } });
+    await host.set('definitions', { definitions: { monitors: [monitor('status'), monitor('long')], channels: [{ id: 'c1', name: 'Hook', type: 'webhook', url }] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+    for (const id of ['status', 'long']) await host.call('checkNow', { id, scopes: null });
+    assert.ok(await until(() => received.length === 2));
+    await host.stop();
+    assert.ok(received.some(text => text.startsWith('status is "rejected key [secret: API header]", expected ok')), received.join('\n'));
+    const stored = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(item => item.isFile()).map(item => readFileSync(join(item.parentPath, item.name), 'latin1')).join('');
+    assert.ok(stored.includes('rejected key'));
+    assert.equal(received.join('').includes('headerkey'), false, 'in a notice');
+    assert.equal(stored.includes('headerkey'), false, 'in a file');
+  } finally {
+    await host.stop();
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a certificate with one day left is worded in the singular', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const dir = join(root, 'observability');
+  mkdirSync(dir);
+  const db = openMain(dir);
+  db.run("INSERT INTO monitor_state (monitor_id, scope, state, since, cert_expires) VALUES ('router', 'default', 'up', 1, ?)", Date.now() + 1.5 * 86400e3);
+  db.close();
+  const host = createEngineHost({ dir, stateRoot: root });
+  try {
+    host.start();
+    await host.set('definitions', { definitions: { monitors: [pushMonitor] }, dashboards: [{ id: 'default', name: 'Home' }], docker: {} });
+    assert.equal((await host.call('overview', { scopes: null })).attention[0].text, 'Certificate expires in 1 day');
+  } finally {
+    await host.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a syslog sender is recognised however its address was typed', async () => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   const probe = net.createServer();
@@ -213,6 +267,85 @@ test('a dashboard list that can\'t be read deletes nothing: card history and mas
     db?.close();
     await studio.stop();
     server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('one failed read of saved connections, a widget file or personal connections keeps the known keys masked', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  const dir = join(root, 'observability');
+  const widgets = join(root, 'config', 'services.yaml');
+  mkdirSync(join(root, 'config'));
+  const good = '- Media:\n    - Plex:\n        widget:\n          type: plex\n          key: widgetkey-0123456789\n';
+  writeFileSync(widgets, good);
+  t.mock.method(console, 'error', () => {});
+  let failing = null;
+  const list = (name, key) => async () => { if (failing === name) throw new Error('unreadable'); return [{ name, secrets: { key } }]; };
+  const studio = createObservability({ stateRoot: root, configRoot: join(root, 'config'), signIn: true, listDashboards: async () => [{ id: 'default', name: 'Home', slug: 'home' }], connectionsOf: list('shared', 'connkey-0123456789'), personalConnections: list('personal', 'personalkey-0123456789') });
+  try {
+    await studio.start();
+    await studio.refresh();
+    const steps = {
+      shared: () => { failing = 'shared'; },
+      personal: () => { failing = 'personal'; },
+      'broken yaml': () => writeFileSync(widgets, '- Media: [\n'),
+      'unreadable file': () => { rmSync(widgets); mkdirSync(widgets); },
+    };
+    for (const [name, step] of Object.entries(steps)) {
+      step();
+      await studio.refresh();
+      studio.log({ source_type: 'studio', message: `after ${name}: connkey-0123456789 widgetkey-0123456789 personalkey-0123456789` });
+      failing = null;
+      rmSync(widgets, { recursive: true });
+      writeFileSync(widgets, good);
+      await studio.refresh();
+    }
+    // A file that is gone has no keys, so its old one is no longer a secret.
+    rmSync(widgets);
+    await studio.refresh();
+    studio.log({ source_type: 'studio', message: 'after removal: widgetkey-0123456789' });
+    await studio.stop();
+    const stored = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(item => item.isFile()).map(item => readFileSync(join(item.parentPath, item.name), 'latin1')).join('');
+    for (const name of Object.keys(steps)) assert.ok(stored.includes(`after ${name}: [secret: shared key] [secret: widget key] [secret: personal key]`), name);
+    assert.ok(stored.includes('after removal: widgetkey-0123456789'));
+  } finally {
+    await studio.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a log export waits for a slow download before it reads the next page', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'engine-'));
+  mkdirSync(join(root, 'config'));
+  t.mock.method(console, 'error', () => {});
+  const studio = createObservability({ stateRoot: root, configRoot: join(root, 'config'), signIn: true, listDashboards: async () => [] });
+  try {
+    await studio.start();
+    for (let i = 0; i < 700; i++) studio.log({ source_type: 'studio', message: `exported ${i}` });
+    const current = { user: { role: 'admin', username: 'a', id: 'u' }, fresh: () => true };
+    // Answers as a stalled client does: every write asks to wait.
+    const start = () => {
+      const res = Object.assign(new EventEmitter(), { rows: 0, destroyed: false, ended: false, writableNeedDrain: false, writeHead() {}, write() { res.rows++; res.writableNeedDrain = true; return false; }, end() { res.ended = true; }, destroy() { res.destroyed = true; res.writableNeedDrain = false; res.emit('close'); } });
+      res.finished = studio.handleApi({ method: 'GET', url: '/studio/api/ops/logs/export?range=1h&q=exported', headers: {} }, res, '/studio/api/ops/logs/export', { current, json: (_, status, value) => assert.fail(`${status} ${JSON.stringify(value)}`), readBody: async () => ({}), manifest: { dashboards: [] } });
+      return res;
+    };
+    await wait(3000); // written in batches
+    const slow = start();
+    assert.ok(await until(() => slow.rows >= 500));
+    await wait(500);
+    assert.equal(slow.rows, 500, 'one page waits, not the whole download');
+    slow.writableNeedDrain = false;
+    slow.emit('drain');
+    await slow.finished;
+    assert.deepEqual([slow.rows, slow.ended, slow.listenerCount('close')], [700, true, 0]);
+    // A client that leaves instead ends the export.
+    const gone = start();
+    assert.ok(await until(() => gone.rows >= 500));
+    gone.destroy();
+    await gone.finished;
+    assert.equal(gone.rows, 500);
+  } finally {
+    await studio.stop();
     rmSync(root, { recursive: true, force: true });
   }
 });

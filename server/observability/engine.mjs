@@ -18,7 +18,7 @@ import { createMetrics, createHostSampler } from './metrics.mjs';
 import { canonicalAddress, createSyslogServer } from './syslog.mjs';
 import { createQueryRunner } from './query.mjs';
 import { DEFAULT_SETTINGS } from './definitions.mjs';
-import { STUDIO_SCOPE } from './model.mjs';
+import { STUDIO_SCOPE, plural } from './model.mjs';
 
 const config = workerData ?? {};
 const dir = config.dir;
@@ -51,7 +51,7 @@ health.fts = storage ? true : null;
 try { health.sqlite = sqliteVersion(); } catch {}
 
 const redactor = createRedactor();
-const ingest = storage ? createIngest({ storage, redactor, batchMs: (defs.settings.batchSeconds ?? 2) * 1000, onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${count} log events were not kept in the last minute (rate limit or full queue).`, fields: { count } }) }) : null;
+const ingest = storage ? createIngest({ storage, redactor, batchMs: (defs.settings.batchSeconds ?? 2) * 1000, onDropped: count => log({ source_type: 'studio', source_id: 'logs', category: 'application', severity: 4, event_type: 'logs.dropped', message: `${plural(count, 'log event')} ${count === 1 ? 'was' : 'were'} not kept in the last minute (rate limit or full queue).`, fields: { count } }) }) : null;
 let droppedWithoutStorage = 0;
 function log(event) {
   if (ingest) return ingest.add(event);
@@ -73,7 +73,7 @@ async function runCheck(monitor) {
   const timeoutMs = monitor.timeout * 1000;
   const family = monitor.family ?? 'auto';
   switch (monitor.type) {
-    case 'http': return runHttp(monitor.http, { timeoutMs, ca, family });
+    case 'http': return runHttp(monitor.http, { timeoutMs, ca, family, mask: clean });
     case 'tcp': return runTcp(monitor.tcp, { timeoutMs, family });
     case 'ping': return runPing(monitor.ping, { timeoutMs, family });
     case 'dns': return runDns(monitor.dns, { timeoutMs });
@@ -100,7 +100,13 @@ const monitoring = createMonitoring({
   db,
   definitions: () => ({ ...defs, monitors: defs.monitors.map(effective) }),
   loaded: () => definitionsLoaded,
-  runCheck,
+  // An answer can repeat a saved key: masked before it is stored or sent.
+  runCheck: async monitor => {
+    const result = await runCheck(monitor);
+    for (const part of [result, result.warning]) if (part?.message) part.message = clean(part.message);
+    if (result.answer) result.answer = result.answer.map(clean);
+    return result;
+  },
   onEvent: log,
   onTransition: change => {
     const { monitor, state, previous, result } = change;
@@ -287,8 +293,8 @@ function evaluateAlerts() {
     try { count = queries.count({ query: rule.query, from, to, scopes: null, restricted: true }); } catch { continue; }
     if (count < rule.threshold) continue;
     db.run('INSERT OR REPLACE INTO alert_state (rule_id, last_fired) VALUES (?, ?)', rule.id, to);
-    log({ source_type: 'studio', source_id: 'alerts', category: 'monitoring', severity: 4, event_type: 'alert.fired', resource: rule.name, message: `Log alert “${rule.name}”: ${count} matching events in ${rule.minutes} minutes` });
-    for (const channel of rule.channels.map(id => defs.channels.find(item => item.id === id)).filter(Boolean)) notifier.deliver(channel, { title: `Log alert: ${rule.name}`, text: `${count} events matched “${rule.query}” in the last ${rule.minutes} minutes.`, urgent: true, path: `/studio/operations#logs?q=${encodeURIComponent(rule.query)}`, data: { alert: rule.name, count } });
+    log({ source_type: 'studio', source_id: 'alerts', category: 'monitoring', severity: 4, event_type: 'alert.fired', resource: rule.name, message: `Log alert “${rule.name}”: ${plural(count, 'matching event')} in ${plural(rule.minutes, 'minute')}` });
+    for (const channel of rule.channels.map(id => defs.channels.find(item => item.id === id)).filter(Boolean)) notifier.deliver(channel, { title: `Log alert: ${rule.name}`, text: `${plural(count, 'event')} matched “${rule.query}” in the last ${plural(rule.minutes, 'minute')}.`, urgent: true, path: `/studio/operations#logs?q=${encodeURIComponent(rule.query)}`, data: { alert: rule.name, count } });
   }
 }
 
@@ -417,7 +423,7 @@ const handlers = {
     const attention = [];
     for (const monitor of list) {
       const state = monitoring.state(monitor.id);
-      if (state?.cert_expires && state.cert_expires - Date.now() < 14 * 86400e3) attention.push({ kind: 'certificate', monitor: monitor.id, scope: monitor.scope, name: monitor.name, text: state.cert_expires < Date.now() ? 'Certificate has expired' : `Certificate expires in ${Math.max(0, Math.floor((state.cert_expires - Date.now()) / 86400e3))} days` });
+      if (state?.cert_expires && state.cert_expires - Date.now() < 14 * 86400e3) attention.push({ kind: 'certificate', monitor: monitor.id, scope: monitor.scope, name: monitor.name, text: state.cert_expires < Date.now() ? 'Certificate has expired' : `Certificate expires in ${plural(Math.max(0, Math.floor((state.cert_expires - Date.now()) / 86400e3)), 'day')}` });
       else if (state?.details?.warning && state.state === 'up') attention.push({ kind: 'warning', monitor: monitor.id, scope: monitor.scope, name: monitor.name, text: state.details.warning.message });
     }
     if (admin) {

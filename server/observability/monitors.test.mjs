@@ -158,6 +158,20 @@ test('history says when checks began, to the minute for a new monitor', async t 
   assert.equal(env.engine.history('m1').first, began);
 });
 
+test('history names the time zone its days start in', async t => {
+  const before = process.env.TZ;
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+  for (const zone of ['Pacific/Pago_Pago', 'Etc/GMT+12', 'Pacific/Kiritimati']) {
+    process.env.TZ = zone;
+    const m = monitor();
+    const env = await setup(t, { monitors: [m] });
+    env.engine.apply(m, { ok: true, ms: 4 });
+    const { timeZone, daily } = env.engine.history('m1');
+    assert.equal(timeZone, zone);
+    assert.equal(new Date(daily[0].start).toLocaleTimeString('en-GB', { timeZone }), '00:00:00');
+  }
+});
+
 test('a card monitor checks the certificate unless its service opts out (owner decision D1)', async t => {
   const fixture = name => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
   const cert = fixture('self-signed-localhost.pem');
@@ -302,14 +316,17 @@ test('down, unreachable and down again is one incident, closed by the recovery',
   assert.ok(incidents()[0].closed);
 });
 
-test('a full disk is logged once and never ends monitoring', async t => {
+// A full disk is reported by the statement itself or, with a write-ahead log,
+// only at the commit.
+for (const at of ['statement', 'commit']) test(`a full disk (reported at the ${at}) is logged once, loses no incident and never ends monitoring`, async t => {
   const web = monitor({ failures: 1 });
   const backup = monitor({ id: 'b', name: 'Backup', type: 'push', push: { period: 600, grace: 60 } });
   const held = monitor({ id: 'h', name: 'Held', failures: 1 });
   const env = await setup(t, { monitors: [held, web, backup] });
   let full = false, checks = 0, clock = env.now;
   const events = [], changes = [], escaped = [];
-  const db = { ...env.db, run: (...args) => { if (full) throw Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR' }); return env.db.run(...args); } };
+  const failWhenFull = where => { if (full && where === at) throw Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR' }); };
+  const db = { ...env.db, run: (...args) => { failWhenFull('statement'); return env.db.run(...args); }, transaction: fn => env.db.transaction(() => { const result = fn(); failWhenFull('commit'); return result; }) };
   const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => { checks++; return { ok: false, cls: 'refused' }; }, onEvent: event => events.push(event), onTransition: change => changes.push(`${change.monitor.id} ${change.state}`), now: () => clock });
   const onRejection = error => escaped.push(error);
   process.on('unhandledRejection', onRejection);
@@ -319,6 +336,7 @@ test('a full disk is logged once and never ends monitoring', async t => {
   engine.apply(held, { ok: false, cls: 'refused' });
   await settle();
   full = true;
+  changes.length = 0;
   held.paused = true;
   clock += 700e3; // the push is late, the check due and the pause new
   await settle();
@@ -327,13 +345,52 @@ test('a full disk is logged once and never ends monitoring', async t => {
   assert.deepEqual(escaped, []);
   assert.equal(checks, 2, 'the other checks keep running');
   assert.equal(events.filter(event => event.event_type === 'monitoring.write-failed').length, 1);
-  // Space again: each change is recorded and noticed, none was lost.
+  // Space again: each change is recorded, and noticed once.
   full = false;
-  changes.length = 0;
   clock += 61e3;
   await settle();
   assert.deepEqual(changes.sort(), ['b down', 'h paused', 'm1 down']);
   assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n, 2);
+  assert.deepEqual(env.db.all('SELECT state FROM monitor_state ORDER BY monitor_id').map(row => row.state), ['down', 'paused', 'down']);
+  engine.apply(web, { ok: true });
+  assert.equal(env.db.get("SELECT COUNT(*) AS n FROM incident WHERE monitor_id = 'm1' AND closed IS NOT NULL").n, 1);
+  assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident_event WHERE incident_id NOT IN (SELECT id FROM incident)').n, 0);
+});
+
+test('an outage that began and ended on a full disk is recorded with its own times', async t => {
+  const m = monitor({ failures: 1 });
+  const env = await setup(t, { monitors: [m] });
+  let full = false;
+  const db = { ...env.db, transaction: fn => env.db.transaction(() => { const result = fn(); if (full) throw new Error('database or disk is full'); return result; }) };
+  const engine = createMonitoring({ db, definitions: () => env.definitions, runCheck: async () => ({ ok: true }), onEvent: () => {}, now: () => env.now });
+  engine.apply(m, { ok: true });
+  full = true;
+  env.tick(60e3);
+  const opened = env.now;
+  assert.throws(() => engine.apply(m, { ok: false, cls: 'refused', message: 'Connection refused' }));
+  env.tick(60e3);
+  const closed = env.now;
+  assert.throws(() => engine.apply(m, { ok: true }));
+  full = false;
+  env.tick(60e3);
+  engine.apply(m, { ok: true });
+  assert.deepEqual(env.db.all('SELECT opened, closed, cause FROM incident').map(row => ({ ...row })), [{ opened, closed, cause: 'Connection refused' }]);
+  assert.deepEqual(env.db.all('SELECT ts, kind FROM incident_event ORDER BY ts').map(row => [row.ts, row.kind]), [[opened, 'down'], [closed, 'up']]);
+});
+
+test('one minute without a ping and one late check are worded in the singular', async t => {
+  const backup = monitor({ id: 'b', name: 'Backup', type: 'push', push: { period: 30, grace: 10 } });
+  const env = await setup(t, { monitors: [backup, monitor()] });
+  env.engine.push(backup, 'up');
+  env.engine.tick();
+  env.tick(95e3); // the web check is due within 30 s and late after 60 more
+  env.engine.tick();
+  assert.match(env.engine.state('b').last_message, /^No ping for 2 minutes$/);
+  env.engine.push(backup, 'up');
+  env.tick(61e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('b').last_message, 'No ping for 1 minute');
+  assert.match(env.events.find(event => event.event_type === 'monitoring.overloaded').message, /: 1 check is late\./);
 });
 
 test('a paused group stays paused while a member fails', async t => {

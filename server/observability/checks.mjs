@@ -112,7 +112,7 @@ function certExpiry(cert) {
 // HEAD, then GET when the answer is above 403; up at 403 or below;
 // a certificate it doesn't trust is down, unless certificate checking is
 // off for it (then a warning).
-export async function runHttp(config, { timeoutMs, ca, family = 'auto' } = {}) {
+export async function runHttp(config, { timeoutMs, ca, family = 'auto', mask = text => text } = {}) {
   const deadline = AbortSignal.timeout(timeoutMs);
   const started = Date.now();
   // Certificates are checked (owner decision D1, 7 Nov 2026), a card's too,
@@ -169,7 +169,7 @@ export async function runHttp(config, { timeoutMs, ca, family = 'auto' } = {}) {
       let parsed;
       try { parsed = JSON.parse(answer.body); } catch { return { ...result, ok: false, cls: 'bad-response', message: 'The answer isn\'t JSON' }; }
       const value = jsonValue(parsed, config.jsonPath);
-      if (config.jsonExpect !== undefined && config.jsonExpect !== '' && String(value) !== config.jsonExpect) return { ...result, ok: false, cls: 'assertion', message: `${config.jsonPath} is ${JSON.stringify(value)?.slice(0, 60) ?? 'missing'}, expected ${config.jsonExpect}` };
+      if (config.jsonExpect !== undefined && config.jsonExpect !== '' && String(value) !== config.jsonExpect) return { ...result, ok: false, cls: 'assertion', message: `${config.jsonPath} is ${mask(JSON.stringify(value))?.slice(0, 60) ?? 'missing'}, expected ${config.jsonExpect}` };
       if ((config.jsonExpect === undefined || config.jsonExpect === '') && value === undefined) return { ...result, ok: false, cls: 'assertion', message: `${config.jsonPath} is missing` };
     }
     if (config.maxMs && result.ms > config.maxMs) return { ...result, ok: false, cls: 'timeout', message: `Answered in ${result.ms} ms, slower than ${config.maxMs} ms` };

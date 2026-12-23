@@ -64,14 +64,16 @@ export async function dockerServer(configDir, name) {
 // replace them (plan 7.4).
 // Keys typed into a dashboard's widget settings (services.yaml, widgets.yaml),
 // after HOMEPAGE_VAR/FILE substitution, so a widget's key is masked even
-// when an error message repeats it (security review M2).
+// when an error message repeats it (security review M2). False when a file
+// couldn't be read; a missing one has no keys.
 async function widgetSecrets(configDir, add) {
+  let complete = true;
   for (const file of ['services.yaml', 'widgets.yaml']) {
     let text;
-    try { text = await fs.readFile(join(configDir, file), 'utf8'); } catch { continue; }
+    try { text = await fs.readFile(join(configDir, file), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') complete = false; continue; }
     if (text.length > 2 * 1024 * 1024) continue;
     let value;
-    try { value = loadYaml(resolveEnvironmentVariables(text, Object.entries(process.env), readEnvironmentFile, { maxBytes: 4 * 1024 * 1024 })); } catch { continue; }
+    try { value = loadYaml(resolveEnvironmentVariables(text, Object.entries(process.env), readEnvironmentFile, { maxBytes: 4 * 1024 * 1024 })); } catch { complete = false; continue; }
     const walk = (node, depth) => {
       if (!node || typeof node !== 'object' || depth > 12) return;
       for (const [key, inner] of Object.entries(node)) {
@@ -81,6 +83,7 @@ async function widgetSecrets(configDir, add) {
     };
     walk(value, 0);
   }
+  return complete;
 }
 
 function secretValues(authConfig) {
@@ -168,14 +171,16 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     const add = (value, label) => { if (typeof value === 'string' && value.length >= 6) list.set(value, label); };
     const addConnection = connection => { for (const field of ['key', 'password']) add(connection.secrets?.[field], `${connection.name} ${field}`); };
     const dashboards = await dashboardsList();
+    let complete = Boolean(dashboards);
+    const unread = () => { complete = false; return []; };
     for (const entry of dashboards ?? []) {
-      for (const connection of await connectionsOf(entry).catch(() => [])) addConnection(connection);
-      await widgetSecrets(dashboardConfigDir(configRoot, entry.id), add).catch(() => {});
+      for (const connection of await connectionsOf(entry).catch(unread)) addConnection(connection);
+      if (!await widgetSecrets(dashboardConfigDir(configRoot, entry.id), add).catch(() => false)) complete = false;
     }
     // Each person's own saved connections too.
-    for (const connection of await personalConnections().catch(() => [])) addConnection(connection);
-    // Dashboards unknown: their keys sent before stay masked.
-    if (!dashboards) for (const [value, label] of secretsSent) if (!list.has(value)) list.set(value, label);
+    for (const connection of await personalConnections().catch(unread)) addConnection(connection);
+    // Something couldn't be read: the keys sent before stay masked.
+    if (!complete) for (const [value, label] of secretsSent) if (!list.has(value)) list.set(value, label);
     const entries = [...list.entries()].filter(([value]) => typeof value === 'string' && value.length >= 6);
     // Sent again only when something changed (this runs every minute).
     const digest = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
@@ -503,6 +508,11 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         sent += page.events.length;
         if (!page.next) break;
         before = page.next;
+        // A slow download: the next page waits until this one is on its way.
+        if (res.writableNeedDrain) await new Promise(resolve => {
+          const go = () => { res.off('drain', go); res.off('close', go); resolve(); };
+          res.on('drain', go); res.on('close', go);
+        });
       }
     } catch (error) {
       // The download has started, so no error answer can follow: cut it off,
