@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
-import { candidates, relaxed, shapeOrder, standsUp } from "./fit.mjs";
+import { candidates, fits, relaxed, shapeOrder, standsUp } from "./fit.mjs";
 
 // jsdom has no layout: give each element the sizes a browser would measure.
 const sized = (node, { sw = 100, cw = 100, sh = 100, ch = 100 } = {}) => {
@@ -28,6 +28,23 @@ describe("standsUp", () => {
   });
   it("fails a card with a block cut off at the bottom", () => {
     expect(standsUp(card([{}, { sh: 29, ch: 21 }]))).toBe(false);
+  });
+});
+
+describe("fits", () => {
+  const labelled = (clientWidth) => {
+    const root = card([{}]);
+    const label = sized(document.createElement("span"), { sw: 1300, cw: clientWidth });
+    label.className = "studio-value-label";
+    label.style.maxWidth = "280px";
+    root.querySelector(".studio-block").append(label);
+    return fits(root);
+  };
+  it("accepts a very long label cut at its own widest", () => {
+    expect(labelled(280)).toBe(true);
+  });
+  it("fails a label squeezed below that", () => {
+    expect(labelled(120)).toBe(false);
   });
 });
 

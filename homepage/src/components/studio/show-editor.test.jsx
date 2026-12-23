@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { BUILT_IN_LOOK, DEFAULT_BLOCKS } from "./look.mjs";
-import ShowEditor, { chartPool, LimitNote, remedies, scoped, startValues } from "./show-editor";
+import ShowEditor, { chartPool, LimitNote, remedies, scoped, SizeBar, startValues } from "./show-editor";
 
 vi.mock("components/resolvedicon", () => ({ default: () => null }));
 
@@ -138,6 +138,18 @@ describe("ShowEditor", () => {
     });
     addBlock("Big number");
     expect(onNativeFields).toHaveBeenCalledWith(["queries", "filtered"]);
+  });
+
+  it("names each size bar by its own label when two are shown", () => {
+    render(
+      <>
+        <SizeBar scope="all" onScope={vi.fn()} />
+        <SizeBar scope="all" onScope={vi.fn()} />
+      </>,
+    );
+    expect(screen.getAllByRole("group", { name: "Settings for" })).toHaveLength(2);
+    const ids = screen.getAllByText("Settings for").map((label) => label.id);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("edits one size without touching the others", () => {

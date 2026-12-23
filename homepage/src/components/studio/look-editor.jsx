@@ -591,6 +591,26 @@ const FORMAT_CHOICES = [
   ["compact", "1.2 M"],
 ];
 
+// The name as it is typed: what is stored is trimmed, so showing that while
+// typing would drop the space between two words.
+function ValueName({ label, name, onChange }) {
+  const [text, setText] = useState(name);
+  const shown = text.trim() === name ? text : name;
+  return (
+    <input
+      aria-label={`Name shown for ${label}`}
+      value={shown}
+      placeholder={label}
+      maxLength={40}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(event.target.value);
+      }}
+      onBlur={() => setText(name)}
+    />
+  );
+}
+
 // numbers: the values Studio collects as numbers, in the collector's order,
 // which sets each one's chart colour unless it has its own (card-chart
 // chartSeries). Picking that colour again stores nothing (Rule 2).
@@ -612,13 +632,7 @@ function ValueStyles({ fields, values = [], numbers = [], onChange }) {
     <ol className="studio-value-list studio-value-styles">
       {rows.map((row, index) => (
         <li key={row.field}>
-          <input
-            aria-label={`Name shown for ${row.label}`}
-            value={row.name || ""}
-            placeholder={row.label}
-            maxLength={40}
-            onChange={(event) => update(index, { name: event.target.value })}
-          />
+          <ValueName label={row.label} name={row.name || ""} onChange={(name) => update(index, { name })} />
           <Select
             className="studio-value-format"
             label={`Number style for ${row.label}`}

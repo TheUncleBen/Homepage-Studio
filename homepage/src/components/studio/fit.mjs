@@ -61,11 +61,16 @@ export function fits(card) {
       if (r.height && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) return false;
     }
   }
+  // A value's label is cut only at its own widest (max-width in studio.css), so
+  // one very long label never shrinks every value; squeezed below that, it
+  // doesn't fit.
+  const atWidest = (node) =>
+    node.matches(".studio-value-label") && node.clientWidth + 1 >= Number.parseFloat(getComputedStyle(node).maxWidth);
   // A number or a name cut short, a value squeezed to nothing.
   for (const node of card.querySelectorAll(
     ".studio-card-head, .studio-value, .studio-value-number, .studio-value-label, .studio-block-legend, .studio-chart-legend, .studio-chart-legend li, .studio-chart-legend li > *, .studio-bar-label, .studio-bar-value, .studio-block-caption",
   ))
-    if (node.scrollWidth > node.clientWidth + 1) return false;
+    if (node.scrollWidth > node.clientWidth + 1 && !atWidest(node)) return false;
   // The name (and why a card is red) wrap only between words, and only to the
   // lines they have: a word broken in the middle ("Proxm/ox") or a line cut
   // off doesn't fit (UI review H2, M5). The header's text stops shrinking at

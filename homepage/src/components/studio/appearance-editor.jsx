@@ -74,7 +74,7 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
   const card = readLook(rawCard);
   const cardLook = { ...BUILT_IN_LOOK, ...card };
   const setCard = (key, value) => change({ card: setOverride(card, key, value, BUILT_IN_LOOK) });
-  const pageBackground = readLook({ background: settings.studioTheme?.pageBackground }).background;
+  const pageBackground = readLook({ background: effective.studioTheme?.pageBackground }).background;
   // A background from the other kind of fill doesn't apply to it.
   const cardBackground = FILL_FAMILIES[cardLook.fill]?.includes(familyOf(card.background))
     ? card.background
@@ -299,7 +299,8 @@ export default function AppearanceEditor({ settings, platform, logo, name, onLog
               fill="page"
               value={pageBackground}
               tokens={previewTheme}
-              allowNone
+              // An inherited background has nothing of this dashboard's to remove.
+              allowNone={settings.studioTheme?.pageBackground !== undefined}
               onChange={(value) =>
                 // Rule 2: the administrator's default background again follows it.
                 change({

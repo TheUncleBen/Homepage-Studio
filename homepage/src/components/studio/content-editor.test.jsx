@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ContentEditor, { ContentPicker, customApiMappingsMissing, ResizeCorner } from "./content-editor";
+
+const media = (matches) => () => ({ matches, addEventListener() {}, removeEventListener() {} });
+beforeEach(() => vi.stubGlobal("matchMedia", media(false)));
 
 const customApi = {
   kind: "serviceWidget",
@@ -392,6 +395,29 @@ describe("widget dialog sections", () => {
     // The arrow keys move between tabs.
     fireEvent.keyDown(screen.getByRole("tab", { name: "Data" }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: "Behaviour" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each([
+    [false, "smooth"],
+    [true, "auto"],
+  ])("scrolls to the setting of a tapped part (reduced motion: %s)", async (reduced, behavior) => {
+    vi.stubGlobal("matchMedia", media(reduced));
+    vi.stubGlobal("CSS", { escape: String });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderBookmark();
+      render(
+        <div data-panel-id="bm-1">
+          <span data-pick="header">Header on the board</span>
+        </div>,
+      );
+      fireEvent.click(screen.getByText("Header on the board"));
+      await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior }));
+    } finally {
+      delete Element.prototype.scrollIntoView;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("resizes from the preview's corner, never below the smallest size, and saves it", async () => {

@@ -76,4 +76,28 @@ describe("dashboard widget defaults", () => {
     pick("Background updates", "Pause when hidden");
     expect(onChange).toHaveBeenLastCalledWith({});
   });
+
+  it("keeps the form from saving while a status colour can't be read", () => {
+    const onSubmit = vi.fn((event) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Draft initial={{}} onChange={vi.fn()} />
+        <button>Save settings</button>
+      </form>,
+    );
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    const input = screen.getByLabelText("Good colour");
+    fireEvent.change(input, { target: { value: "zzz" } });
+    save();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(input.validationMessage).toMatch(/^Use hex/);
+    // A colour from the picker replaces the text, so saving works again.
+    fireEvent.change(screen.getByLabelText("Pick Good colour"), { target: { value: "#22aa55" } });
+    save();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: "zzz" } });
+    fireEvent.change(input, { target: { value: "rgb(1, 2, 3)" } });
+    save();
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
 });

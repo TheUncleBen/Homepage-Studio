@@ -26,6 +26,7 @@ import { SCOPE_LABEL, useLibrary } from "./library";
 import LookEditor, { contentOnly, lookOnly, lookSections, sameLook, valuesPartShown } from "./look-editor";
 import Menu from "./menu";
 import { patchFromDraft, sourceForPanel } from "./native-adapter.mjs";
+import { useReducedMotion } from "./preferences";
 import ShowEditor, { LimitNote } from "./show-editor";
 import { ActionRow, Disclosure, Group, revealForm, Row, Section, Segmented } from "./ui";
 
@@ -840,6 +841,7 @@ export default function ContentEditor({
   // Tapping a part of the widget being edited (on the board beside a docked
   // editor, or in the preview) opens its setting and flashes it (mock-ups v4).
   const tabsRef = useRef(null);
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
     if (!boardPanel || typeof document === "undefined") return undefined;
     const tap = (event) => {
@@ -867,7 +869,7 @@ export default function ContentEditor({
           ?.closest("form")
           ?.querySelector(`[data-key="${CSS.escape(pick === "header" ? "header" : pick)}"]`);
         if (!target) return;
-        target.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+        target.scrollIntoView?.({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
         target.classList.remove("studio-flash");
         void target.offsetWidth;
         target.classList.add("studio-flash");
@@ -875,7 +877,7 @@ export default function ContentEditor({
     };
     document.addEventListener("click", tap, true);
     return () => document.removeEventListener("click", tap, true);
-  }, [boardPanel, showTab]);
+  }, [boardPanel, showTab, reducedMotion]);
   useEditorDraft(
     !valid || name !== initialName || serviceChanged || editorDraftChanged(initial, draft) || lookChanged,
     pending,

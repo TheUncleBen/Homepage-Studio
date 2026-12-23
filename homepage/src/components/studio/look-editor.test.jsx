@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { withoutHiddenOn } from "./board";
@@ -501,5 +502,38 @@ describe("header, text and sizes", () => {
     renderEditor({ onScope: vi.fn(), fit: { pick: { inline: true }, scale: 1.25, sizeClass: "wide" } });
     expect(radio("Header sits", /Auto/).textContent).toBe("Auto · beside");
     expect(screen.getByText("Now at 125%.")).toBeTruthy();
+  });
+});
+
+describe("a value's name", () => {
+  it("can be typed with a space between words, and is stored trimmed", () => {
+    const onLook = vi.fn();
+    function Draft() {
+      const [look, setLook] = useState({});
+      return (
+        <LookEditor
+          kind="serviceWidget"
+          look={look}
+          inheritedLook={BUILT_IN_LOOK}
+          inheritedBehaviour={BUILT_IN_BEHAVIOUR}
+          fields={fields}
+          pages={[{ id: "home", name: "Home" }]}
+          pageId="home"
+          onLook={(next) => {
+            setLook(next);
+            onLook(next);
+          }}
+          onBehaviour={vi.fn()}
+          onPage={vi.fn()}
+        />
+      );
+    }
+    render(<Draft />);
+    const input = screen.getByLabelText("Name shown for Users");
+    for (const key of "Free space ") fireEvent.change(input, { target: { value: input.value + key } });
+    expect(input.value).toBe("Free space ");
+    expect(onLook.mock.lastCall[0].values).toEqual([{ field: "users", label: "Free space" }]);
+    fireEvent.blur(input);
+    expect(input.value).toBe("Free space");
   });
 });

@@ -1,5 +1,5 @@
 import { useTranslation } from "next-i18next/pages";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { blockFields } from "./card-values";
 import StudioIcon from "./icons";
@@ -93,13 +93,14 @@ export function scoped(look = {}, inheritedLook = {}, scope = "all") {
 // "Settings for": All sizes or one kind of size, with a dot on sizes that
 // have their own settings and "now" on the size the widget is at.
 export function SizeBar({ look = {}, scope, onScope, now, onUseAll }) {
+  const labelId = useId();
   const own = (key) => Boolean(look.sizes?.[key] && Object.keys(look.sizes[key]).length);
   return (
     <div className="studio-sizebar">
-      <span className="studio-sizebar-label" id="studio-sizebar-label">
+      <span className="studio-sizebar-label" id={labelId}>
         Settings for
       </span>
-      <div className="studio-sizebar-row" role="group" aria-labelledby="studio-sizebar-label">
+      <div className="studio-sizebar-row" role="group" aria-labelledby={labelId}>
         {["all", ...SIZE_CLASSES].map((key) => (
           <button
             key={key}

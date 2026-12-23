@@ -43,18 +43,21 @@ const STATUS_CLASS = { 401: "auth", 407: "auth", 403: "permission", 404: "not-fo
 // ERROR_CLASSES, or null when nothing is known.
 export function classifyError({ code, status, message } = {}) {
   const text = `${code ?? ""} ${message ?? ""}`;
-  const httpStatus = Number(status) || Number(/\b([45]\d\d)\b/.exec(String(message ?? ""))?.[1]) || 0;
+  // A number right after a host ("192.0.2.7:404") is its port, not a status.
+  const httpStatus =
+    Number(status) || Number(/(?:^|[^\w:]|[^\w.\]-]:)([45]\d\d)\b/.exec(String(message ?? ""))?.[1]) || 0;
   if (STATUS_CLASS[httpStatus]) return STATUS_CLASS[httpStatus];
   if (/CERT_HAS_EXPIRED|certificate has expired/i.test(text)) return "tls-expired";
   if (/ERR_TLS_CERT_ALTNAME_INVALID|Hostname\/IP does not match|altnames/i.test(text)) return "tls-name";
+  // No secure connection at all, such as https to a plain http port.
+  if (/EPROTO|WRONG_VERSION_NUMBER|wrong version number/i.test(text)) return "bad-response";
   if (/SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|DEPTH_ZERO|CERT_UNTRUSTED|certificate|SSL|TLS/i.test(text))
     return "tls-untrusted";
   if (/ECONNREFUSED|refused/i.test(text)) return "refused";
   if (/ENOTFOUND|EAI_AGAIN|EAI_NONAME|ENODATA|NXDOMAIN|SERVFAIL|name not found/i.test(text)) return "dns";
   if (/ETIMEDOUT|ESOCKETTIMEDOUT|TimeoutError|timed? ?out|AbortError/i.test(text)) return "timeout";
   if (/EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|ENETDOWN|unreachable/i.test(text)) return "unreachable";
-  if (/ECONNRESET|EPIPE|socket hang up|EPROTO|Parse Error|Invalid JSON|Unexpected token/i.test(text))
-    return "bad-response";
+  if (/ECONNRESET|EPIPE|socket hang up|Parse Error|Invalid JSON|Unexpected token/i.test(text)) return "bad-response";
   if (httpStatus >= 400) return "http-status";
   return null;
 }

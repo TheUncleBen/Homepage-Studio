@@ -98,6 +98,24 @@ describe("dashboard appearance controls", () => {
     expect(onChange.mock.lastCall[0].studioTheme).not.toHaveProperty("base");
   });
 
+  it("shows the administrator's page background, with Remove only for one of the dashboard's own", () => {
+    const onChange = vi.fn();
+    const platform = { background: { source: "builtin", id: "dawn", shade: "strong" } };
+    const { rerender } = render(<AppearanceEditor settings={{}} platform={platform} onChange={onChange} />);
+    expect(screen.getByText("Dawn ridge")).toBeTruthy();
+    const shade = within(screen.getByRole("radiogroup", { name: "Shade" }));
+    expect(shade.getByRole("radio", { name: "Strong" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("switch", { name: "Glass cards" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(shade.getByRole("radio", { name: "Light" }));
+    const own = onChange.mock.lastCall[0];
+    expect(own).toEqual({ studioTheme: { pageBackground: { source: "builtin", id: "dawn", shade: "light" } } });
+    rerender(<AppearanceEditor settings={own} platform={platform} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
+
   it("starts on Graphite and eggplant without a platform file", () => {
     render(<AppearanceEditor settings={{}} onChange={vi.fn()} />);
     expect(screen.getByRole("radio", { name: "Graphite" })).toHaveAttribute("aria-checked", "true");
