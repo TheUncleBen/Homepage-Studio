@@ -187,6 +187,13 @@ test('candidate materialization pins Portainer assets, verifies source/evidence 
     for (const image of Object.values(candidate.images)) assert.ok(text.includes(`\${STUDIO_IMAGE:-${image.reference}}`));
     assert.ok(!text.includes('${STUDIO_IMAGE:?'));
   }
+  const readme = await fs.readFile(path.join(output, 'READ-ME-FIRST.txt'), 'utf8');
+  for (const guide of ['DEPLOY.md', 'DEPLOY-COMPOSE.md', 'UPGRADING.md']) assert.ok(readme.includes(`/blob/${candidate.sourceCommit}/docs/${guide}\n`), guide);
+  const swarm = await fs.readFile(path.join(output, 'portainer-swarm.yml'), 'utf8');
+  const secrets = [...swarm.matchAll(/^  (studio_\w+):\n    external: true$/gm)].map(match => match[1]);
+  assert.equal(secrets.length, 4);
+  for (const name of [...secrets, 'STUDIO_PUBLIC_ORIGIN', 'STUDIO_NODE', 'STUDIO_SECRETS_DIR', 'STUDIO_NETWORK_NAME']) assert.ok(readme.includes(name), name);
+  assert.doesNotMatch(readme, /\bport\b|fresh configuration/);
   const sums = (await fs.readFile(path.join(output, 'SHA256SUMS'), 'utf8')).trim().split('\n');
   for (const line of sums) { const [digest, filename] = line.split('  '); assert.equal(sha256(await fs.readFile(path.join(output, filename))), digest); }
   await assert.rejects(materializeCandidate(candidate, inputs, root, output), { code: 'EEXIST' });

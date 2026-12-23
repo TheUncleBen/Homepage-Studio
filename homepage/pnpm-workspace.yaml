@@ -24,3 +24,5 @@ overrides:
   protobufjs: ^7.6.6
   # GHSA-rfgr-cjwv-66j6: reached through next > styled-jsx > @babel/core.
   semver@>=6.0.0 <6.3.2: ^6.3.2
+  # GHSA-mc5p-3gj7-h877: reached through recharts.
+  es-toolkit: ~1.53.1

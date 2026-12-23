@@ -148,13 +148,74 @@ test('UTF-16 text is scanned, and binary files and a tree-only run are reported,
   const hits = checkRepository({ cwd: r.repo, termsFile: r.terms });
   assert.deepEqual([...hits], ['tree wide.txt:1: matches term #1']);
   assert.deepEqual(hits.binaries, ['image.bin']);
-  assert.ok(hits.notes.some(note => note.includes('1 binary file')));
+  assert.ok(hits.notes.some(note => note.includes('1 binary file(s): only their readable text was scanned')));
   assert.ok(hits.notes.some(note => note.includes('only the tree')));
   await fs.writeFile(path.join(r.repo, 'wide.txt'), 'clean\n');
   r.git('add', '.'); r.git('commit', '-q', '-m', 'Clean');
   const run = spawnSync(process.execPath, [script, '--terms', r.terms, '--list-binary'], { cwd: r.repo, encoding: 'utf8' });
   assert.equal(run.status, 0);
   assert.match(run.stdout, /passed for the tree only/);
-  assert.match(run.stdout, /Note: not scanned: 1 binary file/);
-  assert.match(run.stdout, /binary, not scanned: image\.bin/);
+  assert.match(run.stdout, /Note: 1 binary file\(s\): only their readable text was scanned/);
+  assert.match(run.stdout, /binary, readable text only: image\.bin/);
+});
+
+test('a multi-word term is found when wrapped over two lines or written with a non-breaking space', async t => {
+  const r = await repository(t);
+  await fs.writeFile(r.terms, 'Zanzo Quibble\n');
+  await fs.writeFile(path.join(r.repo, 'a.md'), 'one\nwritten by Zanzo\nQuibble in spring\n');
+  await fs.writeFile(path.join(r.repo, 'b.mjs'), '// written by Zanzo\r\n// Quibble\r\n');
+  await fs.writeFile(path.join(r.repo, 'c.md'), 'by Zanzo\u00a0Quibble\n');
+  await fs.writeFile(path.join(r.repo, 'd.md'), 'by Zanzo\nZanzo  Quibble\n');
+  await fs.writeFile(path.join(r.repo, 'e.md'), 'by Zanzo\n\nQuibble\n');
+  await fs.writeFile(path.join(r.repo, 'f\u00a0Zanzo\u00a0Quibble.md'), 'Zanzo Quibble\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Notes by Zanzo\nQuibble');
+  await fs.writeFile(path.join(r.repo, 'a.md'), 'one\nwritten by Zanzo\n');
+  await fs.writeFile(path.join(r.repo, 'g.md'), 'by Zanzo\nend\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Shorten');
+  await fs.writeFile(path.join(r.repo, 'g.md'), 'by Zanzo\nQuibble\nend\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Lengthen');
+  await fs.writeFile(path.join(r.repo, 'g.md'), 'end\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Clean');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms, base: 'base' });
+  assert.deepEqual(hits.filter(hit => hit.startsWith('tree')).sort(), [
+    'tree b.mjs:1: matches term #1', 'tree c.md:1: matches term #1', 'tree d.md:2: matches term #1',
+    'tree entry 7:1: matches term #1', 'tree path of entry 7 (git ls-tree -r HEAD): matches term #1',
+  ].sort());
+  assert.ok(hits.some(hit => /^history \w+ a\.md: /.test(hit)), 'both lines added, one removed later');
+  assert.ok(hits.some(hit => /^history \w+ g\.md: /.test(hit)), 'the second line added below an existing one');
+  assert.ok(hits.some(hit => hit.includes('message or identity')), 'a wrapped commit message');
+  assert.doesNotMatch(hits.join('\n'), /Zanzo|Quibble/, 'output never reveals the term');
+});
+
+test('readable text in binary files and UTF-16 without a mark is scanned, chance matches in short runs are not', async t => {
+  const r = await repository(t);
+  const wide = Buffer.from('see example-private-host\n', 'utf16le');
+  await fs.writeFile(path.join(r.repo, 'photo.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0]), Buffer.from('Author\0example-private-host'), Buffer.from([0, 0xff])]));
+  await fs.writeFile(path.join(r.repo, 'le.txt'), wide);
+  await fs.writeFile(path.join(r.repo, 'be.txt'), Buffer.from(wide).swap16());
+  await fs.writeFile(path.join(r.repo, 'noise.bin'), Buffer.from('\0\x01qzx\x02\0', 'latin1'));
+  await fs.writeFile(r.terms, 'example-private-host\nqzx\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Files');
+  assert.deepEqual([...checkRepository({ cwd: r.repo, termsFile: r.terms })].sort(), ['be.txt', 'le.txt', 'photo.png'].map(file => `tree ${file} (binary): matches term #1`));
+});
+
+test('UTF-16 text that was added and removed again is found in history', async t => {
+  const r = await repository(t);
+  await fs.writeFile(path.join(r.repo, 'wide.txt'), Buffer.from('\ufeffsee example-private-host\n', 'utf16le'));
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Add');
+  r.git('rm', '-q', 'wide.txt'); r.git('commit', '-q', '-m', 'Remove');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms, base: 'base' });
+  assert.ok(hits.some(hit => /^history \w+ wide\.txt: matches term #1$/.test(hit)), hits.join('\n'));
+});
+
+test('anchored terms match in CRLF files and after a UTF-8 byte-order mark, in the tree and in history', async t => {
+  const r = await repository(t);
+  await fs.writeFile(r.terms, '^anchored-example$\n');
+  await fs.writeFile(path.join(r.repo, 'crlf.txt'), 'one\r\nanchored-example\r\n');
+  await fs.writeFile(path.join(r.repo, 'mark.txt'), '\ufeffanchored-example\n');
+  r.git('add', '.'); r.git('commit', '-q', '-m', 'Files');
+  assert.deepEqual([...checkRepository({ cwd: r.repo, termsFile: r.terms })].sort(), ['tree crlf.txt:2: matches term #1', 'tree mark.txt:1: matches term #1']);
+  r.git('rm', '-q', 'crlf.txt', 'mark.txt'); r.git('commit', '-q', '-m', 'Remove');
+  const hits = checkRepository({ cwd: r.repo, termsFile: r.terms, base: 'base' });
+  for (const file of ['crlf.txt', 'mark.txt']) assert.ok(hits.some(hit => hit.startsWith('history ') && hit.includes(file)), file);
 });

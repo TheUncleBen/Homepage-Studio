@@ -49,9 +49,12 @@ image. The single corresponding-source archive includes these notices, the
 complete native fork, font files, original license files and build definitions.
 
 Shared native YAML parser:
-js-yaml 5.4.3 is used by the native configuration reader and controller indexing
-policy. Its installed MIT notice is preserved unchanged in js-yaml-LICENSE.
-The shared parser source and exact dependency version are committed together.
+js-yaml is used by the native configuration reader (5.5.0) and the controller
+(5.4.3). Its installed MIT notice is the same in both versions and is preserved
+unchanged in js-yaml-LICENSE. The shared parser source and exact dependency
+versions are committed together. js-yaml depends on argparse: 2.0.1 (Python-2.0)
+in the controller, installed with its own LICENSE file, and 3.0.4 (PSF-2.0) in
+the native source.
 
 Sign-in dependencies:
 The sign-in and access-control layer (server/auth) uses @simplewebauthn/server

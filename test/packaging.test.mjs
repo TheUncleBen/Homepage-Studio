@@ -391,6 +391,25 @@ test('runtime and Dockerfile pins agree with the reviewed source lock', async ()
   assert.ok(!native.includes('apply-homepage-overlay'));
 });
 
+test('the declared minimum Node version has everything the monitoring database uses', async () => {
+  // database.isTransaction, which nested transactions need, came with Node 22.16.
+  const manifest = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(manifest.engines.node, '>=22.16');
+});
+
+test('the notices name the locked js-yaml and argparse versions of the controller and the native source', async () => {
+  const notice = await fs.readFile(path.join(root, 'third-party/NOTICE.txt'), 'utf8');
+  const { packages } = JSON.parse(await fs.readFile(path.join(root, 'package-lock.json'), 'utf8'));
+  const native = parse(await fs.readFile(path.join(root, 'homepage/pnpm-lock.yaml'), 'utf8'));
+  const nativeYaml = native.importers['.'].dependencies['js-yaml'].version;
+  const nativeArgparse = native.snapshots[`js-yaml@${nativeYaml}`].dependencies.argparse;
+  const section = notice.slice(notice.indexOf('Shared native YAML parser:'), notice.indexOf('Sign-in dependencies:'));
+  assert.ok(section.includes(`native configuration reader (${nativeYaml})`), nativeYaml);
+  assert.ok(section.includes(`(${packages['node_modules/js-yaml'].version})`));
+  assert.ok(section.includes(`${packages['node_modules/argparse'].version} (${packages['node_modules/argparse'].license})`));
+  assert.ok(section.includes(`${nativeArgparse} (`), nativeArgparse);
+});
+
 test('the native image build only installs, builds and compresses; its source gates run in CI', async () => {
   const stages = dockerStages(await fs.readFile(path.join(root, 'Dockerfile'), 'utf8'));
   const builder = stages.find(stage => stage.name === 'native-builder');

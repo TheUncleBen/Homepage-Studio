@@ -57,42 +57,71 @@ function isInside(child, parent) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
+// Whitespace runs, non-breaking spaces included, count as one plain space.
+const flatten = text => text.replace(/\s+/g, ' ');
+function matching(line, terms) {
+  const flat = /[^\S ]| {2}/.test(line) ? flatten(line) : null;
+  return terms.filter(term => term.pattern.test(line) || (flat !== null && term.pattern.test(flat)));
+}
+// A term split over two lines, also behind a quote or comment marker. A match
+// that lies in the second line alone belongs to that line, not to the pair.
+function wrapped(line, next, terms) {
+  const rest = next.replace(/^[\s>#*/|;-]+/, '');
+  if (!line || !rest) return [];
+  const pair = flatten(`${line} ${rest}`);
+  return terms.filter(term => term.pattern.test(pair) && ![line, next, rest].some(part => matching(part, [term]).length));
+}
+
 export function scanText(text, terms, where) {
   const hits = [];
-  for (const [index, line] of text.split('\n').entries()) {
-    for (const term of terms) if (term.pattern.test(line)) hits.push(`${where(index)}: matches term #${term.number}`);
+  const lines = text.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    const found = [...matching(line, terms), ...wrapped(line, lines[index + 1] ?? '', terms)];
+    for (const term of found) hits.push(`${where(index)}: matches term #${term.number}`);
   }
   return hits;
 }
 
 // A path is itself text: when it matches, print where to find it, never the path.
 function pathLabel(file, terms, hidden) {
-  return terms.some(term => term.pattern.test(file)) ? hidden : file;
+  return matching(file, terms).length ? hidden : file;
 }
 
 // Text with NUL bytes is binary unless it carries a UTF-16 byte-order mark.
+const isBinary = bytes => bytes.includes(0) && !(bytes[0] === 0xff && bytes[1] === 0xfe) && !(bytes[0] === 0xfe && bytes[1] === 0xff);
+// From a binary file only runs of readable characters are kept, one per line
+// (image metadata, UTF-16 without a mark), so that compressed bytes do not
+// match short terms by chance.
 function decode(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2)).swap16().toString('utf16le');
-  return bytes.includes(0) ? null : bytes.toString('utf8');
+  const text = bytes.toString('utf8');
+  if (!isBinary(bytes)) return text.replace(/^\ufeff/, '');
+  const wide = text.match(/(?:[^\0-\x1f\x7f\ufffd]\0){5,}[^\0-\x1f\x7f\ufffd]?/g) ?? [];
+  return [...text.match(/[^\0-\x1f\x7f\ufffd]{6,}/g) ?? [], ...wide.map(run => run.replaceAll('\0', ''))].join('\n');
 }
 
 // Scans a `git log -p` patch. Header lines (diff --git, index, ---, +++) come
 // only before a file's first hunk; inside hunks every '+' line is added text,
-// even one that itself starts with "++ ".
+// even one that itself starts with "++ ". UTF-16 text shows up with NUL bytes.
 function scanPatch(patch, terms) {
   const hits = [];
-  let commit = '', file = '', inHunk = false;
+  let commit = '', file = '', inHunk = false, previous = null;
   for (const line of patch.split('\n')) {
     if (line.startsWith('commit ')) { commit = line.slice(7, 19); inHunk = false; continue; }
     if (line.startsWith('diff --git ')) { inHunk = false; file = ''; continue; }
     if (!inHunk) {
-      if (line.startsWith('+++ ')) file = line.slice(4).replace(/^b\//, '');
-      if (line.startsWith('@@')) inHunk = true;
+      if (line.startsWith('+++ ')) file = line.slice(4).replace(/^b\/|\t$/g, '');
+      if (line.startsWith('@@')) { inHunk = true; previous = null; }
       continue;
     }
-    if (line.startsWith('@@')) continue;
-    if (line.startsWith('+')) hits.push(...scanText(line.slice(1), terms, () => `history ${commit} ${pathLabel(file, terms, '(a file whose path matches; see its path hits)')}`));
+    if (line.startsWith('@@')) { previous = null; continue; }
+    const added = line.startsWith('+');
+    if (!added && !line.startsWith(' ')) continue;
+    const text = line.slice(1).replaceAll('\0', '').replace(/^[\ufeff\ufffd]+|\r$/g, '');
+    const found = [...added ? matching(text, terms) : [], ...previous && (added || previous.added) ? wrapped(previous.text, text, terms) : []];
+    for (const term of found) hits.push(`history ${commit} ${pathLabel(file, terms, '(a file whose path matches; see its path hits)')}: matches term #${term.number}`);
+    previous = { text, added };
   }
   return hits;
 }
@@ -109,9 +138,9 @@ export function checkRepository({ cwd, termsFile, base }) {
   const { files, skipped } = readTree(top);
   for (const [index, { file, bytes }] of files.entries()) {
     hits.push(...scanText(file, terms, () => `tree path of entry ${index + 1} (git ls-tree -r HEAD)`));
-    const text = decode(bytes);
-    if (text === null) { binaries.push(pathLabel(file, terms, `tree entry ${index + 1}`)); continue; }
-    hits.push(...scanText(text, terms, line => `tree ${pathLabel(file, terms, `entry ${index + 1}`)}:${line + 1}`));
+    const binary = isBinary(bytes);
+    if (binary) binaries.push(pathLabel(file, terms, `tree entry ${index + 1}`));
+    hits.push(...scanText(decode(bytes), terms, line => `tree ${pathLabel(file, terms, `entry ${index + 1}`)}${binary ? ' (binary)' : `:${line + 1}`}`));
   }
   for (const file of skipped) notes.push(`not scanned (submodule): ${pathLabel(file, terms, 'a submodule whose path matches')}`);
   if (base) {
@@ -121,7 +150,7 @@ export function checkRepository({ cwd, termsFile, base }) {
     // 2. Lines added since the base (catches text that a later commit removed
     // again). -m also shows each merge against each parent, so text added while
     // resolving a merge is scanned too.
-    hits.push(...scanPatch(git(top, ['log', '-p', '-m', '--no-color', '--no-ext-diff', '--text', '--format=commit %H', range]), terms));
+    hits.push(...scanPatch(git(top, ['-c', 'core.quotePath=false', 'log', '-p', '-m', '--no-color', '--no-ext-diff', '--text', '--format=commit %H', range]), terms));
     // 3. Every path added, renamed or kept in a commit since the base, including merges.
     const names = git(top, ['log', '-m', '--no-renames', '--name-only', '-z', '--format=%x01%H', range]);
     for (const block of names.split('\x01').filter(Boolean)) {
@@ -137,7 +166,7 @@ export function checkRepository({ cwd, termsFile, base }) {
     }
   } else notes.push('no --base: only the tree was checked, not history, commit messages or identities');
   const result = [...new Set(hits)];
-  if (binaries.length) notes.unshift(`not scanned: ${binaries.length} binary file(s) (images, archives and other files without text; list them with --list-binary)`);
+  if (binaries.length) notes.unshift(`${binaries.length} binary file(s): only their readable text was scanned, not compressed content (list them with --list-binary)`);
   Object.defineProperty(result, 'notes', { value: notes });
   Object.defineProperty(result, 'binaries', { value: binaries });
   return result;
@@ -157,7 +186,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exit(1);
     }
     for (const note of hits.notes) console.log(`Note: ${note}`);
-    if (args.includes('--list-binary')) for (const file of hits.binaries) console.log(`  binary, not scanned: ${file}`);
+    if (args.includes('--list-binary')) for (const file of hits.binaries) console.log(`  binary, readable text only: ${file}`);
     console.log(hits.notes.some(note => note.includes('only the tree')) ? 'Private term check passed for the tree only.' : 'Private term check passed.');
   } catch (error) { console.error(`Private term check could not run: ${error.message}`); process.exit(2); }
 }

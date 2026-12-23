@@ -105,7 +105,49 @@ export async function materializeCandidate(manifest, inputDirectory, sourceRoot,
   }
   files.set('candidate-manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
   files.set('portainer.env.example', Buffer.from(await bundleEnvExample(sourceRoot)));
-  files.set('READ-ME-FIRST.txt', Buffer.from(`Homepage Studio human-test candidate\n\nSource: ${manifest.sourceCommit}\nArtifact set: ${result.artifactSetSha256}\nHuman acceptance: pending. No official version is assigned.\n\nCheck delivery-receipt.json for registry access. The build retains the exact\nqualified images; GitHub may require a one-time package visibility setting\nbefore anonymous deployment. No candidate workflow approval is required.\nAn access-pending receipt is not a completed public deployment handoff.\n\nDeploy the studio service with its configuration and state volumes.\nIt can be added to an existing Portainer stack with unused service/volume\nnames and port. All native workers are managed inside this same container.\nA separate test stack can use the template unchanged and is also supported.\nSet the exact dashboard origin and, for Swarm, the node holding the volumes.\nUse fresh configuration/state volumes for the empty first evaluation.\nRetain the existing dashboard configuration so you can return to it.\n\nHuman checks: your phone's touch/scroll feel and Samsung-style stack behavior;\ntheme and readability on your displays; actual service credentials and widget\ndata; hostname/network access and storage on your Portainer host.\n\nRecord findings against this artifact set. Keep the image and its matching configuration/state backup together.\nFor rollback, retain the previous digest-pinned application image and its matching\nconfiguration/state backup. Restore the application image and matching data together.\nA first evaluation on a new stack can be stopped without altering the old one.\n`));
+  const docs = `https://github.com/TheUncleBen/Homepage-Studio/blob/${manifest.sourceCommit}/docs`;
+  files.set('READ-ME-FIRST.txt', Buffer.from(`Homepage Studio human-test candidate
+
+Source: ${manifest.sourceCommit}
+Artifact set: ${result.artifactSetSha256}
+Human acceptance: pending. No official version is assigned.
+
+Before you deploy, open delivery-receipt.json. If its status is
+package-access-pending, the image can't be pulled without signing in yet.
+
+Guides for this build:
+  Docker Swarm:    ${docs}/DEPLOY.md
+  Docker Compose:  ${docs}/DEPLOY-COMPOSE.md
+  Updating:        ${docs}/UPGRADING.md
+
+New deployment
+Follow the guide for Swarm or Compose. In short:
+1. Create the network Studio shares with your HTTPS reverse proxy
+   (homepage-studio, or your own name in STUDIO_NETWORK_NAME).
+   Studio is reached only through that proxy.
+2. Create the four secrets studio_auth_key, studio_oidc_client_secret,
+   studio_smtp_password and studio_admin_password: Docker secrets on Swarm,
+   files in one folder with Compose. All four must exist; put the word off in
+   the last three for what you don't use. Keep a copy of studio_auth_key.
+3. Copy portainer.env.example and set STUDIO_PUBLIC_ORIGIN, the https://
+   address people type, and STUDIO_NODE (Swarm) or STUDIO_SECRETS_DIR
+   (Compose). No secrets go in this file.
+4. Deploy portainer-swarm.yml or portainer-compose.yml with those values.
+   The image line already holds this build's exact digest, so leave
+   STUDIO_IMAGE unset.
+
+Existing deployment
+Update it in place: your dashboards, accounts, values, secrets and network
+stay. Follow the updating guide, and first note the image digest you run now.
+If the new version has to convert your data, it saves a backup first. To go
+back, follow "Going back" in the same guide: the previous image and the backup
+that matches it go back together.
+
+Please check
+Touch and scrolling on your phone, stacks, the theme and readability on your
+displays, widgets with your real services and credentials, and access and
+storage on your own host. Record findings against the artifact set above.
+`));
   files.set('SHA256SUMS', Buffer.from([...files.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`).join('')));
   const output = path.resolve(outputDirectory);
   await fs.mkdir(path.dirname(output), { recursive: true });

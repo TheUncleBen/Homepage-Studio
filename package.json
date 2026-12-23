@@ -10,7 +10,7 @@
     "catalog": "node scripts/build-catalog.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",
