@@ -14,6 +14,11 @@ const LOGO = readFileSync(
 );
 const LOGO_CID = "studio-logo@homepage-studio";
 
+// Names people type appear in subjects and sentences. Invisible direction
+// controls in one would reorder the words around it, so they are left out.
+const withoutBidiControls = (text) =>
+  text?.replace(/[\u202a-\u202e\u2066-\u2069]/g, "");
+
 export function createMailer(
   smtp,
   siteName,
@@ -44,9 +49,9 @@ export function createMailer(
           address: smtp.from.address,
         },
         to,
-        subject,
-        text,
-        html: html?.(colour),
+        subject: withoutBidiControls(subject),
+        text: withoutBidiControls(text),
+        html: withoutBidiControls(html?.(colour)),
         attachments: html
           ? [
               {
@@ -175,7 +180,7 @@ function layout({
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escape(preview)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f3f7;"><tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
-<tr><td class="card" style="background:#ffffff;border:1px solid #e6e4eb;border-radius:14px;padding:32px;">
+<tr><td class="card" style="background:#ffffff;border:1px solid #e6e4eb;border-radius:14px;padding:32px;overflow-wrap:anywhere;word-break:break-word;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:0 0 20px;">
 <img src="cid:${LOGO_CID}" width="44" height="44" alt="" style="display:block;margin:0 auto 8px;border:0;border-radius:11px;">
 <div style="font:600 14px/1.3 ${FONT};color:#3a3940;">${escape(site)}</div>

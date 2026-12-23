@@ -54,14 +54,14 @@ async function change(stores, { action, kind, id, name }) {
 }
 
 // personal: server/personal.mjs; sharedLibrary: Everyone's saved widgets;
-// dashboards(): [{ id, name, stores: { library, connections, images } }];
+// dashboards(): [{ id, name, archived, stores: { library, connections, images } }];
 // users(): [{ id, username, displayName }].
 // widgetName: a widget type's name as the catalog lists it (Custom API, not customapi).
 export function createSavedItems({ personal, sharedLibrary, dashboards, users, widgetName }) {
   // Which dashboards hold a copy of each connection or image id.
-  async function copies() {
+  async function copies(canSee = () => true) {
     const where = new Map();
-    for (const dashboard of await dashboards()) {
+    for (const dashboard of (await dashboards()).filter(canSee)) {
       const ids = [
         ...(await dashboard.stores.connections.list()).map((entry) => entry.id),
         ...(await dashboard.stores.images.list()).map((entry) => entry.id),
@@ -74,12 +74,13 @@ export function createSavedItems({ personal, sharedLibrary, dashboards, users, w
   const personStores = (userId) => personal.forUser(userId);
 
   return {
-    async mine(userId) {
-      return { items: withCopies(await itemsOf(personStores(userId), widgetName), await copies()) };
+    // canSee(dashboard): only those dashboards are named as using a copy.
+    async mine(userId, canSee) {
+      return { items: withCopies(await itemsOf(personStores(userId), widgetName), await copies(canSee)) };
     },
-    async changeMine(userId, request) {
+    async changeMine(userId, request, canSee) {
       await change(personStores(userId), request ?? {});
-      return this.mine(userId);
+      return this.mine(userId, canSee);
     },
     async all() {
       const where = await copies();

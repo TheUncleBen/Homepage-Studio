@@ -70,7 +70,7 @@ test('a native response cannot remove or loosen the frame policy', async t => {
 
 test('STUDIO_FRAME_ANCESTORS adds to the default list and drops X-Frame-Options', async t => {
   const request = await fixture(t, { frameAncestors: "'self'  https://ha.example.test:8123\thttp://panel.example.test" }, { 'x-frame-options': 'DENY' });
-  for (const target of ['/', '/studio/health']) {
+  for (const target of ['/', '/studio/health', '/home']) {
     const response = await request(target);
     assert.equal(response.headers['content-security-policy'], "frame-ancestors 'self' https://ha.example.test:8123 http://panel.example.test", target);
     assert.equal(response.headers['x-frame-options'], undefined, target);
@@ -108,12 +108,13 @@ test('an invalid STUDIO_FRAME_ANCESTORS value stops startup', async () => {
 
 test('every response is marked nosniff with a same-origin referrer policy that native responses cannot replace', async t => {
   const request = await fixture(t, {}, { 'x-content-type-options': 'sniff-anyway', 'referrer-policy': 'unsafe-url', 'x-powered-by': 'Next.js' });
-  for (const target of ['/', '/studio/health', '/robots.txt', '/studio/api/missing']) {
+  // Only /home is answered by the native page; the rest are Studio's own.
+  for (const target of ['/', '/studio/health', '/robots.txt', '/studio/api/missing', '/home']) {
     const response = await request(target);
     assert.deepEqual(allValues(response.raw, 'x-content-type-options'), ['nosniff'], target);
     assert.deepEqual(allValues(response.raw, 'referrer-policy'), ['same-origin'], target);
   }
-  assert.deepEqual(allValues((await request('/')).raw, 'x-powered-by'), [], 'A proxied native response does not advertise its framework.');
+  assert.deepEqual(allValues((await request('/home')).raw, 'x-powered-by'), [], 'A proxied native response does not advertise its framework.');
 });
 
 test('the documented frame-ancestors example survives .env and shell parsing', () => {

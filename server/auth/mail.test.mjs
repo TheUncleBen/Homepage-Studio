@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMailer, mailMessages, titleCase } from "./mail.mjs";
+import { DEFAULT_PLATFORM } from "../platform.mjs";
 
 const smtp = (sent) => ({
   from: { name: "Family Hub", address: "studio@example.test" },
@@ -95,6 +96,52 @@ test("a sign-in code shows as a code, and an unreadable accent falls back to the
   assert.match(sent[0].html, />654321<\/td>/);
   assert.doesNotMatch(sent[0].html, /<a href/);
   assert.match(sent[0].text, /code is 654321/);
+  // Only a button uses the accent.
+  await mailer.send({
+    to: "ann@example.test",
+    ...mailMessages("Family Hub").recovery({
+      name: "Ann",
+      link: "https://x.test/a",
+      minutes: 30,
+    }),
+  });
+  assert.ok(
+    sent[1].html.includes(
+      `border-radius:10px;background:${DEFAULT_PLATFORM.accent};`,
+    ),
+    "the button has the default accent",
+  );
+});
+
+test("a name cannot reorder or widen an email: direction controls are left out and long names wrap", async () => {
+  const sent = [];
+  const mailer = createMailer(smtp(sent), () => "Family Hub");
+  const name = `NAS\u202e\u2066${"x".repeat(150)}\u2069 نسخة`;
+  const messages = mailMessages("Family Hub");
+  await mailer.send({
+    to: "ann@example.test",
+    ...messages.monitor({
+      title: `${name} is down`,
+      lines: ["No answer", `Dashboard: ${name}`],
+      link: "https://x.test/ops",
+    }),
+  });
+  await mailer.send({
+    to: "ann@example.test",
+    ...messages.invite({ name, link: "https://x.test/a", hours: 72 }),
+  });
+  const shown = `NAS${"x".repeat(150)} نسخة`;
+  assert.equal(sent[0].subject, `${shown} Is Down`);
+  assert.ok(sent[1].text.startsWith(`Hello ${shown},`));
+  for (const message of sent) {
+    assert.ok(message.html.includes(shown), "the rest of the name is as typed");
+    for (const part of [message.subject, message.text, message.html])
+      assert.doesNotMatch(part, /[\u202a-\u202e\u2066-\u2069]/);
+    assert.match(
+      message.html,
+      /<td class="card" style="[^"]*overflow-wrap:anywhere/,
+    );
+  }
 });
 
 test("every email is one centred card: logo, name, title, button or code, link and footer centred; the letter stays left", () => {

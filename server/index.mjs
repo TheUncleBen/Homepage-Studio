@@ -354,6 +354,11 @@ async function serveCatalog(req, res) {
 }
 
 const APPEARANCE_KEYS = ['theme', 'studioTheme'];
+// A stored studioTheme key Studio doesn't know, such as a note in the YAML.
+const unknownThemeKey = key => {
+  try { validateStudioTheme({ [key]: null }); return false; }
+  catch (error) { return error.message === `Unknown appearance setting: ${key}.`; }
+};
 const boardView = result => ({ revision: result.revision, configurationRevision: result.configurationRevision, board: result.board, discoveredSources: result.discoveredSources, hiddenDiscoveredIds: result.hiddenDiscoveredIds, ...(result.newDiscoveredIds?.length ? { newDiscoveredIds: result.newDiscoveredIds } : {}), warnings: result.warnings });
 
 function createDashboardHandlers(options = {}) {
@@ -784,14 +789,16 @@ function createDashboardHandlers(options = {}) {
         }
         // Each studioTheme key has its own choices (no free text), so nothing
         // written here can name a {{...}} value for the renderer to fill in.
-        if (Object.hasOwn(config, 'studioTheme')) {
-          try { config.studioTheme = validateStudioTheme(config.studioTheme); }
-          catch (error) { if (error instanceof LookError) throw Object.assign(new Error(error.message), { status: 400, code: 'APPEARANCE_ONLY' }); throw error; }
-        }
-        // Switching off the platform CSS is a CSS change, for administrators only.
+        // Unknown keys already in the file stay there as they are.
         if (Object.hasOwn(config, 'studioTheme')) {
           const current = (await store.load()).settingsConfig?.studioTheme;
+          const kept = Object.entries(current && typeof current === 'object' && !Array.isArray(current) ? current : {}).filter(([key]) => unknownThemeKey(key));
+          if (config.studioTheme && typeof config.studioTheme === 'object') for (const [key] of kept) delete config.studioTheme[key];
+          try { config.studioTheme = validateStudioTheme(config.studioTheme); }
+          catch (error) { if (error instanceof LookError) throw Object.assign(new Error(error.message), { status: 400, code: 'APPEARANCE_ONLY' }); throw error; }
+          // Switching off the platform CSS is a CSS change, for administrators only.
           if (config.studioTheme?.platformCss !== (current && typeof current === 'object' ? current.platformCss : undefined)) throw Object.assign(new Error('Only an administrator can switch the platform CSS off or on.'), { status: 403, code: 'APPEARANCE_ONLY' });
+          if (kept.length) config.studioTheme = { ...config.studioTheme, ...Object.fromEntries(kept) };
         }
         return json(res, 200, boardView(await store.mutateSettings({ revision: change.revision, config })));
       }
@@ -1034,11 +1041,12 @@ export function createStudioServer(options = {}) {
   const savedItems = createSavedItems({
     personal,
     sharedLibrary,
-    dashboards: async () => (await registryForAuth()).dashboards.map(entry => ({ id: entry.id, name: entry.name, stores: forDashboard(entry) })),
+    dashboards: async () => (await registryForAuth()).dashboards.map(entry => ({ id: entry.id, name: entry.name, archived: Boolean(entry.archived), stores: forDashboard(entry) })),
     users: async () => (auth?.ready ? auth.store.read().users.map(user => ({ id: user.id, username: user.username, displayName: user.displayName })) : []),
     widgetName: async (type) => (await catalogNames())?.get(type) || infoWidgetLabel(type),
   });
-  const authRoutes = auth ? createAuthRoutes(auth, { listDashboards: async () => (await registryForAuth()).dashboards, preferences: { read: userId => personal.forUser(userId).preferences.read(), write: (userId, value) => personal.forUser(userId).preferences.write(value) }, saved: { list: userId => savedItems.mine(userId), change: (userId, request) => savedItems.changeMine(userId, request) } }) : null;
+  const seenBy = current => ({ id, archived }) => { const level = current.level(id); return level === 'admin' || (level !== 'none' && !archived); };
+  const authRoutes = auth ? createAuthRoutes(auth, { listDashboards: async () => (await registryForAuth()).dashboards, preferences: { read: userId => personal.forUser(userId).preferences.read(), write: (userId, value) => personal.forUser(userId).preferences.write(value) }, saved: { list: current => savedItems.mine(current.user.id, seenBy(current)), change: (current, request) => savedItems.changeMine(current.user.id, request, seenBy(current)) } }) : null;
   const privateCookies = auth ? [authConfig.cookieName, authConfig.flowCookieName, authConfig.setupCookieName] : [];
   // With sign-in off, monitoring still runs for the cards' status, but nobody
   // can open Operations, export or send logs (build addendum, 6 Nov 2026).
@@ -1183,8 +1191,9 @@ export function createStudioServer(options = {}) {
   const authInitialization = auth ? auth.initialize().then(() => ({ ok: true }), error => { console.error('Sign-in storage is unavailable:', error.code || error.name); return { ok: false, code: error.code }; }) : Promise.resolve({ ok: true });
 
   // ---- Sign-in gate ---------------------------------------------------------
+  const acceptsHtml = req => String(req.headers.accept || '').split(',').some(entry => entry.trim().toLowerCase().split(';')[0] === 'text/html');
   function wantsNavigation(req) {
-    return ['GET', 'HEAD'].includes(req.method) && String(req.headers.accept || '').split(',').some(entry => entry.trim().toLowerCase().split(';')[0] === 'text/html')
+    return ['GET', 'HEAD'].includes(req.method) && acceptsHtml(req)
       && (!/^\/(?:[^/]+\/)?(?:api|studio)\//.test(String(req.url).split('?')[0]) || /^\/(?:(?:[^/]+\/)?studio\/(?:edit|settings)|studio\/)$/.test(String(req.url).split('?')[0]));
   }
   // The sign-in pages refuse to be framed, so a signed-out dashboard inside
@@ -1211,7 +1220,7 @@ export function createStudioServer(options = {}) {
   const isLoopback = address => /^(?:127\.|::1$|::ffff:127\.)/.test(String(address ?? ''));
   function authBlocked(req, res) {
     if (pathOf(req) === '/studio/application-ready' && req.method === 'GET') return json(res, 200, { status: 'ready' });
-    if (wantsNavigation(req)) {
+    if (wantsNavigation(req) || (isAuthNavigation(req.method, pathOf(req)) && acceptsHtml(req))) {
       const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>HTTPS needed</title><style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#111115;color:#eeecf1;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:34rem;padding:28px 24px;background:#1b1a20;border:1px solid #34303b;border-radius:12px}h1{margin:0 0 12px;font-size:1.375rem;font-weight:600}p{margin:0 0 12px;color:#b4aebc}code{color:#eeecf1}</style></head><body><main><h1>Studio needs HTTPS before anyone can sign in</h1><p>Sign-in is on, but this address uses plain HTTP. Passkeys and secure sign-in cookies only work over HTTPS, so no dashboard is shown until that is fixed.</p><p>Put Studio behind an HTTPS reverse proxy and set <code>STUDIO_PUBLIC_ORIGIN</code> to the https:// address, or set <code>STUDIO_AUTH=off</code> if another layer already controls who can open Studio. See docs/AUTHENTICATION.md.</p></main></body></html>`;
       const policy = res.getHeader('content-security-policy');
       res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '300', 'content-length': Buffer.byteLength(page), 'content-security-policy': [].concat(policy ?? [], UNAVAILABLE_PAGE_POLICY) });

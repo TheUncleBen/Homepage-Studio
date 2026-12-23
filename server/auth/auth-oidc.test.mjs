@@ -819,3 +819,40 @@ test('a plain provider sign-in counts as recent only when the provider signed th
   const recent = await oidcSignIn(ctx);
   assert.equal((await ctx.request('/home/studio/api/export', { cookie: recent.cookie })).status, 200);
 });
+
+test('with local sign-in off, no change can leave Studio without an administrator who can sign in', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  const settings = (value, cookie) => ctx.post('/studio/auth/admin/settings', value, { cookie });
+  await settings({ oidc: { adminGroups: ['studio-admins'], allowedGroups: ['studio-users'] } }, admin.cookie);
+  ctx.provider.state.user.groups = ['studio-admins'];
+  const sso = await oidcSignIn(ctx);
+  assert.equal(await role(ctx, sso.cookie), 'admin');
+  assert.equal((await settings({ localSignIn: false }, sso.cookie)).status, 200);
+  for (const adminGroups of [[], ['mistyped-admins']]) {
+    const refused = await settings({ oidc: { adminGroups, allowedGroups: ['studio-users'] } }, sso.cookie);
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(refused.json.code, 'LAST_ADMIN');
+  }
+  const id = (await ctx.request('/studio/auth/account', { cookie: sso.cookie })).json.user.id;
+  assert.equal((await ctx.post('/studio/auth/admin/update', { id, disabled: true }, { cookie: sso.cookie })).json.code, 'LAST_ADMIN', 'a local administrator who cannot sign in does not count');
+  const overview = await ctx.request('/studio/auth/admin/overview', { cookie: sso.cookie });
+  assert.equal(overview.status, 200, 'still an administrator');
+  assert.deepEqual(overview.json.settings.oidc.adminGroups, ['studio-admins']);
+  // Other changes to the same settings still save.
+  assert.equal((await settings({ oidc: { adminGroups: ['studio-admins', 'more-admins'], allowedGroups: [] } }, sso.cookie)).status, 200);
+  // With local sign-in on again, the local administrator is enough.
+  assert.equal((await settings({ localSignIn: true, oidc: { adminGroups: [], allowedGroups: ['studio-users'] } }, sso.cookie)).status, 200);
+});
+
+test('when the provider cannot be reached, "Sign in with" returns to the sign-in page with the reason', async t => {
+  const ctx = await setup(t);
+  await createAdmin(ctx);
+  await close(ctx.provider.server);
+  const page = await ctx.request('/studio/auth/oidc/start?next=%2Fhome', { headers: { accept: 'text/html,application/xhtml+xml' } });
+  assert.equal(page.status, 302, page.text);
+  assert.equal(page.headers.location, '/studio/auth/sign-in?error=OIDC_UNAVAILABLE');
+  const api = await ctx.request('/studio/auth/oidc/start', { headers: { accept: 'application/json' } });
+  assert.equal(api.status, 503);
+  assert.equal(api.json.code, 'OIDC_UNAVAILABLE');
+});

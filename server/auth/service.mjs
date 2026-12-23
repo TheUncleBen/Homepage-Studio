@@ -74,7 +74,8 @@ function createThrottle(now) {
         const entry = entries.get(key);
         if (entry && entry.until > time) {
           const seconds = Math.ceil((entry.until - time) / 1000);
-          throw Object.assign(new AuthError(`Too many attempts. Wait ${seconds < 60 ? seconds + ' seconds' : Math.ceil(seconds / 60) + ' minutes'} and try again.`, 'TOO_MANY_ATTEMPTS', 429), { retryAfter: seconds });
+          const [count, unit] = seconds < 60 ? [seconds, 'second'] : [Math.ceil(seconds / 60), 'minute'];
+          throw Object.assign(new AuthError(`Too many attempts. Wait ${count} ${unit}${count === 1 ? '' : 's'} and try again.`, 'TOO_MANY_ATTEMPTS', 429), { retryAfter: seconds });
         }
       }
     },
@@ -92,16 +93,21 @@ function createThrottle(now) {
     success(keys) { for (const key of keys) entries.delete(key); },
     // Counts an attempt before any slow work, so parallel requests cannot
     // all pass check() before the first failure is recorded. The returned
-    // function takes the count back when the attempt turns out correct.
+    // function takes the count back when the attempt turns out correct, and
+    // the wait it started: the second step checks the same keys straight away.
     attempt(keys) {
       throttle.check(keys);
+      const before = keys.map(key => entries.get(key)?.until ?? 0);
       throttle.failure(keys);
+      const started = keys.map(key => entries.get(key).until);
       return () => {
-        for (const key of keys) {
+        for (const [index, key] of keys.entries()) {
           const entry = entries.get(key);
           if (!entry) continue;
           entry.count = Math.max(0, entry.count - 1);
-          entry.until = entry.count >= FREE ? entry.seen + delay(entry.count) : 0;
+          // Another failure since then keeps its own wait.
+          if (entry.until === started[index]) entry.until = before[index];
+          else entry.until = entry.count >= FREE ? entry.seen + delay(entry.count) : 0;
         }
       };
     },
@@ -146,9 +152,11 @@ function hasCompleteLocalFactors(user) {
 }
 
 // Administrators who can always sign in as one: local administrators and
-// provider accounts whose groups (or stored role) make them one.
+// provider accounts whose groups (or stored role) make them one. With local
+// sign-in off, only people who can sign in through the provider count.
 function activeAdmins(data) {
-  return data.users.filter(user => !user.disabled && user.status === 'active' && effectiveRole(data, user, user.source === 'oidc' ? 'oidc' : 'local') === 'admin');
+  const method = user => (user.source === 'oidc' || !data.settings.localSignIn ? 'oidc' : 'local');
+  return data.users.filter(user => !user.disabled && user.status === 'active' && (method(user) === 'local' || user.oidc) && effectiveRole(data, user, method(user)) === 'admin');
 }
 
 export function createAuthService({ config, stateRoot, now = () => Date.now(), listDashboards = async () => [], mailAccent, onUserRemoved = async () => {}, onAudit = () => {} }) {
@@ -1102,8 +1110,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (current?.user.role !== 'admin') fail('Only administrators can do this.', 'FORBIDDEN', 403);
     if (fresh) requireFresh(current);
   }
+  // Judged against the stored data, so an installation that already has none
+  // (opened with the recovery command) can still be repaired.
   function guardAdmins(data) {
-    if (!activeAdmins(data).length) fail('Studio needs at least one active administrator. Make someone else an administrator first.', 'LAST_ADMIN', 409);
+    if (!activeAdmins(data).length && activeAdmins(store.read()).length) fail('Studio needs at least one active administrator. Make someone else an administrator first.', 'LAST_ADMIN', 409);
   }
   function inviteLink(token) { return new URL(`/studio/auth/enroll#${token}`, config.origin).href; }
   async function issueInvite(data, user, createdBy) {
@@ -1390,6 +1400,16 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           if (!next.localSignIn && !canDisableLocal({ ...data, settings: next }, current)) {
             fail(`Before turning off local sign-in, sign in through ${oidc?.name ?? 'single sign-on'} as an administrator whose provider group is listed under administrator groups.`, 'LOCAL_SIGN_IN_REQUIRED', 409);
           }
+        }
+        // New group lists apply at each person's next provider sign-in, so
+        // judge them now by the groups the provider last reported.
+        if (body?.oidc !== undefined) {
+          const after = { ...data, settings: next };
+          guardAdmins({ ...after, users: data.users.map(user => {
+            if (!user.oidc) return user;
+            const applied = applyProviderGroups(after, user, user.oidcGroups ?? []);
+            return applied.allowed ? applied.user : { ...user, oidc: null };
+          }) });
         }
         // The audit names only the settings that really changed.
         changed = Object.keys(next).filter(key => JSON.stringify(next[key] ?? null) !== JSON.stringify(data.settings[key] ?? null));

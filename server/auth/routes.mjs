@@ -136,6 +136,12 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
     const url = new URL(req.url, auth.config.origin);
     const path = url.pathname;
     const method = req.method;
+    const providerFailed = error => {
+      const code = error instanceof AuthError ? error.code : 'OIDC_FAILED';
+      // Someone already signed in was linking or confirming: show the
+      // problem on their account page.
+      return redirect(res, (current ? '/studio/account?error=' : '/studio/auth/sign-in?error=') + encodeURIComponent(code));
+    };
     try {
       if (method === 'GET' && path.startsWith('/studio/auth/assets/')) return await sendStudioAsset(res, path);
       if (method === 'GET' && (PUBLIC_PAGES.has(path) || SIGNED_IN_PAGES.has(path))) {
@@ -149,16 +155,15 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
       // Plain sign-in can start from a link. Confirming and linking change an
       // existing session, so they start with a same-origin POST (oidc/begin).
       if (method === 'GET' && path === '/studio/auth/oidc/start') {
-        return redirect(res, await auth.oidcStart(res, { intent: 'signin', next: url.searchParams.get('next') ?? '/' }));
+        try { return redirect(res, await auth.oidcStart(res, { intent: 'signin', next: url.searchParams.get('next') ?? '/' })); }
+        catch (error) {
+          if (!String(req.headers.accept ?? '').includes('text/html')) throw error;
+          return providerFailed(error);
+        }
       }
       if (method === 'GET' && path === '/studio/auth/oidc/callback') {
         try { return redirect(res, await auth.oidcCallback(req, res, current)); }
-        catch (error) {
-          const code = error instanceof AuthError ? error.code : 'OIDC_FAILED';
-          // Someone already signed in was linking or confirming: show the
-          // problem on their account page.
-          return redirect(res, (current ? '/studio/account?error=' : '/studio/auth/sign-in?error=') + encodeURIComponent(code));
-        }
+        catch (error) { return providerFailed(error); }
       }
       if (method === 'GET' && path === '/studio/auth/account') {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
@@ -172,7 +177,7 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
       // Your own saved items (server/saved-items.mjs), on the account page.
       if (method === 'GET' && path === '/studio/auth/account/saved') {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
-        return json(res, 200, await saved.list(current.user.id));
+        return json(res, 200, await saved.list(current));
       }
       if (method === 'GET' && path === '/studio/auth/dashboards') {
         if (!current) return json(res, 401, { error: 'Sign in first.', code: 'AUTH_REQUIRED' });
@@ -230,7 +235,7 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         '/studio/auth/account/unlink': () => auth.account.unlink(signedIn()),
         '/studio/auth/account/default-dashboard': () => auth.account.defaultDashboard(signedIn(), body),
         '/studio/auth/account/preferences': async () => ({ preferences: await preferences.write(signedIn().user.id, body?.preferences) }),
-        '/studio/auth/account/saved': () => saved.change(signedIn().user.id, body),
+        '/studio/auth/account/saved': () => saved.change(signedIn(), body),
         '/studio/auth/account/link/confirm': () => auth.account.linkConfirm(req, res, signedIn()),
         '/studio/auth/account/link/cancel': () => auth.account.linkCancel(signedIn()),
         '/studio/auth/claim/password': () => auth.passwordStep(req, body, { intent: 'claim', current: signedIn() }),

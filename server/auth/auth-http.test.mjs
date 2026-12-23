@@ -373,6 +373,37 @@ test('sign-in needs the password and a second factor, and failures stay generic'
   assert.equal((await request('/studio/auth/account', { cookie })).status, 401);
 });
 
+test('after many wrong guesses a correct password can still finish with its code once the wait is over', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const context = await setup(t);
+  const { post } = context;
+  const admin = await createAdmin(context);
+  const wrong = () => post('/studio/auth/password', { username: 'admin', password: 'not the password at all' });
+  const waits = [];
+  for (let failed = 0; failed < 16;) {
+    const answer = await wrong();
+    if (answer.status === 401) { failed++; continue; }
+    assert.equal(answer.status, 429, answer.text);
+    waits.push(answer.json.error);
+    t.mock.timers.tick(Number(answer.headers['retry-after']) * 1000);
+  }
+  assert.equal(waits[0], 'Too many attempts. Wait 1 second and try again.');
+  assert.equal(waits[1], 'Too many attempts. Wait 2 seconds and try again.');
+  assert.equal(waits.at(-1), 'Too many attempts. Wait 15 minutes and try again.');
+  t.mock.timers.tick(14 * 60000);
+  assert.equal((await wrong()).json.error, 'Too many attempts. Wait 1 minute and try again.');
+  t.mock.timers.tick(60000);
+  const step = await post('/studio/auth/password', { username: 'admin', password: PASSWORD });
+  assert.equal(step.status, 200, step.text);
+  // A wrong code still waits, and the correct password did not forget the guesses.
+  assert.equal((await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: 'AAAAA-AAAAA' })).status, 401);
+  assert.equal((await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: admin.backupCodes[0] })).json.error, 'Too many attempts. Wait 15 minutes and try again.');
+  t.mock.timers.tick(15 * 60000);
+  const again = await post('/studio/auth/password', { username: 'admin', password: PASSWORD });
+  const done = await post('/studio/auth/second-factor', { token: again.json.token, method: 'backup', code: admin.backupCodes[0] });
+  assert.equal(done.status, 200, done.text);
+});
+
 test('auth pages accept cross-site navigation but sign-in actions do not', async t => {
   const context = await setup(t);
   const { request, post } = context;
@@ -512,6 +543,13 @@ test('plain HTTP with sign-in on starts locked and explains the fix', async t =>
   const page = await context.request('/', { headers: { ...html, host: 'dashboard.example.test:3001' } });
   assert.equal(page.status, 503);
   assert.match(page.text, /needs HTTPS/);
+  for (const address of ['/studio/auth/sign-in?next=%2Fhome', '/studio/auth/setup', '/studio/auth/recovery', '/studio/dashboards', '/studio/admin', '/studio/account', '/studio/operations']) {
+    const studio = await context.request(address, { headers: { ...html, host: 'dashboard.example.test:3001' } });
+    assert.equal(studio.status, 503, address);
+    assert.match(studio.headers['content-type'], /^text\/html/, address);
+    assert.match(studio.text, /needs HTTPS/, address);
+  }
+  assert.equal((await context.request('/studio/auth/state', { headers: { ...html, host: 'dashboard.example.test:3001' } })).json.code, 'HTTPS_REQUIRED');
   const api = await context.request('/studio/api/board', { headers: { host: 'dashboard.example.test:3001' } });
   assert.equal(api.status, 503);
   assert.equal(api.json.code, 'HTTPS_REQUIRED');
@@ -830,6 +868,58 @@ test('a dashboard logo can be changed by anyone who can arrange it, and only adm
   assert.equal(refused.status, 403);
   const accent = await post('/home/studio/api/appearance', { revision: appearance.revision, config: { studioTheme: { accent: '#81a8c8' } } }, { cookie: member.cookie });
   assert.equal(accent.status, 200, accent.text);
+});
+
+test('an appearance change keeps studioTheme keys Studio does not know, untouched', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const member = await inviteMember(context, admin.cookie);
+  await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'arrange' }] }, { cookie: admin.cookie });
+  const state = await request('/studio/api/state', { cookie: admin.cookie });
+  const note = '  myOwnNote:\n    text: "keep: this" # mine\n';
+  const raw = await post('/studio/api/save', { revision: state.json.revision, settingsYaml: 'title: Auth test\nstudioTheme:\n  accent: "#3366aa"\n' + note }, { cookie: admin.cookie });
+  assert.equal(raw.status, 200, raw.text);
+  const file = () => fs.readFile(path.join(context.configDir, 'settings.yaml'), 'utf8');
+  const change = async studioTheme => {
+    const { revision } = (await request('/studio/api/appearance', { cookie: member.cookie })).json;
+    return post('/studio/api/appearance', { revision, config: { studioTheme } }, { cookie: member.cookie });
+  };
+  const stored = (await request('/studio/api/appearance', { cookie: member.cookie })).json.settings.studioTheme;
+  // The editor sends the stored settings back with one changed.
+  const dark = await change({ ...stored, mode: 'dark' });
+  assert.equal(dark.status, 200, dark.text);
+  assert.match(await file(), /mode: dark/);
+  assert.ok((await file()).includes(note), await file());
+  // Leaving the key out or sending another value changes nothing in it.
+  assert.equal((await change({ mode: 'light' })).status, 200);
+  assert.equal((await change({ mode: 'light', myOwnNote: '{{HOMEPAGE_VAR_REVIEW_SECRET}}' })).status, 200);
+  assert.equal((await change(null)).status, 200);
+  assert.doesNotMatch(await file(), /mode:|accent:|REVIEW_SECRET/);
+  assert.ok((await file()).includes(note), await file());
+  assert.equal((await change({ another: 'note' })).status, 400, 'a new unknown key is still refused');
+});
+
+test('"Used on" for a saved item names only dashboards that person can open', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const member = await inviteMember(context, admin.cookie);
+  await post('/studio/auth/admin/grants', { dashboardId: 'default', grants: [{ subject: 'user:' + member.invited.id, level: 'arrange' }] }, { cookie: admin.cookie });
+  const registry = await request('/studio/api/dashboards', { cookie: admin.cookie });
+  const created = await post('/studio/api/dashboards', { revision: registry.json.revision, action: 'create', name: 'Secret project', slug: 'secret' }, { cookie: admin.cookie });
+  assert.equal(created.status, 200, created.text);
+  const image = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 5, 6]).toString('base64');
+  for (const [target, cookie] of [['/secret/studio/api/images', admin.cookie], ['/home/studio/api/images', admin.cookie], ['/home/studio/api/my-images', member.cookie], ['/home/studio/api/my-images', admin.cookie]]) {
+    const added = await post(target, { kind: 'logo', name: 'logo.png', image }, { cookie });
+    assert.equal(added.status, 200, added.text);
+  }
+  const usedOn = async cookie => (await request('/studio/auth/account/saved', { cookie })).json.items[0].usedOn;
+  assert.deepEqual(await usedOn(member.cookie), ['Main dashboard']);
+  assert.deepEqual((await usedOn(admin.cookie)).sort(), ['Main dashboard', 'Secret project']);
+  const { id } = (await request('/studio/auth/account/saved', { cookie: member.cookie })).json.items[0];
+  const renamed = await post('/studio/auth/account/saved', { action: 'rename', kind: 'logo', id, name: 'Mine' }, { cookie: member.cookie });
+  assert.deepEqual(renamed.json.items[0].usedOn, ['Main dashboard'], 'the answer to a change says no more');
 });
 
 test('saving the platform look needs a recent sign-in, as a dashboard custom.css does', async t => {
