@@ -21,6 +21,7 @@ export const ICON_LIMITS = Object.freeze({
   perMinute: 60,
   rememberMs: 60 * 60 * 1000,
   unreachableMs: 60 * 1000,
+  longestPauseMs: 24 * 60 * 60 * 1000,
   remembered: 5000,
   keptBytes: 64 * MIB,
 });
@@ -29,6 +30,10 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const ADDRESS = /^\/studio-icons\/(webp|mdi|si|sh)\/([^/]+)\.(webp|svg)$/;
 const ABSENT = new Set(['ENOENT', 'ENOTDIR', 'ELOOP']);
 const OPEN_FILE = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
+const MOST_ELEMENTS = 500;
+const DEEPEST = 6;
 
 export const validIconName = name => typeof name === 'string' && NAME.test(name) && !name.includes('..');
 
@@ -50,21 +55,21 @@ function plainText(text) {
 }
 function safeText(text) {
   const plain = plainText(text);
-  if (plain === null || plain.includes('\\') || plain.includes('/*')) return false;
+  if (plain === null || CONTROL.test(plain) || plain.includes('\\') || plain.includes('/*')) return false;
   const joined = plain.replace(/[\u0000-\u0020]/g, '');
-  return !/(?:javascript|vbscript|data):|@import|image-set\(|expression\(|w3\.org\/1999\/xhtml/i.test(joined) && !/url\((?!["']?#)/i.test(joined);
+  return !/(?:javascript|vbscript|data):|@import|url\(|image-set\(|src\(|expression\(|w3\.org\/1999\/xhtml/i.test(joined);
 }
 
-const REFUSED_ELEMENT = /^(?:script|foreignobject|iframe|embed|object|handler|listener|audio|video)$/i;
-const localName = name => name.slice(name.indexOf(':') + 1);
+const PLAIN_ELEMENT = /^(?:svg|title|desc|g|defs|path|circle|ellipse|rect|line|polyline|polygon)$/;
+const PLAIN_ATTRIBUTE = /^(?:xmlns|viewBox|width|height|role|aria-[a-z]+|id|d|cx|cy|r|rx|ry|x|y|x1|y1|x2|y2|points|transform|fill|fill-rule|fill-opacity|clip-rule|opacity)$/;
 
 export function isSafeSvg(bytes) {
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return false; }
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) return false;
+  if (CONTROL.test(text)) return false;
   let position = /^\s*(?:<\?xml\s+version\s*=\s*["']1\.\d["'](?:\s+encoding\s*=\s*["']utf-8["'])?(?:\s+standalone\s*=\s*["'](?:yes|no)["'])?\s*\?>)?/i.exec(text)[0].length;
   const open = [];
-  let finished = false;
+  let finished = false, elements = 0;
   while (position < text.length) {
     if (text.startsWith('<!--', position)) {
       const end = text.indexOf('-->', position + 4);
@@ -91,7 +96,8 @@ export function isSafeSvg(bytes) {
     const opening = /<([A-Za-z_][\w:.-]*)/y;
     opening.lastIndex = position;
     const name = opening.exec(text)?.[1];
-    if (!name || finished || (!open.length && name !== 'svg') || REFUSED_ELEMENT.test(localName(name))) return false;
+    if (!name || finished || (!open.length && name !== 'svg') || !PLAIN_ELEMENT.test(name)) return false;
+    if (++elements > MOST_ELEMENTS || open.length >= DEEPEST) return false;
     position = opening.lastIndex;
     const seen = new Set();
     const attribute = /\s+([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y;
@@ -100,11 +106,7 @@ export function isSafeSvg(bytes) {
       const found = attribute.exec(text);
       if (!found) break;
       position = attribute.lastIndex;
-      const local = localName(found[1]).toLowerCase();
-      const value = found[2] ?? found[3];
-      if (seen.has(found[1]) || local.startsWith('on') || !safeText(value)) return false;
-      if ((local === 'href' || local === 'src') && !/^\s*#/.test(plainText(value))) return false;
-      if (local === 'attributename' && /^\s*(?:[\w.-]+:)?(?:href|src|on)/i.test(plainText(value))) return false;
+      if (seen.has(found[1]) || !PLAIN_ATTRIBUTE.test(found[1]) || !safeText(found[2] ?? found[3])) return false;
       seen.add(found[1]);
     }
     const ending = /\s*(\/?)>/y;
@@ -119,7 +121,7 @@ export function isSafeSvg(bytes) {
 }
 
 const acceptable = (set, bytes) => bytes.length <= ICON_SETS[set].limit && (ICON_SETS[set].extension === 'webp' ? isWebp(bytes) : isSafeSvg(bytes));
-const failure = reason => Object.assign(new Error(reason), { reason });
+const failure = (reason, details) => Object.assign(new Error(reason), { reason, ...details });
 
 export function createIconFiles({ rendererDir, stateRoot, fetch: download = globalThis.fetch, now = Date.now, limits: chosen = {} }) {
   const limits = { ...ICON_LIMITS, ...chosen };
@@ -130,13 +132,16 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
   const logged = new Map();
   const waiting = [];
   let started = [];
-  let active = 0, unreachableUntil = 0, keptBytes = 0, reservedBytes = 0, budgetLogged = false, counting = null;
+  let active = 0, unreachableUntil = 0, limitedUntil = 0, keptBytes = 0, reservedBytes = 0, budgetLogged = false, counting = null;
 
   const remember = (map, key, value) => {
     map.delete(key);
     map.set(key, value);
     if (map.size > limits.remembered) map.delete(map.keys().next().value);
   };
+  const paused = () => now() < Math.max(unreachableUntil, limitedUntil);
+  const keptFile = ({ set, name }) => join(keptRoot, set, `${name}.${ICON_SETS[set].extension}`);
+  const markServed = icon => fs.lutimes(keptFile(icon), now() / 1000, now() / 1000).catch(() => {});
   const realFolder = async folder => {
     try { return (await fs.lstat(folder)).isDirectory(); }
     catch (error) { if (ABSENT.has(error.code)) return false; throw error; }
@@ -157,19 +162,38 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
   }
   async function readKept(icon) {
     const bytes = await readFile(keptRoot, icon, ICON_SETS[icon.set].limit).catch(() => null);
-    return bytes && acceptable(icon.set, bytes) ? bytes : null;
+    if (!bytes || !acceptable(icon.set, bytes)) return null;
+    await markServed(icon);
+    return bytes;
   }
 
-  async function countKept() {
-    let total = 0;
+  async function keptFiles() {
+    const files = [];
     for (const set of Object.keys(ICON_SETS)) {
       for (const entry of await fs.readdir(join(keptRoot, set), { withFileTypes: true })) {
         const file = join(keptRoot, set, entry.name);
-        if (entry.name.endsWith('.tmp')) await fs.rm(file, { recursive: true, force: true });
-        else if (entry.isFile()) total += (await fs.lstat(file)).size;
+        const stat = entry.isFile() && !entry.name.endsWith('.tmp') && await fs.lstat(file).catch(() => null);
+        if (stat) files.push({ file, size: stat.size, served: stat.mtimeMs });
       }
     }
-    keptBytes = total;
+    return files.sort((a, b) => a.served - b.served);
+  }
+  async function makeRoom() {
+    const full = () => keptBytes + reservedBytes > limits.keptBytes;
+    if (!full()) return;
+    if (!budgetLogged) console.warn(`Icons shown least recently are removed: the kept icons reached their limit of ${limits.keptBytes / MIB} MiB.`);
+    budgetLogged = true;
+    for (const { file, size } of await keptFiles()) {
+      if (!full()) return;
+      if (await fs.unlink(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) keptBytes -= size;
+    }
+    if (full()) throw failure('storage');
+  }
+  async function countKept() {
+    for (const set of Object.keys(ICON_SETS)) {
+      for (const name of await fs.readdir(join(keptRoot, set))) if (name.endsWith('.tmp')) await fs.rm(join(keptRoot, set, name), { recursive: true, force: true });
+    }
+    keptBytes = (await keptFiles()).reduce((total, { size }) => total + size, 0);
   }
   async function prepareKept() {
     for (const folder of [keptRoot, ...Object.keys(ICON_SETS).map(set => join(keptRoot, set))]) {
@@ -179,15 +203,16 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     counting ??= countKept().catch(error => { counting = null; throw error; });
     await counting;
   }
-  async function keep({ set, name }, bytes) {
-    const target = join(keptRoot, set, `${name}.${ICON_SETS[set].extension}`);
-    const temporary = join(keptRoot, set, `.${randomUUID()}.tmp`);
+  async function keep(icon, bytes) {
+    const target = keptFile(icon);
+    const temporary = join(keptRoot, icon.set, `.${randomUUID()}.tmp`);
     let handle;
     try {
       const replaced = await fs.lstat(target).then(stat => (stat.isFile() ? stat.size : 0), () => 0);
       handle = await fs.open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o640);
       await handle.writeFile(bytes); await handle.sync(); await handle.close(); handle = null;
       await fs.rename(temporary, target);
+      await markServed(icon);
       keptBytes += bytes.length - replaced;
     } finally {
       await handle?.close();
@@ -195,6 +220,10 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     }
   }
 
+  function pauseFor(retryAfter) {
+    const wanted = /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - now();
+    return wanted > 0 ? Math.min(wanted, limits.longestPauseMs) : limits.unreachableMs;
+  }
   async function request({ set, name }) {
     const { source, extension, limit } = ICON_SETS[set];
     let response;
@@ -202,8 +231,9 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     try {
       response = await download(`${source}${encodeURIComponent(name)}.${extension}`, { method: 'GET', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'user-agent': 'Homepage-Studio', accept: ICON_SETS[set].type }, signal });
     } catch (error) { throw failure(/redirect/i.test(`${error?.message} ${error?.cause?.message}`) ? 'redirected' : 'unreachable'); }
-    const discard = async reason => { await response.body?.cancel().catch(() => {}); throw failure(reason); };
+    const discard = async (reason, details) => { await response.body?.cancel().catch(() => {}); throw failure(reason, details); };
     if (response.status === 404) await discard('not found');
+    if ([429, 503].includes(response.status)) await discard('limited', { pauseMs: pauseFor(response.headers.get('retry-after')), status: response.status });
     if (response.status !== 200) await discard('source error');
     const chunks = [];
     let length = 0;
@@ -234,20 +264,21 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     const reserve = ICON_SETS[icon.set].limit;
     let reserved = false;
     try {
-      if (now() < unreachableUntil) return null;
+      if (paused()) return null;
       await prepareKept();
-      if (keptBytes + reservedBytes + reserve > limits.keptBytes) {
-        if (!budgetLogged) console.warn(`Icon downloads stopped: the kept icons reached their limit of ${limits.keptBytes / MIB} MiB.`);
-        budgetLogged = true;
-        return null;
-      }
       reservedBytes += reserve; reserved = true;
+      await makeRoom();
       const bytes = await request(icon);
       await keep(icon, bytes);
       remembered.delete(key);
       return bytes;
     } catch (error) {
       const reason = error.reason ?? 'storage';
+      if (reason === 'limited') {
+        if (now() >= limitedUntil) console.warn(`Icon downloads paused for ${Math.ceil(error.pauseMs / 1000)} seconds: the source limits downloads (${error.status}).`);
+        limitedUntil = Math.max(limitedUntil, now() + error.pauseMs);
+        return null;
+      }
       if (reason === 'unreachable') unreachableUntil = now() + limits.unreachableMs;
       else remember(remembered, key, now() + limits.rememberMs);
       if (!logged.has(key)) console.warn(`Icon download failed (${reason}): ${key}`);
@@ -262,7 +293,7 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     const key = `${icon.set}/${icon.name}`;
     if (pending.has(key)) return pending.get(key);
     const time = now();
-    if (time < unreachableUntil || time < (remembered.get(key) ?? 0)) return null;
+    if (paused() || time < (remembered.get(key) ?? 0)) return null;
     started = started.filter(at => time - at < 60000);
     if (started.length >= limits.perMinute) return null;
     started.push(time);

@@ -77,9 +77,9 @@ Every page, dashboards and administration alike, has the same bar:
   its status dot; right-click or long-press a widget and choose
   **Investigate** for the same ([MONITORING.md](MONITORING.md),
   [LOGS.md](LOGS.md)).
-- **Search** on a dashboard: the centred *Start typing…* bar (it narrows
-  before your page tabs fold into *more*; an icon on phones, with **Cancel**
-  to close it), <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd>, or just start
+- **Search** on a dashboard: the *Start typing…* bar, centred on a wide screen
+  (it narrows before your page tabs fold into *more*; an icon on phones, with
+  **Cancel** to close it), <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd>, or just start
   typing. It finds every widget, service and bookmark on every page, says
   which page each is on, and offers a web search with your own search engine
   (Google unless you choose another in **My account → Search**). A result

@@ -100,11 +100,17 @@ them without internet access. For any other icon name, such as an `sh-` one, the
 Studio server (never a viewer's browser) downloads the picture once from
 `https://cdn.jsdelivr.net`, keeps it in `/app/state/icon-cache/` and shows it from
 there. If the server can't reach that address, only those icons stay empty.
+The download goes straight to `cdn.jsdelivr.net` and does not use a proxy setting:
+behind a proxy-only network the included icons work and others do not appear.
 
-Kept icons take at most 64 MiB; after that nothing more is downloaded. Studio
-backups leave the folder out, and you can delete it while Studio is stopped:
+Kept icons take at most 64 MiB; after that the ones shown least recently are
+removed to make room for new ones, and the log says so once after each start.
+Studio backups leave the folder out, and you can delete it while Studio is stopped:
 the icons are downloaded again when they are next shown. An icon that couldn't be
-downloaded is in the log once, as `Icon download failed (reason): set/name`.
+downloaded is in the log once, as `Icon download failed (reason): set/name`. When
+the source limits downloads, Studio pauses them all for as long as it asks, at
+most 24 hours, and logs one `Icon downloads paused` line; icons it already has
+still show.
 
 ## Backups
 

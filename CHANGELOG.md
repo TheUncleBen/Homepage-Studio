@@ -77,7 +77,9 @@ build is identified by its source commit and image digest
 - Buttons, row details, group titles, long names, addresses and log messages wrap
   on Studio pages and in Operations instead of being cut off.
 - Leaving the page from a person's or group's dialog with unsaved changes asks
-  first.
+  first. So does leaving My account with an unsaved **Profile**.
+- **Sign out** on My account, in Administration and in the editor no longer asks
+  about unsaved changes after it has already signed you out.
 - A notice about someone else's change stays when another setting with the same
   name is left out.
 - <kbd>Enter</kbd> in Profile or the site's name with nothing changed no longer
@@ -112,7 +114,11 @@ build is identified by its source commit and image digest
   Monitoring or Logs on the dashboard.
 - **Names are shown in full.** The names of values, bars and legends wrap instead
   of ending in an ellipsis, and the card grows if it must. A dialog's title shows
-  the whole name.
+  the whole name. So do a dashboard's top bar and its menus, which wrap long
+  dashboard, page and account names like the bar on Studio's own pages. On a
+  tablet the search bar sits beside your account, to leave room for them.
+- The editing bar no longer keeps saying *Not saved* after **Reload current
+  configuration**.
 - A value marked by a Homepage `highlight` rule on a **Solid** card sits on a
   plain plate with a strip in the level's colour, so it can be read. So does a
   value past one of its own **Rules**.
@@ -203,6 +209,13 @@ build is identified by its source commit and image digest
   `cdn.jsdelivr.net` for an icon it has no copy of. Kept icons live in
   `icon-cache/` in the state volume, up to 64 MiB, and are not in backups
   ([docs/OPERATIONS.md](docs/OPERATIONS.md#downloaded-icons)).
+- Downloaded icons no longer stop for good at 64 MiB: the ones shown least
+  recently make room.
+- When the icon source limits downloads, Studio pauses all of them for as long as
+  it asks, at most 24 hours.
+- An icon download no longer starts for a request that names another site as its
+  origin, also on plain `http://` addresses.
+- A downloaded SVG icon may hold only plain filled shapes; any other is refused.
 - The `renderer`, `writer` and `configuration` health checks no longer fail with
   sign-in on; the standard check runs in their place.
 - Every workflow run checks the GitHub actions it uses against GitHub's security

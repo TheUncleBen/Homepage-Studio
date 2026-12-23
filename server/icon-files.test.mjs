@@ -91,7 +91,7 @@ test('an icon without an included copy is downloaded once from its fixed source,
   };
   for (const target of Object.keys(wanted)) assert.equal((await f.get(target)).status, 200, target);
   assert.deepEqual(f.asked.map(item => item.url), Object.values(wanted));
-  for (const { init } of f.asked) assert.deepEqual([init.method, init.redirect, init.credentials], ['GET', 'error', 'omit']);
+  for (const { init } of f.asked) assert.deepEqual([init.method, init.redirect, init.credentials, init.referrerPolicy], ['GET', 'error', 'omit', 'no-referrer']);
   for (const { headers } of f.sourceRequests) {
     assert.equal(headers['user-agent'], 'Homepage-Studio');
     for (const name of ['cookie', 'authorization', 'referer', 'origin']) assert.equal(headers[name], undefined, name);
@@ -160,10 +160,10 @@ test('a download over its size limit is stopped while it arrives and not kept', 
 });
 
 test('the bytes decide what a file is, whatever the source calls it', async t => {
-  const bodies = { 'html.webp': '<html></html>', 'svg.webp': SVG, 'png.webp': Buffer.from('\x89PNG\r\n\x1a\n0000000000', 'latin1'), 'webp.svg': webp(), 'json.svg': '{}', 'empty.svg': '' };
+  const bodies = { 'html.webp': '<html></html>', 'svg.webp': SVG, 'png.webp': Buffer.from('\x89PNG\r\n\x1a\n0000000000', 'latin1'), 'webp.svg': webp(), 'json.svg': '{}', 'empty.svg': '', 'sound.webp': 'RIFF0000WAVEfmt 0000' };
   const f = await fixture(t, { answer: (req, res) => { const name = req.url.split('/').pop(); sending(bodies[name] ?? SVG, 200, { 'content-type': name.endsWith('.webp') ? 'image/webp' : 'image/svg+xml' })(req, res); } });
   for (const name of Object.keys(bodies)) assert.equal((await f.get(`/studio-icons/${name.endsWith('.webp') ? 'sh' : 'si'}/${name}`)).status, 404, name);
-  assert.ok(f.warnings.every(line => line.includes('(wrong type)')) && f.warnings.length === 6, f.warnings.join('\n'));
+  assert.ok(f.warnings.every(line => line.includes('(wrong type)')) && f.warnings.length === 7, f.warnings.join('\n'));
   for (const set of ['sh', 'si']) assert.deepEqual(await fs.readdir(path.join(f.kept, set)), []);
 });
 
@@ -204,6 +204,46 @@ const REFUSED = {
   'an attribute without quotes': '<svg width=24></svg>',
   'an attribute given twice': '<svg width="1" width="2"></svg>',
   'an open comment': '<svg><!-- </svg>',
+  'a closing tag of another element': '<svg><g></a></svg>',
+  'a null byte': `<!-- \u0000 -->${inside('')}`,
+  'a null character reference': inside('<title>&#0;</title>'),
+  'a javascript address outside a link': inside('<path><set attributeName="fill" to="javascript:alert(1)"/></path>'),
+  'a javascript address outside a link split by a tab': inside('<path><set attributeName="fill" to="java&#9;script:alert(1)"/></path>'),
+  'a data address outside a link': inside('<path fill="data:x"/>'),
+  'an element of a web page': inside('<h:div xmlns:h="http://www.w3.org/1999/xhtml"/>'),
+  'an image-set() in a style': inside('<style>rect { fill: image-set("https://example.com/a.png" 1x) }</style>'),
+  'an expression() in a style': inside('<rect style="width: expression(alert(1))"/>'),
+  'a src() in a style': inside('<style>rect { fill: src("https://example.com/a.png") }</style>'),
+  'another base address': inside('<g xml:base="https://example.com/"/>'),
+  'a ping address': inside('<a href="#a" ping="https://example.com/"/>'),
+  'copies of copies': inside(`<g id="l0"><path d="M0 0"/></g>${[1, 2, 3, 4, 5, 6].map(level => `<g id="l${level}">${`<use href="#l${level - 1}"/>`.repeat(10)}</g>`).join('')}`),
+  'more than eight copies': inside('<use href="#a"/>'.repeat(9)),
+  'more than eight copies with a prefix': `<svg xmlns:s="http://www.w3.org/2000/svg">${'<s:use href="#a"/>'.repeat(9)}</svg>`,
+  'patterns of patterns': inside(`${Array.from({ length: 20 }, (_, level) => `<pattern id="p${level}" width="1" height="1">${`<rect width="1" height="1" fill="${level ? `url(#p${level - 1})` : 'red'}"/>`.repeat(10)}</pattern>`).join('')}<rect fill="url(#p19)"/>`),
+  'a pattern its style gives to every shape': inside('<style>rect{fill:url(#a)}</style><pattern id="a"><path d="M0 0"/></pattern><rect/>'),
+  'a mask': inside('<mask id="a"><path d="M0 0"/></mask><g mask="url(#a)"/>'),
+  'a clip path': inside('<clipPath id="a"><path d="M0 0"/></clipPath><g clip-path="url(#a)"/>'),
+  'a marker': inside('<marker id="a"><path d="M0 0"/></marker><path marker-mid="url(#a)" d="M0 0h1v1"/>'),
+  'a filter': inside('<filter id="a"><feGaussianBlur stdDeviation="9"/></filter><g filter="url(#a)"/>'),
+  'a pattern with a prefix': '<svg xmlns:s="http://www.w3.org/2000/svg"><s:pattern id="a"/></svg>',
+  'a blur its style gives to nested groups': inside(`<style>g{filter:blur(9px)}</style>${'<g>'.repeat(100)}<path d="M0 0"/>${'</g>'.repeat(100)}`),
+  'an outside url() hidden by a comment in a style': inside('<style>rect{fill:ur<!-- -->l(https://example.com/a)}</style><rect/>'),
+  'a style element': inside('<style>path{fill:red}</style>'),
+  'a style attribute': inside('<path style="opacity:.5" d="M0 0"/>'),
+  'a class': inside('<path class="a" d="M0 0"/>'),
+  'one copy': inside('<path id="a" d="M0 0"/><use href="#a"/>'),
+  'a gradient': inside('<linearGradient id="a"/>'),
+  'an animation': inside('<path d="M0 0"><animate attributeName="opacity" to="0"/></path>'),
+  'an element in other letters': inside('<Path d="M0 0"/>'),
+  'a shape with a prefix': '<svg xmlns:s="http://www.w3.org/2000/svg"><s:path d="M0 0"/></svg>',
+  'a link attribute': inside('<path href="#a" d="M0 0"/>'),
+  'a filter attribute': inside('<path filter="blur(9px)" d="M0 0"/>'),
+  'a stroke': inside('<path stroke="red" d="M0 0"/>'),
+  'dashes too small to draw in time': inside('<path stroke-dasharray=".0001" d="M0 0h24"/>'),
+  'a url() inside itself': inside('<path fill="url(#a)" d="M0 0"/>'),
+  'an escaped url() in an attribute': inside('<path fill="\\75rl(https://example.com/a)" d="M0 0"/>'),
+  'a url() hidden by a style comment in an attribute': inside('<path fill="u/**/rl(https://example.com/a)" d="M0 0"/>'),
+  'a url() written with references in an attribute': inside('<path fill="&#117;rl(https://example.com/a)" d="M0 0"/>'),
 };
 for (const [name, content] of Object.entries(REFUSED)) {
   test(`an SVG with ${name} is refused and not kept`, async t => {
@@ -214,13 +254,26 @@ for (const [name, content] of Object.entries(REFUSED)) {
   });
 }
 
-test('an ordinary SVG is accepted, with gradients, styles and links inside itself', () => {
+test('an SVG of plain shapes is accepted', () => {
   for (const content of [
     SVG,
     `\ufeff<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n<!-- made by hand -->\n${SVG}\n`,
-    inside('<defs><linearGradient id="a"><stop offset="0" stop-color="#fff"/></linearGradient></defs><style>.b{fill:url(#a)}</style><g fill="url(\'#a\')"><use href="#c"/></g>'),
-    inside('<title>AT&amp;T &#174; one</title><path d=\'M0 0\' style="opacity:.5"/>'),
+    '<svg xmlns="http://www.w3.org/2000/svg" id="mdi-home" viewBox="0 0 24 24" width="24" height="24" role="img" aria-label="Home"><desc>A house</desc><defs/><path d="M0 0" fill="#fff" fill-rule="evenodd" clip-rule="evenodd" fill-opacity=".5"/></svg>',
+    inside('<g opacity=".5" transform="rotate(7)"><circle cx="1" cy="1" r="1"/><ellipse cx="1" cy="1" rx="1" ry="2"/><rect x="1" y="1" width="1" height="1"/><line x1="1" y1="1" x2="2" y2="2"/><polyline points="0 0 1 1"/><polygon points="0 0 1 1 0 1"/></g>'),
+    inside('<title>AT&amp;T &#174; one</title><path d=\'M0 0\'/>'),
   ]) assert.equal(isSafeSvg(Buffer.from(content)), true, content);
+});
+
+test('a plain attribute with an address, a style rule or a web page in its value refuses the SVG', () => {
+  for (const value of ['javascript:a', 'java&#9;script:a', 'vbscript:a', 'data:a', '@import a', 'URL (a)', 'image-set(a)', 'src(a)', 'expression(a)', 'http://www.w3.org/1999/xhtml']) assert.equal(isSafeSvg(Buffer.from(inside(`<path fill="${value}"/>`))), false, value);
+});
+
+test('an SVG holds at most 500 elements, at most 6 of them inside each other', () => {
+  const shapes = count => inside('<path d="M0 0"/>'.repeat(count - 1));
+  const nested = (levels, innermost) => inside(`${'<g>'.repeat(levels - 2)}${innermost}${'</g>'.repeat(levels - 2)}`);
+  assert.deepEqual([500, 501].map(count => isSafeSvg(Buffer.from(shapes(count)))), [true, false]);
+  for (const innermost of ['<path d="M0 0"/>', '<g></g>']) assert.deepEqual([6, 7].map(levels => isSafeSvg(Buffer.from(nested(levels, innermost)))), [true, false], innermost);
+  assert.equal(isSafeSvg(Buffer.from(inside('<g><g><path d="M0 0"/></g></g>'.repeat(100)))), true);
 });
 
 test('a source that redirects is refused, and the other address is never asked', async t => {
@@ -289,15 +342,122 @@ test('at most 60 new downloads start in a minute', async t => {
   assert.equal(f.asked.length, 61);
 });
 
-test('once the kept icons reach their limit nothing more is downloaded, also after a restart, and kept ones still show', async t => {
+test('once the kept icons reach their limit the ones shown least recently make room, also after a restart, and included icons stay', async t => {
   assert.equal(ICON_LIMITS.keptBytes, 64 * 1024 * 1024);
-  const f = await fixture(t, { limits: { keptBytes: 256 * 1024 + 100 }, answer: sending(webp(101)) });
-  assert.equal((await f.get('/studio-icons/sh/first.webp')).status, 200);
-  assert.equal((await f.get('/studio-icons/sh/second.webp')).status, 404);
+  const f = await fixture(t, { limits: { keptBytes: 256 * 1024 + 250 }, answer: sending(webp(101)) });
+  const show = async name => { f.clock.now += 60_000; return (await f.get(`/studio-icons/sh/${name}.webp`)).status; };
+  const keptNow = async () => (await fs.readdir(path.join(f.kept, 'sh'))).sort();
+  for (const name of ['first', 'second', 'third']) assert.equal(await show(name), 200, name);
+  assert.deepEqual(await keptNow(), ['first.webp', 'second.webp', 'third.webp']);
+  assert.deepEqual(f.warnings, []);
+  assert.equal(await show('first'), 200);
   f.restart();
-  assert.equal((await f.get('/studio-icons/sh/third.webp')).status, 404);
-  assert.equal((await f.get('/studio-icons/sh/first.webp')).status, 200);
-  assert.equal(f.asked.length, 1);
+  assert.equal(await show('fourth'), 200);
+  assert.deepEqual(await keptNow(), ['first.webp', 'fourth.webp', 'third.webp']);
+  assert.equal(await show('fifth'), 200);
+  assert.deepEqual(await keptNow(), ['fifth.webp', 'first.webp', 'fourth.webp']);
+  assert.equal(f.asked.length, 5);
+  assert.equal(f.warnings.length, 1);
+  assert.match(f.warnings[0], /^Icons shown least recently are removed: the kept icons reached their limit of [\d.]+ MiB\.$/);
+  assert.equal((await f.get('/studio-icons/mdi/home.svg')).status, 200);
+  assert.equal((await f.get('/studio-icons/webp/sonarr.webp')).status, 200);
+});
+
+test('room is made for every download that is running, not only for the newest', async t => {
+  let release;
+  const held = new Promise(go => { release = go; });
+  const f = await fixture(t, { limits: { keptBytes: 512 * 1024 + 50 }, answer: async (req, res) => { if (req.url.includes('slow')) await held; sending(webp(101))(req, res); } });
+  const has = name => fs.access(path.join(f.kept, 'sh', `${name}.webp`)).then(() => true, () => false);
+  assert.equal((await f.get('/studio-icons/sh/old.webp')).status, 200);
+  const slow = f.get('/studio-icons/sh/slow.webp');
+  while (f.sourceRequests.length < 2) await wait(5);
+  assert.equal(await has('old'), true);
+  assert.equal((await f.get('/studio-icons/sh/next.webp')).status, 200);
+  assert.equal(await has('old'), false);
+  release();
+  assert.equal((await slow).status, 200);
+});
+
+test('a source that limits downloads is left alone for every name, for as long as it says', async t => {
+  assert.equal(ICON_LIMITS.longestPauseMs, 24 * 60 * 60 * 1000);
+  const day = 24 * 60 * 60;
+  for (const [status, retryAfter, seconds] of [[429, () => '120', 120], [503, now => new Date(now + 300_000).toUTCString(), 300], [429, () => '9999999', day], [503, () => undefined, 60], [429, () => 'soon', 60], [429, () => '0', 60]]) {
+    let limited = true;
+    const f = await fixture(t, { answer: (req, res) => {
+      const wait = retryAfter(f.clock.now);
+      if (limited) sending('', status, wait === undefined ? {} : { 'retry-after': wait })(req, res);
+      else sending(webp())(req, res);
+    } });
+    await fs.mkdir(path.join(f.kept, 'sh'), { recursive: true });
+    await fs.writeFile(path.join(f.kept, 'sh/kept.webp'), webp());
+    const before = f.warnings.length;
+    assert.equal((await f.get('/studio-icons/sh/one.webp')).status, 404);
+    limited = false;
+    f.clock.now += seconds * 1000 - 1;
+    for (const name of ['one', 'two']) assert.equal((await f.get(`/studio-icons/sh/${name}.webp`)).status, 404, `${status} ${name}`);
+    assert.equal(f.asked.length, 1, `${status} ${seconds}`);
+    assert.equal((await f.get('/studio-icons/mdi/home.svg')).status, 200);
+    assert.equal((await f.get('/studio-icons/sh/kept.webp')).status, 200);
+    f.clock.now += 1;
+    for (const name of ['one', 'two']) assert.equal((await f.get(`/studio-icons/sh/${name}.webp`)).status, 200, `${status} ${name}`);
+    assert.deepEqual(f.warnings.slice(before), [`Icon downloads paused for ${seconds} seconds: the source limits downloads (${status}).`]);
+  }
+});
+
+test('downloads that are limited together log one line, and a source that cannot be reached does not shorten the pause', async t => {
+  let arrived = 0, release;
+  const held = new Promise(go => { release = go; });
+  const f = await fixture(t, { answer: async (req, res) => {
+    if (++arrived === 3) release();
+    await held;
+    if (!req.url.includes('broken')) return sending('', 429, { 'retry-after': '3600' })(req, res);
+    await wait(50);
+    req.socket.destroy();
+  } });
+  await Promise.all(['one', 'two', 'broken'].map(name => f.get(`/studio-icons/sh/${name}.webp`)));
+  assert.deepEqual(f.warnings, ['Icon downloads paused for 3600 seconds: the source limits downloads (429).', 'Icon download failed (unreachable): sh/broken']);
+  f.clock.now += 3_599_999;
+  await f.get('/studio-icons/sh/later.webp');
+  assert.equal(f.asked.length, 3);
+});
+
+test('an answer other than 200 is refused and not kept, whatever it holds', async t => {
+  const f = await fixture(t, { answer: (req, res) => sending(webp(), Number(/(\d+)\.webp$/.exec(req.url)[1]))(req, res) });
+  for (const status of [201, 206, 403, 500]) assert.equal((await f.get(`/studio-icons/sh/answer-${status}.webp`)).status, 404, String(status));
+  assert.deepEqual(await fs.readdir(path.join(f.kept, 'sh')), []);
+  assert.deepEqual(f.warnings, [201, 206, 403, 500].map(status => `Icon download failed (source error): sh/answer-${status}`));
+});
+
+test('the included copy of an icon wins over a kept one of the same name', async t => {
+  const f = await fixture(t);
+  await fs.mkdir(path.join(f.kept, 'mdi'), { recursive: true });
+  await fs.writeFile(path.join(f.kept, 'mdi/home.svg'), SVG.replace('Home', 'Kept'));
+  assert.equal((await f.get('/studio-icons/mdi/home.svg')).bytes.toString(), SVG);
+});
+
+test('an unchanged SVG and a missing icon keep their protective headers', async t => {
+  const f = await fixture(t);
+  const { headers: { etag } } = await f.get('/studio-icons/mdi/home.svg');
+  const unchanged = await f.get('/studio-icons/mdi/home.svg', { headers: { 'if-none-match': etag } });
+  assert.equal(unchanged.status, 304);
+  assert.deepEqual(unchanged.policies, ["frame-ancestors 'self'", SVG_POLICY]);
+  const missing = await f.get('/studio-icons/mdi/nothing.svg');
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers['x-content-type-options'], 'nosniff');
+});
+
+test('temporary files left from before a restart are removed, and a download appears only once it is whole', async t => {
+  const f = await fixture(t, { answer: sending(webp(5000)) });
+  await fs.mkdir(path.join(f.kept, 'sh'), { recursive: true });
+  await fs.writeFile(path.join(f.kept, 'sh/.left.tmp'), 'half');
+  const rename = fs.rename, seen = [];
+  t.mock.method(fs, 'rename', async (from, to) => {
+    seen.push([(await fs.stat(from)).size, await fs.access(to).then(() => true, () => false), path.basename(to)]);
+    return rename(from, to);
+  });
+  assert.equal((await f.get('/studio-icons/sh/whole.webp')).status, 200);
+  assert.deepEqual(seen, [[5000, false, 'whole.webp']]);
+  assert.deepEqual(await fs.readdir(path.join(f.kept, 'sh')), ['whole.webp']);
 });
 
 test('a caller who may not download gets included and kept icons only', async t => {

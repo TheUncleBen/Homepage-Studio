@@ -56,7 +56,7 @@ body {
     "Segoe UI",
     Roboto,
     sans-serif;
-  height: 56px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -112,9 +112,8 @@ body {
 }
 .studio-switcher-name {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 .studio-switcher-popover {
   position: absolute;
@@ -148,9 +147,7 @@ body {
 .studio-switcher-popover > a > span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .studio-switcher-popover > a > svg {
   flex: none;
@@ -224,9 +221,17 @@ body {
 .studio-icon-button.studio-search-icon {
   display: none;
 }
+@media (max-width: 1023px) {
+  .studio-topbar-search:has(.studio-pages) .studio-top-actions {
+    flex: none;
+  }
+}
 @media (max-width: 680px) {
   .studio-search-bar {
     display: none;
+  }
+  .studio-topbar-search .studio-top-actions {
+    flex: none;
   }
   .studio-icon-button.studio-search-icon {
     display: inline-flex;
@@ -274,9 +279,7 @@ body {
   border-bottom: 1px solid var(--studio-line);
   color: var(--studio-muted);
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .studio-board-toolbar[hidden] {
   display: none;
@@ -2609,8 +2612,12 @@ body {
 }
 .studio-page-name {
   max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.studio-pages > a {
+  flex: 0 1 auto;
 }
 .studio-pages-editing .studio-page-tab {
   padding: 0 4px 0 6px;
@@ -2710,8 +2717,6 @@ body {
   }
   .studio-topbar:has(.studio-pages) {
     flex-wrap: wrap;
-    height: auto;
-    min-height: 56px;
     row-gap: 0;
     padding-top: 10px;
   }
@@ -2784,9 +2789,7 @@ body {
 .studio-menu-label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .studio-menu kbd,
 .studio-shortcuts kbd {

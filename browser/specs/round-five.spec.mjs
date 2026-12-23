@@ -66,3 +66,67 @@ test('on a wide screen the widget editor docks beside the board and keeps the de
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.getByRole('dialog')).not.toHaveClass(/studio-dialog-docked/);
 });
+
+function topBarProblems() {
+  const bar = document.querySelector('.studio-topbar');
+  const shown = [...document.querySelectorAll('.studio-topbar :is(.studio-switcher-name, .studio-page-name, .studio-page-more, .studio-account-name, [role="menuitem"]), .studio-menu-label')].filter(node => node.checkVisibility({ visibilityProperty: true }));
+  const problems = shown.flatMap(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()];
+    const found = !node.closest('.studio-pages-scroll') && lines.some(line => line.left < -1 || line.right > innerWidth + 1) ? [`${node.textContent}: off the screen`] : [];
+    for (let holder = node; holder && holder !== document.body; holder = holder.parentElement) {
+      const style = getComputedStyle(holder);
+      if (style.position === 'fixed' || holder.matches('.studio-pages-scroll')) break;
+      if (style.overflow === 'visible' || /auto|scroll/.test(style.overflowX + style.overflowY)) continue;
+      const box = holder.getBoundingClientRect();
+      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2 || line.bottom > box.bottom + 2)) found.push(`${node.textContent}: cut by ${holder.className}`);
+    }
+    return found;
+  });
+  const parts = [...bar.querySelectorAll('.studio-brand, .studio-switcher-button, .studio-pages > a, .studio-pages > button, .studio-pages-scroll, .studio-search-bar, .studio-top-actions > button, .studio-account-button')].filter(node => node.checkVisibility()).map(node => [node.className, node.getBoundingClientRect()]);
+  const edge = bar.getBoundingClientRect();
+  for (const [index, [name, box]] of parts.entries()) {
+    if (box.top < edge.top - 1 || box.bottom > edge.bottom + 1 || box.right > edge.right + 1) problems.push(`${name}: outside the bar`);
+    for (const [other, near] of parts.slice(index + 1))
+      if (Math.min(box.right, near.right) - Math.max(box.left, near.left) > 1 && Math.min(box.bottom, near.bottom) - Math.max(box.top, near.top) > 1) problems.push(`${name} over ${other}`);
+  }
+  if (document.querySelector('.studio-canvas').getBoundingClientRect().top < edge.bottom) problems.push('the bar covers the dashboard');
+  return problems;
+}
+
+for (const [kind, long] of Object.entries({ 'with spaces': 'Living room and garden '.repeat(5), 'without spaces': 'W'.repeat(100) }))
+  test(`the longest names show in full in the top bar and its menus: ${kind}`, async ({ page, request }) => {
+    const [name, pageName] = [long.slice(0, 100).trim().padEnd(100, 'x'), long.slice(0, 40).trim().padEnd(40, 'x')];
+    await seedNative(request, { widgetsYaml: JSON.stringify([{ greeting: { text: 'Names fixture' } }]) }, board => {
+      board.pages = ['home', 'p2', 'p3'].map((id, index) => ({ id, name: `${index}${pageName.slice(1)}` }));
+      for (const panel of board.panels) panel.pageId = 'home';
+    });
+    await page.route('**/studio/api/access', async route => {
+      const access = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...access, dashboard: { ...access.dashboard, name }, authEnabled: true, user: { username: 'robin', displayName: name, role: 'admin' } } });
+    });
+    await page.route('**/studio/api/overview', route => route.fulfill({ json: { dashboards: [{ id: 'other', name, path: '/other' }] } }));
+    for (const width of [320, 360, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const address of ['/dashboard', '/dashboard/studio/edit']) {
+        const where = `${address} at ${width} px`;
+        await page.goto(address);
+        await expect(page.locator('.studio-switcher-name'), where).toHaveText(name);
+        await expect(page.locator('.studio-page-name').filter({ visible: true }).first(), where).toBeVisible();
+        await expect.poll(() => page.evaluate(topBarProblems), { message: where }).toEqual([]);
+        await page.getByRole('button', { name: /Open the menu$/ }).click();
+        await expect(page.getByRole('menuitem', { name, exact: true }), where).toBeVisible();
+        expect(await page.evaluate(topBarProblems), `${where}, dashboards menu`).toEqual([]);
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: `Account: ${name}` }).click();
+        await expect(page.locator('.studio-account-name'), where).toBeVisible();
+        expect(await page.evaluate(topBarProblems), `${where}, account menu`).toEqual([]);
+        await page.keyboard.press('Escape');
+        if (address === '/dashboard') await page.locator('.studio-page-more').click();
+        else await page.getByRole('button', { name: /page options$/ }).first().click();
+        await expect(page.locator('.studio-menu'), where).toBeVisible();
+        expect(await page.evaluate(topBarProblems), `${where}, page menu`).toEqual([]);
+      }
+    }
+  });

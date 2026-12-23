@@ -153,7 +153,7 @@ export async function parseBackup(bytes) {
   if (value?.format !== BACKUP_FORMAT) throw new BackupError('This file is not a Studio backup.');
   if (value.version !== 1) throw new BackupError('This backup was made by a newer version of Studio.', 'BACKUP_VERSION');
   if (!Array.isArray(value.files) || value.files.length > MAX_BACKUP_FILES) throw new BackupError('This backup is damaged.');
-  value.files = value.files.filter(file => file?.volume !== 'state' || !String(file.path).startsWith(ICON_CACHE_DIR + '/'));
+  value.files = value.files.filter(file => file?.volume !== 'state' || !`${file.path}/`.startsWith(ICON_CACHE_DIR + '/'));
   const seen = new Set();
   for (const file of value.files) {
     const key = `${file?.volume}/${file?.path}`;

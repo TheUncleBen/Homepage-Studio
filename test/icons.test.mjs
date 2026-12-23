@@ -77,13 +77,25 @@ test('the selfh.st set takes the WebP files with their light and dark versions, 
   assert.equal(asked.filter(name => name === 'one.webp').length, 1, 'a finished file is not asked for again');
 });
 
-test('only the module that downloads icons names their outside source', async () => {
+const OUTSIDE_HOSTS = [
+  'jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'esm.sh', 'esm.run', 'skypack.dev', 'jspm.io', 'jspm.dev', 'bootstrapcdn.com', 'staticfile.org', 'bootcdn.net',
+  'githubusercontent.com', 'github.io', 'githack.com', 'gitcdn.link', 'statically.io',
+  'gstatic.com', 'fonts.googleapis.com', 'ajax.googleapis.com', 'fonts.bunny.net', 'typekit.net',
+  'simpleicons.org', 'iconify.design', 'fontawesome.com', 'materialdesignicons.com', 'pictogrammers.com', 'dashboardicons.com', 'selfh.st', 'icons8.com', 'flaticon.com', 'iconfinder.com', 'icon.horse',
+];
+const outsideAddress = new RegExp(`(?:https?:)?//(?:[\\w-]+\\.)*(?:${OUTSIDE_HOSTS.map(host => host.replaceAll('.', '\\.')).join('|')})(?![\\w.-])`, 'i');
+
+test('only the module that downloads icons holds an address of a public file or icon host', async () => {
+  for (const host of OUTSIDE_HOSTS) for (const address of [`https://${host}/a.svg`, `HTTP://CDN.${host.toUpperCase()}/a.svg`, `//${host}`]) assert.match(address, outsideAddress);
+  for (const address of ['https://example.com/unpkg.com', 'https://notunpkg.com/a', 'https://unpkg.com.example.com/a']) assert.doesNotMatch(address, outsideAddress);
   const found = [];
   for (const start of ['homepage/src', 'server']) {
     for (const entry of await readdir(path.join(root, start), { recursive: true, withFileTypes: true })) {
       const file = path.join(entry.parentPath, entry.name);
-      if (entry.isFile() && (await readFile(file)).includes('jsdelivr')) found.push(path.relative(root, file));
+      if (!entry.isFile() || /\.test\.\w+$/.test(entry.name)) continue;
+      const content = await readFile(file, 'utf8');
+      if (content.includes('jsdelivr') || outsideAddress.test(content)) found.push(path.relative(root, file));
     }
   }
-  assert.deepEqual(found.sort(), ['server/icon-files.mjs', 'server/icon-files.test.mjs']);
+  assert.deepEqual(found, ['server/icon-files.mjs']);
 });

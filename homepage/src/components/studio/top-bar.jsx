@@ -10,7 +10,7 @@ const OVERVIEW = "/studio/api/overview";
 export const STUDIO_LOGO = "/studio/brand/logo.svg";
 const SIGNED_OUT_PAGE = "/studio/auth/sign-in?signedOut=1";
 
-async function signOut() {
+async function signOut(onSignedOut) {
   let next = SIGNED_OUT_PAGE;
   try {
     const response = await fetch("/studio/auth/sign-out", {
@@ -19,6 +19,7 @@ async function signOut() {
       headers: { "content-type": "application/json", "x-studio-request": "1" },
       body: "{}",
     });
+    if (response.ok) onSignedOut?.();
     const result = await response.json().catch(() => ({}));
     if (result.logoutUrl) next = result.logoutUrl;
   } catch {}
@@ -125,7 +126,16 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
   );
 }
 
-export default function StudioTopBar({ title, dashboardId, logo, access, onSearch, searchDisabled = false, children }) {
+export default function StudioTopBar({
+  title,
+  dashboardId,
+  logo,
+  access,
+  onSearch,
+  onSignedOut,
+  searchDisabled = false,
+  children,
+}) {
   const [open, setOpen] = useState(false);
   const menu = useRef(null);
   const menuProps = useDismiss(open, setOpen, menu);
@@ -188,7 +198,7 @@ export default function StudioTopBar({ title, dashboardId, logo, access, onSearc
                 <a role="menuitem" href={ACCOUNT_PAGE}>
                   My account
                 </a>
-                <button type="button" role="menuitem" onClick={signOut}>
+                <button type="button" role="menuitem" onClick={() => signOut(onSignedOut)}>
                   Sign out
                 </button>
               </div>

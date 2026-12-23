@@ -1787,6 +1787,17 @@ test('a notice for a skipped person is in sight while the dialog for others stay
   await expect(dialog.locator('.row-item', { hasText: 'zed' })).toContainText('Unsaved');
 });
 
+test('“Choose on the Dashboards page” asks before a typed Profile on My account is lost', async ({ page }) => {
+  await open(page, '/studio/account', 'account', {});
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('Robin the second');
+  const questions = [];
+  page.on('dialog', question => { questions.push(question.type()); return question.dismiss(); });
+  await page.getByRole('link', { name: 'Choose on the Dashboards page' }).click({ noWaitAfter: true });
+  await expect.poll(() => questions).toEqual(['beforeunload']);
+  await expect(name).toHaveValue('Robin the second');
+});
+
 test('“Choose on the Dashboards page” asks before typed changes in a person’s dialog are lost', async ({ page }) => {
   await open(page, '/studio/admin#people', 'admin', {});
   await page.locator('.nav-row', { hasText: 'sam' }).click();
@@ -1797,4 +1808,47 @@ test('“Choose on the Dashboards page” asks before typed changes in a person�
   await dialog.getByRole('link', { name: 'Choose on the Dashboards page' }).click({ noWaitAfter: true });
   await expect.poll(() => questions).toEqual(['beforeunload']);
   await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Sam the second');
+});
+
+for (const [where, refused] of [['a typed Profile on My account', false], ['unsaved Dashboard access', false], ['a typed Profile on My account', true]]) {
+  test(refused ? `a refused Sign out still asks before ${where} is lost` : `Sign out never asks once the session has ended, with ${where}`, async ({ page }) => {
+    const steps = [];
+    const answers = { 'POST /studio/auth/sign-out': () => { steps.push('sign-out'); return refused ? BROKEN : { ok: true, logoutUrl: null }; } };
+    if (where === 'unsaved Dashboard access') {
+      await open(page, '/studio/admin#access', 'admin', { ...answers, 'GET /studio/auth/admin/overview': { ...admins(), dashboards: [dashboard('one')] } });
+      await page.getByRole('combobox', { name: 'Add a person or group to one' }).selectOption('user:sam');
+      await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
+    } else {
+      await open(page, '/studio/account', 'account', answers);
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Robin the second');
+    }
+    page.on('dialog', question => { steps.push(question.type()); return question.dismiss(); });
+    page.on('request', request => { if (request.isNavigationRequest()) steps.push(new URL(request.url()).pathname); });
+    await page.getByRole('button', { name: /^Account: / }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click({ noWaitAfter: true });
+    await expect.poll(() => steps.length).toBe(2);
+    expect(steps).toEqual(['sign-out', refused ? 'beforeunload' : '/studio/auth/sign-in']);
+  });
+}
+
+test('while a dialog saves, Tab never reaches the page behind it and comes back into the dialog', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let saving = false;
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': overview({ dashboards: [dashboard('d1', { name: 'Home' })] }), 'POST /studio/api/dashboards': async () => { saving = true; await gate; return {}; } });
+  await page.getByRole('button', { name: 'More for Home' }).click();
+  await page.getByRole('menuitem', { name: 'Rename or change address' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename Home' });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saving).toBe(true);
+  const places = [];
+  for (let step = 0; step < 12; step += 1) {
+    await page.keyboard.press('Tab');
+    places.push(await dialog.evaluate(element => element.contains(document.activeElement) ? 'dialog' : document.activeElement === document.body ? 'nothing on the page' : 'page behind'));
+  }
+  expect(places).not.toContain('page behind');
+  expect(places.slice(0, 2)).toContain('dialog');
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toHaveCount(0);
 });

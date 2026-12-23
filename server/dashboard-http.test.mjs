@@ -88,7 +88,10 @@ test('with sign-in off an icon Studio has no copy of is downloaded for a viewer 
   const asked = [];
   const icon = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>';
   const f = await fixture(t, { iconFetch: async url => { asked.push(String(url).split('/').pop()); return new Response(icon); } });
-  assert.equal((await f.request('/studio-icons/mdi/new.svg', { headers: { 'sec-fetch-site': 'cross-site' } })).status, 404);
+  const otherSite = 'http://other.example.test';
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { referer: `${otherSite}/page` }, { origin: otherSite }, { origin: 'null' }, { referer: `http://${HOST}/`, origin: otherSite }]) {
+    assert.equal((await f.request('/studio-icons/mdi/new.svg', { headers })).status, 404, JSON.stringify(headers));
+  }
   assert.equal((await f.request('/studio-icons/mdi/new.svg', { headers: { host: 'other.example.test' } })).status, 403);
   assert.deepEqual(asked, []);
   const answer = await f.request('/studio-icons/mdi/new.svg', { headers: { 'sec-fetch-site': 'same-origin' } });
@@ -97,6 +100,9 @@ test('with sign-in off an icon Studio has no copy of is downloaded for a viewer 
   assert.match(answer.headers['content-security-policy'], /frame-ancestors 'self', default-src 'none'; style-src 'unsafe-inline'; sandbox$/);
   assert.deepEqual(asked, ['new.svg']);
   assert.deepEqual(await fs.readdir(path.join(f.stateDir, 'icon-cache/mdi')), ['new.svg']);
+  assert.equal((await f.request('/studio-icons/mdi/plain.svg', { headers: { referer: `http://${HOST}/family` } })).status, 200);
+  assert.equal((await f.request('/studio-icons/mdi/bare.svg')).status, 200);
+  assert.deepEqual(asked, ['new.svg', 'plain.svg', 'bare.svg']);
   assert.deepEqual(f.acquisitions, []);
 });
 

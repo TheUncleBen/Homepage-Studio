@@ -624,6 +624,27 @@ describe("Administration", () => {
     }
   });
 
+  it("leaving My account asks only while something typed in Profile isn't saved", async () => {
+    const page = await openAccount({
+      "POST /studio/auth/account/profile": ({ body }) =>
+        account({ user: person("robin", { displayName: body.displayName }) }),
+    });
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    expect(page.has("a", "Choose on the Dashboards page")).toBe(true);
+    expect(asks()).toBe(false);
+    const stored = page.field("Name").value;
+    page.type(page.field("Name"), "Mine");
+    expect(asks()).toBe(true);
+    page.type(page.field("Name"), stored);
+    expect(asks()).toBe(false);
+    page.type(page.field("Name"), "Mine");
+    page.one(".group-head button", "Save").click();
+    await vi.waitFor(() => page.one(".identity-name", "Mine"));
+    expect(asks()).toBe(false);
+    page.type(page.field("Name"), "Mine again");
+    expect(asks()).toBe(true);
+  });
+
   it("every page and Administration section has its own tab title, ending in the deployment's name", async () => {
     expect((await openAccount()).document.title).toBe("My account · Studio");
     expect((await openDashboards(overview())).document.title).toBe("Dashboards · Studio");

@@ -2211,6 +2211,9 @@ export default function StudioBoard({
         logo={access?.dashboard?.logo ? dashboardPath(`/studio/logo?v=${access.dashboard.logo.version}`) : undefined}
         access={access}
         onSearch={editing ? undefined : onSearch}
+        onSignedOut={() => {
+          leaving.current = true;
+        }}
         searchDisabled={controlsDisabled}
       >
         <PageTabs
@@ -2237,6 +2240,7 @@ export default function StudioBoard({
                 holdPages([]);
                 setDraft(null);
                 setDraftSource(null);
+                setSaveState("saved");
                 setError(null);
                 refreshNativeContent();
               }

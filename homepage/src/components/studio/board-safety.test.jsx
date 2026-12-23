@@ -365,6 +365,34 @@ describe("Native board save and draft safety", () => {
       expect(screen.getByLabelText("Native state clock").closest("section").style.top).toBe("0px");
     },
   );
+  it.each([
+    ["never asks about unsaved changes once the session has ended", true],
+    ["still asks before unsaved changes are lost when it is refused", false],
+  ])("Sign out %s", async (_, confirmed) => {
+    await mountBoard({
+      write: vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))),
+      access: { authEnabled: true, level: "admin", user: { displayName: "Sam", role: "admin" } },
+    });
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Move Clock\./ }), { key: "ArrowDown" });
+    expect(asks()).toBe(true);
+    const steps = [];
+    const others = globalThis.fetch;
+    vi.stubGlobal("fetch", (path, options) => {
+      if (path !== "/studio/auth/sign-out") return others(path, options);
+      steps.push(["sign-out", asks()]);
+      return Promise.resolve({ ok: confirmed, json: async () => (confirmed ? { ok: true } : { error: "No" }) });
+    });
+    const { href, pathname, search, hash } = window.location;
+    vi.stubGlobal("location", { href, pathname, search, hash, assign: (next) => steps.push([next, asks()]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Account: Sam" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(steps).toHaveLength(2));
+    expect(steps).toEqual([
+      ["sign-out", true],
+      ["/studio/auth/sign-in?signedOut=1", !confirmed],
+    ]);
+  });
   it("protects departure during snapshot restoration even though no editor draft is dirty", async () => {
     const gate = deferred();
     const writer = vi.fn(() => gate.promise);
@@ -1757,6 +1785,19 @@ describe("Native board save and draft safety", () => {
       expect(leftOut()).toEqual([]);
       expect(leaveIsAsked()).toBe(false);
     });
+  });
+
+  it("says Saved again once the current configuration is reloaded in place of a refused change", async () => {
+    const refused = Object.assign(new Error("Changed"), { status: 409, details: { code: "OTHER_CONFLICT" } });
+    await mountBoard({ write: vi.fn().mockRejectedValue(refused) });
+    fireEvent.keyDown(handleOf("Clock"), { key: "ArrowDown" });
+    await screen.findByText("Not saved", { exact: true });
+    fireEvent.click(screen.getByRole("button", { name: "Reload current configuration" }));
+    await waitFor(() => expect(screen.queryByText("Another change was saved")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done", exact: true })).toBeEnabled());
+    expect(leaveIsAsked()).toBe(false);
+    expect(screen.queryByText("Not saved", { exact: true })).toBeNull();
+    expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
   });
 
   it("stays in the editor when Done leaves a change out, and goes back when Done is pressed again", async () => {

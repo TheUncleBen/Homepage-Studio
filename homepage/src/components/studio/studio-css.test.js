@@ -118,8 +118,9 @@ describe("one look on the dashboard and on Studio's own pages", () => {
   it("draws the top bar with the same height, padding and font, across the whole window", () => {
     const bar = declared(".studio-topbar");
     const theirs = declared(".top-bar", "", pages);
-    const shared = ["height", "display", "align-items", "gap", "padding"];
-    expect(bar.height).toBe("56px");
+    const shared = ["min-height", "display", "align-items", "gap", "padding"];
+    expect(bar["min-height"]).toBe("56px");
+    expect([bar.height, theirs.height]).toEqual([undefined, undefined]);
     expect(pick(bar, shared)).toEqual(pick(theirs, shared));
     expect(declared(".studio-topbar", PHONE).padding).toBe(declared(".top-bar", PHONE, pages).padding);
     expect(declared("body", "", pages).font).toContain(bar["font-family"]);

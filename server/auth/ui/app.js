@@ -147,6 +147,9 @@
       return kept[key];
     };
   }
+  const unsavedTyped = fields => fields?.save.isConnected && JSON.stringify(fields.read()) !== JSON.stringify(fields.built);
+  let signedOut = false;
+  const askBeforeLeaving = unsaved => window.addEventListener('beforeunload', event => { if (!signedOut && unsaved()) event.preventDefault(); });
   async function saveFields(fields, send) {
     const values = fields.read();
     const changed = Object.keys(values).filter(key => JSON.stringify(values[key]) !== JSON.stringify(fields.built[key]));
@@ -651,7 +654,7 @@
 
   async function signOut(button) {
     await busy(button, 'Signing out…', async () => {
-      try { const result = await api('sign-out', {}); go(result.logoutUrl || '/studio/auth/sign-in?signedOut=1'); }
+      try { const result = await api('sign-out', {}); signedOut = true; go(result.logoutUrl || '/studio/auth/sign-in?signedOut=1'); }
       catch { go('/studio/auth/sign-in?signedOut=1'); }
     });
   }
@@ -965,6 +968,8 @@
     const savedSection = savedItemsView({ title: 'Saved', info: 'What you keep for yourself (Just me): saved widgets, looks, connections, logos and backgrounds. Dashboards that use a copy keep it when you delete yours.', load: () => api('account/saved'), change: body => api('account/saved', body) });
     const preferenceParts = preferencesSection();
     const keep = unsavedFields();
+    let profile = null;
+    askBeforeLeaving(() => unsavedTyped(profile));
     function draw() {
       const user = view.user;
       const factors = user.factors;
@@ -992,7 +997,7 @@
     function profileSection(user) {
       const box = notice();
       const managed = () => view.user.source !== 'local' || Boolean(view.user.emailFromProvider);
-      const profile = keep('profile', () => {
+      profile = keep('profile', () => {
         const name = h('input', { type: 'text', autocomplete: 'name', maxlength: 100, value: user.displayName ?? '' });
         const username = h('input', { type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', maxlength: 64, value: user.username });
         const email = h('input', { type: 'email', autocomplete: 'email', maxlength: 254, value: user.email ?? '' });
@@ -1632,9 +1637,8 @@
     const changedBars = changedNotices();
     const keep = unsavedFields();
     let typed = null;
-    const unsavedTyped = () => typed?.save.isConnected && JSON.stringify(typed.read()) !== JSON.stringify(typed.built);
     let look = null, savedChoice;
-    window.addEventListener('beforeunload', event => { if (unsavedAccess.size || unsavedTyped()) event.preventDefault(); });
+    askBeforeLeaving(() => unsavedAccess.size || unsavedTyped(typed));
     function select(key, fromList = false) {
       const opening = listing && narrow.matches && fromList;
       if (key !== tab && unsavedAccess.size && !window.confirm('Dashboard access has unsaved changes. Leave without saving?')) return;

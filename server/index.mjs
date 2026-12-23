@@ -882,7 +882,9 @@ export function createStudioServer(options = {}) {
   const trustReady = trusted.prepare().then(() => (rendererPool?.workerCount ? rendererPool.drainAll?.() : undefined), (error) => console.error('Trusted certificates could not be prepared:', error.code || error.message));
   rendererPool ||= createRendererPool({ configRoot, stateRoot, appRoot: rendererDir, allowedHosts: options.allowedHosts, buildRevision: options.buildRevision, workerEnv: () => ({ STUDIO_INTERNAL_TOKEN: internalToken, ...(existsSync(trusted.bundlePath) ? { NODE_EXTRA_CA_CERTS: trusted.bundlePath } : {}) }), onOutput: options.observability === false ? null : (id, stream, line) => observability?.workerOutput(id, stream, line) });
   const iconFiles = createIconFiles({ rendererDir, stateRoot, fetch: options.iconFetch, limits: options.iconLimits });
-  const fromThisSite = req => !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+  const fromThisSite = ({ headers }) => (headers['sec-fetch-site']
+    ? !['cross-site', 'same-site'].includes(headers['sec-fetch-site'])
+    : [headers.referer, headers.origin].every(from => !from || URL.parse(from)?.host === String(headers.host).toLowerCase()));
   const serveShared = (req, res, mayDownload) => (req.url.startsWith('/studio-icons/')
     ? iconFiles.serve(req, res, { mayDownload: mayDownload && fromThisSite(req) })
     : serveSharedAsset(req, res, rendererDir));

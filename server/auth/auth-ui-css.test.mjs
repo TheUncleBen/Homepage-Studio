@@ -52,8 +52,7 @@ test('a row of actions is centred, its buttons share one width, and an odd last 
 });
 
 test('the top bar has the same measures and colours on Studio pages and dashboards', () => {
-  assert.equal(style('.top-bar')['min-height'], style('.studio-topbar', null, dashboards).height);
-  same('.top-bar', '.studio-topbar', ['display', 'align-items', 'gap', 'padding', 'border-bottom', 'background']);
+  same('.top-bar', '.studio-topbar', ['min-height', 'display', 'align-items', 'gap', 'padding', 'border-bottom', 'background']);
   same('.top-bar', '.studio-topbar', ['padding'], '(max-width: 680px)');
   same('.top-brand .brand-logo', '.studio-brand-logo', ['width', 'height']);
   same('.switcher-button', '.studio-switcher-button', ['gap', 'min-height', 'padding', 'border-radius', 'color', 'font-weight', 'font-size']);

@@ -62,7 +62,7 @@ test('icons Studio downloaded stay out of backups and stay where they are in a r
   const made = await store.create();
   const backup = JSON.parse(zlib.gunzipSync(await store.read(made.name)));
   assert.deepEqual(backup.files.filter(file => file.path.includes('icon-cache')), []);
-  backup.files.push({ volume: 'state', path: 'icon-cache/mdi/new.svg', data: Buffer.from('from a backup').toString('base64') }, { volume: 'state', path: 'icon-cache/mdi/more.svg', data: '' });
+  backup.files.push({ volume: 'state', path: 'icon-cache/mdi/new.svg', data: Buffer.from('from a backup').toString('base64') }, { volume: 'state', path: 'icon-cache/mdi/more.svg', data: '' }, { volume: 'state', path: 'icon-cache', data: '' });
   const uploaded = await store.upload(gzipJson(backup));
   await store.stageRestore(uploaded.name);
   assert.equal((await applyPendingRestore({ configRoot, stateRoot, log: quiet })).restored, uploaded.name);

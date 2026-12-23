@@ -287,19 +287,27 @@ empty 404. It is the only module that names the outside source:
   Redirects are refused, 10 seconds at most, no cookies or credentials.
 - **Content.** At most 256 KiB for WebP and 64 KiB for SVG, stopped while it
   arrives. The bytes decide the type: a WebP signature, or one well-formed SVG
-  without scripts, event attributes, embedded pages, entities, or links other
-  than `#` ones.
+  that holds only plain filled shapes: groups, paths, circles, ellipses,
+  rectangles, lines, polygons, a title and a description, with their position,
+  size, transform, fill and opacity. Any other element or attribute refuses the
+  file (styles, strokes, gradients, links and references among them), and so do
+  entities, more than 500 elements or more than 6 levels of nesting.
 - **Limits.** One download per name at a time, 4 at once, 60 a minute. A missing or
   refused name is remembered for an hour (at most 5,000 names), a source that
-  can't be reached for a minute. Each failed name is logged once as a warning.
-- **Kept copies.** `icon-cache/<set>/` in the state root, at most 64 MiB in all,
-  written to a temporary file and renamed, never through a link, and checked
-  again when read. Backups leave the folder out, a restore leaves it as it is, and
+  can't be reached for a minute. An answer 429 or 503 pauses all downloads for the
+  time in its `Retry-After`, at most 24 hours, or for a minute without one, and is
+  logged once per pause. Any other failed name is logged once as a warning.
+- **Kept copies.** `icon-cache/<set>/` in the state root, at most 64 MiB in all
+  (the copies served least recently are removed to make room), written to a
+  temporary file and renamed, never through a link, and checked again when read.
+  Backups leave the folder out, a restore leaves it as it is, and
   it needs no migration: deleting it only means the icons are downloaded again.
 - **Who.** The addresses are public, like Studio's other shared files. With sign-in
   on, only a request with a valid session starts a download; with sign-in off,
-  any request to an allowed host does. A request another site's page makes never
-  does.
+  any request to an allowed host does. A request never does when the browser marks
+  it as coming from another site, or when it carries no such mark (as on plain
+  `http://` addresses other than localhost) and its `Referer` or `Origin` names
+  another host. Without any of these headers it counts as Studio's own.
 - **Headers.** The right content type, `nosniff`, `Cross-Origin-Resource-Policy:
   same-origin`, a week of caching, and for an SVG `default-src 'none'; style-src
   'unsafe-inline'; sandbox`, so one opened by itself can run nothing.
