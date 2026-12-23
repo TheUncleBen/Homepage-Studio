@@ -66,6 +66,32 @@ pnpm test
 pnpm run build
 ```
 
+### No comments in code
+
+Code in this repository carries no comments; explanations belong in the docs.
+With the native dependencies installed, run this from the repository root (exit
+code 0 passes, 1 means a comment was found, 2 is an error):
+
+```sh
+node scripts/check-comments.mjs
+```
+
+It checks every tracked script, stylesheet, Python, shell, YAML, TOML, Docker,
+ignore and editor settings file, including Python docstrings and shell text in
+workflows. It leaves out documentation, JSON, lock files, licenses,
+`third-party/`, and the Portainer templates and example environment file, whose
+comments are instructions for the user. A file listed in
+`scripts/upstream-unchanged.json` is skipped only while it is byte-identical to
+upstream Homepage v2.7.0. Only these comments are allowed:
+
+- a `#!` line at the top of an executable file;
+- `SPDX-License-Identifier: <id>` as the whole comment;
+- `// @vitest-environment <name>` on line 1;
+- `# syntax=...` on line 1 of a Dockerfile;
+- the tool directives listed in `allowedDirectives` in the script, each at its
+  listed path only. A new one needs an entry there and a written justification
+  in this section.
+
 The root `Dockerfile` installs the frozen lockfile with the verified pinned pnpm,
 builds and compresses. It does not repeat the audit, redirect check, lint or unit
 tests, so an image build needs no registry access for an audit and is not
@@ -103,7 +129,8 @@ on linux/amd64:
 - the verified pinned pnpm and frozen native install;
 - the native redirect security regression check against the installed source;
 - the blocking production dependency audit (`pnpm audit --prod`);
-- native lint and the complete native unit test suite;
+- native lint, the [no-comments check](#no-comments-in-code) and the complete
+  native unit test suite;
 - a guard that the Firefox/WebKit selection still lists exactly the eight
   `@cross-engine` scenarios in each engine.
 
