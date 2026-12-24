@@ -606,13 +606,14 @@ test('monitoring is given the name chosen in Sign-in settings and the platform a
   assert.ok(await until(() => names.at(-1) === 'The Smiths #2a6f4e'), names.join(', '));
   await context.app.shutdown({ graceMs: 0 });
   names.length = 0;
-  let release;
+  let release, holding = false;
   const held = new Promise(resolve => { release = resolve; });
   const mkdir = fs.mkdir;
-  t.mock.method(fs, 'mkdir', async (target, ...rest) => { if (path.basename(String(target)) === 'auth') await held; return mkdir(target, ...rest); });
+  t.mock.method(fs, 'mkdir', async (target, ...rest) => { if (path.basename(String(target)) === 'auth') { holding = true; await held; } return mkdir(target, ...rest); });
   const again = createStudioServer({ configDir: context.configDir, stateDir: context.stateDir, upstream: `http://127.0.0.1:${context.upstreamPort}`, allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN, deploymentName: 'Family Hub' });
   t.after(() => again.shutdown({ graceMs: 0 }).catch(() => {}));
   await until(() => names.length > 0, 30);
+  assert.ok(holding, 'sign-in start is held where it makes its auth folder');
   release();
   assert.ok(await until(() => names.length > 0));
   assert.deepEqual([...new Set(names)], ['The Smiths #2a6f4e']);
