@@ -265,3 +265,51 @@ test('names show in full in the icon chooser, images, page list, search and drop
   await page.getByRole('option', { name: garden }).click();
   await shown('Delete page choice', remove);
 });
+
+const FITS = 'Network and storage for the house';
+
+function headingDrawings(texts) {
+  return texts.map(text => {
+    const line = [...document.querySelectorAll('.studio-filler-heading .studio-filler-text')].find(node => node.textContent === text);
+    const box = line.closest('.studio-filler-heading');
+    return {
+      wrapped: box.hasAttribute('data-wrap'),
+      inFull: line.scrollWidth <= line.clientWidth + 1,
+      size: getComputedStyle(line).fontSize,
+      height: Math.round(line.closest('.studio-panel').getBoundingClientRect().height),
+    };
+  });
+}
+
+test('a one-row Heading that fits on one line keeps its one-line drawing on every load and after a resize', async ({ page, request }) => {
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Own: [{ 'Media server': { href: 'https://media.example.test/', description: 'Films and series' } }] }]),
+    widgetsYaml: JSON.stringify([{ heading: { text: FITS } }, { heading: { text: 'Lab' } }]),
+  }, board => {
+    for (const panel of board.panels)
+      panel.rect = panel.nativeLocator?.type !== 'heading' ? { x: 0, y: 3, w: 6, h: 2 } : { x: 0, y: board.panels.indexOf(panel) % 2, w: 8, h: 1 };
+  });
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  const texts = [FITS, 'Lab'];
+  const same = async where => {
+    await expect(page.getByText(FITS, { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(headingDrawings, texts).then(([long, short]) => ({ ...long, size: long.size === short.size, height: long.height === short.height })), { message: where })
+      .toEqual({ wrapped: false, inFull: true, size: true, height: true });
+    await page.waitForTimeout(500);
+    const [long, short] = await page.evaluate(headingDrawings, texts);
+    expect(long, where).toEqual({ ...short, inFull: true });
+    return long;
+  };
+  for (let load = 1; load <= 6; load += 1) {
+    await page.goto('/dashboard');
+    await same(`load ${load}`);
+  }
+  await page.goto('/dashboard/studio/edit');
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled();
+  const fresh = await same('editor');
+  const move = page.locator('.studio-panel').filter({ has: page.getByText(FITS, { exact: true }) }).getByRole('button', { name: /^Move .*Use arrow keys/ });
+  await move.press('Shift+ArrowDown');
+  await expect.poll(() => page.evaluate(headingDrawings, texts).then(([long, short]) => long.height > short.height)).toBe(true);
+  await move.press('Shift+ArrowUp');
+  expect(await same('taller, then one row again')).toEqual(fresh);
+});
