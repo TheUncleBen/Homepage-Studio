@@ -5,6 +5,7 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -266,12 +267,18 @@ test('deleting a dashboard pauses its monitors and stops its log sources; other 
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
   for (const readable of [true, false]) await t.test(readable ? 'the dashboard list is read' : 'the dashboard list can\'t be read', async t => {
-    let list = DASHBOARDS;
-    const { root, studio, api } = setup(t, { listDashboards: async () => { if (!list) throw new Error('unreadable'); return list; } });
-    const monitor = (id, scope, more) => ({ id, name: id, scope, interval: 60, timeout: 5, failures: 1, retryInterval: 20, successes: 1, paused: false, tags: [], parent: null, notify: { channels: [] }, ...more });
-    const web = { type: 'http', http: { url: 'http://127.0.0.1:9/', method: 'GET', accept: ['200-299'] } };
+    let list = readable ? DASHBOARDS : null;
+    let healthy = true;
+    const site = http.createServer((req, res) => { res.statusCode = healthy ? 200 : 500; res.end(); });
+    const received = [];
+    const hook = http.createServer(async (req, res) => { let body = ''; for await (const chunk of req) body += chunk; received.push(JSON.parse(body).title); res.end(); });
+    for (const server of [site, hook]) await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => { site.close(); hook.close(); });
+    const { root, studio, api, search } = setup(t, { listDashboards: async () => { if (!list) throw new Error('unreadable'); return list; } });
+    const monitor = (id, scope, more) => ({ id, name: id, scope, interval: 60, timeout: 5, failures: 1, retryInterval: 20, successes: 1, paused: false, tags: [], parent: null, notify: { channels: ['c1'] }, ...more });
+    const web = { type: 'http', http: { url: `http://127.0.0.1:${site.address().port}/`, method: 'GET', accept: ['200-299'] } };
     const source = (id, scope, more) => ({ id, name: id, scope, resource: '', ...more });
-    writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, settings: { syslog: { enabled: true, port, udp: true, tcp: false } },
+    writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, settings: { syslog: { enabled: true, port, udp: true, tcp: false } }, channels: [{ id: 'c1', name: 'Hook', type: 'webhook', url: `http://127.0.0.1:${hook.address().port}/` }],
       monitors: [monitor('lab-web', LAB, web), monitor('lab-push', LAB, { type: 'push', push: { tokenHash: hashToken('lab-push-token-0123'), period: 3600, grace: 60 } }), monitor('home-web', 'default', web), monitor('studio-web', 'studio', web)],
       sources: [source('lab-app', LAB, { kind: 'https', tokenHash: hashToken('lab-intake-token-0123456789') }), source('lab-router', LAB, { kind: 'syslog', address: '127.0.0.1' }), source('home-app', 'default', { kind: 'https', tokenHash: hashToken('home-intake-token-0123456789') }), source('studio-app', 'studio', { kind: 'https', tokenHash: hashToken('studio-intake-token-0123456789') })] }));
     await studio.start();
@@ -283,9 +290,20 @@ test('deleting a dashboard pauses its monitors and stops its log sources; other 
     const client = dgram.createSocket('udp4');
     t.after(() => client.close());
     const unknown = async () => (await api('config')).value.storage.unknownSyslogSenders ?? 0;
-    const syslogKept = async () => { const before = await unknown(); await new Promise(resolve => client.send('<11>1 - host app - - - hello', port, '127.0.0.1', resolve)); await wait(300); return (await unknown()) === before; };
+    let sent = 0;
+    const syslog = async () => {
+      const before = await unknown();
+      const word = `syslogprobe${++sent}`;
+      await new Promise(resolve => client.send(`<11>1 - host app - - - ${word}`, port, '127.0.0.1', resolve));
+      return until(async () => ((await unknown()) > before ? 'refused' : (await search(word)).length ? 'kept' : null));
+    };
+    const checkIn = async () => {
+      let answer;
+      await studio.handlePublic({ method: 'GET', url: '/studio/push/lab-push-token-0123?status=down', headers: {} }, { setHeader() {} }, '/studio/push/lab-push-token-0123', { json: (_, status, value) => { answer = [status, value]; }, readBody: async () => null, clientIp: () => '192.0.2.9' });
+      return answer;
+    };
     assert.equal(await intake('lab-intake-token-0123456789'), 202);
-    assert.ok(await syslogKept());
+    assert.equal(await syslog(), 'kept');
     list = readable ? DASHBOARDS.filter(entry => entry.id !== LAB) : null;
     await studio.forgetDashboard(LAB);
     const stored = JSON.parse(readFileSync(join(root, 'observability.json'), 'utf8')).monitors.map(item => [item.id, item.paused]);
@@ -294,8 +312,15 @@ test('deleting a dashboard pauses its monitors and stops its log sources; other 
     assert.ok(await until(async () => (await state('lab-web')) === 'paused'));
     assert.ok(await until(async () => (await state('lab-push')) === 'paused'));
     assert.notEqual(await state('home-web'), 'paused');
+    healthy = false;
+    for (const id of ['lab-web', 'home-web']) await api(`monitors/${id}/check`, { body: {} });
+    assert.deepEqual(await checkIn(), [200, { ok: true }]);
+    assert.ok(await until(() => received.length > 0));
+    assert.ok(await until(async () => (await state('home-web')) === 'down'));
+    assert.deepEqual([await state('lab-web'), await state('lab-push')], ['paused', 'paused']);
+    assert.ok(received.every(title => !title.includes('lab-')), received.join(', '));
     assert.equal(await intake('lab-intake-token-0123456789'), readable ? 401 : 202);
-    assert.equal(await syslogKept(), !readable);
+    assert.equal(await syslog(), readable ? 'refused' : 'kept');
     assert.equal(await intake('home-intake-token-0123456789'), 202);
     assert.equal(await intake('studio-intake-token-0123456789'), 202);
   });

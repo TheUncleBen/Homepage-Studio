@@ -618,6 +618,23 @@ test('monitoring is given the name chosen in Sign-in settings and the platform a
   assert.deepEqual([...new Set(names)], ['The Smiths #2a6f4e']);
 });
 
+test('a dashboard deleted after its archive time has its monitors paused', async t => {
+  const context = await setup(t, { archiveSweepMs: 100 });
+  const admin = await createAdmin(context);
+  const registry = await context.request('/studio/api/dashboards', { cookie: admin.cookie });
+  const garden = (await context.post('/studio/api/dashboards', { revision: registry.json.revision, action: 'create', name: 'Garden', slug: 'garden' }, { cookie: admin.cookie })).json.dashboard;
+  const save = await context.post('/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Shed', scope: garden.id, type: 'http', interval: 600, http: { url: 'http://127.0.0.1:9/' } } }, { cookie: admin.cookie });
+  assert.equal(save.status, 200, save.text);
+  const archived = await context.post('/studio/api/dashboards', { revision: (await context.request('/studio/api/dashboards', { cookie: admin.cookie })).json.revision, action: 'archive', id: garden.id, confirmed: true }, { cookie: admin.cookie });
+  assert.equal(archived.status, 200, archived.text);
+  const paused = async () => JSON.parse(await fs.readFile(path.join(context.stateDir, 'observability.json'), 'utf8')).monitors.map(monitor => [monitor.name, monitor.paused]);
+  assert.deepEqual(await paused(), [['Shed', false]]);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 86400e3 });
+  let found;
+  for (let i = 0; i < 100 && (found = await paused())[0][1] !== true; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(found, [['Shed', true]]);
+});
+
 test('the deployment name comes from the environment, an administrator can change it, and the logo is public', async t => {
   const context = await setup(t, { deploymentName: 'Family Hub' });
   const { request, post } = context;
