@@ -193,6 +193,38 @@ describe("signing in and setting up", () => {
     expect(username).toMatchObject({ value: "sam", hidden: true, readOnly: true });
     expect(before(username, page.one('input[type="password"]'))).toBe(true);
   });
+
+  it("the code step of a password reset asks for the code the way the second sign-in step does", async () => {
+    const methods = ["totp", "backup"];
+    const code = (page) => {
+      const input = page.one(".code-input");
+      const attributes = Object.fromEntries(
+        [...input.attributes]
+          .filter(({ name }) => !["id", "aria-describedby", "data-autofocus"].includes(name))
+          .map(({ name, value }) => [name, value]),
+      );
+      return { attributes, hint: page.document.getElementById(input.getAttribute("aria-describedby"))?.textContent };
+    };
+    const signIn = openStudioPage("/studio/auth/sign-in", "sign-in", {
+      "GET /studio/auth/state": { localSignIn: true },
+      "POST /studio/auth/password": { next: "second-factor", token: TOKEN, methods },
+    });
+    await vi.waitFor(() => signIn.one("h1", "Sign in"));
+    signIn.one("form").dispatchEvent(new signIn.window.Event("submit", { cancelable: true }));
+    await vi.waitFor(() => signIn.one(".code-input"));
+    const asked = [code(signIn)];
+    signIn.one("button", "Backup code").click();
+    asked.push(code(signIn));
+    const reset = openStudioPage(`/studio/auth/recover#${TOKEN}`, "recover", {
+      "POST /studio/auth/recover/details": { username: "sam", methods, passkeyOptions: null },
+    });
+    await vi.waitFor(() => reset.one(".code-input"));
+    const resetAsked = [code(reset)];
+    reset.one('input[value="backup"]').click();
+    resetAsked.push(code(reset));
+    expect(asked[0].attributes.inputmode).toBe("numeric");
+    expect(resetAsked).toEqual(asked);
+  });
 });
 
 describe("page chrome", () => {
@@ -462,6 +494,25 @@ describe("My account", () => {
     }
     expect((await manage({})).has("button", "Remove passkey")).toBe(true);
   });
+  it.each([
+    ["oidc", ["/studio/auth/sign-in?signedOut=1"], false],
+    ["local", [], true],
+  ])(
+    "unlinking single sign-on from a %s session goes to the signed-out page only when it ended this session",
+    async (method, visited, said) => {
+      const linked = { user: person("robin", { linked: true }), oidc: { name: "Authentik" }, method };
+      const page = await openAccount({
+        "GET /studio/auth/account": account(linked),
+        "POST /studio/auth/account/unlink": account({ oidc: { name: "Authentik" }, method: "local" }),
+      });
+      page.one("button.action-row", "Unlink Authentik account").click();
+      page.one("dialog button", "Unlink").click();
+      await settle();
+      await settle();
+      expect(page.visited).toEqual(visited);
+      expect(page.document.body.textContent.includes("Your Authentik account is unlinked.")).toBe(said);
+    },
+  );
 });
 
 describe("Administration", () => {
@@ -1114,6 +1165,38 @@ describe("Administration", () => {
     expect(page.all(".mono-detail").map((node) => node.textContent)).toEqual([
       "studio-example.tar.gz · by sam · 192.0.2.1",
       "Example CA · by sam · 192.0.2.1",
+    ]);
+  });
+
+  it("Activity names a deleted person by the name stored with the entry, about them and by them", async () => {
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/audit": {
+        events: [
+          {
+            type: "user-deleted",
+            userId: "ana",
+            username: "ana",
+            by: "boss",
+            byUsername: "boss",
+            at: "2026-01-01T00:00:02Z",
+          },
+          {
+            type: "user-updated",
+            userId: "ana",
+            username: "ana",
+            by: "sam",
+            byUsername: "old-sam",
+            at: "2026-01-01T00:00:01Z",
+          },
+          { type: "user-invited", userId: "old", by: "gone", at: "2026-01-01T00:00:00Z" },
+        ],
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(page.all(".mono-detail").map((node) => node.textContent)).toEqual([
+      "ana · by boss",
+      "ana · by sam",
+      "Removed person · by Removed person",
     ]);
   });
 
