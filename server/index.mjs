@@ -893,7 +893,7 @@ export function createStudioServer(options = {}) {
   let registryForAuth;
   const personal = createPersonalStore({ stateRoot });
   const sharedLibrary = createLibrary({ dir: stateRoot, file: SHARED_LIBRARY_FILE, looks: false });
-  const auth = authConfig.enabled && !authConfig.blocked ? createAuthService({ config: authConfig, stateRoot, listDashboards: async () => (await registryForAuth()).dashboards, mailAccent: async () => (await platform.read()).accent, onUserRemoved: async (userId, removed = {}) => { await personal.removeUser(userId); await observability?.forgetUser(userId, removed.names ?? []); }, onAudit: (event, user) => observability?.auditEvent(event, user) }) : null;
+  const auth = authConfig.enabled && !authConfig.blocked ? createAuthService({ config: authConfig, stateRoot, listDashboards: async () => (await registryForAuth()).dashboards, mailAccent: async () => (await platform.read()).accent, onUserRemoved: async (userId, removed = {}) => { await personal.removeUser(userId); await observability?.forgetUser(userId, removed.names ?? []); }, onAudit: (event, user) => { observability?.auditEvent(event, user); if (event.type === 'settings-changed') void observability?.refresh(); } }) : null;
   const siteName = () => (auth?.ready ? auth.siteName() : deploymentName);
   const platform = createPlatformStore({ configRoot });
   const backups = createBackupStore({ configRoot, stateRoot, buildRevision: options.buildRevision ?? process.env.STUDIO_BUILD_REVISION });
@@ -1591,7 +1591,7 @@ export function createStudioServer(options = {}) {
   collector?.unref();
   const firstCollect = collectMs > 0 && observability ? setTimeout(collect, Math.min(collectMs, 5000)) : null;
   firstCollect?.unref?.();
-  if (observability) void observability.start().catch(error => console.error('Monitoring and logs could not start:', error.code || error.message));
+  if (observability) void authInitialization.then(() => observability.start()).catch(error => console.error('Monitoring and logs could not start:', error.code || error.message));
   const expireArchives = async () => {
     if (applicationClosing) return;
     if (auth?.ready) await auth.expireSessions().catch(error => console.error('Expired session clean-up failed:', error.code || error.name));

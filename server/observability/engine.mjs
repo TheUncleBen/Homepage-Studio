@@ -428,7 +428,8 @@ function targetText(monitor) {
 const visible = (scopes, scope) => !Array.isArray(scopes) || scopes.includes(scope);
 
 const handlers = {
-  definitions({ definitions, dashboards: list, docker: servers }) {
+  definitions({ definitions, dashboards: list, docker: servers, siteName }) {
+    if (siteName) config.siteName = siteName;
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
     definitionsLoaded = true;
     ingest?.setBatch(batchMs());

@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
 import { checkHealth } from '../../scripts/healthcheck.mjs';
@@ -573,6 +574,23 @@ test('a refused email is reported to the administrator and recorded in Activity 
   assert.equal(failure.kind, 'Invitation');
   assert.match(failure.reason, /not verified/);
   assert.doesNotMatch(JSON.stringify(failure), /password/i);
+});
+
+test('monitoring is given the name chosen in Sign-in settings, at once and after a restart', async t => {
+  const names = [];
+  const post = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { if (message?.call === 'definitions') names.push(message.params.siteName); return post.call(this, message, ...rest); });
+  const until = async fn => { for (let i = 0; i < 100 && !fn(); i++) await new Promise(resolve => setTimeout(resolve, 100)); return fn(); };
+  const context = await setup(t, { deploymentName: 'Family Hub' });
+  const admin = await createAdmin(context);
+  assert.equal((await context.post('/studio/auth/admin/settings', { deploymentName: 'The Smiths' }, { cookie: admin.cookie })).status, 200);
+  assert.ok(await until(() => names.at(-1) === 'The Smiths'), names.join(', '));
+  await context.app.shutdown({ graceMs: 0 });
+  names.length = 0;
+  const again = createStudioServer({ configDir: context.configDir, stateDir: context.stateDir, upstream: `http://127.0.0.1:${context.upstreamPort}`, allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN, deploymentName: 'Family Hub' });
+  t.after(() => again.shutdown({ graceMs: 0 }).catch(() => {}));
+  assert.ok(await until(() => names.length > 0));
+  assert.deepEqual([...new Set(names)], ['The Smiths']);
 });
 
 test('the deployment name comes from the environment, an administrator can change it, and the logo is public', async t => {

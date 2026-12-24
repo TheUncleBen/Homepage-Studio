@@ -136,7 +136,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       const server = configDir ? await dockerServer(configDir, monitor.docker.server) : null;
       if (server) docker[monitor.id] = server;
     }
-    await engine.set('definitions', { definitions: defs, dashboards, docker });
+    await engine.set('definitions', { definitions: defs, dashboards, docker, siteName: siteName() });
     if (dashboards) for (const id of cardTargets.keys()) if (!dashboards.some(entry => entry.id === id)) { cardTargets.delete(id); engine.forget('bound:' + id); }
   }
   async function pushSecrets() {

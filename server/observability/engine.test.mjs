@@ -948,6 +948,25 @@ test('a monitor reported down that recovers in a maintenance window is reported 
   });
 });
 
+test('monitoring emails carry the name the definitions bring, not the one the engine started with', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  const sent = join(root, 'sent.jsonl');
+  const entry = join(root, 'mail.mjs');
+  writeFileSync(entry, `import { appendFileSync } from 'node:fs'; import nodemailer from ${JSON.stringify(import.meta.resolve('nodemailer'))}; nodemailer.createTransport = () => ({ sendMail: async mail => { appendFileSync(${JSON.stringify(sent)}, JSON.stringify(mail) + '\\n'); } }); await import(${enginePath});`);
+  const smtp = { host: '127.0.0.1', port: 1, secure: true, from: { name: null, address: 'studio@example.test' } };
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root, smtp, siteName: 'Family Hub' } });
+  t.after(() => host.stop());
+  host.start();
+  const channel = { id: 'm', name: 'Mail', type: 'email', to: 'ops@example.test' };
+  const from = [];
+  for (const siteName of ['The Smiths', 'Garden Hub']) {
+    await host.set('definitions', { definitions: { monitors: [], channels: [channel] }, dashboards: home, docker: {}, siteName });
+    await host.call('testChannel', { channel });
+    from.push(JSON.parse(readFileSync(sent, 'utf8').trim().split('\n').at(-1)).from.name);
+  }
+  assert.deepEqual(from, ['The Smiths', 'Garden Hub']);
+});
+
 test('Overview says that the disk is full while nothing can be saved, and stops once it can', async t => {
   const root = temporary(t), dir = join(root, 'observability');
   mkdirSync(dir);
