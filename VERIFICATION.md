@@ -66,6 +66,27 @@ pnpm test
 pnpm run build
 ```
 
+The same ESLint checks the rest of the code (`server/`, `scripts/`, `test/`,
+`browser/` and `eslint.config.mjs`) from the repository root, with ESLint's
+recommended rules only and no style rules (exit code 0 passes):
+
+```sh
+homepage/node_modules/.bin/eslint .
+```
+
+`eslint.config.mjs` takes ESLint's recommended rules and the `globals` list from
+`homepage/node_modules`, so nothing new is installed. Directives inside code are
+refused; every exception is in that file: empty `catch` blocks, irregular
+spaces inside regular expressions and unused properties left out of a rest
+object are allowed; browser names are known in `browser/` (page scripts) and in
+`server/auth/ui/`; control characters in regular expressions are allowed in the
+listed files that match them on purpose; a `throw` in `finally` is allowed in
+the three listed acceptance and test files, which throw there only when nothing
+failed before; the two listed tests match runs of spaces in text; and the
+sign-in page's setter written as a short arrow is allowed.
+`test/code-check.test.mjs` proves that the check covers these folders and finds
+planted faults.
+
 ### Pinned GitHub actions
 
 Every action from outside this repository is pinned to a full commit in the
@@ -173,7 +194,8 @@ on linux/amd64:
 - the verified pinned pnpm and frozen native install;
 - the native redirect security regression check against the installed source;
 - the blocking production dependency audit (`pnpm audit --prod`);
-- native lint, the [no-comments check](#no-comments-in-code), the
+- native lint, the same ESLint over the controller, scripts, tests and browser
+  specs, the [no-comments check](#no-comments-in-code), the
   [pinned-action check](#pinned-github-actions) with GitHub's advisories, and the
   complete native unit test suite;
 - a guard that the Firefox/WebKit selection still lists exactly the eight

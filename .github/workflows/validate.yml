@@ -41,6 +41,8 @@ jobs:
       - name: Lint the complete native source
         working-directory: homepage
         run: pnpm lint
+      - name: Check the controller, scripts, tests and browser specs
+        run: homepage/node_modules/.bin/eslint .
       - name: Check that code carries no comments
         run: node scripts/check-comments.mjs
       - name: Check the pinned actions against GitHub's security advisories

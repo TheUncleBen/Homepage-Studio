@@ -529,6 +529,7 @@ const NATIVE_GATES = [
   ['redirect', 'STUDIO_NATIVE_SOURCE=homepage node --test test/native-redirect-security.mjs'],
   ['audit', 'pnpm audit --prod'],
   ['lint', 'pnpm lint'],
+  ['code-check', 'homepage/node_modules/.bin/eslint .'],
   ['action-pins', 'node scripts/check-action-pins.mjs --advisories'],
   ['unit', 'pnpm test'],
   ['cross-engine', 'npm ci --prefix browser --ignore-scripts\nnode --test test/cross-engine-selection.test.mjs'],
