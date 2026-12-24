@@ -76,6 +76,7 @@ function createThrottle(now) {
       const time = now();
       for (const key of keys) {
         const entry = entries.get(key) ?? { count: 0, until: 0 };
+        if (entry.seen !== undefined && time - entry.seen >= MAX_DELAY) entry.count = 0;
         entry.count++;
         if (entry.count >= FREE) entry.until = time + delay(entry.count);
         entry.seen = time;

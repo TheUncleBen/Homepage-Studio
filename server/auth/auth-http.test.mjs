@@ -357,16 +357,32 @@ test('after many wrong guesses a correct password can still finish with its code
   assert.equal(waits[0], 'Too many attempts. Wait 1 second and try again.');
   assert.equal(waits[1], 'Too many attempts. Wait 2 seconds and try again.');
   assert.equal(waits.at(-1), 'Too many attempts. Wait 15 minutes and try again.');
-  t.mock.timers.tick(14 * 60000);
-  assert.equal((await wrong()).json.error, 'Too many attempts. Wait 1 minute and try again.');
-  t.mock.timers.tick(60000);
+  for (let failed = 0; failed < 4; failed++) assert.equal((await wrong()).status, 401);
+  assert.equal((await wrong()).json.error, 'Too many attempts. Wait 1 second and try again.');
+  t.mock.timers.tick(15 * 60000);
   const step = await post('/studio/auth/password', { username: 'admin', password: PASSWORD });
   assert.equal(step.status, 200, step.text);
   assert.equal((await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: 'AAAAA-AAAAA' })).status, 401);
-  assert.equal((await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: admin.backupCodes[0] })).json.error, 'Too many attempts. Wait 15 minutes and try again.');
+  const done = await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: admin.backupCodes[0] });
+  assert.equal(done.status, 200, done.text);
+});
+
+test('one wrong guess after the longest wait does not close sign-in again', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const context = await setup(t);
+  const { post } = context;
+  const admin = await createAdmin(context);
+  const wrong = () => post('/studio/auth/password', { username: 'admin', password: 'not the password at all' });
+  for (let failed = 0; failed < 16;) {
+    const answer = await wrong();
+    if (answer.status === 401) { failed++; continue; }
+    t.mock.timers.tick(Number(answer.headers['retry-after']) * 1000);
+  }
   t.mock.timers.tick(15 * 60000);
-  const again = await post('/studio/auth/password', { username: 'admin', password: PASSWORD });
-  const done = await post('/studio/auth/second-factor', { token: again.json.token, method: 'backup', code: admin.backupCodes[0] });
+  assert.equal((await wrong()).status, 401);
+  const step = await post('/studio/auth/password', { username: 'admin', password: PASSWORD });
+  assert.equal(step.status, 200, step.text);
+  const done = await post('/studio/auth/second-factor', { token: step.json.token, method: 'backup', code: admin.backupCodes[0] });
   assert.equal(done.status, 200, done.text);
 });
 

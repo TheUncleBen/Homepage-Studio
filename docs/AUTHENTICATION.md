@@ -151,7 +151,8 @@ A local account signs in with either:
 
 A password alone never signs anyone in. Failed attempts slow down sign-in
 from that address and for that account (after five failures, waits double
-up to 15 minutes); they never lock the real owner out for good.
+up to 15 minutes) and are forgotten after 15 minutes without a new failure;
+they never lock the real owner out for good.
 
 Everyone can manage their own sign-in under **My account**
 (`/studio/account`): change their name, email and username (a username change
