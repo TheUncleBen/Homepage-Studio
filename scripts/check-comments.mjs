@@ -83,14 +83,14 @@ function matchRanges(text, pattern, isComment) {
   return ranges;
 }
 
-function scriptRanges(text, file) {
+function scriptRanges(text, file, before = 0) {
   const ts = typescript();
   const kind = /\.[mc]?ts$/i.test(file) ? ts.ScriptKind.TS : /\.tsx$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.JSX;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   if (source.parseDiagnostics.length) {
     const [problem] = source.parseDiagnostics;
     const position = source.getLineAndCharacterOfPosition(problem.start);
-    throw new Error(`${file}:${position.line + 1}: cannot be parsed: ${ts.flattenDiagnosticMessageText(problem.messageText, ' ')}`);
+    throw new Error(`${file}:${position.line + 1 + before}: cannot be parsed: ${ts.flattenDiagnosticMessageText(problem.messageText, ' ')}`);
   }
   const found = new Map();
   const add = ranges => { for (const range of ranges || []) found.set(range.pos, range.end); };
@@ -147,14 +147,14 @@ function htmlMarks(code, file) {
   return marks;
 }
 
-function htmlScriptRanges(code, type, marked, file) {
+function htmlScriptRanges(code, type, marked, file, before) {
   if (/json|^(?:importmap|speculationrules)$/i.test(type)) return jsonRanges(code);
   if (type && !/^(?:module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i.test(type)) return marked;
-  try { return [...scriptRanges(code, file), ...htmlMarks(code, file)]; }
+  try { return [...scriptRanges(code, file, before), ...htmlMarks(code, file)]; }
   catch (error) {
     if (error instanceof ParserUnavailableError || !marked.length) throw error;
     const rest = marked.reduce((left, [start, end]) => left.slice(0, start) + blank(left.slice(start, end)) + left.slice(end), code);
-    return [...marked, ...scriptRanges(rest, file)];
+    return [...marked, ...scriptRanges(rest, file, before)];
   }
 }
 
@@ -173,11 +173,11 @@ function markupRanges(text, file) {
       const from = index + open.length;
       lines += text.slice(counted, from).split('\n').length - 1;
       counted = from;
-      const code = `${'\n'.repeat(lines)} ${content}`;
-      const placed = found => found.map(([start, end]) => [start + from - lines - 1, end + from - lines - 1]);
+      const code = ` ${content}`;
+      const placed = found => found.map(([start, end]) => [start + from - 1, end + from - 1]);
       if (/^style$/i.test(tag)) { ranges.push(...placed([...cssRanges(code), ...matchRanges(code, inStyle, isComment)])); continue; }
       const type = /(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i.exec(attributes)?.[1] ?? '';
-      ranges.push(...placed(htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file)));
+      ranges.push(...placed(htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file, lines)));
     }
     return ranges;
   }

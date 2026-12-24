@@ -92,7 +92,7 @@ for (const [name, [file, text, expected, script]] of Object.entries(failing)) {
 
 test('finishes within two seconds on 200 KB of unclosed tags, attributes and marks', async t => {
   const attributes = [' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]);
-  const repeated = ['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA[', '<script></script>'].map(part => ['', part]);
+  const repeated = ['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA[', '<script></script>', '<script>\n</script>\n', '<p><script>a()</script></p>\n\n\n'].map(part => ['', part]);
   for (const [start, part] of [...attributes, ...repeated]) {
     const text = start + part.repeat(Math.ceil(200 * 1024 / part.length));
     const directory = await fixture(t, { 'a.html': text });
@@ -283,6 +283,7 @@ test('the command scans tracked files and reports through its exit code', async 
 
 test('stops on a script that cannot be parsed', needsTypescript, async t => {
   await assert.rejects(check(t, { 'a.mjs': 'const = ;\n' }), /a\.mjs:1: cannot be parsed/);
+  await assert.rejects(check(t, { 'a.html': '<p>x</p>\n<script>a()</script>\n<script>\nconst = ;\n</script>\n' }), /a\.html:4: cannot be parsed/);
 });
 
 test('this repository carries no comments', needsTypescript, () => {
