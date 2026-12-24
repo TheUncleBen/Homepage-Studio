@@ -982,6 +982,10 @@ describe("Administration", () => {
         if (!covered.has(hit.index)) wrong.push(`${file}: not listed: …${text.slice(hit.index - 80, hit.index + 8)}`);
     }
     expect(wrong).toEqual([]);
+    const opening = appSource().replace(/\s+/g, " ");
+    const closing = opening.slice(opening.indexOf("function openDialog("), opening.indexOf("close.done = "));
+    expect(closing).toContain("if (typed()) return askDiscard(");
+    expect(closing).not.toContain("event &&");
   });
 
   it("Cancel of Change password asks before the typed password is lost", async () => {
