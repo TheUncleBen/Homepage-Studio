@@ -581,7 +581,7 @@
           const box = notice();
           const name = inputRow('Name', { maxlength: 80, 'data-autofocus': true });
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-          const work = async () => { try { const result = await ops('config', { kind: 'view', action: 'save', item: { name: name.input.value, query: fullQuery(), range } }); savedViews.push(result.item); views.append(h('option', { value: result.item.id, text: result.item.name })); views.hidden = false; close(); } catch (error) { failure(box, error); } };
+          const work = async () => { try { const result = await ops('config', { kind: 'view', action: 'save', item: { name: name.input.value, query: fullQuery(), range } }); savedViews.push(result.item); views.append(h('option', { value: result.item.id, text: result.item.name })); views.hidden = false; close.done(); } catch (error) { failure(box, error); } };
           return saveForm(save, work, group({}, name.row), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
       }
@@ -601,7 +601,7 @@
               const link = h('a', { href: URL.createObjectURL(blob), download: /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'studio-logs' });
               document.body.append(link); link.click(); link.remove();
               setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-              close();
+              close.done();
             } catch (error) { failure(box, error); }
           }));
           return [h('p', { class: 'muted small', text: 'Exports the events this search finds, up to 50,000, including sign-in events. Secrets were masked when the events were stored.' }), group({}, row('Format', formatControl)), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), go)];
@@ -731,13 +731,13 @@
         const work = async () => {
           try {
             const saved = await ops('config', { kind: 'monitor', action: 'save', id: existing?.id, item: build() });
-            close();
+            close.done();
             if (saved.token) showPushAddress(saved.token);
             onSaved?.();
           } catch (error) { failure(box, error); }
         };
-        const remove = existing ? actionRow('Delete this monitor', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its history goes too.', 'Delete', async () => { await ops('config', { kind: 'monitor', action: 'delete', id: existing.id }); close(); onDeleted?.(); }) }) : null;
-        const newToken = existing?.type === 'push' ? actionRow('Make a new push address', { iconName: 'refresh', onClick: () => confirmDialog('Make a new push address?', 'The old address stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'monitor', action: 'token', id: existing.id }); close(); showPushAddress(r.token); }, { danger: false }) }) : null;
+        const remove = existing ? actionRow('Delete this monitor', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its history goes too.', 'Delete', async () => { await ops('config', { kind: 'monitor', action: 'delete', id: existing.id }); close.done(); onDeleted?.(); }) }) : null;
+        const newToken = existing?.type === 'push' ? actionRow('Make a new push address', { iconName: 'refresh', onClick: () => confirmDialog('Make a new push address?', 'The old address stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'monitor', action: 'token', id: existing.id }); close.done(); showPushAddress(r.token); }, { danger: false }) }) : null;
         return saveForm(save, work, group({}, name.row, scope.row, typeSelect.row), settingsHolder, more, result, box, remove || newToken ? group({}, newToken, remove) : null, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save));
       });
     }
@@ -760,7 +760,7 @@
         const paused = toggle({ checked: Boolean(override?.paused), label: 'Pause the check' });
         const rows = cfg.channels.length ? cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } }), { detail: CHANNEL_LABELS[channel.type] })) : [emptyRow('Add notification channels in Administration › Monitoring and logs.')];
         const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-        const work = async () => { try { await ops('config', { kind: 'override', id: m.id, paused: paused.checked, notify: { channels: [...chosen] } }); close(); onSaved(); } catch (error) { failure(box, error); } };
+        const work = async () => { try { await ops('config', { kind: 'override', id: m.id, paused: paused.checked, notify: { channels: [...chosen] } }); close.done(); onSaved(); } catch (error) { failure(box, error); } };
         return saveForm(save, work, h('p', { class: 'muted small', text: 'This card’s address and check come from the card itself. Here you choose who hears when it goes down.' }), group({ title: 'Notify' }, rows), group({}, row('Pause the check', paused)), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
     }
@@ -806,10 +806,10 @@
         const work = async () => {
           try {
             await ops('config', { kind: 'maintenance', action: 'save', id: existing?.id, item: { name: name.input.value, scope: scope.select.value, kind, monitors: [...covered], tags: coverTags.input.value.split(',').map(t => t.trim()).filter(Boolean), minutes: length.input.value, from: from.input.value, to: to.input.value, days: [...days] } });
-            close(); onDone();
+            close.done(); onDone();
           } catch (error) { failure(box, error); }
         };
-        const remove = existing ? group({}, actionRow('Delete this window', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its monitors are no longer paused for it.', 'Delete', async () => { await ops('config', { kind: 'maintenance', action: 'delete', id: existing.id }); close(); onDone(); }) })) : null;
+        const remove = existing ? group({}, actionRow('Delete this window', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its monitors are no longer paused for it.', 'Delete', async () => { await ops('config', { kind: 'maintenance', action: 'delete', id: existing.id }); close.done(); onDone(); }) })) : null;
         const cancel = h('button', { type: 'button', text: 'Cancel', onclick: event => close(event, onDone) });
         return saveForm(save, work, group({}, name.row, scope.row, row('When', when), whenHolder), group({ title: 'Covers' }, monitorsHolder, coverTags.row), remove, box, dialogActions(cancel, save));
       });
@@ -933,8 +933,8 @@
           const result = h('div', {});
           const test = existing ? h('button', { type: 'button', text: 'Send a test' }) : null;
           test?.addEventListener('click', () => busy(test, 'Sending…', async () => { try { const r = await ops('channels/test', { id: existing.id }); put(result, h('div', { class: 'notice ' + (r.ok ? 'ok' : 'error'), role: 'status', text: r.ok ? 'Sent. Check that it arrived.' : `Not sent: ${r.error}` })); } catch (error) { failure(box, error); } }));
-          const work = async () => { try { await ops('config', { kind: 'channel', action: 'save', id: existing?.id, item: { name: name.input.value, type, ...read() } }); close(); load(); } catch (error) { failure(box, error); } };
-          const remove = existing ? group({}, actionRow('Delete this channel', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Monitors and alerts stop sending to it.', 'Delete', async () => { await ops('config', { kind: 'channel', action: 'delete', id: existing.id }); close(); load(); }) })) : null;
+          const work = async () => { try { await ops('config', { kind: 'channel', action: 'save', id: existing?.id, item: { name: name.input.value, type, ...read() } }); close.done(); load(); } catch (error) { failure(box, error); } };
+          const remove = existing ? group({}, actionRow('Delete this channel', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Monitors and alerts stop sending to it.', 'Delete', async () => { await ops('config', { kind: 'channel', action: 'delete', id: existing.id }); close.done(); load(); }) })) : null;
           return saveForm(save, work, group({}, name.row, kind.row), fields, result, box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save));
         });
       }
@@ -949,8 +949,8 @@
           const chosen = new Set(existing?.channels ?? []);
           const rows = cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } })));
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-          const work = async () => { try { await ops('config', { kind: 'alert', action: 'save', id: existing?.id, item: { name: name.input.value, query: query.input.value, threshold: threshold.input.value, minutes: within.input.value, quietMinutes: quiet.input.value, channels: [...chosen] } }); close(); load(); } catch (error) { failure(box, error); } };
-          const remove = existing ? group({}, actionRow('Delete this alert', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'It stops sending.', 'Delete', async () => { await ops('config', { kind: 'alert', action: 'delete', id: existing.id }); close(); load(); }) })) : null;
+          const work = async () => { try { await ops('config', { kind: 'alert', action: 'save', id: existing?.id, item: { name: name.input.value, query: query.input.value, threshold: threshold.input.value, minutes: within.input.value, quietMinutes: quiet.input.value, channels: [...chosen] } }); close.done(); load(); } catch (error) { failure(box, error); } };
+          const remove = existing ? group({}, actionRow('Delete this alert', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'It stops sending.', 'Delete', async () => { await ops('config', { kind: 'alert', action: 'delete', id: existing.id }); close.done(); load(); }) })) : null;
           return saveForm(save, work, group({}, name.row, query.row, threshold.row, within.row, quiet.row), group({ title: 'Notify' }, rows), box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
       }
@@ -965,13 +965,13 @@
           const work = async () => {
             try {
               const r = await ops('config', { kind: 'source', action: 'save', id: existing?.id, item: { kind, name: name.input.value, scope: scope.select.value, resource: resource.input.value, ...(address ? { address: address.input.value } : {}) } });
-              close(); load();
+              close.done(); load();
               if (r.token) showToken(r.token);
             } catch (error) { failure(box, error); }
           };
           const actions = existing ? group({},
-            kind === 'https' ? actionRow('Make a new token', { iconName: 'refresh', onClick: () => confirmDialog('Make a new token?', 'The old token stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'source', action: 'token', id: existing.id }); close(); showToken(r.token); }, { danger: false }) }) : null,
-            actionRow('Delete', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Events it sent stay until they age out.', 'Delete', async () => { await ops('config', { kind: 'source', action: 'delete', id: existing.id }); close(); load(); }) })) : null;
+            kind === 'https' ? actionRow('Make a new token', { iconName: 'refresh', onClick: () => confirmDialog('Make a new token?', 'The old token stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'source', action: 'token', id: existing.id }); close.done(); showToken(r.token); }, { danger: false }) }) : null,
+            actionRow('Delete', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Events it sent stay until they age out.', 'Delete', async () => { await ops('config', { kind: 'source', action: 'delete', id: existing.id }); close.done(); load(); }) })) : null;
           return saveForm(save, work, group({}, name.row, scope.row, address?.row, resource.row), box, actions, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
       }

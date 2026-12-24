@@ -121,7 +121,7 @@ test('with sign-in off, a restore comes back to Administration', async ({ page }
   await page.locator('.nav-row', { hasText: 'KB' }).click();
   await page.getByRole('button', { name: 'Restore this backup' }).click();
   await expect(page.getByRole('dialog', { name: 'Restore this backup?' })).toContainText('every dashboard, the dashboard list and the default look. What is there now is saved as a backup first. Studio restarts.');
-  await expect(page.getByRole('dialog')).not.toContainText(/people|signs in again/);
+  await expect(page.getByRole('dialog', { name: 'Restore this backup?' })).not.toContainText(/people|signs in again/);
   const loaded = page.waitForEvent('load');
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByText('Restored.', { exact: true })).toBeVisible();
@@ -762,8 +762,8 @@ test('a change refused for a fresh confirmation finishes by itself once confirme
     await page.goto('/studio/admin#' + section);
     await page.locator('#admin-panel .nav-row', { hasText: row }).click();
     await dialog.getByRole('button', { name: action, exact: true }).click();
-    await dialog.getByRole('button', { name: button, exact: true }).click();
-    await confirm(dialog);
+    await dialog.last().getByRole('button', { name: button, exact: true }).click();
+    await confirm(dialog.last());
     await expect(page.getByText(said, { exact: true })).toBeVisible();
     await expect(dialog).toHaveCount(0);
     expect(done.splice(0)).toEqual([work]);
@@ -832,7 +832,7 @@ for (const localSignIn of [true, false]) test(`an administrator’s unlink quest
   await open(page, '/studio/admin#people', 'admin', { 'GET /studio/auth/admin/overview': view });
   await page.locator('.nav-row', { hasText: 'sam' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Unlink Example SSO' }).click();
-  await expect(page.getByRole('dialog').locator('p').first()).toHaveText('That provider account can no longer sign in as them, and its sign-ins are ended. ' + (localSignIn ? 'They keep their local sign-in methods.' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off.'));
+  await expect(page.getByRole('dialog').last().locator('p').first()).toHaveText('That provider account can no longer sign in as them, and its sign-ins are ended. ' + (localSignIn ? 'They keep their local sign-in methods.' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off.'));
 });
 
 test('confirming for one change never runs an earlier one whose notice was replaced', async ({ page, context }) => {
@@ -915,7 +915,7 @@ test('a trusted certificate shows its plain name', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('heading').first()).toHaveText(name);
   await expect(page.getByRole('dialog').getByText('A\\B + C', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stop trusting it' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText(`Stop trusting ${name}?`);
+  await expect(page.getByRole('dialog').last().getByRole('heading')).toHaveText(`Stop trusting ${name}?`);
   await page.getByRole('button', { name: 'Stop trusting', exact: true }).click();
   await expect(page.getByText(`${name} is no longer trusted.`)).toBeVisible();
 });
