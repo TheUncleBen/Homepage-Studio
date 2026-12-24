@@ -785,6 +785,40 @@ test('a busy, failed or unreachable renderer gives a browser the unavailable pag
   }
 });
 
+test('a deleted dashboard\'s monitors are paused at once although its folder stays, and a pause that fails is tried again', async t => {
+  for (const broken of ['folder', 'pause', 'sign-in']) await t.test(broken, async t => {
+    t.mock.method(console, 'error', () => {});
+    const f = await setup(t, { signIn: true });
+    const cookie = await administrator(f);
+    const { id } = await f.create('garden', {}, cookie);
+    const saved = await f.post('/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Garden site', type: 'http', scope: id, http: { url: 'http://127.0.0.1:9/' } } }, { cookie });
+    assert.equal(saved.status, 200, saved.text);
+    const paused = async () => JSON.parse(await fs.readFile(path.join(f.stateDir, 'observability.json'), 'utf8')).monitors.map(item => item.paused);
+    const change = async body => f.post('/studio/api/dashboards', { revision: (await f.request('/studio/api/dashboards', { cookie })).json.revision, id, ...body }, { cookie });
+    assert.equal((await change({ action: 'archive', confirmed: true })).status, 200);
+    assert.deepEqual(await paused(), [false]);
+    const fail = () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); };
+    const { rm, open, rename } = fs;
+    if (broken === 'folder') fs.rm = async (target, ...rest) => (String(target).includes(id) ? fail() : rm(target, ...rest));
+    if (broken === 'pause') fs.open = async (target, ...rest) => (path.basename(String(target)).startsWith('.observability-') ? fail() : open(target, ...rest));
+    if (broken === 'sign-in') fs.rename = async (from, to) => (path.basename(String(to)) === 'auth.json' ? fail() : rename(from, to));
+    const restore = () => Object.assign(fs, { rm, open, rename });
+    t.after(restore);
+    const deleted = await change({ action: 'delete', confirmName: 'garden' });
+    assert.equal(deleted.status, 200, deleted.text);
+    assert.equal(deleted.json.cleanupPending, true);
+    assert.deepEqual(await paused(), [broken !== 'pause']);
+    const folder = () => fs.stat(dashboardConfigDir(f.configDir, id)).then(() => true, () => false);
+    assert.equal(await folder(), broken === 'folder');
+    restore();
+    const { revision } = await f.app.registry.read();
+    assert.deepEqual((await f.app.registry.mutate({ revision, action: 'expire' })).failed, []);
+    assert.deepEqual(await paused(), [true]);
+    assert.equal(await folder(), false);
+    assert.equal((await f.app.registry.read()).pendingRemoval, undefined);
+  });
+});
+
 test('a restore applied at the start leaves one Activity entry naming the backup and who asked for it', async t => {
   const name = 'studio-backup-20261224-051500.json.gz';
   const f = await setup(t, { signIn: true, restore: { restored: name, before: 'studio-backup-20261224-051600-before-restore.json.gz', by: { id: 'u-ben', username: 'ben', ip: '192.0.2.10' } } });
