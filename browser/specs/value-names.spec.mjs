@@ -34,12 +34,13 @@ function cutNames(panel, selector = '.studio-value-label, .studio-bar-label, .st
     const range = document.createRange();
     range.selectNodeContents(name);
     const lines = [...range.getClientRects()];
-    const problems = Number.parseFloat(getComputedStyle(name).fontSize) < 10 ? [`${name.textContent}: under 10 px`] : [];
+    const size = Number.parseFloat(getComputedStyle(name).fontSize);
+    const problems = size < 10 ? [`${name.textContent}: under 10 px`] : [];
     if (!lines.length) problems.push(`${name.textContent}: not drawn`);
     for (let node = name; node && node !== panel.parentElement; node = node.parentElement) {
       if (node !== panel && getComputedStyle(node).overflow === 'visible') continue;
       const box = node.getBoundingClientRect();
-      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2 || line.bottom > box.bottom + 2))
+      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2 || line.bottom > box.bottom + Math.min(2, size * 0.16)))
         problems.push(`${name.textContent}: cut by ${node.className}`);
     }
     return problems;
@@ -157,6 +158,74 @@ for (const [kind, label] of Object.entries({ words: WORDS, 'one word': WORD, 'a 
       }
     }
   });
+
+function splitNames(panel) {
+  return [...panel.querySelectorAll('.studio-value-label')].filter(name => {
+    if (!name.checkVisibility() || Number.parseFloat(getComputedStyle(name).fontSize) <= 10) return false;
+    const { overflowWrap, wordBreak } = name.style;
+    name.style.overflowWrap = 'normal';
+    name.style.wordBreak = 'normal';
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const box = name.getBoundingClientRect();
+    const split = [...range.getClientRects()].some(line => line.right > box.right + 1);
+    Object.assign(name.style, { overflowWrap, wordBreak });
+    return split;
+  }).map(name => name.textContent);
+}
+
+test('a name is not split inside a word when the values arrive long after the page', async ({ page, request }) => {
+  const labels = ['Up', 'Latency', 'Checks'];
+  await page.route('**/api/services/proxy?**', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' });
+  });
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Late: [{ Late: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: labels.map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } }] }]),
+  }, board => {
+    board.panels[0].rect = { x: 0, y: 0, w: 8, h: 5 };
+    board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'list', values: labels }] };
+  });
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/dashboard');
+    const panel = page.locator('.studio-panel').first();
+    await expect(panel.getByText('1,440', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(1000);
+    expect(await panel.evaluate(splitNames), `${width} px`).toEqual([]);
+  }
+});
+
+test('a card that grows for a long name is never shown at the smallest text size first', async ({ page, request }) => {
+  await answerWith(page, { Up: 99, [LONG]: 182, Checks: 1440 });
+  await page.addInitScript(() => {
+    window.__scales = [];
+    const look = () => {
+      const card = document.querySelector('.studio-panel .studio-card');
+      if (card?.querySelector('.studio-value-label')) window.__scales.push(Number(card.style.getPropertyValue('--s')));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Long: [{ Long: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: ['Up', LONG, 'Checks'].map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } }] }]),
+  }, board => {
+    board.panels[0].rect = { x: 0, y: 0, w: 4, h: 3 };
+    board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'list' }] };
+  });
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto('/dashboard');
+  await expect(page.locator('.studio-panel').first().getByText('1,440', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1500);
+  const smallest = await page.evaluate(() => Math.min(...window.__scales));
+  expect(smallest).toBeGreaterThan(0.6);
+});
 
 const OWN = '.studio-card-name strong, .studio-card-name small, .studio-card-note, .studio-filler-heading .studio-filler-text';
 const NAME = `Media server in the cellar rack ${'with the long description of what it does '.repeat(5)}`.slice(0, 200).trim();

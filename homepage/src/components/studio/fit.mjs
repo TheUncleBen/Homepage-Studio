@@ -8,6 +8,7 @@ export const NAME_LINES = 2;
 export const SMALLEST_NAME = 10;
 export const LONG_NAME_SCALE = 2 / 3;
 const HOLE = 0.34;
+const SPACE_UNDER_LETTERS = 0.155;
 
 export const floorOf = (look) => (look.text === "fixed" ? FIXED_TEXT : TEXT_FLOOR)[look.textSize] ?? 0.9;
 export const ceilingOf = (look) => (look.text === "fixed" ? floorOf(look) : MAX_SCALE);
@@ -62,6 +63,17 @@ function holeHolds(round) {
   });
 }
 
+const nameCut = (block) => {
+  const { bottom, height } = block.getBoundingClientRect();
+  if (!height) return false;
+  const range = document.createRange();
+  return [...block.querySelectorAll(NAMES)].some((name) => {
+    range.selectNodeContents(name);
+    const room = Number.parseFloat(getComputedStyle(name).fontSize) * SPACE_UNDER_LETTERS;
+    return [...(range.getClientRects?.() ?? [])].some((line) => line.bottom > bottom + room);
+  });
+};
+
 function namesFit(card, whole) {
   const scale = Number.parseFloat(card.style.getPropertyValue("--s")) || 1;
   for (const node of card.querySelectorAll(NAMES)) {
@@ -87,7 +99,7 @@ export function fits(card, whole = false) {
       if (line && block.clientHeight < line.offsetHeight * 2) return false;
     } else if (block.querySelector(".studio-chart-note")) {
       if (block.scrollWidth > block.clientWidth + 1) return false;
-    } else if (over(block)) return false;
+    } else if (over(block) || nameCut(block)) return false;
   }
   const head = card.querySelector(".studio-card-head");
   if (head) {
@@ -128,7 +140,12 @@ export function standsUp(card) {
   const body = card.querySelector(".studio-blocks");
   if (body && short(body)) return false;
   for (const block of card.querySelectorAll(".studio-block"))
-    if (block.dataset.clip === undefined && !block.querySelector(".studio-chart-note") && short(block)) return false;
+    if (
+      block.dataset.clip === undefined &&
+      !block.querySelector(".studio-chart-note") &&
+      (short(block) || nameCut(block))
+    )
+      return false;
   return true;
 }
 

@@ -88,6 +88,16 @@ function neededHeight(node, base, look, blocks, counts) {
   return need;
 }
 
+function fitAsTallAs(need, node, ...args) {
+  const panel = node.closest(".studio-panel");
+  if (!panel || need <= panel.offsetHeight) return fitCard(node, ...args);
+  const kept = panel.style.height;
+  panel.style.height = `${need}px`;
+  const result = fitCard(node, ...args);
+  panel.style.height = kept;
+  return result;
+}
+
 export function useBlockFit(card) {
   const ref = useRef(null);
   const box = useBox(ref);
@@ -112,17 +122,22 @@ export function useBlockFit(card) {
     effective.text,
     effective.textSize,
   ]);
-  const last = useRef({ key: null, clean: false });
+  const last = useRef({ key: null, clean: false, split: null });
   useIsoLayoutEffect(() => {
     const node = ref.current;
     if (!node || !box.w) return;
     const key = JSON.stringify([box, signature, drawn, card.baseHeight, card.editing]);
-    if (key === last.current.key && last.current.clean && fits(node)) return;
+    const text = node.textContent.replace(/\d/g, "0");
+    if (key === last.current.key && last.current.clean && fits(node, last.current.split !== text)) return;
     const counts = Object.fromEntries(drawn || []);
     const shown = drawn ? blocks.filter((block) => Object.hasOwn(counts, block.id)) : [];
     const need = card.baseHeight ? neededHeight(node, card.baseHeight, effective, shown, counts) : 0;
-    const result = fitCard(node, effective, shown, counts);
-    last.current = { key, clean: Boolean(result?.fits && !result.squeezed && !result.relaxed && !need) };
+    const result = fitAsTallAs(card.editing ? 0 : need, node, effective, shown, counts);
+    last.current = {
+      key,
+      clean: Boolean(result?.fits && !result.squeezed && !result.relaxed && !need),
+      split: fits(node, true) ? null : text,
+    };
     if (result)
       publishFit(card.fitId || card.id, {
         ...result,
