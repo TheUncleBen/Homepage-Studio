@@ -916,12 +916,14 @@ test('a log alert finds a dashboard by its name as well as by its id', async t =
   t.after(async () => { await host.stop(); close(); });
   host.start();
   const lab = '11111111-1111-4111-8111-111111111111';
-  const alert = (id, query) => ({ id, name: id, query, threshold: 1, minutes: 5, quietMinutes: 30, channels: ['c1'] });
-  await host.set('definitions', { definitions: { alerts: [alert('By name', 'refused dashboard:lab'), alert('Quoted', 'refused dashboard:"Lab"'), alert('By id', `refused dashboard:${lab}`), alert('Other', 'refused dashboard:Home')], channels: [channel] }, dashboards: [...home, { id: lab, name: 'Lab' }], docker: {} });
+  const twin = '22222222-2222-4222-8222-222222222222';
+  const alert = (id, query, threshold = 1) => ({ id, name: id, query, threshold, minutes: 5, quietMinutes: 30, channels: ['c1'] });
+  await host.set('definitions', { definitions: { alerts: [alert('By name', 'refused dashboard:lab'), alert('Quoted', 'refused dashboard:"Lab"'), alert('By id', `refused dashboard:${lab}`), alert('Other', 'refused dashboard:Home'), alert('Both', 'refused dashboard:Lab', 2), alert('One', `refused dashboard:${lab}`, 2)], channels: [channel] }, dashboards: [...home, { id: lab, name: 'Lab' }, { id: twin, name: 'Lab' }], docker: {} });
   host.cast('log', { source_type: 'renderer', scope: lab, severity: 3, message: 'Plex: connection refused' });
-  await until(() => received.length >= 3);
+  host.cast('log', { source_type: 'renderer', scope: twin, severity: 3, message: 'Sonarr: connection refused' });
+  await until(() => received.length >= 4);
   await wait(500);
-  assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: By id', 'Log alert: By name', 'Log alert: Quoted']);
+  assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: Both', 'Log alert: By id', 'Log alert: By name', 'Log alert: Quoted']);
 });
 
 test('the incident timeline names a channel the notice could not be sent to, once its tries are over', async t => {

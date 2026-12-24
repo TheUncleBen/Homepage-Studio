@@ -28,10 +28,10 @@ function setup(t, options = {}) {
   t.mock.method(console, 'error', () => {});
   const studio = createObservability({ stateRoot: root, configRoot, signIn: true, listDashboards: async () => DASHBOARDS, ...options });
   t.after(async () => { await studio.stop(); rmSync(root, { recursive: true, force: true }); });
-  const api = async (target, { body, current = ADMIN, res = {} } = {}) => {
+  const api = async (target, { body, current = ADMIN, res = {}, dashboards = DASHBOARDS } = {}) => {
     const url = `/studio/api/ops/${target}`;
     let answer;
-    await studio.handleApi({ method: body ? 'POST' : 'GET', url, headers: {} }, res, url.split('?')[0], { current, json: (_, status, value) => { answer = { status, value }; }, readBody: async () => body, manifest: { dashboards: DASHBOARDS } });
+    await studio.handleApi({ method: body ? 'POST' : 'GET', url, headers: {} }, res, url.split('?')[0], { current, json: (_, status, value) => { answer = { status, value }; }, readBody: async () => body, manifest: { dashboards } });
     return answer;
   };
   const search = async q => (await api(`logs/search?range=1h&q=${encodeURIComponent(q)}`)).value.events;
@@ -188,6 +188,25 @@ test('a log search finds a dashboard by its name as well as by its id, and only 
   const member = { user: { role: 'user', username: 'sam', id: 'u2' }, fresh: () => true, operations: id => ({ monitoring: false, logs: id === 'default' }) };
   assert.deepEqual(await found('named dashboard:Lab', member), []);
   assert.deepEqual(await found('named dashboard:Home', member), ['named home line']);
+});
+
+test('a dashboard name in a log search leaves quoted words and the end of a long query alone, and finds every readable dashboard with that name', async t => {
+  const TWIN = '22222222-2222-4222-8222-222222222222';
+  const dashboards = [...DASHBOARDS, { id: TWIN, name: 'lab', slug: 'lab-2' }];
+  const { studio, api, search } = setup(t, { listDashboards: async () => dashboards });
+  await studio.start();
+  studio.log({ source_type: 'studio', scope: 'default', message: 'twin moved to dashboard:Lab today' });
+  studio.log({ source_type: 'studio', scope: LAB, message: 'twin lab line tail' });
+  studio.log({ source_type: 'studio', scope: TWIN, message: 'twin second lab line' });
+  assert.ok(await until(async () => (await search('twin')).length === 3));
+  const found = async (q, current) => (await api(`logs/search?range=1h&q=${encodeURIComponent(q)}`, { current, dashboards })).value.events.map(event => event.message).sort();
+  assert.deepEqual(await found('"moved to dashboard:Lab today"'), ['twin moved to dashboard:Lab today']);
+  const long = 'twin dashboard:Lab tail';
+  assert.deepEqual(await found(' '.repeat(1000 - long.length) + long), ['twin lab line tail']);
+  assert.deepEqual(await found('twin dashboard:Lab'), ['twin lab line tail', 'twin second lab line']);
+  assert.deepEqual(await found('twin -dashboard:LAB'), ['twin moved to dashboard:Lab today']);
+  const member = { user: { role: 'user', username: 'sam', id: 'u2' }, fresh: () => true, operations: id => ({ monitoring: false, logs: id !== LAB }) };
+  assert.deepEqual(await found('twin dashboard:Lab', member), ['twin second lab line']);
 });
 
 test('a log file damaged while Studio runs is set aside by the first search or export that meets it, with a notice, and logging goes on', async t => {

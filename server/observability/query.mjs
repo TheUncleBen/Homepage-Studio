@@ -24,15 +24,6 @@ export function parseQuery(text) {
   return terms;
 }
 
-export function withDashboardIds(text, dashboards) {
-  const ids = new Set(dashboards.map(entry => entry.id));
-  return String(text ?? '').replace(/(^|\s)(-?)(dashboard|scope):(?:"((?:[^"\\]|\\.)*)"|(\S+))/gi, (whole, space, negate, field, quoted, bare) => {
-    const value = (quoted ?? bare).replace(/\\(.)/g, '$1').toLowerCase();
-    const found = ids.has(value) ? null : dashboards.find(entry => String(entry.name ?? '').toLowerCase() === value);
-    return found ? `${space}${negate}${field}:${found.id}` : whole;
-  });
-}
-
 export function queryProblem(text) {
   const input = String(text ?? '');
   if ((input.replace(/\\./g, '').match(/"/g) ?? []).length % 2) return 'A quote is left open: close it with another ".';
@@ -53,7 +44,7 @@ function ftsTerm(term) {
   return words.map(word => `${ftsString(word)}*`).join(' AND ');
 }
 
-export function buildFilter(terms, { from, to, scopes, restricted }) {
+export function buildFilter(terms, { from, to, scopes, restricted, dashboards = [] }) {
   const where = ['e.ts >= ?', 'e.ts <= ?'];
   const args = [from, to];
   if (Array.isArray(scopes)) {
@@ -83,7 +74,10 @@ export function buildFilter(terms, { from, to, scopes, restricted }) {
         else { where.push(`${not}(e.event_type = ?)`); args.push(value); }
         break;
       case 'class': where.push(`${not}(e.error_class = ?)`); args.push(value.toLowerCase()); break;
-      case 'dashboard': where.push(`${not}(e.scope = ?)`); args.push(value); break;
+      case 'dashboard': {
+        const ids = [...new Set([value, ...dashboards.filter(entry => String(entry.name ?? '').toLowerCase() === value.toLowerCase()).map(entry => entry.id)])];
+        where.push(`${not}(e.scope IN (${ids.map(() => '?').join(', ')}))`); args.push(...ids); break;
+      }
       case 'category': where.push(`${not}(e.category = ?)`); args.push(value.toLowerCase()); break;
       case 'group': where.push(`${not}(e.fingerprint = ?)`); args.push(value); break;
       case 'panel': where.push(`${not}(e.panel = ?)`); args.push(value); break;
@@ -177,9 +171,9 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
   function deadlineFor(ms) { const end = Date.now() + ms; return () => Date.now() > end; }
 
   return {
-    search({ query = '', from, to, scopes, restricted = false, limit = 200, before = null, budgetMs = 10000 }) {
+    search({ query = '', from, to, scopes, restricted = false, dashboards, limit = 200, before = null, budgetMs = 10000 }) {
       const terms = parseQuery(query);
-      const filter = buildFilter(terms, { from: from - GROUP_MAX_MS, to, scopes, restricted });
+      const filter = buildFilter(terms, { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const late = deadlineFor(budgetMs);
       let results = [];
       let partial = false, damaged = false;
@@ -199,8 +193,8 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       const events = withPersonal(withRepeats(results.slice(0, limit)));
       return { events, next: more || partial ? (events.length ? { ts: events.at(-1).ts, id: events.at(-1).id } : null) : null, partial, damaged, terms: terms.length };
     },
-    facets({ query = '', from, to, scopes, restricted = false, budgetMs = 8000 }) {
-      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
+    facets({ query = '', from, to, scopes, restricted = false, dashboards, budgetMs = 8000 }) {
+      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const late = deadlineFor(budgetMs);
       const columns = ['severity', 'source_type', 'resource', 'event_type', 'error_class', 'scope'];
       const out = Object.fromEntries(columns.map(column => [column, new Map()]));
@@ -224,8 +218,8 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       const top = map => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([value, count]) => ({ value, count }));
       return { total, partial: partial || damaged, damaged, facets: Object.fromEntries(columns.map(column => [column, top(out[column])])) };
     },
-    histogram({ query = '', from, to, scopes, restricted = false, buckets = 60, budgetMs = 8000 }) {
-      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
+    histogram({ query = '', from, to, scopes, restricted = false, dashboards, buckets = 60, budgetMs = 8000 }) {
+      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const step = Math.max(1000, Math.ceil((to - from) / buckets));
       const late = deadlineFor(budgetMs);
       const counts = new Map();
@@ -262,8 +256,8 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       const events = rows.map(row => rowToEvent(row, segment));
       return { pivot: id, events: withPersonal(withRepeats(events)) };
     },
-    groups({ query = '', from, to, scopes, restricted = false, budgetMs = 8000 }) {
-      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
+    groups({ query = '', from, to, scopes, restricted = false, dashboards, budgetMs = 8000 }) {
+      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const late = deadlineFor(budgetMs);
       const groups = new Map();
       let partial = false, damaged = false;
@@ -288,8 +282,8 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       withRepeats(list.map(group => group.event).filter(Boolean));
       return { groups: list, partial: partial || damaged, damaged };
     },
-    count({ query = '', from, to, scopes, restricted = false, budgetMs = 5000 }) {
-      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
+    count({ query = '', from, to, scopes, restricted = false, dashboards, budgetMs = 5000 }) {
+      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const late = deadlineFor(budgetMs);
       let total = 0;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
@@ -298,8 +292,8 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       }
       return total;
     },
-    busiest({ query = '', from, to, span, scopes, restricted = false, budgetMs = 5000 }) {
-      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
+    busiest({ query = '', from, to, span, scopes, restricted = false, dashboards, budgetMs = 5000 }) {
+      const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const late = deadlineFor(budgetMs);
       const times = [];
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
