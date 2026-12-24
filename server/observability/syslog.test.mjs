@@ -96,3 +96,25 @@ test('a host without IPv6 still hears IPv4 senders', async t => {
   assert.deepEqual([messages, errors], [['four'], []]);
   await server.close();
 });
+
+test('a message over 16 KB is counted as too large, over UDP and both kinds of TCP framing', async t => {
+  const port = await freePort();
+  const messages = [], large = [];
+  const server = createSyslogServer({ port, host: '127.0.0.1', allow: () => true, onTooLarge: address => large.push(address), onMessage: parsed => messages.push(parsed.message) });
+  t.after(() => server.close());
+  await wait(100);
+  const udp = dgram.createSocket('udp4');
+  t.after(() => udp.close());
+  const big = 'x'.repeat(20000);
+  for (const text of ['<11>short one', `<11>${big}`]) await new Promise(resolve => udp.send(text, port, '127.0.0.1', resolve));
+  for (const payload of [`20005 <11>${big}`, `<11>${big}${big}`]) {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.on('error', () => {});
+    const closed = new Promise(resolve => socket.on('close', resolve));
+    socket.end(payload);
+    await closed;
+  }
+  await wait(200);
+  assert.deepEqual(messages, ['short one']);
+  assert.deepEqual(large, ['127.0.0.1', '127.0.0.1', '127.0.0.1']);
+});

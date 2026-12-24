@@ -35,14 +35,14 @@ export function parseSyslog(raw, now = Date.now()) {
   return { severity, facility, ts: now, host: null, app: null, message: rest };
 }
 
-export function createSyslogServer({ port, udp = true, tcp = true, host = '0.0.0.0', allow = () => true, onRefused = () => {}, onMessage, onError = () => {} }) {
+export function createSyslogServer({ port, udp = true, tcp = true, host = '0.0.0.0', allow = () => true, onRefused = () => {}, onTooLarge = () => {}, onMessage, onError = () => {} }) {
   const sockets = [];
   if (udp) {
     let socket = null;
     const onDatagram = (buffer, info) => {
       const address = canonicalAddress(info.address);
       if (!allow(address)) return onRefused(address);
-      if (buffer.length <= MAX_MESSAGE * 2) onMessage(parseSyslog(buffer.toString('utf8')), address);
+      if (buffer.length <= MAX_MESSAGE * 2) onMessage(parseSyslog(buffer.toString('utf8')), address); else onTooLarge(address);
     };
     const bind = (type, address) => {
       socket = dgram.createSocket(type === 'udp6' ? { type, ipv6Only: false } : type);
@@ -73,7 +73,7 @@ export function createSyslogServer({ port, udp = true, tcp = true, host = '0.0.0
           const counted = /^(\d{1,5}) /.exec(buffer.subarray(0, 8).toString('latin1'));
           if (counted) {
             const length = Number(counted[1]);
-            if (length > MAX_MESSAGE * 2) return connection.destroy();
+            if (length > MAX_MESSAGE * 2) { onTooLarge(address); return connection.destroy(); }
             const start = counted[0].length;
             if (buffer.length < start + length) break;
             onMessage(parseSyslog(buffer.subarray(start, start + length).toString('utf8')), address);
@@ -81,7 +81,7 @@ export function createSyslogServer({ port, udp = true, tcp = true, host = '0.0.0
             continue;
           }
           const index = buffer.indexOf(10);
-          if (index < 0) { if (buffer.length > MAX_MESSAGE * 2) return connection.destroy(); break; }
+          if (index < 0) { if (buffer.length > MAX_MESSAGE * 2) { onTooLarge(address); return connection.destroy(); } break; }
           const line = buffer.subarray(0, index).toString('utf8');
           buffer = buffer.subarray(index + 1);
           if (line.trim()) onMessage(parseSyslog(line), address);

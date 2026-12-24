@@ -308,7 +308,7 @@ async function syncSyslog() {
   if (!wanted) { health.syslog = null; return; }
   try {
     const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && canonicalAddress(item.address) === address);
-    syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
+    syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onTooLarge: () => handlers.notKept({ count: 1 }), onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
       const source = senderOf(address);
       if (!source) { unknownSenders++; return; }
       log({ source_type: 'syslog', source_id: source.id, scope: source.scope, resource: source.resource || source.name, category: 'infrastructure', severity: parsed.severity, ts: parsed.ts, event_type: 'syslog.message', message: parsed.message, fields: { host: parsed.host, app: parsed.app, facility: parsed.facility } });

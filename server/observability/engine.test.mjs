@@ -756,6 +756,24 @@ test('a syslog sender added while the listener runs is heard at once', async t =
   assert.ok(await until(async () => (await count()) > before));
 });
 
+test('a syslog message too large to keep is counted under Not kept', async t => {
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, resolve));
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const root = temporary(t);
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root, signIn: true });
+  const client = dgram.createSocket('udp4');
+  t.after(async () => { client.close(); await host.stop(); });
+  host.start();
+  await host.set('definitions', { definitions: { settings: { batchSeconds: 1, logDays: 14, auditDays: 90, budgetMB: 1024, metricDays: 30, syslog: { enabled: true, port, udp: true, tcp: false } }, monitors: [], sources: [{ id: 's1', name: 'Router', kind: 'syslog', scope: 'default', address: '127.0.0.1' }] }, dashboards: home, docker: {} });
+  const send = text => new Promise(resolve => client.send(text, port, '127.0.0.1', resolve));
+  const count = async () => { const { queued, written } = (await host.call('storage')).ingest; return queued + written; };
+  assert.ok(await until(async () => { await send('<11>1 - host app - - - hello'); return (await count()) > 0; }));
+  await send(`<11>1 - host app - - - ${'x'.repeat(20000)}`);
+  assert.ok(await until(async () => (await host.call('health')).dropped === 1));
+});
+
 test('"Syslog can\'t listen" leaves Overview once syslog is switched off or has no sender left', async t => {
   const busy = dgram.createSocket('udp4');
   await new Promise(resolve => busy.bind(0, '0.0.0.0', resolve));
