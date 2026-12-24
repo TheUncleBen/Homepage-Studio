@@ -497,9 +497,9 @@ test('every outside action in the workflows is pinned to a full commit', async (
 
 test('every workflow checks its pinned actions against the advisories before its other work, with read access only', async () => {
   const directory = path.join(root, '.github/workflows');
-  const jobs = { 'candidate-approved.yml': 'native-checks', 'promote-approved.yml': 'review', 'validate.yml': 'native-checks' };
+  const jobs = { 'candidate-approved.yml': ['native-checks'], 'promote-approved.yml': ['review'], 'validate.yml': ['native-checks', 'qualify'] };
   assert.deepEqual((await fs.readdir(directory)).sort(), Object.keys(jobs));
-  for (const [name, jobName] of Object.entries(jobs)) {
+  for (const [name, checking] of Object.entries(jobs)) for (const jobName of checking) {
     const workflow = parse(await fs.readFile(path.join(directory, name), 'utf8'));
     const job = workflow.jobs[jobName];
     const step = job.steps.find(item => item.run === 'node scripts/check-action-pins.mjs --advisories');
@@ -507,11 +507,12 @@ test('every workflow checks its pinned actions against the advisories before its
     assert.deepEqual(step, { name: "Check the pinned actions against GitHub's security advisories", ...(jobName === 'native-checks' ? { if: '${{ !cancelled() }}' } : {}), env: { GITHUB_TOKEN: '${{ github.token }}' }, run: step.run });
     assert.deepEqual(job.permissions ?? workflow.permissions, { contents: 'read' });
     assert.equal(job['continue-on-error'], undefined);
-    const waits = other => other === 'result' || name !== 'validate.yml';
-    for (const [other, { needs }] of Object.entries(workflow.jobs)) if (other !== jobName && waits(other)) assert.ok([needs].flat().includes(jobName) || [needs].flat().some(item => [workflow.jobs[item].needs].flat().includes(jobName)), `${name}: ${other} must wait for ${jobName}`);
+    for (const [other, { needs }] of Object.entries(workflow.jobs)) if (!checking.includes(other)) assert.ok([needs].flat().includes(jobName) || [needs].flat().some(item => [workflow.jobs[item].needs].flat().includes(jobName)), `${name}: ${other} must wait for ${jobName}`);
   }
   const { review } = parse(await fs.readFile(path.join(directory, 'promote-approved.yml'), 'utf8')).jobs;
   assert.deepEqual(review.steps.slice(2).map(step => step.run), ['node scripts/check-action-pins.mjs --advisories', 'node scripts/prepare-promotion-inputs.mjs review-inputs']);
+  const { qualify } = parse(await fs.readFile(path.join(directory, 'validate.yml'), 'utf8')).jobs;
+  assert.equal(qualify.steps[2].run, 'node scripts/check-action-pins.mjs --advisories');
 });
 
 test('the update guide gives the lines each template uses for its read-only file system', async () => {
