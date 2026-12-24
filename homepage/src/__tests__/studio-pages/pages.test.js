@@ -12,6 +12,7 @@ import {
   dashboard,
   deferred,
   openStudioPage,
+  opsSource,
   overview,
   person,
   Refused,
@@ -805,6 +806,64 @@ describe("Administration", () => {
     );
   });
 
+  it("every Cancel, Close, Done and Keep it button of a dialog closes through the dialog, which asks before typed text is lost", () => {
+    const exempt = {
+      "h('button', { type: 'button', class: 'pill', text: 'Close', onclick: () => { bar.remove(); refocus(holder.querySelector('button')); } }));":
+        "closes a notice bar, no dialog",
+      "const cancel = h('button', { type: 'button', text: 'Cancel' });":
+        "cancels a pending single sign-on link on My account, no dialog",
+      "const actions = dialogActions(h('button', { type: 'button', onclick: () => close(), text: 'Cancel' }));":
+        "Set as default for others while it loads: nothing can be typed yet",
+    };
+    const checked = [];
+    const wrong = [];
+    for (const [file, source] of [
+      ["app.js", appSource()],
+      ["ops.js", opsSource()],
+    ]) {
+      const lines = source.split("\n");
+      for (const match of source.matchAll(/h\('button', \{/g)) {
+        let end = match.index + match[0].length;
+        for (let depth = 1; depth; end += 1) depth += { "{": 1, "}": -1 }[source[end]] ?? 0;
+        const attrs = source.slice(match.index, end);
+        if (!/\btext: (?:'(?:Cancel|Close|Done|Keep it)'|cancelLabel)[ ,}]/.test(attrs)) continue;
+        const line = lines[source.slice(0, match.index).split("\n").length - 1].trim();
+        checked.push(line);
+        if (!/\bonclick: (?:close[ ,]|event => close\(event[,)])/.test(attrs) && !exempt[line])
+          wrong.push(`${file}: ${line}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(Object.keys(exempt).filter((line) => !checked.includes(line))).toEqual([]);
+    expect(checked.length).toBeGreaterThan(25);
+  });
+
+  it("Cancel of Change password asks before the typed password is lost", async () => {
+    const page = await openAccount();
+    page.one(".pill", "Change").click();
+    await settle();
+    const seen = await asksBeforeDropping(page, page.dialog().getAttribute("aria-label"), (dialog) =>
+      page.type(page.field("Password", dialog), "correct horse battery"),
+    );
+    expect(seen).toEqual(askedEverywhere("Change password"));
+  });
+
+  it("ticking that the backup codes are saved asks nothing on Esc", async () => {
+    const page = await openAccount({ "POST /studio/auth/account/backup-codes": { backupCodes: ["AAAAA-AAAAA"] } });
+    page.one(".pill", "New codes").click();
+    page.one("dialog[open] button", "Create new codes").click();
+    await vi.waitFor(() => page.one("dialog[open] input[type=checkbox]"));
+    page.one("dialog[open] input[type=checkbox]").click();
+    const escape = new page.window.Event("cancel", { cancelable: true });
+    page.dialog().dispatchEvent(escape);
+    await settle();
+    expect([
+      escape.defaultPrevented,
+      page.all("dialog[open]").some((node) => node.textContent.includes("Discard unsaved changes?")),
+      !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true })),
+    ]).toEqual([false, false, false]);
+  });
+
   it("leaving Administration asks while the default look isn't saved", async () => {
     const page = await openAdmin("#appearance", {
       "GET /studio/api/platform": {
@@ -1560,6 +1619,19 @@ describe("the default dashboard for others, on the Dashboards page", () => {
       seen.push(await asksBeforeDropping(page, page.dialog().getAttribute("aria-label"), change));
     }
     expect(seen).toEqual(["New dashboard", "Rename One", "Duplicate One", "One"].map(askedEverywhere));
+  });
+
+  it("Keep it of Delete for good asks before the typed name is lost", async () => {
+    const page = await openDashboards(board, server().answers);
+    page.one("button", "Delete", page.one(".dashboard-row h2", "Old").closest(".dashboard-row")).click();
+    await settle();
+    const seen = await asksBeforeDropping(
+      page,
+      page.dialog().getAttribute("aria-label"),
+      (dialog) => page.type(page.field("Type Old to confirm", dialog), "Ol"),
+      "Keep it",
+    );
+    expect(seen).toEqual(askedEverywhere("Delete Old for good?"));
   });
 
   it("an administrator finds it after Make my default, with every person and group, shared with or not", async () => {

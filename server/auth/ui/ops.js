@@ -591,6 +591,7 @@
           const box = notice();
           let format = 'csv';
           const formatControl = segmented({ value: format, label: 'Format', options: [['csv', 'CSV'], ['ndjson', 'JSON lines']], onChange: option => { format = option; } });
+          formatControl.dataset.noDraft = '';
           const go = h('button', { type: 'button', class: 'primary', text: 'Download' });
           go.addEventListener('click', () => busy(go, 'Preparing…', async () => {
             try {
