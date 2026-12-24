@@ -147,7 +147,9 @@ describe("names a person gave", () => {
     ".studio-find-text small",
     ".studio-size-preview-unit",
   ])("wrap in %s, also inside a narrow card", (selector) => {
-    for (const { selectors, values } of rules.filter((entry) => entry.selectors.includes(selector))) {
+    for (const { selectors, values } of rules.filter((entry) =>
+      entry.selectors.some((each) => each === selector || each.endsWith(` ${selector}`)),
+    )) {
       expect(values["white-space"], selectors.join()).not.toBe("nowrap");
       for (const cut of ["text-overflow", "-webkit-line-clamp", "line-clamp"]) expect(values[cut], cut).toBeUndefined();
     }
