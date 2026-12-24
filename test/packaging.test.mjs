@@ -580,7 +580,13 @@ test('every image-building workflow gates each architecture build on the require
         assert.deepEqual([result.needs].flat().sort(), ['native-checks', jobName].sort());
         assert.equal(result.if, 'always()');
         assert.match(result.steps.at(-1).run, /all\(\.\[\]; \.result == "success"\)/);
-      } else assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
+      } else {
+        assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
+        const publishing = job.steps.slice(job.steps.findLastIndex(step => /acceptance\.mjs/.test(step.run || '')) + 1);
+        assert.ok(publishing.some(step => /candidate-pipeline\.mjs stage\b/.test(step.run || '')), `${name}: ${jobName} must stage the image only after every acceptance step`);
+        const later = Object.values(workflow.jobs).filter(other => [other.needs].flat().includes(jobName));
+        for (const item of [...publishing, ...later, ...later.flatMap(other => other.steps)]) assert.doesNotMatch(item.if || '', /always\(\)|cancelled\(\)|failure\(\)/, `${name}: ${item.name || item.uses || 'a job after ' + jobName} must run only when every earlier step succeeded`);
+      }
       const build = job.steps.find(step => /\bdocker\s+(?:buildx\s+)?build\b/.test(step.run || ''));
       assert.equal(build.if, '${{ !cancelled() }}', `${name}: ${jobName} must build even after the controller tests fail`);
       for (const step of job.steps.filter(step => /acceptance\.mjs/.test(step.run || ''))) assert.match(step.if, /^\$\{\{ !cancelled\(\) && steps\.build\.outcome == 'success'/, step.name);
@@ -588,6 +594,18 @@ test('every image-building workflow gates each architecture build on the require
       assert.deepEqual(job.strategy.matrix.include.map(item => item.arch).sort(), ['amd64', 'arm64']);
       const runs = job.steps.map(step => step.run || '').join('\n').split('\n').map(line => line.trim());
       for (const command of CONTROLLER_GATES) assert.ok(runs.includes(command), `${name}: ${jobName} must still run ${command}`);
+    }
+  }
+});
+
+test('every workflow job runs on a free standard GitHub runner', async () => {
+  const directory = path.join(root, '.github/workflows');
+  const free = ['ubuntu-24.04', 'ubuntu-24.04-arm'];
+  for (const name of (await fs.readdir(directory)).filter(file => /\.ya?ml$/.test(file))) {
+    for (const [jobName, job] of Object.entries(parse(await fs.readFile(path.join(directory, name), 'utf8')).jobs)) {
+      const runners = job['runs-on'] === '${{ matrix.runner }}' ? [...(job.strategy?.matrix?.runner ?? []), ...(job.strategy?.matrix?.include ?? []).map(item => item.runner)] : [job['runs-on']];
+      assert.ok(runners.length, `${name}: ${jobName} names no runner`);
+      for (const runner of runners) assert.ok(free.includes(runner), `${name}: ${jobName} runs on ${JSON.stringify(runner)}`);
     }
   }
 });

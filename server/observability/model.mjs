@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ERROR_CLASSES, ERROR_WORDS } from '../../homepage/src/utils/studio/error-classes.mjs';
 
-export const SEVERITIES = ['critical', 'critical', 'critical', 'error', 'warning', 'notice', 'info', 'debug'];
 export const SEVERITY_NAMES = { critical: 2, error: 3, warning: 4, warn: 4, notice: 5, info: 6, debug: 7 };
 export const severityLabel = n => ({ 0: 'Critical', 1: 'Critical', 2: 'Critical', 3: 'Error', 4: 'Warning', 5: 'Notice', 6: 'Info', 7: 'Debug' })[n] ?? 'Info';
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

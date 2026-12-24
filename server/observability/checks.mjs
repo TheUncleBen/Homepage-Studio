@@ -3,7 +3,6 @@ import https from 'node:https';
 import net from 'node:net';
 import tls from 'node:tls';
 import { Resolver } from 'node:dns/promises';
-import { lookup } from 'node:dns';
 import { spawn } from 'node:child_process';
 import { classifyError, CLASS_SENTENCES } from '../../homepage/src/utils/studio/error-classes.mjs';
 import { forgetIntermediates, learnIntermediates, learnedIntermediates, MISSING_ISSUER } from '../../homepage/src/utils/proxy/aia.mjs';
@@ -253,8 +252,4 @@ function tlsOnce({ host, port = 443, warnDays = 14 }, { timeoutMs, ca, family = 
     socket.once('timeout', () => { clearTimeout(timer); done(failure({ code: 'ETIMEDOUT' })); });
     socket.once('error', error => { clearTimeout(timer); done(failure(error)); });
   });
-}
-
-export function resolveAddress(host, family = 'auto') {
-  return new Promise(resolve => lookup(host, { family: familyOption(family) }, (error, address) => resolve(error ? null : address)));
 }

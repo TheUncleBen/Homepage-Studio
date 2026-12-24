@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -33,4 +34,16 @@ test('the code check finds planted faults', needsEslint, async () => {
 
 test('the code check refuses silencing directives in code', needsEslint, async () => {
   assert.deepEqual(await rules('server/planted.mjs', 'export const a = 1;\n/* eslint-disable no-undef */\nb();\n'), [null, 'no-undef']);
+});
+
+const unusedExports = texts => Object.entries(texts).filter(([file]) => !/\.test\.mjs$/.test(file)).flatMap(([file, text]) => [...text.matchAll(/^export (?:async )?(?:function\*?|const|let|class) (\w+)/gm)].map(match => match[1])
+  .filter(name => text.match(new RegExp(`\\b${name}\\b`, 'g')).length === 1 && Object.entries(texts).every(([other, body]) => other === file || !new RegExp(`\\b${name}\\b`).test(body)))
+  .map(name => `${file}: ${name}`));
+
+test('every export of the controller, scripts, tests and browser specs is used somewhere', () => {
+  const files = execFileSync('git', ['ls-files', 'server', 'scripts', 'test', 'browser'], { cwd: root, encoding: 'utf8' }).split('\n').filter(file => /\.m?js$/.test(file));
+  const texts = Object.fromEntries(files.map(file => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+  assert.ok(Object.keys(texts).length > 100);
+  assert.deepEqual(unusedExports(texts), []);
+  assert.deepEqual(unusedExports({ 'server/a.mjs': 'export function a() {}\nexport const b = 1;\nexport async function c() {}\nc();\n', 'server/a.test.mjs': 'b;\nexport const d = 1;\n' }), ['server/a.mjs: a']);
 });
