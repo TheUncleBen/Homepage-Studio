@@ -301,6 +301,24 @@ test('saves keep a private exact backup and a restore creates a new reversible r
   assert.equal((await store.listBackups()).length, 2);
 });
 
+test('a damaged snapshot is left out of the list and kept on disk while the others stay listed', async (t) => {
+  const { store, stateDir } = await fixture(t);
+  let current = await store.load();
+  current = await store.save({ revision: current.revision, servicesYaml: '- First: []\n' });
+  current = await store.save({ revision: current.revision, servicesYaml: '- Second: []\n' });
+  current = await store.save({ revision: current.revision, servicesYaml: '- Third: []\n' });
+  const [garbled, incomplete, healthy] = await store.listBackups();
+  const garbledPath = path.join(stateDir, 'backups', `${garbled.id}.json`);
+  const incompletePath = path.join(stateDir, 'backups', `${incomplete.id}.json`);
+  await fs.writeFile(garbledPath, '{{');
+  await fs.writeFile(incompletePath, JSON.stringify({ version: 1 }));
+  assert.deepEqual((await store.listBackups()).map((backup) => backup.id), [healthy.id]);
+  assert.equal(await fs.readFile(garbledPath, 'utf8'), '{{');
+  assert.equal(await fs.readFile(incompletePath, 'utf8'), JSON.stringify({ version: 1 }));
+  const restored = await store.restoreBackup({ revision: current.revision, backupId: healthy.id });
+  assert.equal(restored.servicesYaml, INITIAL);
+});
+
 test('startup recovers an interrupted multi-file save from its durable journal', async (t) => {
   const { store, stateDir, configDir, options } = await fixture(t);
   const before = await store.load();
