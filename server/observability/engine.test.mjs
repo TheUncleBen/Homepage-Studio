@@ -906,6 +906,28 @@ test('a log alert finds a dashboard by its name as well as by its id', async t =
   assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: By id', 'Log alert: By name', 'Log alert: Quoted']);
 });
 
+test('the incident timeline names a channel the notice could not be sent to, once its tries are over', async t => {
+  const root = temporary(t);
+  const host = engineWith(root, 'const real = setTimeout; globalThis.setTimeout = (fn, ms, ...args) => real(fn, [5000, 30000, 120000].includes(ms) ? 20 : ms, ...args);');
+  const { received, close, channel } = await hook();
+  const closed = net.createServer();
+  await new Promise(resolve => closed.listen(0, '127.0.0.1', resolve));
+  const dead = { id: 'c2', name: 'Dead hook', type: 'webhook', url: `http://127.0.0.1:${closed.address().port}/` };
+  await new Promise(resolve => closed.close(resolve));
+  t.after(async () => { await host.stop(); close(); });
+  host.start();
+  await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1', 'c2'] } }], channels: [channel, dead] }, dashboards: home, docker: {} });
+  await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' });
+  const timeline = async () => {
+    const { incidents } = await host.call('incidents', { scopes: null });
+    return incidents.length ? (await host.call('incident', { id: incidents[0].id, scopes: null })).timeline.map(item => item.text) : [];
+  };
+  assert.ok(await until(async () => (await timeline()).length >= 3), String(await timeline()));
+  await wait(300);
+  assert.equal(received.length, 1);
+  assert.deepEqual((await timeline()).filter(text => /notice/.test(text)).sort(), ['Down notice could not be sent to Dead hook', 'Down notice sent to Hook']);
+});
+
 const refuseIncidents = db => db.exec("CREATE TRIGGER full BEFORE INSERT ON incident BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
 
 test('an outage that can\'t be saved is reminded about, and its recovery reaches the timeline once it is saved', async t => {

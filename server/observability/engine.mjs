@@ -143,6 +143,7 @@ function message(monitor, kind, result, opened = null) {
   lines.push(`At ${timeText(Date.now())}`);
   return { title: titles[kind], text: lines.join('\n'), urgent: kind === 'down' || kind === 'reminder', scope: monitor.scope, topic: kind === 'certificate' ? null : monitor.id, path: `/studio/operations#monitor/${encodeURIComponent(monitor.id)}`, data: { monitor: monitor.name, state: kind === 'certificate' ? 'warning' : kind === 'up' ? 'up' : 'down', dashboard: dashboardName(monitor.scope), at: new Date().toISOString() } };
 }
+const noticeFailed = (notice, names) => `${notice} notice could not be sent to ${names}`;
 function channelsFor(monitor) { return (monitor.notify?.channels ?? []).map(id => defs.channels.find(channel => channel.id === id)).filter(Boolean); }
 const recovering = new Map();
 function recovered({ monitor, previous, since, state, incident }) {
@@ -166,14 +167,25 @@ function notifyTransition(change) {
   if (recovery && monitor.notify.up !== false) kind = 'up';
   if (!kind) return;
   const body = message(monitor, kind, result, recovery?.opened);
-  for (const channel of channels) notifier.deliver(channel, body);
+  const failed = new Set();
   const incident = recovery?.id ?? change.incident?.id;
+  const ts = Date.now();
+  const notice = kind === 'down' ? 'Down' : 'Recovery';
+  const lines = () => {
+    const names = sent => channels.filter(channel => failed.has(channel) !== sent).map(channel => channel.name).join(', ');
+    for (const text of [names(true) && `${notice} notice sent to ${names(true)}`, names(false) && noticeFailed(notice, names(false))].filter(Boolean)) monitoring.incidentEvent(incident, 'notified', text, null, ts);
+  };
+  const settled = channel => sent => {
+    if (sent || !incident) return;
+    failed.add(channel);
+    try { db.transaction(() => { if (db.run("DELETE FROM incident_event WHERE incident_id = ? AND ts = ? AND kind = 'notified'", incident, ts).changes) lines(); }); } catch {}
+  };
+  for (const channel of channels) notifier.deliver(channel, body, { settled: settled(channel) });
   if (incident) {
-    const ts = Date.now();
     if (kind === 'down') reminded.set(incident, ts);
     keep(() => {
       db.run('UPDATE incident SET notified = ? WHERE id = ?', ts, incident);
-      monitoring.incidentEvent(incident, 'notified', `${kind === 'down' ? 'Down' : 'Recovery'} notice sent to ${channels.map(channel => channel.name).join(', ')}`, null, ts);
+      lines();
     });
   }
 }

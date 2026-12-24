@@ -76,7 +76,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
     try { db.run('INSERT OR REPLACE INTO delivery (id, channel_id, ts, subject, status, attempts, error) VALUES (?, ?, ?, ?, ?, ?, ?)', id, channel.id, now(), message.title.slice(0, 200), status, attempts, error ?? null); } catch {}
   }
 
-  async function deliver(channel, message, { retry = true } = {}) {
+  async function deliver(channel, message, { retry = true, settled = () => {} } = {}) {
     const id = randomUUID();
     const topic = message.topic ? `${channel.id} ${message.topic}` : null;
     if (topic) latest.set(topic, id);
@@ -89,6 +89,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
         record(id, channel, message, 'sent', attempt);
         streaks.set(channel.id, 0);
         done();
+        settled(true);
         onEvent({ source_type: 'monitor', source_id: 'notifications', category: 'monitoring', severity: 6, event_type: 'notify.sent', resource: channel.name, scope: message.scope ?? 'studio', message: `Sent “${message.title}” to ${channel.name}`, fields: { channel: channel.id, attempt } });
         return { ok: true };
       } catch (error) {
@@ -100,8 +101,9 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
           const streak = (streaks.get(channel.id) ?? 0) + 1;
           streaks.set(channel.id, streak);
           done();
+          settled(false);
         } else {
-          const timer = setTimeout(() => (topic && latest.get(topic) !== id ? record(id, channel, message, 'failed', attempt, reason) : tryOnce()), RETRIES[attempt - 1]);
+          const timer = setTimeout(() => (topic && latest.get(topic) !== id ? (record(id, channel, message, 'failed', attempt, reason), settled(false)) : tryOnce()), RETRIES[attempt - 1]);
           timer.unref?.();
         }
         return { ok: false, error: reason };
