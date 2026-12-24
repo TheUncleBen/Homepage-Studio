@@ -186,28 +186,39 @@ async function writeFiles(roots, files) {
   }
 }
 
+function archivedFrom(backup, restoredAt) {
+  const file = backup.files.find(item => item.volume === 'config' && item.path === 'studio-dashboards.json');
+  let list;
+  try { list = JSON.parse(Buffer.from(file.data, 'base64').toString('utf8')); } catch { return; }
+  const archived = Array.isArray(list?.dashboards) ? list.dashboards.filter(entry => entry?.archived === true) : [];
+  if (!archived.length) return;
+  for (const entry of archived) entry.archivedAt = restoredAt;
+  file.data = Buffer.from(JSON.stringify(list, null, 2) + '\n').toString('base64');
+}
+
 const REPLACING = 'replacing.json';
-async function replaceVolumes({ configRoot, stateRoot }, name, backup) {
+async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredAt) {
   const directory = join(stateRoot, BACKUP_DIR);
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const note = join(directory, REPLACING);
-  await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name }), { mode: 0o600 });
+  await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name, ...(restoredAt ? { restoredAt } : {}) }), { mode: 0o600 });
   await fs.rename(`${note}.${process.pid}.tmp`, note);
+  if (restoredAt) archivedFrom(backup, restoredAt);
   await clear(configRoot, SKIPPED_CONFIG); await clear(stateRoot, new Set([BACKUP_DIR, 'observability', ICON_CACHE_DIR]));
   await writeFiles({ config: configRoot, state: stateRoot }, backup.files);
   await fs.rm(note, { force: true });
 }
 
-export async function restoreBackupFiles({ configRoot, stateRoot, name }) {
+export async function restoreBackupFiles({ configRoot, stateRoot, name, restoredAt }) {
   const store = createBackupStore({ configRoot, stateRoot });
-  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !name.includes('-before-upgrade') }));
+  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !name.includes('-before-upgrade') }), restoredAt);
 }
 
 export async function finishInterruptedRestore({ configRoot, stateRoot, log = console }) {
-  let name;
-  try { name = JSON.parse(await fs.readFile(join(stateRoot, BACKUP_DIR, REPLACING), 'utf8')).name; }
+  let name, restoredAt;
+  try { ({ name, restoredAt } = JSON.parse(await fs.readFile(join(stateRoot, BACKUP_DIR, REPLACING), 'utf8'))); }
   catch (error) { if (error.code === 'ENOENT') return null; throw new BackupError(`An interrupted restore can't be finished: its note in ${BACKUP_DIR}/ is damaged.`, 'RESTORE_INTERRUPTED', 503); }
-  try { await restoreBackupFiles({ configRoot, stateRoot, name }); }
+  try { await restoreBackupFiles({ configRoot, stateRoot, name, restoredAt }); }
   catch (error) { throw new BackupError(`An interrupted restore of ${name} couldn't be finished (${error.code || error.message}).`, 'RESTORE_INTERRUPTED', 503); }
   log.log(`Studio restore: finished putting back ${name}, which a previous start was interrupted while restoring.`);
   return name;
@@ -228,7 +239,7 @@ export async function applyPendingRestore({ configRoot, stateRoot, buildRevision
   try { before = await store.create('before-restore'); }
   catch (error) { log.error(`Studio restore: ${request.name} was not restored: what is there now couldn't be saved first (${error.message})`); return null; }
   try {
-    await replaceVolumes({ configRoot, stateRoot }, request.name, backup);
+    await replaceVolumes({ configRoot, stateRoot }, request.name, backup, new Date().toISOString());
   } catch (error) {
     log.error(`Studio restore: ${request.name} could not be written (${error.code || error.message}); putting back ${before.name}.`);
     await restoreBackupFiles({ configRoot, stateRoot, name: before.name });

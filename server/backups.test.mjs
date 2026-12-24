@@ -6,6 +6,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createConfigStore } from './config.mjs';
 import { createBackupStore, applyPendingRestore, parseBackup, run, RESTORE_MARKER, MAX_BACKUP_BYTES } from './backups.mjs';
+import { createDashboardRegistry } from './dashboards.mjs';
+import { DASHBOARD_REGISTRY_FILE, DASHBOARD_REGISTRY_MARKER } from './dashboard-paths.mjs';
 
 async function deployment(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-backups-'));
@@ -177,6 +179,52 @@ test('a staged restore replaces both volumes at the next start, keeps what was t
   const before = await parseBackup(await store.read(result.before));
   assert.equal(Buffer.from(before.files.find(file => file.path === 'services.yaml').data, 'base64').toString(), 'changed\n');
   assert.equal(await applyPendingRestore({ configRoot, stateRoot, log: quiet }), null, 'a restore applies once');
+});
+
+test('a restored archived dashboard counts its retention from the restore, also when the restore was cut off', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-backups-archive-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const roots = { configRoot: path.join(root, 'config'), stateRoot: path.join(root, 'state') };
+  await fs.mkdir(roots.configRoot); await fs.mkdir(roots.stateRoot);
+  const old = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+  const archivedId = '11111111-1111-4111-8111-111111111111', activeId = '22222222-2222-4222-8222-222222222222';
+  const list = { version: 1, revision: '00000000-0000-4000-8000-000000000001', dashboards: [
+    { id: 'default', name: 'Main dashboard', slug: 'home', archived: false },
+    { id: archivedId, name: 'Old garden', slug: 'garden', archived: true, archivedAt: old },
+    { id: activeId, name: 'Kitchen', slug: 'kitchen', archived: false },
+  ] };
+  await fs.writeFile(path.join(roots.configRoot, DASHBOARD_REGISTRY_FILE), JSON.stringify(list, null, 2) + '\n');
+  await fs.writeFile(path.join(roots.configRoot, DASHBOARD_REGISTRY_MARKER), '');
+  const store = createBackupStore(roots);
+  const made = await store.create();
+  const surviving = async () => {
+    const removed = [];
+    const registry = createDashboardRegistry({ configRoot: roots.configRoot, prepareDashboard: async () => {}, removeDashboard: async entry => removed.push(entry.id) });
+    await registry.initialize();
+    const result = await registry.mutate({ action: 'expire', revision: (await registry.read()).revision });
+    assert.deepEqual(result.removed, []);
+    assert.deepEqual(removed, []);
+    return (await registry.read()).dashboards;
+  };
+  const started = Date.now();
+  let note;
+  const rename = fs.rename;
+  fs.rename = async (from, to) => { if (path.basename(to) === 'replacing.json') note = await fs.readFile(from, 'utf8'); return rename(from, to); };
+  await store.stageRestore(made.name);
+  try { assert.equal((await applyPendingRestore({ ...roots, log: quiet })).restored, made.name); }
+  finally { fs.rename = rename; }
+  let dashboards = await surviving();
+  const restoredAt = dashboards.find(entry => entry.id === archivedId).archivedAt;
+  assert.ok(Date.parse(restoredAt) >= started, restoredAt);
+  assert.deepEqual(dashboards.find(entry => entry.id === activeId), list.dashboards[2]);
+  assert.equal(JSON.parse(note).restoredAt, restoredAt);
+  await fs.rm(path.join(roots.configRoot, DASHBOARD_REGISTRY_FILE));
+  await fs.writeFile(path.join(store.directory, 'replacing.json'), note);
+  assert.equal(await applyPendingRestore({ ...roots, log: quiet }), null);
+  dashboards = await surviving();
+  assert.equal(dashboards.find(entry => entry.id === archivedId).archivedAt, restoredAt);
+  const backup = await parseBackup(await store.read(made.name));
+  assert.equal(JSON.parse(Buffer.from(backup.files.find(file => file.path === DASHBOARD_REGISTRY_FILE).data, 'base64').toString()).dashboards[1].archivedAt, old, 'the backup itself is unchanged');
 });
 
 test('a staged restore of a missing or damaged backup changes nothing', async t => {
