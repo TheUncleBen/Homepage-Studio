@@ -1,0 +1,54 @@
+{
+  "everything": [
+    ".github/**",
+    "package.json",
+    "package-lock.json",
+    "homepage/package.json",
+    "homepage/pnpm-lock.yaml",
+    "homepage/pnpm-workspace.yaml",
+    "homepage/vitest.config.mjs",
+    "homepage/vitest.setup.js",
+    "homepage/eslint.config.mjs",
+    "homepage/next.config.js",
+    "homepage/jsconfig.json",
+    "browser/package.json",
+    "browser/package-lock.json",
+    "browser/*.config.mjs",
+    "Dockerfile",
+    "docker/**",
+    "upstream.lock.json",
+    "VERSION",
+    "scripts/affected-tests.json"
+  ],
+  "none": [
+    "docs/**/*.md",
+    "homepage/docs/**",
+    "CHANGELOG.md",
+    "README.md",
+    "VERIFICATION.md",
+    "AGENTS.md"
+  ],
+  "tests": {
+    "controller": ["server/**/*.test.mjs"],
+    "tooling": ["test/*.test.mjs", "test/swarm-parser.mjs"],
+    "python": ["test/test_*.py"],
+    "app": ["homepage/src/**/*.test.js", "homepage/src/**/*.test.jsx", "homepage/src/**/*.spec.js", "homepage/src/**/*.spec.jsx"],
+    "browser": ["browser/specs/*.spec.mjs", "browser/sign-in/*.spec.mjs"]
+  },
+  "browser": {
+    "server/auth/**": ["browser/sign-in/*.spec.mjs", "browser/specs/*.spec.mjs"],
+    "server/**": ["browser/specs/*.spec.mjs"],
+    "homepage/src/**": ["browser/specs/*.spec.mjs"],
+    "homepage/public/**": ["browser/specs/*.spec.mjs"],
+    "public/**": ["browser/specs/*.spec.mjs"]
+  },
+  "aliases": {
+    "components": "homepage/src/components",
+    "pages": "homepage/src/pages",
+    "styles": "homepage/src/styles",
+    "test-utils": "homepage/src/test-utils",
+    "utils": "homepage/src/utils",
+    "widgets": "homepage/src/widgets"
+  },
+  "scanned": ["server/", "scripts/", "test/", "homepage/src/", "browser/"]
+}

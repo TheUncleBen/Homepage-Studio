@@ -66,6 +66,55 @@ pnpm test
 pnpm run build
 ```
 
+### Tests a change can affect
+
+Between review rounds, run only the tests that a fix can affect; a full run of
+every suite above closes each round.
+
+```sh
+node scripts/affected-tests.mjs                   # list them, against origin/implementation/native-dashboard
+node scripts/affected-tests.mjs <commit> --run    # against another base, and run them
+node scripts/affected-tests.mjs --all --run       # everything
+node scripts/affected-tests.mjs --json            # the same list for other tools
+```
+
+The script takes the files changed since the merge base with the given branch
+or commit, uncommitted and new files included. It reads the static `import`,
+`export … from`, `import()`, `require()` and `vi.mock()` lines of `server/`,
+`scripts/`, `test/`, `browser/` and `homepage/src/` (with the app's `utils/`,
+`components/` and other aliases), and also every quoted path a file names that
+exists in the repository, such as a fixture or a file a test reads; a quoted
+folder covers every file in it. It then prints, by runner, every test file
+whose imports reach a changed file: controller and tooling tests
+(`node --test`), Python tests, native app tests (`npx vitest run` from
+`homepage/`) and browser specs. Browser specs are chosen from
+`scripts/affected-tests.json`, which maps controller and app source to them;
+they only run against a disposable deployment, so `--run` lists them as not run.
+
+The same file lists what means "run everything": workflows, package files and
+lockfiles, the Dockerfile, test runner configuration and the map itself. Any
+other changed file that the map does not reach, and any removed file that is
+not a test, also means run everything. Changed documentation runs nothing.
+
+With `--run`, each passing result is stored in `~/.cache/homepage-studio-tests`
+(or `STUDIO_TEST_CACHE`, never inside the repository), keyed by the code state
+and the test file's own hash. The code state is the tree hash of the working
+copy, which is `git rev-parse HEAD^{tree}` on a clean checkout. A test that
+passed for the same code state is not run again; a failure is never stored.
+
+### Saving, rereading and two editors
+
+`server/save-reread.test.mjs` finds every editor endpoint in the controller,
+sign-in and Operations route code, every Operations kind and every dashboard
+list action. Each one either has an entry that saves a change, reads it back
+and compares it field by field, then lets two editors save different changes
+from the same revision, or is on its written list of exemptions with a reason.
+A new endpoint with neither fails the check. The second editor's save must be
+refused with the documented conflict answer and change nothing, or be merged
+with nothing lost; when both change the same field, it must be refused or
+reported. Endpoints listed as read-only must refuse a save. Known faults run as
+`todo` entries, named in the test, until they are fixed.
+
 ### Pinned GitHub actions
 
 Every action from outside this repository is pinned to a full commit in the
