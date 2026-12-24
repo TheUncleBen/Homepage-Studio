@@ -198,11 +198,11 @@ function archivedFrom(backup, restoredAt) {
 
 const REPLACING = 'replacing.json';
 const ACTIVITY = ['audit.jsonl', 'audit.1.jsonl'];
-async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredAt) {
+async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredAt, by) {
   const directory = join(stateRoot, BACKUP_DIR);
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const note = join(directory, REPLACING);
-  await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name, ...(restoredAt ? { restoredAt } : {}) }), { mode: 0o600 });
+  await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name, ...(restoredAt ? { restoredAt } : {}), ...(by ? { by } : {}) }), { mode: 0o600 });
   await fs.rename(`${note}.${process.pid}.tmp`, note);
   if (restoredAt) archivedFrom(backup, restoredAt);
   const auth = join(stateRoot, 'auth');
@@ -213,27 +213,27 @@ async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredA
   await fs.rm(note, { force: true });
 }
 
-export async function restoreBackupFiles({ configRoot, stateRoot, name, restoredAt }) {
+export async function restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by }) {
   const store = createBackupStore({ configRoot, stateRoot });
-  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !name.includes('-before-upgrade') }), restoredAt);
+  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !name.includes('-before-upgrade') }), restoredAt, by);
 }
 
 export async function finishInterruptedRestore({ configRoot, stateRoot, log = console }) {
-  let name, restoredAt;
-  try { ({ name, restoredAt } = JSON.parse(await fs.readFile(join(stateRoot, BACKUP_DIR, REPLACING), 'utf8'))); }
+  let name, restoredAt, by;
+  try { ({ name, restoredAt, by } = JSON.parse(await fs.readFile(join(stateRoot, BACKUP_DIR, REPLACING), 'utf8'))); }
   catch (error) { if (error.code === 'ENOENT') return null; throw new BackupError(`An interrupted restore can't be finished: its note in ${BACKUP_DIR}/ is damaged.`, 'RESTORE_INTERRUPTED', 503); }
-  try { await restoreBackupFiles({ configRoot, stateRoot, name, restoredAt }); }
+  try { await restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by }); }
   catch (error) { throw new BackupError(`An interrupted restore of ${name} couldn't be finished (${error.code || error.message}).`, 'RESTORE_INTERRUPTED', 503); }
   log.log(`Studio restore: finished putting back ${name}, which a previous start was interrupted while restoring.`);
-  return name;
+  return restoredAt ? { restored: name, by: by ?? null } : null;
 }
 
 export async function applyPendingRestore({ configRoot, stateRoot, buildRevision, log = console }) {
-  await finishInterruptedRestore({ configRoot, stateRoot, log });
+  const finished = await finishInterruptedRestore({ configRoot, stateRoot, log });
   const marker = join(stateRoot, RESTORE_MARKER);
   let request;
   try { request = JSON.parse(await fs.readFile(marker, 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return null; await fs.rm(marker, { force: true }); log.error('Studio restore: the staged restore could not be read, so nothing was restored.'); return null; }
+  catch (error) { if (error.code === 'ENOENT') return finished; await fs.rm(marker, { force: true }); log.error('Studio restore: the staged restore could not be read, so nothing was restored.'); return null; }
   await fs.rm(marker, { force: true });
   const store = createBackupStore({ configRoot, stateRoot, buildRevision });
   let backup;
@@ -243,7 +243,7 @@ export async function applyPendingRestore({ configRoot, stateRoot, buildRevision
   try { before = await store.create('before-restore'); }
   catch (error) { log.error(`Studio restore: ${request.name} was not restored: what is there now couldn't be saved first (${error.message})`); return null; }
   try {
-    await replaceVolumes({ configRoot, stateRoot }, request.name, backup, new Date().toISOString());
+    await replaceVolumes({ configRoot, stateRoot }, request.name, backup, new Date().toISOString(), request.by);
   } catch (error) {
     log.error(`Studio restore: ${request.name} could not be written (${error.code || error.message}); putting back ${before.name}.`);
     await restoreBackupFiles({ configRoot, stateRoot, name: before.name });
