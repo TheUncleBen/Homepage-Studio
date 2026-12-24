@@ -29,7 +29,7 @@ const twoPages = {
   stacks: [],
 };
 
-async function mount({ board = twoPages, mode = "live", undoGate, refuse } = {}) {
+async function mount({ board = twoPages, mode = "live", undoGate, refuse, library } = {}) {
   let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board) };
   const writes = [];
   const past = [];
@@ -54,6 +54,7 @@ async function mount({ board = twoPages, mode = "live", undoGate, refuse } = {})
         value = state;
       }
     } else if (path === "/studio/api/access") value = { authEnabled: false, level: "admin", user: null };
+    else if (library && path === "/studio/api/library") value = library;
     else value = state;
     return { ok: true, status: 200, json: async () => value };
   });
@@ -72,7 +73,11 @@ async function mount({ board = twoPages, mode = "live", undoGate, refuse } = {})
   );
   if (mode === "edit") await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeEnabled());
   else await waitFor(() => expect(screen.getAllByRole("button", { name: "Search" })[0]).toBeEnabled());
-  return { ...view, writes };
+  const theirSave = (change) => {
+    state = { ...structuredClone(state), revision: "their-save" };
+    change(state);
+  };
+  return { ...view, writes, theirSave };
 }
 
 beforeEach(() => {
@@ -373,5 +378,116 @@ describe("Duplicate page", () => {
       pageId: "home",
       editSession: expect.stringMatching(/^[a-f0-9]{36}$/),
     });
+  });
+});
+
+describe("One-click changes soon after someone else's save", () => {
+  const stale = (path, body, state) =>
+    body.revision === state.revision
+      ? null
+      : { error: "The dashboard changed since it was loaded.", code: "REVISION_CONFLICT" };
+  const library = {
+    scopes: ["dashboard"],
+    looks: [],
+    widgets: [{ id: "s1", scope: "dashboard", kind: "widget", name: "Saved clock", type: "datetime" }],
+  };
+  const addPage = ({ board }) => board.pages.push({ id: "theirs", name: "Garden" });
+  const recolour = (id) => (saved) => {
+    saved.board.panels.find((item) => item.id === id).look = { corners: "square" };
+  };
+  const press = (name) => fireEvent.click(screen.getByRole("button", { name, exact: true }));
+  const pageMenu = (name) => {
+    press("Overview page options");
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+  };
+  const actions = {
+    "Duplicate page": ["page-duplicate", () => pageMenu("Duplicate page")],
+    "Duplicate widgets": [
+      "widgets-duplicate",
+      () => {
+        fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+        press("Duplicate");
+      },
+    ],
+    "Delete widget": [
+      "widgets-delete",
+      async () => {
+        fireEvent.contextMenu(screen.getByTestId("native-clock"));
+        fireEvent.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
+      },
+    ],
+    "Delete widgets": [
+      "widgets-delete",
+      async () => {
+        fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+        press("Delete");
+        fireEvent.click(await screen.findByRole("button", { name: "Delete 2 widgets" }));
+      },
+    ],
+    "Delete page with its widgets": [
+      "page-delete",
+      async () => {
+        pageMenu("Delete page…");
+        fireEvent.click(await screen.findByRole("radio", { name: /Delete the widgets too/ }));
+        press("Delete page");
+      },
+    ],
+    "Place a saved widget": [
+      "library/use",
+      async () => fireEvent.click(await screen.findByRole("button", { name: /^Saved clock/ })),
+      async () => {
+        press("Widgets");
+        fireEvent.click(await screen.findByRole("button", { name: /^Saved/ }));
+        await screen.findByRole("button", { name: /^Saved clock/ });
+      },
+    ],
+  };
+  const run = async (name, change) => {
+    const { writes, theirSave } = await mount({ mode: "edit", refuse: stale, library });
+    const [path, choose, open] = actions[name];
+    await open?.();
+    theirSave(change);
+    await choose();
+    const sent = () =>
+      writes.filter((write) => write.path === `/studio/api/${path}`).map((write) => write.body.revision);
+    await waitFor(() => expect(sent().length).toBeGreaterThan(0));
+    return sent;
+  };
+
+  it.each(Object.keys(actions))("%s goes ahead on the newer dashboard", async (name) => {
+    const sent = await run(name, addPage);
+    await waitFor(() => expect(sent()).toEqual(["r1", "their-save"]));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText("Another change was saved")).toBeNull();
+    expect(screen.queryByText(/unsaved arrangement/)).toBeNull();
+  });
+
+  const deletes = ["Delete widget", "Delete widgets", "Delete page with its widgets"];
+  const changes = {
+    "its look": recolour("clock"),
+    "its place in a stack": ({ board }) => {
+      board.stacks.push({
+        id: "s",
+        playback: { mode: "manual", transition: "none" },
+        panelIds: ["clock", "weather"],
+        rect: board.panels[0].rect,
+        pageId: "home",
+      });
+    },
+    "the configuration files": (saved) => {
+      saved.configurationRevision = "b".repeat(64);
+    },
+    "the page it is on": recolour("weather"),
+  };
+  it.each(
+    deletes.flatMap((name) =>
+      Object.keys(changes)
+        .filter((what) => name !== "Delete widget" || what !== "the page it is on")
+        .map((what) => [name, what]),
+    ),
+  )("%s deletes nothing when someone else changed %s", async (name, what) => {
+    const sent = await run(name, changes[what]);
+    await screen.findByText("The dashboard changed since it was loaded.");
+    expect(sent()).toEqual(["r1"]);
   });
 });

@@ -1016,6 +1016,32 @@ export default function StudioBoard({
       saveInFlight.current -= 1;
     });
   };
+  const onNewest = async (step, unchanged = () => true) => {
+    const shown = latestEnvelope.current;
+    try {
+      return await step(shown?.revision);
+    } catch (err) {
+      if (err?.details?.code !== "REVISION_CONFLICT") throw err;
+      const theirs = await mutate();
+      if (!theirs?.board || !unchanged(shown, theirs)) throw err;
+      latestEnvelope.current = theirs;
+      return step(theirs.revision);
+    }
+  };
+  const panelsUnchanged = (ids) => (shown, theirs) => {
+    const parts = ({ board: { panels, stacks }, configurationRevision }) => [
+      configurationRevision,
+      ids.map((id) => [panels.find((panel) => panel.id === id), stacks.find((stack) => stack.panelIds.includes(id))]),
+    ];
+    return equal(parts(shown), parts(theirs));
+  };
+  const pageUnchanged = (pageId, ids) => (shown, theirs) => {
+    const parts = ({ board: whole }) => {
+      const { panels, stacks } = pageBoard(whole, pageId);
+      return [whole.pages?.find((page) => page.id === pageId), panels, stacks];
+    };
+    return panelsUnchanged(ids)(shown, theirs) && equal(parts(shown), parts(theirs));
+  };
   const keepHeldPages = (saved, { stepped, removedPage }) => {
     const before = draftSourceRef.current.board;
     const { pageId } = boardRef.current;
@@ -1545,14 +1571,7 @@ export default function StudioBoard({
     const from = document.activeElement;
     try {
       if (!(await flushArrangement())) return;
-      const step = () => contentRequest(`/studio/api/${direction}`, { revision: latestEnvelope.current?.revision });
-      const state = await step().catch(async (err) => {
-        if (err?.details?.code !== "REVISION_CONFLICT") throw err;
-        const theirs = await mutate();
-        if (!theirs?.board) throw err;
-        latestEnvelope.current = theirs;
-        return step();
-      });
+      const state = await onNewest((revision) => contentRequest(`/studio/api/${direction}`, { revision }));
       setHistory({ past: state.canUndo ? [true] : [], future: state.canRedo ? [true] : [] });
       setSelection([]);
       await savedContent(state, { stepped: true, from });
@@ -1591,10 +1610,9 @@ export default function StudioBoard({
           overEditor(async () => {
             if (!(await flushArrangement())) return;
             try {
-              const state = await contentRequest("/studio/api/page-duplicate", {
-                revision: latestEnvelope.current.revision,
-                pageId: page.id,
-              });
+              const state = await onNewest((revision) =>
+                contentRequest("/studio/api/page-duplicate", { revision, pageId: page.id }),
+              );
               changeSaved();
               await savedContent(state);
               showPage(state.pageId);
@@ -1756,12 +1774,10 @@ export default function StudioBoard({
     }
   };
   const bulkContent = {
-    save: async (path, panels = selectedPanels()) => {
+    save: async (path, panels = selectedPanels(), unchanged = undefined) => {
       if (!(await flushArrangement())) return null;
-      const state = await contentRequest(path, {
-        revision: latestEnvelope.current.revision,
-        ids: panels.map((panel) => panel.id),
-      });
+      const ids = panels.map((panel) => panel.id);
+      const state = await onNewest((revision) => contentRequest(path, { revision, ids }), unchanged?.(ids));
       changeSaved();
       await savedContent(state);
       return state;
@@ -1777,10 +1793,12 @@ export default function StudioBoard({
       }
     },
     remove: async () => {
-      const count = selectedPanels().length;
+      const panels = selectedPanels();
+      const count = panels.length;
       setModal({ type: "bulkDelete", pending: true });
       try {
-        if (await bulkContent.save("/studio/api/widgets-delete")) showToast(`Deleted ${widgetCount(count)}`);
+        if (await bulkContent.save("/studio/api/widgets-delete", panels, panelsUnchanged))
+          showToast(`Deleted ${widgetCount(count)}`);
       } catch (err) {
         setModal({ type: "bulkDelete" });
         setError(err);
@@ -1871,10 +1889,11 @@ export default function StudioBoard({
     if (!isAdmin || nativeRefreshLock.current) return;
     if (savePending() && !(await flushArrangement())) return;
     try {
-      const state = await contentRequest("/studio/api/widgets-delete", {
-        revision: latestEnvelope.current.revision,
-        ids: [panel.id],
-      });
+      const ids = [panel.id];
+      const state = await onNewest(
+        (revision) => contentRequest("/studio/api/widgets-delete", { revision, ids }),
+        panelsUnchanged(ids),
+      );
       await savedContent(state, { quiet: true });
       showToast(`${panel.title} ${panel.nativeLocator?.discovered ? "hidden" : "deleted"}`, true);
     } catch (err) {
@@ -2838,14 +2857,15 @@ export default function StudioBoard({
                   onMove={(target) => deletePage(modal.page, target)}
                   onDeleteAll={async () => {
                     if (!(await flushArrangement())) return false;
-                    const { revision } = latestEnvelope.current;
                     const removedPage = modal.page.id;
-                    const state = heldPages.current.length
-                      ? await studioRequest("/studio/api/widgets-delete", {
-                          revision,
-                          ids: pageBoard(wholeRef.current, removedPage).panels.map((panel) => panel.id),
-                        })
-                      : await studioRequest("/studio/api/page-delete", { revision, pageId: removedPage });
+                    const ids = pageBoard(wholeRef.current, removedPage).panels.map((panel) => panel.id);
+                    const state = await onNewest(
+                      (revision) =>
+                        heldPages.current.length
+                          ? studioRequest("/studio/api/widgets-delete", { revision, ids })
+                          : studioRequest("/studio/api/page-delete", { revision, pageId: removedPage }),
+                      pageUnchanged(removedPage, ids),
+                    );
                     changeSaved();
                     showPage(pages.find((page) => page.id !== removedPage).id, { replace: true });
                     await savedContent(state, { removedPage });
@@ -2984,12 +3004,14 @@ export default function StudioBoard({
                   onChoose={(entry, back) => setModal({ type: "content", entry, back })}
                   onPlace={async (entry) =>
                     savedContent(
-                      await studioRequest("/studio/api/library/use", {
-                        scope: entry.scope,
-                        id: entry.id,
-                        revision: editorData.state.revision,
-                        pageId: currentPage,
-                      }),
+                      await onNewest((revision) =>
+                        studioRequest("/studio/api/library/use", {
+                          scope: entry.scope,
+                          id: entry.id,
+                          revision,
+                          pageId: currentPage,
+                        }),
+                      ),
                     )
                   }
                 />
