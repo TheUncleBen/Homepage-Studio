@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { applyPendingRestore, createBackupStore, parseBackup } from '../backups.mjs';
-import { cleanChannel, cleanMonitor, cleanSource, createDefinitions, publicChannel, publicMonitor } from './definitions.mjs';
+import { cleanChannel, cleanMaintenance, cleanMonitor, cleanSource, createDefinitions, publicChannel, publicMonitor } from './definitions.mjs';
 
 async function setup(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'definitions-'));
@@ -84,4 +84,12 @@ test('a second syslog source with the same sender address is refused and names t
   }
   assert.throws(() => save({ name: 'NAS', address: '192.0.2.1' }, sources, nas), /“Router” already uses/);
   assert.equal(save({ name: 'Renamed', address: '192.0.2.1' }, sources, router).name, 'Renamed');
+});
+
+test('a daily or weekly window whose From and To are the same is refused, and every other window is kept', () => {
+  const monitors = [{ id: 'm', scope: 'default' }];
+  const save = item => cleanMaintenance({ name: 'Update', scope: 'default', monitors: ['m'], tags: [], ...item }, { monitors });
+  for (const item of [{ kind: 'daily', from: '02:00', to: '02:00' }, { kind: 'weekly', from: '23:30', to: '23:30', days: [1] }]) assert.throws(() => save(item), /needs a To time that differs from its From time/, item.kind);
+  for (const item of [{ kind: 'daily', from: '02:00', to: '03:00' }, { kind: 'daily', from: '23:00', to: '01:00' }, { kind: 'weekly', from: '02:00', to: '02:01', days: [0, 6] }, { kind: 'now', minutes: 30 }, { kind: 'once', start: Date.now(), end: Date.now() + 3600e3 }]) assert.equal(save(item).kind, item.kind);
+  assert.throws(() => save({ kind: 'once', start: 5000, end: 5000 }), /start before its end/);
 });

@@ -165,6 +165,7 @@ export function cleanMaintenance(input, { existing, monitors, cards = [] }) {
   }
   if (kind === 'daily' || kind === 'weekly') {
     window.from = time(input.from); window.to = time(input.to);
+    if (window.from === window.to) fail('A daily or weekly window needs a To time that differs from its From time.');
     if (kind === 'weekly') {
       const days = Array.isArray(input.days) ? [...new Set(input.days.map(Number))] : [];
       if (!days.length || days.some(day => !Number.isInteger(day) || day < 0 || day > 6)) fail('Choose the days of the week.');
