@@ -1241,8 +1241,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     if (board.pages.length >= 20) fail('A dashboard has at most 20 pages.');
     const pageIds = new Set(board.pages.map((item) => item.id));
     const names = new Set(board.pages.map((item) => item.name.toLocaleLowerCase()));
-    let name = `${page.name} copy`.slice(0, 40);
-    for (let n = 2; names.has(name.toLocaleLowerCase()); n += 1) name = `${page.name.slice(0, 32)} copy ${n}`;
+    let name = `${page.name.slice(0, 35).trimEnd()} copy`;
+    for (let n = 2; names.has(name.toLocaleLowerCase()); n += 1) name = `${page.name.slice(0, 32).trimEnd()} copy ${n}`;
     let newPageId = `${page.id.slice(0, 58)}-copy`;
     for (let n = 2; pageIds.has(newPageId); n += 1) newPageId = `${page.id.slice(0, 55)}-copy-${n}`;
     const onPage = board.panels.filter((panel) => panel.pageId === page.id);
