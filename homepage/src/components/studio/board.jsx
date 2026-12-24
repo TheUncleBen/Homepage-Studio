@@ -1545,7 +1545,14 @@ export default function StudioBoard({
     const from = document.activeElement;
     try {
       if (!(await flushArrangement())) return;
-      const state = await contentRequest(`/studio/api/${direction}`, { revision: latestEnvelope.current?.revision });
+      const step = () => contentRequest(`/studio/api/${direction}`, { revision: latestEnvelope.current?.revision });
+      const state = await step().catch(async (err) => {
+        if (err?.details?.code !== "REVISION_CONFLICT") throw err;
+        const theirs = await mutate();
+        if (!theirs?.board) throw err;
+        latestEnvelope.current = theirs;
+        return step();
+      });
       setHistory({ past: state.canUndo ? [true] : [], future: state.canRedo ? [true] : [] });
       setSelection([]);
       await savedContent(state, { stepped: true, from });
