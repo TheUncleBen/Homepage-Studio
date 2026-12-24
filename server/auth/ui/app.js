@@ -2145,7 +2145,7 @@
       try {
         const { events } = await api('admin/audit');
         const describe = event => {
-          const person = (id, stored) => typeof stored === 'string' && !view.users.some(item => item.id === id) ? stored : userName(id);
+          const person = (id, stored) => typeof (stored?.to ?? stored) === 'string' && !view.users.some(item => item.id === id) ? stored?.to ?? stored : userName(id);
           const who = event.userId ? person(event.userId, event.username) : event.username ? event.username : '';
           const by = event.by && event.by !== event.userId ? `by ${person(event.by, event.byUsername)}` : '';
           const from = event.ip || (SYSTEM_EVENTS.has(event.type) || event.by === 'deployment' ? 'Studio itself' : '');

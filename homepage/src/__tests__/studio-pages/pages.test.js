@@ -1363,6 +1363,13 @@ describe("Administration", () => {
             at: "2026-01-01T00:00:01Z",
           },
           { type: "user-invited", userId: "old", by: "gone", at: "2026-01-01T00:00:00Z" },
+          {
+            type: "profile-changed",
+            userId: "ana",
+            username: { from: "ana-old", to: "ana" },
+            by: "ana",
+            at: "2025-12-31T00:00:00Z",
+          },
         ],
       },
     });
@@ -1371,6 +1378,7 @@ describe("Administration", () => {
       "ana · by boss",
       "ana · by sam",
       "Removed person · by Removed person",
+      "ana",
     ]);
   });
 
