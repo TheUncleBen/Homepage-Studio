@@ -7,7 +7,7 @@ import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { upgradeData, readDataVersion, confirmDataVersion, CONFIRM_AFTER_MS, DATA_VERSION, DATA_MARKER, MIGRATIONS, UpgradeError } from './upgrade.mjs';
-import { createBackupStore, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
+import { createBackupStore, parseBackup, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
 
 const quiet = { log() {}, error() {} };
 async function roots() {
@@ -98,6 +98,41 @@ test('only the newest three upgrade backups are kept', async () => {
   }
   const kept = (await store.list()).filter(item => item.kind === 'before-upgrade');
   assert.equal(kept.length, 3);
+});
+
+test('the backup from before an upgrade is kept until that upgrade has finished, however often it is cut off', async () => {
+  const r = await legacy();
+  const services = join(r.configRoot, 'services.yaml');
+  const store = createBackupStore(r);
+  const upgrades = async () => (await store.list()).filter(item => item.kind === 'before-upgrade').map(item => item.name);
+  const migrations = [{ to: 1, name: 'one', run: async () => fs.writeFile(services, 'converted\n') }, { to: 2, name: 'two', run: async () => {} }];
+  const cutOff = async at => {
+    await new Promise((resolve, reject) => {
+      const steps = migrations.map(step => (step.to === at ? { ...step, run: async () => { await fs.writeFile(services, 'half\n'); resolve(); return new Promise(() => {}); } } : step));
+      upgradeData({ ...r, log: quiet, migrations: steps, target: 2 }).catch(reject);
+    });
+    await new Promise(resolve => setTimeout(resolve, 1050));
+  };
+  await cutOff(1);
+  const breaks = [{ to: 1, name: 'breaks', run: async () => { throw new Error('boom'); } }];
+  await assert.rejects(upgradeData({ ...r, log: quiet, migrations: breaks, target: 1 }), e => e.code === 'UPGRADE_FAILED');
+  assert.ok((await readDataVersion(r.stateRoot)).first);
+  await upgradeData({ ...r, log: quiet, migrations: [], target: 0 });
+  assert.equal((await readDataVersion(r.stateRoot)).first, undefined, 'a start that needs no upgrade ends the unfinished one');
+  for (const name of await upgrades()) await store.remove(name);
+  await fs.writeFile(services, '- Group: []\n');
+  await cutOff(1);
+  const [first] = await upgrades();
+  for (const at of [1, 1, 2, 2]) await cutOff(at);
+  const before = await upgrades();
+  await upgradeData({ ...r, log: quiet, migrations, target: 2 });
+  const backup = await parseBackup(await store.read(first));
+  assert.equal(Buffer.from(backup.files.find(file => file.path === 'services.yaml').data, 'base64').toString(), '- Group: []\n');
+  assert.deepEqual((await upgrades()).slice(1), [...before.slice(0, 2), first]);
+  await confirmDataVersion(r.stateRoot);
+  await new Promise(resolve => setTimeout(resolve, 1050));
+  await upgradeData({ ...r, log: quiet, migrations: [{ to: 3, name: 'three', run: async () => {} }], target: 3 });
+  assert.equal((await upgrades()).length, 3, 'a finished upgrade gives its first backup up again');
 });
 
 test('a step that keeps failing leaves at most three upgrade backups', async () => {
