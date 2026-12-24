@@ -159,7 +159,20 @@
   const edited = fields => JSON.stringify(fields.read()) !== JSON.stringify(fields.built);
   const unsavedTyped = fields => fields?.save.isConnected && edited(fields);
   let signedOut = false;
-  const askBeforeLeaving = unsaved => window.addEventListener('beforeunload', event => { if (!signedOut && unsaved()) event.preventDefault(); });
+  const leaveChecks = new Set();
+  const unsavedHere = () => [...leaveChecks].some(unsaved => unsaved());
+  window.addEventListener('beforeunload', event => { if (!signedOut && unsavedHere()) event.preventDefault(); });
+  const askBeforeLeaving = unsaved => leaveChecks.add(unsaved);
+  const askDiscard = discard => confirmDialog('Discard unsaved changes?', 'This editor has changes that have not been applied. Keep editing to preserve them, or discard them to continue.', 'Discard changes', discard, { cancelLabel: 'Keep editing' });
+  const CONTROLS = 'input, select, textarea, [aria-checked], [aria-pressed]';
+  const controlValue = node => node.hasAttribute('aria-checked') ? node.getAttribute('aria-checked') : node.hasAttribute('aria-pressed') ? node.getAttribute('aria-pressed') : ['checkbox', 'radio'].includes(node.type) ? node.checked : node.value;
+  function typingIn(dialog) {
+    const seen = new Map();
+    const note = root => { for (const node of [root, ...root.querySelectorAll(CONTROLS)]) if (node.matches(CONTROLS) && !seen.has(node)) seen.set(node, controlValue(node)); };
+    note(dialog);
+    new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) note(node); }).observe(dialog, { childList: true, subtree: true });
+    return () => dialog.isConnected && [...seen].some(([node, value]) => node.isConnected && controlValue(node) !== value);
+  }
   async function saveFields(fields, send) {
     const values = fields.read();
     const changed = Object.keys(values).filter(key => JSON.stringify(values[key]) !== JSON.stringify(fields.built[key]));
@@ -661,6 +674,10 @@
   }
 
   async function signOut(button) {
+    if (unsavedHere()) return askDiscard(() => signingOut(button));
+    return signingOut(button);
+  }
+  async function signingOut(button) {
     await busy(button, 'Signing out…', async () => {
       try { const result = await api('sign-out', {}); signedOut = true; go(result.logoutUrl || '/studio/auth/sign-in?signedOut=1'); }
       catch { go('/studio/auth/sign-in?signedOut=1'); }
@@ -930,9 +947,17 @@
   function openDialog(title, build) {
     const dialog = h('dialog', { 'aria-label': title });
     const opener = document.activeElement === document.body ? lastBusy : document.activeElement;
-    const close = event => { dialogOpener = event ? null : opener; dialog.close(); dialog.remove(); };
+    const shut = event => { dialogOpener = event ? null : opener; dialog.close(); dialog.remove(); };
+    const close = (event, after) => {
+      if (event && !event.currentTarget?.classList?.contains('primary') && typed()) return askDiscard(() => { shut(); after?.(); });
+      shut(event);
+      after?.();
+    };
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
-    dialog.addEventListener('close', () => { dialog.remove(); refocus(opener); });
+    const typed = typingIn(dialog);
+    leaveChecks.add(typed);
+    dialog.addEventListener('cancel', event => { if (event.defaultPrevented || !typed()) return; event.preventDefault(); askDiscard(() => shut()); });
+    dialog.addEventListener('close', () => { leaveChecks.delete(typed); dialog.remove(); refocus(opener); });
     document.body.append(dialog);
     const touch = matchMedia('(pointer: coarse)').matches;
     if (touch) dialog.tabIndex = -1;
@@ -1127,7 +1152,7 @@
         const dialog = openDialog('New backup codes', close => backupCodesView(backupCodes, { onDone: close, doneLabel: 'Done' }));
         const hold = event => { if ((event.type === 'cancel' || event.key === 'Escape') && dialog.querySelector('button.primary').disabled) event.preventDefault(); };
         dialog.addEventListener('keydown', hold);
-        dialog.addEventListener('cancel', hold);
+        dialog.addEventListener('cancel', hold, { capture: true });
         dialog.addEventListener('close', async () => { view = await api('account'); draw(); });
       }, { danger: false }) });
       return [group({ title: 'Sign-in methods', info: 'Keep at least a passkey, or a password with an authenticator app.' },
@@ -1321,6 +1346,7 @@
   async function platformAppearance() {
     let platform = await call('/studio/api/platform');
     const holder = h('div', { class: 'stack' });
+    askBeforeLeaving(() => holder.unsaved());
     function draw(success) {
       const box = notice();
       if (success) say(box, success, 'ok');
@@ -1423,7 +1449,7 @@
         return;
       }
       const status = h('p', { class: 'muted', text: 'Studio is restarting to restore it. This page continues when it’s back.' });
-      openDialog('Restoring', () => h('div', { class: 'stack center' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), status)).addEventListener('cancel', event => event.preventDefault());
+      openDialog('Restoring', () => h('div', { class: 'stack center' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), status)).addEventListener('cancel', event => event.preventDefault(), { capture: true });
       let wentDown = false;
       let late = false;
       const started = Date.now();
@@ -2462,7 +2488,7 @@
         });
         return form;
       });
-      dialog.addEventListener('cancel', event => event.preventDefault());
+      dialog.addEventListener('cancel', event => event.preventDefault(), { capture: true });
       dialog.addEventListener('close', () => { if (!saved) setTimeout(askMainAddress); });
     }
     function draw() {

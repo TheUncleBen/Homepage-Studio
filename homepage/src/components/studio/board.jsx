@@ -2190,6 +2190,45 @@ export default function StudioBoard({
     bulkDelete: `Delete ${widgetCount(selectedCount)}?`,
   };
 
+  const discardHeading = editorGuard.discard?.heading || "Discard unsaved changes?";
+  const discardPrompt = discardAction && (
+    <div className="studio-dialog-body studio-discard-prompt">
+      {modal && <h3>{discardHeading}</h3>}
+      <p className="studio-note">
+        {editorGuard.discard?.description ||
+          "This editor has changes that have not been applied. Keep editing to preserve them, or discard them to continue."}
+      </p>
+      <div className="studio-inline-actions">
+        <button
+          ref={keepEditing}
+          type="button"
+          className="studio-button studio-primary"
+          onClick={() => setDiscardAction(null)}
+        >
+          Keep editing
+        </button>
+        <button
+          type="button"
+          className="studio-button studio-quiet"
+          onClick={() => {
+            const action = discardAction;
+            discardFocus.current = null;
+            setDiscardAction(null);
+            reportEditorDraft({ dirty: false, pending: false });
+            action();
+          }}
+        >
+          Discard changes
+        </button>
+      </div>
+    </div>
+  );
+  const askBeforeSignOut = (proceed) => {
+    if (!dirty && !editorGuardRef.current.dirty && !editorGuardRef.current.pending && !saveInFlight.current)
+      return proceed();
+    discardFocus.current = document.activeElement;
+    setDiscardAction(() => proceed);
+  };
   return (
     <main
       className={`studio-app${editing ? " studio-edit-mode" : ""}${editing && selection.length ? " studio-has-bulk" : ""}${docked ? " studio-docked-editing" : ""}${resizing ? " studio-resizing" : ""}`}
@@ -2214,6 +2253,7 @@ export default function StudioBoard({
         onSignedOut={() => {
           leaving.current = true;
         }}
+        confirmSignOut={askBeforeSignOut}
         searchDisabled={controlsDisabled}
       >
         <PageTabs
@@ -2752,6 +2792,11 @@ export default function StudioBoard({
           )}
         </div>
       )}
+      {discardAction && !modal && (
+        <StudioDialog title={discardHeading} onClose={() => setDiscardAction(null)}>
+          {discardPrompt}
+        </StudioDialog>
+      )}
       {modal && (
         <StudioDialog
           docked={docked}
@@ -2767,38 +2812,7 @@ export default function StudioBoard({
           busy={editorGuard.pending}
         >
           <EditorDraftContext.Provider value={reportEditorDraft}>
-            {discardAction && (
-              <div className="studio-dialog-body studio-discard-prompt">
-                <h3>{editorGuard.discard?.heading || "Discard unsaved changes?"}</h3>
-                <p className="studio-note">
-                  {editorGuard.discard?.description ||
-                    "This editor has changes that have not been applied. Keep editing to preserve them, or discard them to continue."}
-                </p>
-                <div className="studio-inline-actions">
-                  <button
-                    ref={keepEditing}
-                    type="button"
-                    className="studio-button studio-primary"
-                    onClick={() => setDiscardAction(null)}
-                  >
-                    Keep editing
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-button studio-quiet"
-                    onClick={() => {
-                      const action = discardAction;
-                      discardFocus.current = null;
-                      setDiscardAction(null);
-                      reportEditorDraft({ dirty: false, pending: false });
-                      action();
-                    }}
-                  >
-                    Discard changes
-                  </button>
-                </div>
-              </div>
-            )}
+            {discardPrompt}
             <div hidden={Boolean(discardAction)} inert={Boolean(discardAction)}>
               {modal.type === "deletePage" ? (
                 <DeletePageDialog

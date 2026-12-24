@@ -7,6 +7,8 @@ import {
   admins,
   appCss,
   appSource,
+  askedEverywhere,
+  asksBeforeDropping,
   dashboard,
   deferred,
   openStudioPage,
@@ -367,6 +369,30 @@ describe("My account", () => {
     }
   });
 
+  it("Done asks first after a saved item's new name was typed, and never after backup codes were saved", async () => {
+    const page = await openAccount({
+      "GET /studio/auth/account/saved": { items: [{ kind: "logo", id: "x", name: "Mine" }] },
+      "POST /studio/auth/account/backup-codes": { backupCodes: ["AAAAA-AAAAA"] },
+    });
+    const question = () =>
+      page.all("dialog[open]").some((node) => node.textContent.includes("Discard unsaved changes?"));
+    page.one(".nav-title > span", "Mine").closest("button").click();
+    page.type(page.field("Name", page.dialog()), "Theirs");
+    page.one("button", "Done", page.dialog()).click();
+    await settle();
+    expect(question()).toBe(true);
+    page.one("dialog[open] button", "Discard changes").click();
+    await settle();
+    expect(page.has("dialog[open]")).toBe(false);
+    page.one(".pill", "New codes").click();
+    page.one("dialog[open] button", "Create new codes").click();
+    await vi.waitFor(() => page.one("dialog[open] input[type=checkbox]"));
+    page.one("dialog[open] input[type=checkbox]").click();
+    page.one("dialog[open] button", "Done").click();
+    await settle();
+    expect([question(), page.has("dialog[open]")]).toEqual([false, false]);
+  });
+
   it("Saved comes after Search and before Display", async () => {
     const page = await openAccount({ "GET /studio/auth/account/saved": saved });
     const shown = groupTitles(page).filter((title) => ["Search", "Saved", "Display"].includes(title));
@@ -689,6 +715,8 @@ describe("Administration", () => {
       page.type(page.field("Name", page.dialog()), "Mine");
       expect(asks(), name).toBe(true);
       page.one("dialog button", "Cancel").click();
+      page.one("dialog[open] button", "Discard changes").click();
+      await settle();
       expect(asks(), name).toBe(false);
       await settle();
     }
@@ -731,6 +759,8 @@ describe("Administration", () => {
       page.one("dialog [role=radio], dialog [role=switch]", other).click();
       expect(asks(), `${open}: ${other}`).toBe(true);
       page.one("dialog button", "Cancel").click();
+      page.one("dialog[open] button", "Discard changes").click();
+      await settle();
       expect(asks(), `${open}: cancelled`).toBe(false);
       await settle();
       await show();
@@ -740,6 +770,91 @@ describe("Administration", () => {
       if (page.dialog()) page.one("dialog button", "Done").click();
       await settle();
     }
+  });
+
+  it("Esc, Cancel and leaving the page ask first in every Administration dialog with something typed", async () => {
+    const view = admins({ groups: [{ id: "family", name: "Family", kind: "local", memberCount: 1 }] });
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "GET /studio/api/trusted-certificates": { certificates: [] },
+    });
+    const write = (name, text) => (dialog) => page.type(page.field(name, dialog), text);
+    const seen = [];
+    for (const [section, opener, change] of [
+      ["People", () => page.one(".pill", "Invite a person").click(), write("Username", "mia")],
+      ["People", () => openRow(page, "sam"), write("Name", "Mine")],
+      ["Groups", () => page.one(".pill", "New group").click(), write("Name", "Kids")],
+      ["Groups", () => openRow(page, "Family"), write("Name", "Mine")],
+      ["Session policies", () => page.one(".pill", "New session policy").click(), write("Name", "Strict")],
+      [
+        "Trusted certificates",
+        () => page.one("button", "Add certificate").click(),
+        (dialog) => page.type(page.one("textarea", null, dialog), "-----BEGIN CERTIFICATE-----"),
+      ],
+    ]) {
+      page.one(".admin-section", section).click();
+      await settle();
+      opener();
+      await settle();
+      seen.push(await asksBeforeDropping(page, page.dialog().getAttribute("aria-label"), change));
+    }
+    expect(seen).toEqual(
+      ["Invite a person", "sam", "New group", "Family", "New session policy", "Add a trusted certificate"].map(
+        askedEverywhere,
+      ),
+    );
+  });
+
+  it("leaving Administration asks while the default look isn't saved", async () => {
+    const page = await openAdmin("#appearance", {
+      "GET /studio/api/platform": {
+        mode: "system",
+        accent: "#b299be",
+        base: "graphite",
+        baseChoices: [],
+        css: "",
+        revision: "r1",
+      },
+    });
+    await vi.waitFor(() => page.one("button", "Save default look"));
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    const css = page.field("Platform CSS");
+    expect(asks()).toBe(false);
+    page.type(css, "body { color: red; }");
+    expect(asks()).toBe(true);
+    page.one(".admin-section", "People").click();
+    expect(asks()).toBe(true);
+    page.one(".admin-section", "Appearance").click();
+    page.type(page.field("Platform CSS"), "");
+    expect(asks()).toBe(false);
+  });
+
+  it("Sign out with something typed asks first, and signs out only after Discard changes", async () => {
+    const page = await openAccount({ "POST /studio/auth/sign-out": { ok: true, logoutUrl: null } });
+    page.type(page.field("Name"), "Mine");
+    const signOut = () => {
+      page.one("button", "Account: robin").click();
+      page.one("[role=menuitem]", "Sign out").click();
+    };
+    signOut();
+    await settle();
+    page.one("dialog[open] button", "Keep editing").click();
+    await settle();
+    expect([page.sent("POST /studio/auth/sign-out").length, page.visited, page.field("Name").value]).toEqual([
+      0,
+      [],
+      "Mine",
+    ]);
+    signOut();
+    await settle();
+    page.one("dialog[open] button", "Discard changes").click();
+    await vi.waitFor(() => expect(page.visited).toEqual(["/studio/auth/sign-in?signedOut=1"]));
+    expect(page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }))).toBe(true);
+    const plain = await openAccount({ "POST /studio/auth/sign-out": { ok: true, logoutUrl: null } });
+    plain.one("button", "Account: robin").click();
+    plain.one("[role=menuitem]", "Sign out").click();
+    await vi.waitFor(() => expect(plain.visited).toEqual(["/studio/auth/sign-in?signedOut=1"]));
+    expect(plain.has("dialog[open]")).toBe(false);
   });
 
   it("leaving Administration asks while a kept setting isn't saved, also from another section", async () => {
@@ -1427,6 +1542,25 @@ describe("the default dashboard for others, on the Dashboards page", () => {
   const sent = (page) =>
     page.requests.filter((item) => item.method === "POST").map((item) => [item.path.split("/").at(-1), item.body]);
   const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
+
+  it("Esc, Cancel and leaving the page ask first in New dashboard, Rename, Duplicate and Set as default for others", async () => {
+    const page = await openDashboards(board, server().answers);
+    const fromMenu = (name) => () => {
+      page.one("[role=menuitem]", name).click();
+    };
+    const seen = [];
+    for (const [opener, change] of [
+      [() => page.one("button", "New dashboard").click(), (dialog) => page.type(page.field("Name", dialog), "Garden")],
+      [fromMenu("Rename or change address"), (dialog) => page.type(page.field("Name", dialog), "Garden")],
+      [fromMenu("Duplicate"), (dialog) => page.type(page.field("Name", dialog), "Garden")],
+      [fromMenu(ENTRY), (dialog) => page.one("button[role=switch]", null, dialog).click()],
+    ]) {
+      opener();
+      await vi.waitFor(() => expect(page.dialog().querySelector("input, button[role=switch]")).not.toBeNull());
+      seen.push(await asksBeforeDropping(page, page.dialog().getAttribute("aria-label"), change));
+    }
+    expect(seen).toEqual(["New dashboard", "Rename One", "Duplicate One", "One"].map(askedEverywhere));
+  });
 
   it("an administrator finds it after Make my default, with every person and group, shared with or not", async () => {
     const page = await openDashboards(board, server().answers);

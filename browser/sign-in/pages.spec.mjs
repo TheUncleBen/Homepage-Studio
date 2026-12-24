@@ -1843,7 +1843,8 @@ for (const [where, refused] of [['a typed Profile on My account', false], ['unsa
     page.on('dialog', question => { steps.push(question.type()); return question.dismiss(); });
     page.on('request', request => { if (request.isNavigationRequest()) steps.push(new URL(request.url()).pathname); });
     await page.getByRole('button', { name: /^Account: / }).click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click({ noWaitAfter: true });
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click({ noWaitAfter: true });
     await expect.poll(() => steps.length).toBe(2);
     expect(steps).toEqual(['sign-out', refused ? 'beforeunload' : '/studio/auth/sign-in']);
   });
