@@ -240,8 +240,9 @@ export function readRoutes(file, text) {
     routes.add(clean);
     if (guard) guards.push({ index, route: clean });
   };
-  const requestUrl = index => tokens[index].value === 'req' && tokens[index + 1]?.value === '.' && tokens[index + 2]?.value === 'url' && !['.', '?.'].includes(tokens[index - 1]?.value);
-  const dispatches = tokens.some((token, index) => ((token.type === 'str' || token.type === 'tpl') && token.value.startsWith('/studio/')) || (token.type === 'regex' && token.value.includes('studio\\/')) || requestUrl(index));
+  const requestUrl = index => tokens[index].value === 'req' && !['.', '?.'].includes(tokens[index - 1]?.value) && (tokens[index + 1]?.value === '.' && tokens[index + 2]?.value === 'url' ? index + 2 : tokens[index + 1]?.value === '[' && tokens[index + 1].match === index + 3 && tokens[index + 2].type === 'str' && tokens[index + 2].value === 'url' ? index + 3 : 0);
+  const urlFromRequest = index => tokens[index].value === 'url' && isDestructured(tokens, index) && tokens[tokens[enclosing(tokens, index)].match + 2]?.value === 'req' && ENDS.has(tokens[tokens[enclosing(tokens, index)].match + 3]?.value ?? ';');
+  const dispatches = tokens.some((token, index) => ((token.type === 'str' || token.type === 'tpl') && token.value.startsWith('/studio/')) || (token.type === 'regex' && token.value.includes('studio\\/')) || requestUrl(index) || urlFromRequest(index));
   const tracked = tracker(tokens, dispatches ? ['path', 'route'] : []);
   const occurrences = [];
   const prefixTest = (head, end) => tokens[head + 1]?.value === '.' && tokens[head + 2]?.value === 'startsWith' && tokens[head + 3]?.value === '(' && tokens[head + 3].match === end && valueAt(head + 4)?.end === end - 1;
@@ -268,7 +269,8 @@ export function readRoutes(file, text) {
     occurrences.length = 0;
     for (const [index, token] of tokens.entries()) {
       if (token.type !== 'name' || ['.', '?.'].includes(tokens[index - 1]?.value)) continue;
-      if (dispatches && requestUrl(index)) { occurrences.push({ start: index, head: index + 2, base: '' }); continue; }
+      if (dispatches && requestUrl(index)) { occurrences.push({ start: index, head: requestUrl(index), base: '' }); continue; }
+      if (dispatches && urlFromRequest(index)) tracked.add(isKey(tokens, index) ? tokens[index + 2].value : 'url', enclosing(tokens, index), '');
       const entry = tracked.at(token.value, index);
       if (!entry || isKey(tokens, index) || isParameter(tokens, index) || isDestructured(tokens, index)) continue;
       if (DECLARE.has(tokens[index - 1]?.value) && tokens[index + 1]?.value === '=') continue;
@@ -294,8 +296,8 @@ export function readRoutes(file, text) {
     if (own !== null && tokens[start - 1]?.value !== 'typeof') {
       if (EQUALS.has(next?.value) && valueAt(end + 2)) { guard(valueAt(end + 2).value); continue; }
       if (EQUALS.has(prev?.value) && tokens[start - 2]?.type === 'str' && tokens[start - 3]?.value !== '+') { guard(tokens[start - 2].value); continue; }
-      if (prev?.value === '[' && next?.value === ']' && tokens[start - 2]?.type === 'name' && declared.has(tokens[start - 2].value)) continue;
-      if (prev?.value === '(' && next?.value === ')' && ['has', 'get', 'includes'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && (tokens[start - 4]?.value === ']' || (tokens[start - 4]?.type === 'name' && declared.has(tokens[start - 4].value)))) continue;
+      if (own === '' && prev?.value === '[' && next?.value === ']' && tokens[start - 2]?.type === 'name' && declared.has(tokens[start - 2].value)) continue;
+      if (own === '' && prev?.value === '(' && next?.value === ')' && ['has', 'get', 'includes'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && (tokens[start - 4]?.value === ']' || (tokens[start - 4]?.type === 'name' && declared.has(tokens[start - 4].value)))) continue;
       const receiver = tokens[start - 4];
       const source = receiver?.type === 'regex' ? receiver.value : receiver?.type === 'name' && tokens[start - 5]?.value !== '.' ? regexes.get(receiver.value) : undefined;
       if (prev?.value === '(' && next?.value === ')' && ['exec', 'test'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && source !== undefined) {
@@ -320,8 +322,9 @@ export function readActions(file, tokens, guards = []) {
     before = uses.length;
     uses.length = 0;
     for (const [index, token] of tokens.entries()) {
-      if (token.type !== 'name') continue;
-      const member = ['.', '?.'].includes(tokens[index - 1]?.value);
+      const bracket = token.type === 'str' && tokens[index - 1]?.value === '[' && tokens[index - 1].match === index + 1 && tokens[index - 2]?.type === 'name';
+      if (token.type !== 'name' && !bracket) continue;
+      const member = bracket || ['.', '?.'].includes(tokens[index - 1]?.value);
       if (member ? token.value !== 'action' : !tracked.at(token.value, index)) continue;
       if (!member && (isParameter(tokens, index) || (DECLARE.has(tokens[index - 1]?.value) && tokens[index + 1]?.value === '='))) continue;
       if (!member && isKey(tokens, index)) {
@@ -329,7 +332,7 @@ export function readActions(file, tokens, guards = []) {
         continue;
       }
       if (!member && isDestructured(tokens, index)) continue;
-      uses.push({ start: member ? memberStart(tokens, index) : index, head: index });
+      uses.push({ start: member ? memberStart(tokens, bracket ? index - 2 : index) : index, head: bracket ? index + 1 : index });
     }
     for (const { start, head } of uses) {
       const end = chainEnd(tokens, head);
