@@ -15,6 +15,8 @@ export const CHANNEL_TYPES = ['email', 'webhook', 'ntfy', 'gotify', 'discord', '
 export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'PTR', 'CAA', 'SOA'];
 export const DEFAULT_SETTINGS = { logDays: 30, auditDays: 365, budgetMB: 2048, batchSeconds: 2, metricDays: 30, syslog: { enabled: false, port: 5514, udp: true, tcp: true } };
 
+const withoutFinishedNow = value => ({ ...value, maintenance: value.maintenance.filter(window => !(window.kind === 'now' && window.end < Date.now() - 86400e3)) });
+
 export class DefinitionError extends Error {
   constructor(message, code = 'INVALID_OBSERVABILITY_SETTING', status = 400) { super(message); this.code = code; this.status = status; }
 }
@@ -299,10 +301,10 @@ export function createDefinitions({ stateRoot }) {
   }
   return {
     path,
-    read: async () => structuredClone(await load()),
+    read: async () => structuredClone(withoutFinishedNow(await load())),
     mutate(fn) {
       const run = chain.then(async () => {
-        const draft = structuredClone(await load());
+        const draft = structuredClone(withoutFinishedNow(await load()));
         const result = await fn(draft);
         for (const [key, limit] of Object.entries(LIMITS)) if (draft[key].length > limit) throw new DefinitionError(`At most ${limit} ${key}.`, 'OBSERVABILITY_LIMIT');
         await write(draft);

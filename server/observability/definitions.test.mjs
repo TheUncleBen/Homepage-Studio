@@ -93,3 +93,30 @@ test('a daily or weekly window whose From and To are the same is refused, and ev
   for (const item of [{ kind: 'daily', from: '02:00', to: '03:00' }, { kind: 'daily', from: '23:00', to: '01:00' }, { kind: 'weekly', from: '02:00', to: '02:01', days: [0, 6] }, { kind: 'now', minutes: 30 }, { kind: 'once', start: Date.now(), end: Date.now() + 3600e3 }]) assert.equal(save(item).kind, item.kind);
   assert.throws(() => save({ kind: 'once', start: 5000, end: 5000 }), /start before its end/);
 });
+
+test('a Now window is gone a day after it ends, and no longer counts towards the limit', async t => {
+  const stateRoot = await setup(t);
+  let clock = Date.parse('2026-12-01T10:00:00Z');
+  t.mock.method(Date, 'now', () => clock);
+  const definitions = createDefinitions({ stateRoot });
+  const window = (id, more) => ({ id, name: id, scope: 'default', monitors: [], tags: ['all'], ...more });
+  await definitions.mutate(draft => {
+    draft.maintenance.push(window('now', { kind: 'now', start: clock, end: clock + 3600e3 }));
+    draft.maintenance.push(window('once', { kind: 'once', start: clock, end: clock + 3600e3 }));
+    draft.maintenance.push(window('daily', { kind: 'daily', from: '02:00', to: '03:00' }));
+    draft.maintenance.push(window('weekly', { kind: 'weekly', from: '02:00', to: '03:00', days: [1] }));
+    draft.maintenance.push(window('running', { kind: 'now', start: clock, end: clock + 7 * 86400e3 }));
+    for (let i = 5; i < 200; i++) draft.maintenance.push(window(`f${i}`, { kind: 'daily', from: '04:00', to: '05:00' }));
+  });
+  const ids = async () => (await definitions.read()).maintenance.map(item => item.id).filter(id => !id.startsWith('f'));
+  clock += 3600e3 + 23 * 3600e3;
+  assert.deepEqual(await ids(), ['now', 'once', 'daily', 'weekly', 'running']);
+  await assert.rejects(definitions.mutate(draft => { draft.maintenance.push(window('new', { kind: 'daily', from: '06:00', to: '07:00' })); }), /At most 200 maintenance/);
+  clock += 2 * 3600e3;
+  assert.deepEqual(await ids(), ['once', 'daily', 'weekly', 'running']);
+  await definitions.mutate(draft => { draft.maintenance.push(window('new', { kind: 'daily', from: '06:00', to: '07:00' })); });
+  const stored = JSON.parse(await fs.readFile(path.join(stateRoot, 'observability.json'), 'utf8')).maintenance.map(item => item.id);
+  assert.equal(stored.includes('now'), false);
+  assert.equal(stored.length, 200);
+  assert.ok(stored.includes('once'));
+});
