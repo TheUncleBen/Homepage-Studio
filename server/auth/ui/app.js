@@ -946,10 +946,11 @@
     const opener = document.activeElement === document.body ? lastBusy : document.activeElement;
     const shut = event => { dialogOpener = event ? null : opener; dialog.close(); dialog.remove(); };
     const close = (event, after) => {
-      if (event && !event.currentTarget?.classList?.contains('primary') && typed()) return askDiscard(() => { shut(); after?.(); });
+      if (typed()) return askDiscard(() => { shut(); after?.(); });
       shut(event);
       after?.();
     };
+    close.done = () => shut();
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
     const typed = typingIn(dialog);
     leaveChecks.add(typed);
@@ -963,12 +964,12 @@
     else dialog.querySelector('input:not([type=hidden]):not([hidden]), select, textarea, button.primary')?.focus();
     return dialog;
   }
-  function confirmDialog(title, text, actionLabel, action, { danger = true, cancelLabel = 'Cancel', onCancel } = {}) {
+  function confirmDialog(title, text, actionLabel, action, { danger = true, cancelLabel = 'Cancel', onCancel, after } = {}) {
     let confirmed = false;
     const dialog = openDialog(title, close => {
       const box = notice();
       const confirmButton = h('button', { type: 'button', class: danger ? 'danger' : 'primary', text: actionLabel });
-      confirmButton.addEventListener('click', () => busy(confirmButton, 'Working…', async () => { try { if (await action(box) === false) return; confirmed = true; close(); } catch (error) { failure(box, error); } }));
+      confirmButton.addEventListener('click', () => busy(confirmButton, 'Working…', async () => { try { if (await action(box) === false) return; confirmed = true; close.done(); after?.(); } catch (error) { failure(box, error); } }));
       return h('div', { class: 'stack' }, h('p', { text }), box, h('div', { class: 'actions' }, h('button', { type: 'button', onclick: close, text: cancelLabel }), confirmButton));
     });
     dialog.addEventListener('close', () => { if (!confirmed) onCancel?.(); });
@@ -1129,7 +1130,7 @@
           const problem = passwords.check();
           if (problem) return say(local, problem);
           await busy(submit, 'Saving…', async () => {
-            try { await api('account/password', { password: passwords.password.value }); close(); view = await api('account'); draw(); say(message, 'Password saved. Other devices were signed out.', 'ok'); }
+            try { await api('account/password', { password: passwords.password.value }); close.done(); view = await api('account'); draw(); say(message, 'Password saved. Other devices were signed out.', 'ok'); }
             catch (error) { failure(local, error); }
           });
         } }, h('input', { type: 'text', autocomplete: 'username', value: user.username, hidden: true, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }), ...passwords.nodes, local, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), submit));
@@ -1141,7 +1142,7 @@
       totpButton.addEventListener('click', () => busy(totpButton, 'Preparing…', async () => {
         try {
           const setup = await api('account/totp/start', {});
-          openDialog(factors.totp ? 'Replace your authenticator app' : 'Set up an authenticator app', close => totpConfirm(setup, async code => { view = await api('account/totp/confirm', { token: setup.token, code }); close(); draw(); say(message, factors.totp ? 'Authenticator app replaced. Codes from the old one no longer work.' : 'Authenticator app set up.', 'ok'); }));
+          openDialog(factors.totp ? 'Replace your authenticator app' : 'Set up an authenticator app', close => totpConfirm(setup, async code => { view = await api('account/totp/confirm', { token: setup.token, code }); close.done(); draw(); say(message, factors.totp ? 'Authenticator app replaced. Codes from the old one no longer work.' : 'Authenticator app set up.', 'ok'); }));
         } catch (error) { failure(box, error); }
       }));
       const regenerate = pill('New codes', { onclick: () => confirmDialog('Create new backup codes?', 'Your current backup codes will stop working.', 'Create new codes', async () => {
@@ -1166,8 +1167,8 @@
         const last = factors.passkeys.length === 1 && !(factors.password && factors.totp);
         const remove = last
           ? h('p', { class: 'small muted', text: `This passkey is how you sign in. Add another passkey or ${factors.password ? 'set up an authenticator app' : 'a password with an authenticator app'} before removing it.` })
-          : group({}, actionRow('Remove passkey', { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog(`Remove “${passkey.name}”?`, 'This passkey will no longer sign you in. Remove it from the device or password manager as well.', 'Remove', async () => { view = await api('account/passkey/remove', { id: passkey.id }); draw(); say(message, 'Passkey removed.', 'ok'); }); } }));
-        return h('form', { class: 'stack', onsubmit: async event => { event.preventDefault(); await busy(save, 'Saving…', async () => { try { view = await api('account/passkey/rename', { id: passkey.id, name: name.value }); close(); draw(); } catch (error) { failure(local, error); } }); } },
+          : group({}, actionRow('Remove passkey', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Remove “${passkey.name}”?`, 'This passkey will no longer sign you in. Remove it from the device or password manager as well.', 'Remove', async () => { view = await api('account/passkey/remove', { id: passkey.id }); draw(); say(message, 'Passkey removed.', 'ok'); }, { after: close.done }) }));
+        return h('form', { class: 'stack', onsubmit: async event => { event.preventDefault(); await busy(save, 'Saving…', async () => { try { view = await api('account/passkey/rename', { id: passkey.id, name: name.value }); close.done(); draw(); } catch (error) { failure(local, error); } }); } },
           group({}, row('Name', name), row('Added', value(when(passkey.createdAt))), row('Last used', value(passkey.lastUsedAt ? ago(passkey.lastUsedAt) : 'Not yet'))),
           remove, local, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
@@ -1468,8 +1469,8 @@
     function manage(item) {
       openDialog(when(Date.parse(item.createdAt)), close => {
         const box = notice();
-        const restore = actionRow('Restore this backup', { iconName: 'restore', danger: true, onClick: () => { close(); confirmDialog('Restore this backup?', `Everything in Studio is replaced with this backup from ${when(Date.parse(item.createdAt))}: ${signIn ? 'every dashboard, the dashboard list, the default look, people and sign-in settings' : 'every dashboard, the dashboard list and the default look'}. What is there now is saved as a backup first. ${signIn ? 'Studio restarts, and everyone signs in again.' : 'Studio restarts.'}`, 'Restore', async () => restarting(await call('/studio/api/backups', { action: 'restore', name: item.name, confirmed: true }))); } });
-        const remove = actionRow('Delete backup', { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog('Delete this backup?', 'It is removed from the state volume. Downloaded copies are not affected.', 'Delete', async () => { await call('/studio/api/backups', { action: 'delete', name: item.name }); await load('Backup deleted.'); }); } });
+        const restore = actionRow('Restore this backup', { iconName: 'restore', danger: true, onClick: () => confirmDialog('Restore this backup?', `Everything in Studio is replaced with this backup from ${when(Date.parse(item.createdAt))}: ${signIn ? 'every dashboard, the dashboard list, the default look, people and sign-in settings' : 'every dashboard, the dashboard list and the default look'}. What is there now is saved as a backup first. ${signIn ? 'Studio restarts, and everyone signs in again.' : 'Studio restarts.'}`, 'Restore', async () => restarting(await call('/studio/api/backups', { action: 'restore', name: item.name, confirmed: true })), { after: close.done }) });
+        const remove = actionRow('Delete backup', { iconName: 'trash', danger: true, onClick: () => confirmDialog('Delete this backup?', 'It is removed from the state volume. Downloaded copies are not affected.', 'Delete', async () => { await call('/studio/api/backups', { action: 'delete', name: item.name }); await load('Backup deleted.'); }, { after: close.done }) });
         const get = actionRow('Download', { iconName: 'download' });
         get.addEventListener('click', () => busy(get, 'Preparing…', () => { say(box, ''); return download(item, box); }));
         return h('div', { class: 'stack' },
@@ -1524,7 +1525,7 @@
       openDialog(item.name, close => {
         const box = notice();
         const remove = item.source === 'added'
-          ? actionRow('Stop trusting it', { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog(`Stop trusting ${item.name}?`, 'Widgets whose services use a certificate from it stop connecting until it is added again. Dashboards start their widgets again to apply this.', 'Stop trusting', async () => { view = await call('/studio/api/trusted-certificates', { action: 'remove', id: item.id }); draw(); say(message, `${item.name} is no longer trusted.`, 'ok'); }); } })
+          ? actionRow('Stop trusting it', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Stop trusting ${item.name}?`, 'Widgets whose services use a certificate from it stop connecting until it is added again. Dashboards start their widgets again to apply this.', 'Stop trusting', async () => { view = await call('/studio/api/trusted-certificates', { action: 'remove', id: item.id }); draw(); say(message, `${item.name} is no longer trusted.`, 'ok'); }, { after: close.done }) })
           : null;
         return h('div', { class: 'stack' },
           group({}, row('Kind', value(item.authority ? 'Certificate authority' : 'Certificate')), item.issuer && item.issuer !== item.name ? row('Issued by', value(item.issuer)) : null, row('Valid', value(`${shortDate(item.notBefore)} to ${shortDate(item.notAfter)}`)), item.addedBy ? row('Added by', value(item.addedBy)) : null, row('Fingerprint (SHA-256)', value(item.fingerprint, true), { stacked: true })),
@@ -1556,7 +1557,7 @@
           busy(save, 'Adding…', async () => {
             try {
               view = await call('/studio/api/trusted-certificates', { action: 'add', pem: text.value });
-              close(); draw();
+              close.done(); draw();
               say(message, 'Trusted. Dashboards start their widgets again to use it, so give them a moment.', 'ok');
             } catch (error) { failure(box, error); }
           });
@@ -1601,7 +1602,7 @@
         const save = h('button', { type: 'submit', class: 'primary', text: 'Save name', hidden: true });
         name.addEventListener('input', () => { save.hidden = !name.value.trim() || name.value.trim() === item.name; });
         const copied = ['connection', 'logo', 'background'].includes(item.kind);
-        const remove = actionRow(`Delete this ${one}`, { iconName: 'trash', danger: true, onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, copied ? 'Dashboards that use a copy of it keep theirs.' : item.kind === 'widget' ? 'Widgets already placed from it stay on their dashboards.' : 'Widgets that use this look keep it.', 'Delete', box => refresh(() => change({ action: 'delete', ...target(item) }), `${item.name} is deleted.`, box)); } });
+        const remove = actionRow(`Delete this ${one}`, { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${item.name}?`, copied ? 'Dashboards that use a copy of it keep theirs.' : item.kind === 'widget' ? 'Widgets already placed from it stay on their dashboards.' : 'Widgets that use this look keep it.', 'Delete', box => refresh(() => change({ action: 'delete', ...target(item) }), `${item.name} is deleted.`, box), { after: close.done }) });
         const form = h('form', { class: 'stack' },
           group({}, row('Name', canChange ? name : value(item.name)), item.detail ? row(item.kind === 'connection' ? 'Address' : item.kind === 'widget' ? 'Type' : 'Size', value(item.detail)) : null, admin ? row('Kept', value(where(item))) : null, used(item) ? row('Used', value(used(item))) : null, item.updatedAt ? row('Saved', value(shortDate(item.updatedAt))) : null),
           canChange ? group({}, remove) : h('p', { class: 'muted', text: 'Manage this dashboard’s connections and images in its Dashboard settings, where Studio checks which widgets use them first.' }),
@@ -1609,7 +1610,7 @@
         form.addEventListener('submit', event => {
           event.preventDefault();
           busy(save, 'Saving…', async () => {
-            try { items = (await change({ action: 'rename', name: name.value.trim(), ...target(item) })).items; close(); draw(); say(message, 'Renamed.', 'ok'); }
+            try { items = (await change({ action: 'rename', name: name.value.trim(), ...target(item) })).items; close.done(); draw(); say(message, 'Renamed.', 'ok'); }
             catch (error) { failure(box, error); }
           });
         });
@@ -1796,27 +1797,26 @@
         if (user.source === 'local') {
           const invited = user.status === 'invited';
           if (!self) accountActions.push(actionRow(invited ? (user.signInReset ? 'New reset link' : 'New invitation link') : 'Reset sign-in', { iconName: 'key', onClick: () => {
-            close();
             confirmDialog(invited ? 'Create a new invitation link?' : `Reset sign-in for ${name}?`, invited ? 'The previous link stops working.' : 'Their password, authenticator app, passkeys and backup codes are removed and they are signed out. They set up new ones with a one-time link.', invited ? 'Create link' : 'Reset sign-in', async () => {
               const result = await api('admin/reset', { id: user.id, sendEmail: view.email && Boolean(user.email) });
               view = await api('admin/overview'); redraw();
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
-            }, { danger: !invited });
+            }, { danger: !invited, after: close.done });
           } }));
-          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => { close(); confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true }); } }));
+          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true, after: close.done }) }));
         }
         const sessionCount = user.sessionCount - (self ? 1 : 0);
         const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut' });
-        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other devices.' : 'Signed out everywhere.')) close(); }));
+        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other devices.' : 'Signed out everywhere.')) close.done(); }));
         if (sessionCount > 0) accountActions.push(sessions);
         const toggleAccount = actionRow(user.disabled ? 'Enable account' : 'Disable account', { danger: !user.disabled });
-        toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close(); }));
-        const remove = actionRow('Delete', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${name}?`, 'Their account, signed-in devices and dashboard access are removed. This cannot be undone.', 'Delete', box => act(() => api('admin/delete', { id: user.id }), box, 'Person deleted.')); } });
+        toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close.done(); }));
+        const remove = actionRow('Delete', { danger: true, iconName: 'trash', onClick: () => confirmDialog(`Delete ${name}?`, 'Their account, signed-in devices and dashboard access are removed. This cannot be undone.', 'Delete', box => act(() => api('admin/delete', { id: user.id }), box, 'Person deleted.'), { after: close.done }) });
         const methods = user.source === 'local' ? [user.factors.password && 'Password', user.factors.totp && 'Authenticator app', user.factors.passkeys.length && `${user.factors.passkeys.length} passkey${user.factors.passkeys.length === 1 ? '' : 's'}`].filter(Boolean).join(', ') || 'None yet' : null;
         const roleInfo = roleFromProvider ? `Set by ${provider()} groups.` : [self ? 'Studio always keeps at least one active administrator.' : '', user.source === 'local' && user.providerAdmin && view.settings.oidc.adminGroups.length ? `Their ${provider()} groups also make them an administrator while they sign in with it.` : ''].filter(Boolean).join(' ') || null;
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
-          await busy(save, 'Saving…', async () => { if (await act(() => saveFields(fields, (values, loaded) => api('admin/update', { id: user.id, ...values, loaded })), box, 'Saved.')) close(); });
+          await busy(save, 'Saving…', async () => { if (await act(() => saveFields(fields, (values, loaded) => api('admin/update', { id: user.id, ...values, loaded })), box, 'Saved.')) close.done(); });
         } },
           h('div', { class: 'identity small-identity' }, avatar(name), h('div', {}, h('strong', { class: 'mono', text: user.username }), h('p', { class: 'small muted', text: `${signInKind(user)} · created ${new Date(user.createdAt).toLocaleDateString()}` }))),
           group({}, row('Name', displayName, { info: user.displayNameFromProvider ? `Comes from ${provider()}.` : null }),
@@ -1858,7 +1858,7 @@
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault();
           const idp = kind?.value === 'idp';
-          await busy(create, 'Creating…', async () => { if (await act(() => api('admin/group', { action: 'create', ...(idp ? { kind: 'idp' } : {}), name: name.value }), box, idp ? `${view.oidc.name} group added.` : 'Group created.')) close(); });
+          await busy(create, 'Creating…', async () => { if (await act(() => api('admin/group', { action: 'create', ...(idp ? { kind: 'idp' } : {}), name: name.value }), box, idp ? `${view.oidc.name} group added.` : 'Group created.')) close.done(); });
         } },
           group({},
             kind ? row('Kind', kind, { info: `A ${view.oidc.name} group is matched by its exact name, so dashboards can be shared with it before anyone in it signs in.` }) : null,
@@ -1880,10 +1880,10 @@
         };
         fields.built = fields.read();
         typed = fields;
-        const remove = actionRow('Delete group', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${item.name}?`, item.kind === 'idp' ? 'It is added again if someone signs in with this provider group or it is listed in Sign-in settings. Dashboard access given to it is removed.' : 'Members leave the group and dashboard access given to it is removed.', 'Delete', box => act(() => api('admin/group', { action: 'delete', id: item.id }), box, 'Group deleted.')); } });
+        const remove = actionRow('Delete group', { danger: true, iconName: 'trash', onClick: () => confirmDialog(`Delete ${item.name}?`, item.kind === 'idp' ? 'It is added again if someone signs in with this provider group or it is listed in Sign-in settings. Dashboard access given to it is removed.' : 'Members leave the group and dashboard access given to it is removed.', 'Delete', box => act(() => api('admin/group', { action: 'delete', id: item.id }), box, 'Group deleted.'), { after: close.done }) });
         return h('form', { class: 'stack', onsubmit: async event => {
           event.preventDefault(); say(box, '');
-          await busy(save, 'Saving…', async () => { if (await act(() => saveFields(fields, (values, loaded) => api('admin/group', { action: 'update', id: item.id, ...values, loaded })), box, 'Group saved.')) close(); });
+          await busy(save, 'Saving…', async () => { if (await act(() => saveFields(fields, (values, loaded) => api('admin/group', { action: 'update', id: item.id, ...values, loaded })), box, 'Group saved.')) close.done(); });
         } },
           group({},
             row('Name', name, { info: item.kind === 'idp' ? `Named by ${provider()}.` : null }),
@@ -2054,10 +2054,10 @@
         };
         fields.built = fields.read();
         typed = fields;
-        const remove = policy && policy.id !== 'default' ? actionRow('Delete session policy', { danger: true, iconName: 'trash', onClick: () => { close(); confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', box => act(() => api('admin/policy', { action: 'delete', id: policy.id }), box, 'Session policy deleted.')); } }) : null;
+        const remove = policy && policy.id !== 'default' ? actionRow('Delete session policy', { danger: true, iconName: 'trash', onClick: () => confirmDialog(`Delete ${policy.name}?`, 'People and groups using it fall back to their other policies or the default.', 'Delete', box => act(() => api('admin/policy', { action: 'delete', id: policy.id }), box, 'Session policy deleted.'), { after: close.done }) }) : null;
         return h('form', { class: 'stack', novalidate: true, oninput: () => say(box, ''), onchange: () => say(box, ''), onsubmit: async event => {
           event.preventDefault(); say(box, '');
-          await busy(save, 'Saving…', async () => { if (await act(() => policy ? saveFields(fields, (values, loaded) => api('admin/policy', { action: 'update', id: policy.id, ...values, loaded })) : api('admin/policy', { action: 'create', ...fields.read() }), box, 'Session policy saved.')) close(); });
+          await busy(save, 'Saving…', async () => { if (await act(() => policy ? saveFields(fields, (values, loaded) => api('admin/policy', { action: 'update', id: policy.id, ...values, loaded })) : api('admin/policy', { action: 'create', ...fields.read() }), box, 'Session policy saved.')) close.done(); });
         } },
           group({}, row('Name', name)),
           group({ title: 'Staying signed in' },
@@ -2231,7 +2231,7 @@
           try {
             if (entry) await registry({ action: 'update', id: entry.id, name: name.value, slug: slug.value });
             else await registry({ action: 'create', name: name.value, slug: slug.value, ...(source ? { sourceId: source.id, copyAccess: view.authEnabled && copyAccess.checked } : {}), ...(starter?.value ? { starter: starter.value } : {}) });
-            close();
+            close.done();
             await reload(entry ? 'Saved.' : `${name.value.trim()} is ready.`);
           } catch (error) {
             if (error?.code !== 'DASHBOARD_REVISION_CONFLICT') return failure(box, error);
@@ -2295,7 +2295,7 @@
               item.input.checked = item.stored === entry.id;
               if (result.changedElsewhere?.length) theirs.push(item.label);
             }
-            close();
+            close.done();
             say(message, changed.length && !theirs.length ? 'Saved.' : '', 'ok');
           } catch (error) { items.forEach(draw); failure(box, error); }
           if (theirs.length) sayChanged(box.isConnected ? bars : changedBars, { names: theirs, rest: answered > theirs.length });
@@ -2345,7 +2345,7 @@
           remove.addEventListener('click', () => busy(remove, 'Deleting…', async () => {
             try {
               const result = await registry({ action: 'delete', id: entry.id, confirmName: entry.name });
-              close();
+              close.done();
               await reload(result?.cleanupPending ? `${entry.name} is deleted. Some of its files couldn’t be removed yet; Studio tries again within the hour.` : `${entry.name} is deleted.`);
             }
             catch (error) { failure(box, error); }
@@ -2475,7 +2475,7 @@
             try {
               await registry({ action: 'update', id: main.id, name: main.name, slug: slug.value });
               saved = true;
-              close();
+              close.done();
               await reload(`${main.name} is at /${slug.value}.`);
             } catch (error) {
               if (error?.code === 'DASHBOARD_REVISION_CONFLICT') await reload().catch(() => {});

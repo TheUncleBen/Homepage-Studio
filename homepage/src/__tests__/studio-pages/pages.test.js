@@ -521,6 +521,41 @@ describe("My account", () => {
     }
     expect((await manage({})).has("button", "Remove passkey")).toBe(true);
   });
+
+  it("Remove passkey and Delete this logo ask over their dialog, and Cancel there keeps the typed name", async () => {
+    const page = await openAccount(
+      {
+        "GET /studio/auth/account": account(factors({ passkeys: [passkey] })),
+        "GET /studio/auth/account/saved": { items: [{ kind: "logo", id: "x", name: "Mine" }] },
+      },
+      withPasskeys,
+    );
+    const seen = [];
+    for (const [name, row, cancel] of [
+      ["Laptop", "Remove passkey", "Cancel"],
+      ["Mine", "Delete this logo", "Done"],
+    ]) {
+      page.one(".nav-title > span", name).closest("button").click();
+      await settle();
+      const dialog = page.dialog();
+      page.type(page.field("Name", dialog), "Typed");
+      page.one("button", row, dialog).click();
+      await settle();
+      const asked = page.dialog();
+      const over = [dialog.open, asked !== dialog, asked.textContent.includes("Discard unsaved changes?")];
+      page.one("button", "Cancel", asked).click();
+      await settle();
+      seen.push([row, ...over, page.dialog() === dialog, dialog.isConnected ? page.field("Name", dialog).value : null]);
+      if (!dialog.isConnected) continue;
+      page.one("button", cancel, dialog).click();
+      page.one("dialog[open] button", "Discard changes").click();
+      await settle();
+    }
+    expect(seen).toEqual([
+      ["Remove passkey", true, true, false, true, "Typed"],
+      ["Delete this logo", true, true, false, true, "Typed"],
+    ]);
+  });
   it.each([
     ["oidc", ["/studio/auth/sign-in?signedOut=1"], false],
     ["local", [], true],
@@ -806,36 +841,147 @@ describe("Administration", () => {
     );
   });
 
-  it("every Cancel, Close, Done and Keep it button of a dialog closes through the dialog, which asks before typed text is lost", () => {
-    const exempt = {
-      "h('button', { type: 'button', class: 'pill', text: 'Close', onclick: () => { bar.remove(); refocus(holder.querySelector('button')); } }));":
-        "closes a notice bar, no dialog",
-      "const cancel = h('button', { type: 'button', text: 'Cancel' });":
-        "cancels a pending single sign-on link on My account, no dialog",
-      "const actions = dialogActions(h('button', { type: 'button', onclick: () => close(), text: 'Cancel' }));":
-        "Set as default for others while it loads: nothing can be typed yet",
+  it("a Delete, Reset or Unlink row in an Administration dialog asks over the dialog, and Cancel there keeps the typed text", async () => {
+    const strict = {
+      id: "strict",
+      name: "Strict",
+      idleMinutes: 30,
+      absoluteMinutes: null,
+      persistent: false,
+      stepUpMinutes: 15,
+      maxSessions: null,
     };
-    const checked = [];
+    const view = admins({
+      users: [person("robin", { role: "admin", manualRole: "admin" }), person("sam", { linked: true })],
+      groups: [{ id: "family", name: "Family", kind: "local", memberCount: 1 }],
+      policies: [...admins().policies, strict],
+      oidc: { name: "Authentik" },
+    });
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "POST /studio/auth/admin/group": view,
+    });
+    const seen = [];
+    for (const [section, name, row] of [
+      ["People", "sam", "Reset sign-in"],
+      ["People", "sam", "Unlink Authentik"],
+      ["People", "sam", "Delete"],
+      ["Groups", "Family", "Delete group"],
+      ["Session policies", "Strict", "Delete session policy"],
+    ]) {
+      page.one(".admin-section", section).click();
+      await settle();
+      openRow(page, name);
+      await settle();
+      const dialog = page.dialog();
+      page.type(page.field("Name", dialog), "Mine");
+      page.one("button", row, dialog).click();
+      await settle();
+      const asked = page.dialog();
+      const over = [dialog.open, asked !== dialog, asked.textContent.includes("Discard unsaved changes?")];
+      page.one("button", "Cancel", asked).click();
+      await settle();
+      seen.push([row, ...over, page.dialog() === dialog, dialog.isConnected ? page.field("Name", dialog).value : null]);
+      if (!dialog.isConnected) continue;
+      page.one("button", "Cancel", dialog).click();
+      page.one("dialog[open] button", "Discard changes").click();
+      await settle();
+    }
+    expect(seen).toEqual(
+      ["Reset sign-in", "Unlink Authentik", "Delete", "Delete group", "Delete session policy"].map((row) => [
+        row,
+        true,
+        true,
+        false,
+        true,
+        "Mine",
+      ]),
+    );
+    page.one(".admin-section", "Groups").click();
+    await settle();
+    openRow(page, "Family");
+    await settle();
+    page.type(page.field("Name", page.dialog()), "Mine");
+    page.one("dialog button", "Delete group").click();
+    await settle();
+    page.one("dialog[open] button.danger", "Delete").click();
+    await vi.waitFor(() => expect(page.dialog()).toBeUndefined());
+    expect(page.sent("POST /studio/auth/admin/group").map((item) => item.body)).toEqual([
+      { action: "delete", id: "family" },
+    ]);
+  });
+
+  it("a dialog closes without asking only through a close.done call listed here with its reason", () => {
+    const listed = {
+      "app.js": [
+        ["close.done = () => shut()", "the call itself"],
+        ["confirmed = true; close.done()", "a question closes after its action worked"],
+        ["password: passwords.password.value }); close.done()", "Change password: the password is saved"],
+        ["token: setup.token, code }); close.done()", "authenticator app: the code is confirmed"],
+        ["'Passkey removed.', 'ok'); }, { after: close.done }", "Remove passkey: the passkey is removed"],
+        ["id: passkey.id, name: name.value }); close.done()", "passkey: the new name is saved"],
+        ["name: item.name, confirmed: true })), { after: close.done }", "Restore this backup: the restore started"],
+        ["await load('Backup deleted.'); }, { after: close.done }", "Delete backup: the backup is deleted"],
+        ["is no longer trusted.`, 'ok'); }, { after: close.done }", "Stop trusting it: the certificate is removed"],
+        ["action: 'add', pem: text.value }); close.done()", "Add a trusted certificate: it is added"],
+        ["`${item.name} is deleted.`, box), { after: close.done }", "a saved item: it is deleted"],
+        ["...target(item) })).items; close.done()", "a saved item: the new name is saved"],
+        ["{ danger: !invited, after: close.done }", "Reset sign-in or a new link: the link is made and shown"],
+        ["'Unlinked.'), { danger: true, after: close.done }", "Unlink: the account is unlinked"],
+        ["'Signed out everywhere.')) close.done()", "Sign out everywhere: done"],
+        ["'Account disabled and signed out.')) close.done()", "Disable or enable the account: done"],
+        ["box, 'Person deleted.'), { after: close.done }", "Delete a person: the person is deleted"],
+        ["id: user.id, ...values, loaded })), box, 'Saved.')) close.done()", "a person: saved"],
+        ["'Group created.')) close.done()", "New group: created"],
+        ["box, 'Group deleted.'), { after: close.done }", "Delete group: the group is deleted"],
+        ["box, 'Group saved.')) close.done()", "a group: saved"],
+        ["box, 'Session policy deleted.'), { after: close.done }", "Delete session policy: the policy is deleted"],
+        ["box, 'Session policy saved.')) close.done()", "a session policy: saved"],
+        ["{ starter: starter.value } : {}) }); close.done()", "New dashboard, Rename or Duplicate: saved"],
+        ["theirs.push(item.label); } close.done()", "Set as default for others: saved"],
+        ["confirmName: entry.name }); close.done()", "Delete for good: the dashboard is deleted"],
+        ["saved = true; close.done()", "the main dashboard's address: saved"],
+      ],
+      "ops.js": [
+        ["views.hidden = false; close.done()", "Save this search: saved"],
+        ["revokeObjectURL(link.href), 10000); close.done()", "Export these events: the file is downloaded"],
+        ["action: 'save', id: existing?.id, item: build() }); close.done()", "a monitor: saved"],
+        ["kind: 'monitor', action: 'delete', id: existing.id }); close.done()", "Delete this monitor: deleted"],
+        [
+          "kind: 'monitor', action: 'token', id: existing.id }); close.done()",
+          "Make a new push address: made and shown",
+        ],
+        ["notify: { channels: [...chosen] } }); close.done()", "a card's notifications: saved"],
+        ["days: [...days] } }); close.done()", "a maintenance window: saved"],
+        ["kind: 'maintenance', action: 'delete', id: existing.id }); close.done()", "Delete this window: deleted"],
+        ["type, ...read() } }); close.done()", "a channel: saved"],
+        ["kind: 'channel', action: 'delete', id: existing.id }); close.done()", "Delete this channel: deleted"],
+        ["quietMinutes: quiet.input.value, channels: [...chosen] } }); close.done()", "a log alert: saved"],
+        ["kind: 'alert', action: 'delete', id: existing.id }); close.done()", "Delete this alert: deleted"],
+        ["{ address: address.input.value } : {}) } }); close.done()", "a log source: saved"],
+        ["kind: 'source', action: 'token', id: existing.id }); close.done()", "Make a new token: made and shown"],
+        ["kind: 'source', action: 'delete', id: existing.id }); close.done()", "Delete a log source: deleted"],
+      ],
+    };
     const wrong = [];
     for (const [file, source] of [
       ["app.js", appSource()],
       ["ops.js", opsSource()],
     ]) {
-      const lines = source.split("\n");
-      for (const match of source.matchAll(/h\('button', \{/g)) {
-        let end = match.index + match[0].length;
-        for (let depth = 1; depth; end += 1) depth += { "{": 1, "}": -1 }[source[end]] ?? 0;
-        const attrs = source.slice(match.index, end);
-        if (!/\btext: (?:'(?:Cancel|Close|Done|Keep it)'|cancelLabel)[ ,}]/.test(attrs)) continue;
-        const line = lines[source.slice(0, match.index).split("\n").length - 1].trim();
-        checked.push(line);
-        if (!/\bonclick: (?:close[ ,]|event => close\(event[,)])/.test(attrs) && !exempt[line])
-          wrong.push(`${file}: ${line}`);
+      const text = source.replace(/\s+/g, " ");
+      const covered = new Set();
+      for (const [snippet, reason] of listed[file]) {
+        const at = [];
+        for (let index = text.indexOf(snippet); index >= 0; index = text.indexOf(snippet, index + 1)) at.push(index);
+        const calls = snippet.split(".done").length - 1;
+        if (at.length !== 1 || calls !== 1 || !reason)
+          wrong.push(`${file}: listed ${at.length} times, ${calls} calls: ${snippet}`);
+        for (const index of at) covered.add(index + snippet.indexOf(".done"));
       }
+      for (const hit of text.matchAll(/\.done\b/g))
+        if (!covered.has(hit.index)) wrong.push(`${file}: not listed: …${text.slice(hit.index - 80, hit.index + 8)}`);
     }
     expect(wrong).toEqual([]);
-    expect(Object.keys(exempt).filter((line) => !checked.includes(line))).toEqual([]);
-    expect(checked.length).toBeGreaterThan(25);
   });
 
   it("Cancel of Change password asks before the typed password is lost", async () => {
