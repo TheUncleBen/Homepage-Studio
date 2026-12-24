@@ -786,6 +786,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const invite = inviteFor(data, body?.token, 'recover');
     const user = findUser(data, invite.userId);
     if (!user) fail('This link has expired or was already used.', 'INVITE_INVALID', 410);
+    requireLocalSignIn(data);
     const methods = secondFactorMethods(data, user).filter(method => method !== 'email');
     let options = null;
     if (methods.includes('passkey')) {
@@ -800,6 +801,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const invite = inviteFor(data, body?.token, 'recover');
     const user = findUser(data, invite.userId);
     if (!user || user.disabled) fail('This link has expired or was already used.', 'INVITE_INVALID', 410);
+    requireLocalSignIn(data);
     const keys = ['ip:' + clientIp(req), 'user:' + user.username];
     throttle.check(keys);
     const problem = passwordProblem(body?.password);

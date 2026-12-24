@@ -600,3 +600,18 @@ test('a username and email changed together by an administrator: the username al
   const renames = mail.filter(message => /Username/.test(message.subject)).map(message => message.to);
   assert.deepEqual(renames, ['robert@example.org', 'bob@example.test', 'robert@example.org']);
 });
+
+test('a password reset link is refused once local sign-in is off, and the sessions stay', async t => {
+  const mail = [];
+  const { service, clock, open } = await setup(t, { users: [person('ann', { email: 'ann@example.test', oidc: { subject: 'ann' } })], config: mailTo(mail) });
+  await service.requestRecovery(request(), { identifier: 'ann' });
+  await service.settled();
+  const token = /#([\w-]+)/.exec(mail[0].text)[1];
+  await open('ann', { method: 'oidc' });
+  await service.store.mutate(data => { data.settings.localSignIn = false; });
+  await assert.rejects(service.recoveryDetails({ token }), { code: 'LOCAL_SIGN_IN_DISABLED', status: 403 });
+  const code = hotp(Buffer.alloc(20, 7), totpStep(clock.time));
+  await assert.rejects(service.finishRecovery(request(), response(), { token, password: 'a brand new password', method: 'totp', code }), { code: 'LOCAL_SIGN_IN_DISABLED', status: 403 });
+  assert.equal(service.store.sessions.all().filter(item => item.userId === 'id-ann').length, 1);
+  assert.equal(mail.length, 1);
+});
