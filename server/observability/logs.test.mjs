@@ -458,6 +458,27 @@ test('a search returns the newest events overall, also when an older file holds 
   assert.deepEqual([newest(1), newest(2), newest(3)], [['last'], ['last', 'third'], ['last', 'third', 'second']]);
 });
 
+test('a page that ends exactly at the end of a log file still says older events follow', async t => {
+  const env = await setup(t, { now: Date.parse('2026-10-01T12:00:00') });
+  for (let i = 0; i < 7; i++) env.ingest.add({ message: `older ${String.fromCharCode(97 + i)}`, ts: env.now + i });
+  env.ingest.flush();
+  env.tick(86400e3);
+  for (let i = 0; i < 5; i++) env.ingest.add({ message: `newer ${String.fromCharCode(97 + i)}`, ts: env.now + i });
+  env.ingest.flush();
+  assert.equal(env.storage.main.get("SELECT COUNT(*) AS n FROM segment WHERE stream = 'logs'").n, 2);
+  const all = { query: '', from: env.now - 5 * 86400e3, to: env.now + 1000, scopes: null };
+  for (const limit of [4, 5, 6, 7, 12]) {
+    const seen = [];
+    let before = null;
+    do {
+      const page = env.query.search({ ...all, limit, before });
+      seen.push(...page.events.map(event => event.message));
+      before = page.next;
+    } while (before && seen.length < 100);
+    assert.equal(new Set(seen).size, 12, `pages of ${limit}`);
+  }
+});
+
 test('a log file that retention removed is let go by the next search', { skip: !existsSync('/proc/self/fd') }, async t => {
   const env = await threeDays(t);
   assert.deepEqual(env.messages(), ['day 2', 'day 1', 'day 0']);

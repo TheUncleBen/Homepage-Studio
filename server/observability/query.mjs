@@ -175,7 +175,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       let results = [];
       let partial = false, damaged = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
-        if (results.length >= limit && segment.last_ts < results[limit - 1].ts) break;
+        if (results.length > limit && segment.last_ts < results[limit - 1].ts) break;
         if (late()) { partial = true; break; }
         const shown = entriesIn(segment, filter, from, to);
         const cursor = before ? ' AND (e.ts < ? OR (e.ts = ? AND e.id < ?))' : '';
