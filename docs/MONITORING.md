@@ -80,9 +80,10 @@ curl -fsS "https://homepage.example.test/studio/push/<address-token>?status=down
 
 A failed check first shows as **Failing** and is tried again sooner (Check
 again after a failure). After **Failed checks before down** failures in a row
-it is **Down** and an incident opens. One good check closes it. **Can’t
-check** means Studio itself could not run the check (for example DNS inside
-the container failed), not that the service is down.
+it is **Down** and an incident opens. One good check closes it. A failed DNS
+lookup is a failed check like any other. **Can’t check** means the monitor
+this one depends on (its parent) is down, so Studio can't tell whether this
+service is down too.
 
 Status always shows as a shape and a word as well as a colour: a circle for
 up, a triangle for down, a diamond for failing or can't check, a square for
