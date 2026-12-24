@@ -6,6 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const script = readFileSync("../server/auth/ui/app.js", "utf8");
 
+HTMLDialogElement.prototype.showModal ??= function showModal() {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close ??= function close() {
+  if (!this.open) return;
+  this.open = false;
+  this.dispatchEvent(new Event("close"));
+};
+
 function answer(body, status = 200) {
   return { ok: status < 400, status, json: async () => structuredClone(body) };
 }
@@ -74,3 +83,56 @@ describe("Activity", () => {
   });
 });
 
+
+describe("My account", () => {
+  const account = (method) => ({
+    user: { id: "u-ann", username: "ann", displayName: "Ann", role: "member", source: "local", linked: true, email: null, factors: { password: true, totp: true, passkeys: [], backupCodesLeft: 2 } },
+    policy: {},
+    sessions: [],
+    fresh: true,
+    method,
+    localSignIn: true,
+    oidc: { name: "Example ID" },
+    email: false,
+    groups: [],
+    pendingLink: null,
+  });
+  const accountRoutes = (method, assign) => {
+    vi.stubGlobal("location", Object.assign(new URL(window.location.href), { assign, reload() {} }));
+    return {
+      "/studio/auth/account": account(method),
+      "/studio/auth/dashboards": { dashboards: [] },
+      "/studio/auth/account/preferences": { preferences: {}, languages: [] },
+      "/studio/auth/account/unlink": { ...account("local"), user: { ...account("local").user, linked: false } },
+    };
+  };
+  async function unlink(method) {
+    const assign = vi.fn();
+    const routes = accountRoutes(method, assign);
+    await openPage("account", routes);
+    const button = await waitFor(() => {
+      const found = [...document.querySelectorAll("button")].find((item) => item.textContent.includes("Unlink Example ID account"));
+      expect(found).toBeTruthy();
+      return found;
+    });
+    fireEvent.click(button);
+    const confirm = await waitFor(() => {
+      const found = [...document.querySelectorAll("dialog button")].find((item) => item.textContent === "Unlink");
+      expect(found).toBeTruthy();
+      return found;
+    });
+    fireEvent.click(confirm);
+    return assign;
+  }
+
+  it("goes to the signed-out page after unlinking the sign-in method of this session", async () => {
+    const assign = await unlink("oidc");
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/studio/auth/sign-in?signedOut=1"));
+  });
+
+  it("stays on the page after unlinking from a session that signed in another way", async () => {
+    const assign = await unlink("local");
+    await waitFor(() => expect(document.body.textContent).toContain("Your Example ID account is unlinked."));
+    expect(assign).not.toHaveBeenCalled();
+  });
+});

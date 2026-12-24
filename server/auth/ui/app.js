@@ -1236,7 +1236,7 @@
       }
       const box = notice();
       const action = user.linked
-        ? actionRow(`Unlink ${name} account`, { danger: true, onClick: () => confirmDialog(`Unlink your ${name} account?`, `You will no longer be able to sign in to Studio with ${name}. Your passkeys, password and authenticator app ${view.localSignIn ? 'keep working' : 'don’t work while local sign-in is off'}.`, 'Unlink', async () => { view = await api('account/unlink', {}); draw(); say(message, `Your ${name} account is unlinked.`, 'ok'); }) })
+        ? actionRow(`Unlink ${name} account`, { danger: true, onClick: () => confirmDialog(`Unlink your ${name} account?`, `You will no longer be able to sign in to Studio with ${name}. Your passkeys, password and authenticator app ${view.localSignIn ? 'keep working' : 'don’t work while local sign-in is off'}.`, 'Unlink', async () => { const viaProvider = view.method === 'oidc'; view = await api('account/unlink', {}); if (viaProvider) return go('/studio/auth/sign-in?signedOut=1'); draw(); say(message, `Your ${name} account is unlinked.`, 'ok'); }) })
         : actionRow(`Link ${name} account`, { iconName: 'plus' });
       if (!user.linked) action.addEventListener('click', () => busy(action, 'Opening…', async () => {
         try { go((await api('oidc/begin', { intent: 'link', next: '/studio/account' })).url); } catch (error) { failure(box, error); }
