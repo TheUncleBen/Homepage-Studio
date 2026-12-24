@@ -810,3 +810,14 @@ test('the guide says what happens to a time far from arrival, and how long each 
   assert.match(guide, /A time more than a day away from when the event arrives is replaced by the time it arrived\./);
   assert.match(guide, /in SQLite files of about a day each for logs and a month each for sign-in and audit events\./);
 });
+
+test('past the allowance, warnings and worse are still kept, and less important events are left out and counted', async t => {
+  const env = await setup(t);
+  for (let i = 0; i < 1000; i++) env.ingest.add({ message: `debug line ${i}`, severity: 'debug', source_id: 'app' });
+  assert.equal(env.ingest.stats().dropped, 0);
+  for (const severity of ['critical', 'error', 'warning', 'notice', 'info', 'debug']) env.ingest.add({ message: `past the limit ${severity}`, severity, source_id: 'app' });
+  env.ingest.flush();
+  const kept = env.query.search({ query: '"past the limit"', ...range(env.now), scopes: null }).events.map(event => event.message).sort();
+  assert.deepEqual(kept, ['past the limit critical', 'past the limit error', 'past the limit warning']);
+  assert.equal(env.ingest.stats().dropped, 3);
+});
