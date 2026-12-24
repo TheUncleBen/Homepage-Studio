@@ -96,7 +96,7 @@ test('every audit event is printed as one studio-auth line for log tools', async
 });
 
 test('a damaged session list is set aside and sign-in starts with no sessions, keeping the accounts', async t => {
-  for (const damaged of ['{{', JSON.stringify({ version: 2, sessions: [] }), JSON.stringify({ version: 1, sessions: {} })]) {
+  for (const damaged of ['{{', JSON.stringify({ version: 2, sessions: [] }), JSON.stringify({ version: 1, sessions: {} }), ...[[null], ['x'], [7], [{}], [{ id: 'kept', userId: 'u' }, null]].map(sessions => JSON.stringify({ version: 1, sessions }))]) {
     const stateRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-auth-store-'));
     t.after(() => fs.rm(stateRoot, { recursive: true, force: true }));
     const folder = path.join(stateRoot, 'auth');
