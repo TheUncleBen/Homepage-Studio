@@ -175,6 +175,38 @@ describe("Pages on a dashboard", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
   });
 
+  it("Redo soon after someone else's save says the step can't be redone, not that an arrangement is unsaved", async () => {
+    let theirs = false;
+    const sentence = "This dashboard was changed somewhere else, so this step can no longer be undone.";
+    const refuse = (path, body) => {
+      if (!theirs || !path.endsWith("/studio/api/redo")) return null;
+      if (body.revision !== "their-save")
+        return { error: "The dashboard changed since it was loaded.", code: "REVISION_CONFLICT" };
+      return { error: sentence, code: "UNDO_UNAVAILABLE" };
+    };
+    const { writes } = await mount({ mode: "edit", refuse });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path, options) => {
+      const answer = await real(path, options);
+      if (!theirs || options?.method === "POST" || path !== "/studio/api/board") return answer;
+      const value = await answer.json();
+      return { ok: true, status: 200, json: async () => ({ ...value, revision: "their-save" }) };
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Move clock\./ }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled());
+    theirs = true;
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    await screen.findByText(sentence);
+    expect(
+      writes.filter((write) => write.path.endsWith("/studio/api/redo")).map((write) => write.body.revision),
+    ).toEqual(["r1", "their-save"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/unsaved arrangement/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+  });
+
   it("Ctrl+Z with nothing to undo does nothing: no request, no conflict banner", async () => {
     const { writes } = await mount({ mode: "edit" });
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
