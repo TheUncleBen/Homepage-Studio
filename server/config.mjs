@@ -272,10 +272,6 @@ function serviceWidgetEntries(services) {
   return entries;
 }
 
-function validateSettings(data) {
-  if (data != null && !object(data)) fail('settings.yaml must contain a mapping of Homepage settings.');
-}
-
 function decodeState(raw) {
   if (raw == null) return { version: 2, infoWidgets: [], serviceWidgets: [], bookmarks: [], discoveredSources: [], hiddenDiscoveredIds: [], board: null };
   let state;

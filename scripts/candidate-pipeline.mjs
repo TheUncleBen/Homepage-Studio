@@ -27,7 +27,7 @@ async function command(program, args, input) {
     const detail = () => {
       let text = Buffer.concat(errors).toString('utf8').trim();
       for (const secret of [process.env.GITHUB_TOKEN, input?.trim()].filter(value => value && value.length > 3)) text = text.replaceAll(secret, '[redacted]');
-      return text.replace(/(https?:\/\/[^\s?]+)\?[^\s]+/g, '$1?[redacted]').replace(/(?:Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/gi, '[redacted authorization]');
+      return text.replace(/(https?:\/\/[^\s?]+)\?[^\s]+/g, '$1?[redacted]').replace(/(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '[redacted authorization]');
     };
     child.on('error', () => reject(new Error(`${program} candidate operation could not start.`)));
     child.on('close', code => code === 0 && total <= 8 * 1024 * 1024 ? resolve(Buffer.concat(output).toString('utf8').trim()) : reject(new Error(`${program} ${args.slice(0, 3).join(' ')} failed (${code}). ${detail()}`)));

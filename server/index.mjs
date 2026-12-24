@@ -37,7 +37,7 @@ import { upgradeData, UpgradeError, confirmDataVersion, CONFIRM_AFTER_MS } from 
 import { convertLook } from './migrations/legacy-looks.mjs';
 import { dashboardPreview } from './dashboard-preview.mjs';
 import { createAuthService } from './auth/service.mjs';
-import { createAuthRoutes, isAuthPath, isPublicAuthPath, isAuthNavigation, sendStudioAsset, sendStudioPage } from './auth/routes.mjs';
+import { createAuthRoutes, isAuthPath, isAuthNavigation, sendStudioAsset, sendStudioPage } from './auth/routes.mjs';
 import { atLeast, requiredLevel } from './auth/access.mjs';
 import { createObservability } from './observability/controller.mjs';
 import { ERROR_CLASSES, classifyError } from '../homepage/src/utils/studio/error-classes.mjs';
