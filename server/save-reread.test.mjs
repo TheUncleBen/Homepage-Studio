@@ -101,7 +101,7 @@ const SAVES = [
   },
   {
     endpoint: '/studio/api/dashboards', covers: 'archive, restore', load: registry, read: registry, refuse: 'DASHBOARD_REVISION_CONFLICT',
-    change: (s, tag) => { const entry = s.dashboards.find(item => item.slug === 'board-one'); return { path: '/studio/api/dashboards', body: entry.archived ? { revision: s.revision, action: 'restore', id: entry.id } : { revision: s.revision, action: 'archive', id: entry.id, confirmed: true }, expect: { 'dashboards.[slug=board-one].archived': !entry.archived } }; },
+    change: s => { const entry = s.dashboards.find(item => item.slug === 'board-one'); return { path: '/studio/api/dashboards', body: entry.archived ? { revision: s.revision, action: 'restore', id: entry.id } : { revision: s.revision, action: 'archive', id: entry.id, confirmed: true }, expect: { 'dashboards.[slug=board-one].archived': !entry.archived } }; },
   },
   {
     endpoint: '/studio/api/dashboards', covers: 'delete', load: registry, read: registry, refuse: 'DASHBOARD_REVISION_CONFLICT',
@@ -180,8 +180,8 @@ const SAVES = [
   {
     endpoint: '/studio/api/backups', covers: 'create, delete', load: (f, cookie) => f.request('/studio/api/backups', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/backups', { cookie }).then(answer => answer.json),
     change: async (s, tag, f) => { const made = await ok(f, '/studio/api/backups', { action: 'create' }, f.a); return { path: '/studio/api/backups', body: { action: 'delete', name: made.name }, expect: { [`backups.[name=${made.name}]`]: undefined } }; },
-    first: async (s, tag, f) => ({ path: '/studio/api/backups', body: { action: 'create' }, expectFrom: answer => ({ [`backups.[name=${answer.name}].name`]: answer.name }) }),
-    other: async (s, tag, f) => { await new Promise(done => setTimeout(done, 1100)); return { path: '/studio/api/backups', body: { action: 'create' }, expectFrom: answer => ({ [`backups.[name=${answer.name}].name`]: answer.name }) }; },
+    first: async () => ({ path: '/studio/api/backups', body: { action: 'create' }, expectFrom: answer => ({ [`backups.[name=${answer.name}].name`]: answer.name }) }),
+    other: async () => { await new Promise(done => setTimeout(done, 1100)); return { path: '/studio/api/backups', body: { action: 'create' }, expectFrom: answer => ({ [`backups.[name=${answer.name}].name`]: answer.name }) }; },
   },
   {
     endpoint: DASH + 'preferences', personal: true, load: (f, cookie) => f.request(DASH + 'preferences', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'preferences', { cookie }).then(answer => answer.json),
@@ -192,7 +192,7 @@ const SAVES = [
   {
     endpoint: '/studio/auth/account/preferences', personal: true, load: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json),
     change: (s, tag) => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchEngine: ENGINES[NUMBER[tag]] } }, expect: { 'preferences.searchEngine': ENGINES[NUMBER[tag]] } }),
-    other: (s, tag) => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchOpens: 'same' } }, expect: { 'preferences.searchOpens': 'same' } }),
+    other: s => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchOpens: 'same' } }, expect: { 'preferences.searchOpens': 'same' } }),
     fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
   },
   {
@@ -243,7 +243,7 @@ const SAVES = [
   {
     endpoint: '/studio/auth/admin/settings', load: overview, read: overview,
     change: (s, tag) => ({ path: '/studio/auth/admin/settings', body: { loaded: s.settings, deploymentName: `Deployment ${tag}` }, expect: { 'settings.deploymentName': `Deployment ${tag}` } }),
-    other: (s, tag) => ({ path: '/studio/auth/admin/settings', body: { loaded: s.settings, emailCode: !s.settings.emailCode }, expect: { 'settings.emailCode': !s.settings.emailCode } }),
+    other: s => ({ path: '/studio/auth/admin/settings', body: { loaded: s.settings, emailCode: !s.settings.emailCode }, expect: { 'settings.emailCode': !s.settings.emailCode } }),
     sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
@@ -260,7 +260,7 @@ const SAVES = [
     endpoint: '/studio/auth/admin/group', covers: 'create, update', load: overview, read: overview,
     prepare: async f => { if (!(await overview(f, f.a)).groups.some(group => group.name.startsWith('Team'))) await ok(f, '/studio/auth/admin/group', { action: 'create', name: 'Team start' }, f.a); },
     change: (s, tag) => { const group = s.groups.find(item => item.name.startsWith('Team')); return { path: '/studio/auth/admin/group', body: { action: 'update', id: group.id, loaded: { policyId: null, defaultDashboardId: null, ...group }, name: `Team ${tag}` }, expect: { [`groups.[id=${group.id}].name`]: `Team ${tag}` } }; },
-    other: (s, tag) => { const group = s.groups.find(item => item.name.startsWith('Team')); return { path: '/studio/auth/admin/group', body: { action: 'update', id: group.id, loaded: { policyId: null, defaultDashboardId: null, ...group }, defaultDashboardId: 'default' }, expect: { [`groups.[id=${group.id}].defaultDashboardId`]: 'default' } }; },
+    other: s => { const group = s.groups.find(item => item.name.startsWith('Team')); return { path: '/studio/auth/admin/group', body: { action: 'update', id: group.id, loaded: { policyId: null, defaultDashboardId: null, ...group }, defaultDashboardId: 'default' }, expect: { [`groups.[id=${group.id}].defaultDashboardId`]: 'default' } }; },
     sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
@@ -279,8 +279,8 @@ const SAVES = [
   },
   {
     endpoint: '/studio/auth/admin/grants', load: overview, read: overview,
-    change: (s, tag, f) => ({ path: '/studio/auth/admin/grants', body: { dashboardId: 'default', loaded: s.grants.default ?? [], grants: [{ subject: 'user:' + s.users.find(user => user.username === 'guest-one').id, level: NUMBER[tag] % 2 ? 'view' : 'arrange' }] }, expect: { 'grants.default': [{ subject: 'user:' + s.users.find(user => user.username === 'guest-one').id, level: NUMBER[tag] % 2 ? 'view' : 'arrange' }] } }),
-    other: (s, tag) => ({ path: '/studio/auth/admin/grants', body: { dashboardId: 'default', loaded: s.grants.default ?? [], grants: [...(s.grants.default ?? []), { subject: 'user:' + s.users.find(user => user.username === 'guest-two').id, level: 'view' }] } }),
+    change: (s, tag) => ({ path: '/studio/auth/admin/grants', body: { dashboardId: 'default', loaded: s.grants.default ?? [], grants: [{ subject: 'user:' + s.users.find(user => user.username === 'guest-one').id, level: NUMBER[tag] % 2 ? 'view' : 'arrange' }] }, expect: { 'grants.default': [{ subject: 'user:' + s.users.find(user => user.username === 'guest-one').id, level: NUMBER[tag] % 2 ? 'view' : 'arrange' }] } }),
+    other: s => ({ path: '/studio/auth/admin/grants', body: { dashboardId: 'default', loaded: s.grants.default ?? [], grants: [...(s.grants.default ?? []), { subject: 'user:' + s.users.find(user => user.username === 'guest-two').id, level: 'view' }] } }),
     refuseOrReport: true,
   },
   {

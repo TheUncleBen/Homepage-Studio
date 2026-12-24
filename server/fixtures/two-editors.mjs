@@ -12,8 +12,6 @@ const HOST = 'localhost:3001';
 const ORIGIN = `http://${HOST}`;
 const PASSWORD = 'correct horse battery staple';
 const ROOT = new URL('../..', import.meta.url);
-const PNG = colour => 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, colour, 2, 3]).toString('base64');
-const SVG = colour => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="${colour}"/></svg>`).toString('base64');
 const SERVICES = '- Lab:\n    - App:\n        href: https://app.example.test\n        widget:\n          type: pfsense\n          url: https://app.example.test\n    - Second:\n        href: https://second.example.test\n';
 const DISCOVERED_ID = 'discovered-service-0123456789abcdef0123456789abcdef';
 const DISCOVERED = { id: DISCOVERED_ID, kind: 'service', title: 'Found', group: 'Lab', nativeLocator: { discovered: true, discoveryId: DISCOVERED_ID, serviceId: DISCOVERED_ID, groupPath: ['Lab'], name: 'Found', origin: 'docker' } };
