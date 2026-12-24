@@ -233,7 +233,7 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       const active = inMaintenance(monitor, t);
       if (active && record.state !== 'maintenance') attempt(() => save(monitor.id, writes => { transition(monitor, record, 'maintenance', null, t, writes); persist(monitor.id, record); }));
       if (!active && record.state === 'maintenance' && monitor.type !== 'push') due.set(monitor.id, Math.min(due.get(monitor.id) ?? t, t));
-      if (!active && record.state === 'maintenance' && monitor.type === 'push' && record.last_check) attempt(() => save(monitor.id, writes => { transition(monitor, record, record.last_message ? 'down' : 'up', record.last_message ? { ok: false, cls: record.last_class, message: record.last_message } : { ok: true }, t, writes); persist(monitor.id, record); }));
+      if (!active && (record.state === 'maintenance' || record.state === 'paused') && monitor.type === 'push' && record.last_check) attempt(() => save(monitor.id, writes => { transition(monitor, record, record.last_message ? 'down' : 'up', record.last_message ? { ok: false, cls: record.last_class, message: record.last_message } : { ok: true }, t, writes); persist(monitor.id, record); }));
     }
     if (t - lastPrune > HOUR) { lastPrune = t; attempt(() => prune(t)); }
   }
