@@ -737,7 +737,7 @@ test('each switch’s name holds the words beside it', async ({ page }) => {
 test('a change refused for a fresh confirmation finishes by itself once confirmed', async ({ page, context }) => {
   let fresh = false;
   const done = [];
-  const refuse = work => (...request) => { if (!fresh) return STEP_UP; done.push(work); return work === 'upload' ? {} : work.startsWith('saved') ? { items: [] } : view; };
+  const refuse = work => () => { if (!fresh) return STEP_UP; done.push(work); return work === 'upload' ? {} : work.startsWith('saved') ? { items: [] } : view; };
   const view = { ...admins(), canDisableLocal: true, oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 1, lastSignIn: { refreshToken: false } }, groups: [{ id: 'family', name: 'Family', kind: 'local', memberCount: 0 }] };
   view.users[1].linked = true;
   view.policies.push({ ...view.policies[0], id: 'strict', name: 'Strict', maxSessions: 1 });

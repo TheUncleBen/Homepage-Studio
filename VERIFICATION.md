@@ -19,6 +19,21 @@ node --test test/swarm-parser.mjs                 # real Docker CLI Swarm parser
 python3 scripts/pack-candidate-source.py --source . --commit "$(git rev-parse HEAD)" --check
 ```
 
+To make a Linux machine (Ubuntu 24.04, as on GitHub) match the GitHub runner
+before browser or picture tests, run `scripts/prepare-local-machine.sh` (it
+uses `sudo` when not run as root, and needs `browser/node_modules`). It downloads
+and checks the Node version the workflows name into `/opt/node-v<version>-linux-<arch>`
+and says what to put on `PATH`; installs the fonts that GitHub's `ubuntu-24.04`
+image lists (`fonts-noto-color-emoji`, with `fonts-dejavu-core`) and the fonts
+Playwright installs there for Chromium, Firefox and WebKit; installs the three
+browsers with their system packages, as CI does; and hides from fontconfig every
+other font file on the machine (for example Inter, which otherwise becomes the
+`sans-serif` and `system-ui` font). `scripts/prepare-local-machine.sh --restore`
+shows the hidden fonts again. It prints Node, the font families and the
+installed browsers before and after. GitHub's runner list does not name every
+package of the base image, so a font that the base image has but does not list
+would also be hidden.
+
 Before every push, check the branch against the owner's private term list, kept
 outside the repository (exit code 0 passes, 1 means a term matched, 2 is an
 error). It checks the tree, every line and file path added since the base
@@ -66,6 +81,27 @@ pnpm test
 pnpm run build
 ```
 
+The same ESLint checks the rest of the code (`server/`, `scripts/`, `test/`,
+`browser/` and `eslint.config.mjs`) from the repository root, with ESLint's
+recommended rules only and no style rules (exit code 0 passes):
+
+```sh
+homepage/node_modules/.bin/eslint .
+```
+
+`eslint.config.mjs` takes ESLint's recommended rules and the `globals` list from
+`homepage/node_modules`, so nothing new is installed. Directives inside code are
+refused; every exception is in that file: empty `catch` blocks, irregular
+spaces inside regular expressions and unused properties left out of a rest
+object are allowed; browser names are known in `browser/` (page scripts) and in
+`server/auth/ui/`; control characters in regular expressions are allowed in the
+listed files that match them on purpose; a `throw` in `finally` is allowed in
+the three listed acceptance and test files, which throw there only when nothing
+failed before; the two listed tests match runs of spaces in text; and the
+sign-in page's setter written as a short arrow is allowed.
+`test/code-check.test.mjs` proves that the check covers these folders and finds
+planted faults.
+
 ### Pinned GitHub actions
 
 Every action from outside this repository is pinned to a full commit in the
@@ -98,7 +134,13 @@ It checks every tracked script, stylesheet, Python, shell, YAML, TOML, JSON,
 HTML, SVG, XML, SQL, Docker, ignore and editor settings file, including Python
 docstrings, Python strings that stand alone as a statement, JSON keys named
 `"//"`, shell text in workflows, `<script>` and `<style>` content in HTML, and
-scripts without an extension (read by their `#!` line). What it
+scripts without an extension (read by their `#!` line). HTML is read with the
+HTML parser parse5 (the copy jsdom brings into `homepage/node_modules`), so it
+sees the same comments, `<script>` and `<style>` content and plain text (for
+example in `<title>` and `<textarea>`) as a browser. Scripts are read with the
+TypeScript parser and stylesheets, also inside `<style>`, with patterns. Where
+`homepage/node_modules` is not installed, the check stops with exit code 2, and
+the tests that need either parser are skipped. What it
 leaves out is listed in `outOfScope` in the script and pinned by a test:
 documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses and notices,
 `third-party/`, the included icon sets (`homepage/public/studio-icons/mdi/` and
@@ -167,15 +209,21 @@ on linux/amd64:
 - the verified pinned pnpm and frozen native install;
 - the native redirect security regression check against the installed source;
 - the blocking production dependency audit (`pnpm audit --prod`);
-- native lint, the [no-comments check](#no-comments-in-code), the
+- native lint, the same ESLint over the controller, scripts, tests and browser
+  specs, the [no-comments check](#no-comments-in-code), the
   [pinned-action check](#pinned-github-actions) with GitHub's advisories, and the
   complete native unit test suite;
 - a guard that the Firefox/WebKit selection still lists exactly the eight
   `@cross-engine` scenarios in each engine.
 
-These checks do not depend on the CPU architecture. Both architecture jobs
-(linux/amd64 and linux/arm64) need that job to pass before they start. Each then
-runs natively:
+These checks do not depend on the CPU architecture. The two architecture jobs
+(linux/amd64 and linux/arm64), the slowest, start at the same time as that job
+and do not wait for it, so a lint failure no longer hides the container results.
+The **Validation result** job waits for all three and passes only when every one
+passed, so the source checks stay required. Inside each job, a check runs and
+reports even after an earlier, independent check failed; only a step that needs
+an earlier one (for example the acceptance runs, which need the image build) is
+skipped when that one failed. Each architecture job runs natively:
 
 - the controller dependency audit, controller, tooling and Python tests, the
   Swarm parser check and the Docker-input and corresponding-source guard;
@@ -211,7 +259,9 @@ editor gating test in the native suite, and the sign-in phase.
 
 [`candidate-approved.yml`](.github/workflows/candidate-approved.yml) runs the same
 qualification, including the required native source checks job, on `implementation/native-dashboard`
-pushes and for an explicitly requested candidate. It then keeps the tested
+pushes and for an explicitly requested candidate. There the architecture jobs
+still wait for the source checks, because they can push the tested image to the
+registry; inside each job, independent checks also report after a failure. It then keeps the tested
 images under unique build tags, assembles the multi-architecture image, and
 saves the digest-pinned templates, corresponding source and verification report.
 [`promote-approved.yml`](.github/workflows/promote-approved.yml) promotes an

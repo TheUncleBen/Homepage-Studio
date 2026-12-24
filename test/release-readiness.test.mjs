@@ -13,7 +13,7 @@ import { IMAGE_REPOSITORIES, PLATFORMS, TEMPLATE_FILES, QUALIFICATION_CHECKS, sh
 import { inspectImageIndex, inspectImageDirectory } from '../scripts/inspect-image-set.mjs';
 import { approvalStatement, verifyTrustedApproval, verifyCandidateRun, githubApi, boundedResponse } from '../scripts/release-guard.mjs';
 import { RegistryAccessError, publicRegistry, registryReader } from '../scripts/ghcr-read.mjs';
-import { QUALIFIED_BUNDLE_FILES, loadQualifiedCandidateBundle, prepareOfficialAssets, promoteRelease, dockerEnvironment } from '../scripts/promote-release.mjs';
+import { loadQualifiedCandidateBundle, prepareOfficialAssets, promoteRelease, dockerEnvironment } from '../scripts/promote-release.mjs';
 import { preparePromotionInputs } from '../scripts/prepare-promotion-inputs.mjs';
 import { buildIdentity, stageNativeTarget, validateTargetReceipts, assembleCandidate, verifyCandidateDelivery, verifyPublicCandidate } from '../scripts/candidate-pipeline.mjs';
 

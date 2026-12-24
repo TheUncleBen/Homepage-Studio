@@ -29,7 +29,7 @@ export function parseSyslog(raw, now = Date.now()) {
     const d = new Date(now);
     let ts = new Date(d.getFullYear(), MONTHS[legacy[1]], Number(legacy[2]), Number(legacy[3]), Number(legacy[4]), Number(legacy[5])).getTime();
     if (ts - now > 86400e3) ts = new Date(d.getFullYear() - 1, MONTHS[legacy[1]], Number(legacy[2]), Number(legacy[3]), Number(legacy[4]), Number(legacy[5])).getTime();
-    const tag = /^([^:\[\s]{1,48})(?:\[\d+\])?: ?([\s\S]*)$/.exec(legacy[7]);
+    const tag = /^([^:[\s]{1,48})(?:\[\d+\])?: ?([\s\S]*)$/.exec(legacy[7]);
     return { severity, facility, ts, host: legacy[6], app: tag ? tag[1] : null, message: tag ? tag[2] : legacy[7] };
   }
   return { severity, facility, ts: now, host: null, app: null, message: rest };

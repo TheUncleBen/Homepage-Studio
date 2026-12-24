@@ -2,7 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createPort } from './rpc.mjs';
-import { createStorage, openMain, selfTest } from './storage.mjs';
+import { createStorage, selfTest } from './storage.mjs';
 import { openDatabase, hasFts5, sqliteVersion } from './sqlite.mjs';
 import { MAIN_SCHEMA } from './schema.mjs';
 import { createRedactor } from './redact.mjs';
@@ -567,7 +567,7 @@ function studioHealth() {
   const full = storage && unsaved;
   return { status: health.storage === 'ok' && !full && !health.syslog ? 'ok' : 'degraded', storage: full ? 'full' : health.storage, journal: health.journal, reason: full ? unsavedReason() : health.reason, syslog: health.syslog ?? null, sqlite: health.sqlite, monitors: monitoring.monitors().length, running: monitoring.running, queue: ingest?.stats().queued ?? 0, dropped: ingest?.stats().dropped ?? droppedWithoutStorage };
 }
-const port = createPort(parentPort, handlers);
+createPort(parentPort, handlers);
 
 const loops = [];
 const every = (ms, fn) => { const t = setInterval(() => { try { fn(); } catch {} }, ms); loops.push(t); };

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
-import { expect, studioApi } from './dashboard.mjs';
+import { studioApi } from './dashboard.mjs';
 
 export const fixtureId = () => randomUUID().slice(0, 8);
 export const dashboardPath = (dashboard, route = '') => `${dashboard.slug ? `/${dashboard.slug}` : ''}${route || '/'}`;

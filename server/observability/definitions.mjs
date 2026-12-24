@@ -118,7 +118,7 @@ export function cleanMonitor(input, { existing, channels, monitors }) {
       verifyTls: bool(settings.verifyTls, true),
       followRedirects: bool(settings.followRedirects, true),
       body: settings.method === 'POST' ? text(settings.body, 'Body', 4096, { optional: true }) : '',
-      headers: headers.map((header, index) => {
+      headers: headers.map(header => {
         const name = text(header?.name, 'Header name', 64);
         if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) fail('Header names use letters, digits and dashes.');
         const kept = before.headers?.find(item => item.name.toLowerCase() === name.toLowerCase());

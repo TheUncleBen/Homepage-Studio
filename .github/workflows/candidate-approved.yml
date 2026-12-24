@@ -38,27 +38,38 @@ jobs:
           node-version: 24.19.0
           package-manager-cache: false
       - name: Install the verified pinned pnpm and the frozen native lockfile
+        id: install
         run: |
           node scripts/install-pinned-pnpm.mjs upstream.lock.json
           pnpm --dir homepage install --frozen-lockfile
       - name: Check the native redirect security fix
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: STUDIO_NATIVE_SOURCE=homepage node --test test/native-redirect-security.mjs
       - name: Audit locked production native dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: homepage
         run: pnpm audit --prod
       - name: Lint the complete native source
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: homepage
         run: pnpm lint
+      - name: Check the controller, scripts, tests and browser specs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: homepage/node_modules/.bin/eslint .
       - name: Check that code carries no comments
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/check-comments.mjs
       - name: Check the pinned actions against GitHub's security advisories
+        if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/check-action-pins.mjs --advisories
       - name: Run the complete native unit test suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: homepage
         run: pnpm test
       - name: Verify the Firefox and WebKit acceptance selection
+        if: ${{ !cancelled() }}
         env:
           STUDIO_REQUIRE_PLAYWRIGHT_LIST: "1"
         run: |
@@ -102,15 +113,20 @@ jobs:
           node --test test/swarm-parser.mjs
           python3 scripts/pack-candidate-source.py --source . --commit "$GITHUB_SHA" --check
       - name: Build the exact native architecture locally
+        id: build
+        if: ${{ !cancelled() }}
         env:
           STUDIO_TARGET_PLATFORM: linux/${{ matrix.arch }}
         run: |
           docker buildx build --load --provenance=false --sbom=false --platform "$STUDIO_TARGET_PLATFORM" --build-arg STUDIO_BUILD_REVISION="$GITHUB_SHA" --tag homepage-studio-ci:application --file Dockerfile .
       - name: Prepare the real production browser checks
+        id: browsers
+        if: ${{ !cancelled() }}
         run: |
           npm ci --prefix browser --ignore-scripts
           node browser/node_modules/@playwright/test/cli.js install --with-deps chromium firefox webkit
       - name: Complete single-container Compose and Swarm acceptance
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}
         env:
           STUDIO_TEST_CONTAINERS: "1"
           STUDIO_BROWSER_TESTS: "1"
@@ -118,12 +134,14 @@ jobs:
           STUDIO_EXPECTED_REVISION: ${{ github.sha }}
         run: node scripts/container-acceptance.mjs
       - name: Update the previous candidate in place to this image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           STUDIO_TEST_CONTAINERS: "1"
           STUDIO_IMAGE: homepage-studio-ci:application
           STUDIO_EXPECTED_REVISION: ${{ github.sha }}
         run: node scripts/upgrade-acceptance.mjs
       - name: Complete actual Portainer standalone and Swarm qualification
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           STUDIO_TEST_CONTAINERS: "1"
           STUDIO_PORTAINER_TESTS: "1"

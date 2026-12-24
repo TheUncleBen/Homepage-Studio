@@ -2,7 +2,7 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, when, ago, infoToggle, plain, titlePage, saveFields, sayChanged } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, ago, infoToggle, plain, titlePage, saveFields, sayChanged } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
@@ -546,7 +546,7 @@
             h('div', { class: 'row' },
               h('button', { type: 'button', class: 'small-button', text: 'Show surrounding', onclick: () => surrounding(event) }),
               h('button', { type: 'button', class: 'small-button', text: 'Find similar', onclick: () => { queryInput.value = `group:${event.fingerprint}`; search(); keepFocus(); } }),
-              h('button', { type: 'button', class: 'small-button', text: 'Copy', onclick: event2 => copyText(JSON.stringify(event, null, 2), copied) })), copied);
+              h('button', { type: 'button', class: 'small-button', text: 'Copy', onclick: () => copyText(JSON.stringify(event, null, 2), copied) })), copied);
           holder.append(detail);
         });
         holder.append(summary);
@@ -630,7 +630,6 @@
         if (existing) typeSelect.select.disabled = true;
         const settingsHolder = h('div', {});
         let read = () => ({});
-        const before = existing?.[type] ?? {};
         const drawn = {};
         let groupMode = existing?.group?.mode ?? 'any';
         function drawSettings() {

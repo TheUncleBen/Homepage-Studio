@@ -786,9 +786,6 @@
   function pageChrome(current, user, ...body) {
     return [topBar(current, user), h('div', { class: 'page-body' + (['/studio/dashboards', '/studio/admin', '/studio/operations'].includes(current) ? '' : ' narrow') }, ...body)];
   }
-  function section(title, description, ...children) {
-    return h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('div', {}, h('h2', { text: title }), description ? h('p', { class: 'small muted', text: description }) : null)), ...children);
-  }
 
   let uid = 0;
   const nextId = prefix => `${prefix}-${++uid}`;

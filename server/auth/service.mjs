@@ -419,7 +419,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     for (const name of groups) if (configured.has(name)) ensureIdpGroup(data, name);
   }
 
-  async function checkSecondFactor(user, entry, body, req) {
+  async function checkSecondFactor(user, entry, body) {
     const method = body?.method;
     if (method === 'totp') {
       if (!user.totp) genericSignInFailure();
@@ -539,7 +539,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     if (entry.intent === 'signin' || entry.intent === 'claim') requireLocalSignIn(data);
     if ((entry.intent === 'reauth' || entry.intent === 'claim') && current?.session.id !== entry.sessionId) fail('Start again from this browser.', 'FLOW_EXPIRED', 410);
     let apply;
-    try { apply = await checkSecondFactor(user, entry, body, req); }
+    try { apply = await checkSecondFactor(user, entry, body); }
     catch (error) { if (error.code === 'PASSKEY_INVALID') apply = null; else throw error; }
     if (!apply) {
       throttle.failure(entry.keys);
@@ -805,7 +805,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const entry = body?.method === 'passkey' ? pending.get('recover:' + invite.tokenHash) : {};
     if (body?.method === 'passkey' && (!entry || entry.expiresAt <= now())) fail('Start again from the link.', 'FLOW_EXPIRED', 410);
     let apply;
-    try { apply = await checkSecondFactor(user, entry, body, req); } catch (error) { if (error.code === 'PASSKEY_INVALID') apply = null; else throw error; }
+    try { apply = await checkSecondFactor(user, entry, body); } catch (error) { if (error.code === 'PASSKEY_INVALID') apply = null; else throw error; }
     if (!apply) { throttle.failure(keys); await audit('recovery-failed', { userId: user.id }, req); fail("That didn't work. Check it and try again.", 'SIGN_IN_FAILED', 401); }
     const passwordHash = await hashPassword(body.password);
     await store.mutate(draft => {
