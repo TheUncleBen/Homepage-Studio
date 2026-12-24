@@ -1545,6 +1545,28 @@ describe("Native board save and draft safety", () => {
     expect(leftOut()).toEqual(["“Garden” is already in use. This page was saved as “Garden 2”."]);
   });
 
+  it("stops saying a page was saved under another name once the page has a different name", async () => {
+    await applyAfterTheirSave({
+      stale: true,
+      move: async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+        const name = await screen.findByRole("textbox", { name: "Page name" });
+        fireEvent.change(name, { target: { value: "Garden" } });
+        fireEvent.keyDown(name, { key: "Enter" });
+      },
+      change: (saved) => {
+        saved.pages.push({ id: "theirs", name: "Garden" });
+      },
+    });
+    expect(leftOut()).toEqual(["“Garden” is already in use. This page was saved as “Garden 2”."]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Garden 2", exact: true }), { key: "F2" });
+    const again = await screen.findByRole("textbox", { name: "Page name" });
+    fireEvent.change(again, { target: { value: "Shed" } });
+    fireEvent.keyDown(again, { key: "Enter" });
+    await screen.findByRole("button", { name: "Shed", exact: true });
+    expect(leftOut()).toEqual([]);
+  });
+
   const nineteen = (saved) => {
     for (let index = 2; index < 20; index += 1) saved.pages.push({ id: `p${index}`, name: `Page ${index}` });
   };

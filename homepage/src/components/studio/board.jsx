@@ -2197,6 +2197,11 @@ export default function StudioBoard({
     bulkDelete: `Delete ${widgetCount(selectedCount)}?`,
   };
 
+  const leftOutSaidNow = leftOutNotices(
+    leftOut.filter(
+      (item) => item.kind !== "renamed" || pages.some((page) => page.id === item.id && page.name === item.to),
+    ),
+  );
   const discardHeading = editorGuard.discard?.heading || "Discard unsaved changes?";
   const discardPrompt = discardAction && (
     <div className="studio-dialog-body studio-discard-prompt">
@@ -2488,10 +2493,10 @@ export default function StudioBoard({
         {stackAnnouncement}
       </span>
       <div className="studio-status-message" role="status">
-        {leftOut.length > 0 && (
+        {leftOutSaidNow.length > 0 && (
           <div className="studio-left-out">
             <div className="studio-left-out-text" role="group" aria-label="Changes left out" tabIndex={0}>
-              {leftOutNotices(leftOut).map((text) => (
+              {leftOutSaidNow.map((text) => (
                 <p key={text}>{text}</p>
               ))}
             </div>
