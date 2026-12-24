@@ -175,7 +175,7 @@ function StudioDashboard({
         />
       </Head>
       <Script src={dashboardPath("/api/config/custom.js", studioDashboard.basePath)} strategy="afterInteractive" />
-      {error && (
+      {error && error.status !== 401 && error.status !== 404 && (
         <div className="studio-native-error" role="status">
           Native widget data is temporarily unavailable. Retry the widget refresh when the renderer is available.
         </div>

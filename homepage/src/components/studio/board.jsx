@@ -2229,6 +2229,7 @@ export default function StudioBoard({
       </StudioTopBar>
       <ErrorMessage
         arrangement
+        viewing={!editing}
         error={error || loadError}
         heading={!error && loadError ? "The dashboard could not refresh" : undefined}
         onReload={

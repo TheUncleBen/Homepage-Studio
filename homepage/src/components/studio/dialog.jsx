@@ -224,7 +224,7 @@ function signInAction(error) {
       };
 }
 
-export function ErrorMessage({ error, onReload, heading, arrangement = false }) {
+export function ErrorMessage({ error, onReload, heading, arrangement = false, viewing = false }) {
   if (!error) return null;
   const action = signInAction(error);
   if (action)
@@ -237,7 +237,7 @@ export function ErrorMessage({ error, onReload, heading, arrangement = false }) 
             {action.label}
           </a>
         </p>
-        <p>{action.after}</p>
+        {!viewing && <p>{action.after}</p>}
       </div>
     );
   const conflict = error.status === 409 && !/_NAME_TAKEN$/.test(error.details?.code ?? "");

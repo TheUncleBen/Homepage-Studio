@@ -302,6 +302,22 @@ describe("Native board save and draft safety", () => {
     expect(document.querySelector(".studio-edit-mode")).toBeNull();
   });
 
+  it.each([
+    ["live", false],
+    ["edit", true],
+  ])("an ended session on the %s page speaks of kept changes only where there can be some", async (mode, kept) => {
+    const { fetch, pollBoard } = await mountBoard({ mode });
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async (path, options) =>
+      path === "/studio/api/board"
+        ? { ok: false, status: 401, json: async () => ({ error: "Sign in first.", code: "AUTH_REQUIRED" }) }
+        : answer(path, options),
+    );
+    await act(async () => pollBoard());
+    expect(await screen.findByText("Your session has ended")).toBeInTheDocument();
+    expect(screen.queryByText(/Your changes stay here/) !== null).toBe(kept);
+  });
+
   it("the editor page starts in editing, and Done saves and goes back to the Dashboards page", async () => {
     const { onLeave, writer } = await mountBoard();
     expect(document.querySelector(".studio-edit-mode")).not.toBeNull();
