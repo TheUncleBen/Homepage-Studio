@@ -627,3 +627,17 @@ test('a group cannot be renamed to the name of another group, as it cannot be cr
   await service.admin.group(current, { action: 'update', id: family.id, name: 'FAMILY', loaded: { name: 'Family' } });
   assert.deepEqual(service.store.read().groups.map(group => group.name), ['FAMILY', 'Kids']);
 });
+
+test('Activity keeps the name of a person after they are deleted, for entries about them and entries by them', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('boss', { role: 'admin' })] });
+  const { current: admin } = await open('admin');
+  const { current: boss } = await open('boss');
+  const { user } = await service.admin.invite(boss, { username: 'ana' });
+  await service.admin.update(boss, { id: user.id, displayName: 'Ana', loaded: { displayName: 'ana' } });
+  await service.admin.remove(boss, { id: user.id });
+  await service.admin.remove(admin, { id: 'id-boss' });
+  const { events } = await service.admin.audit(admin);
+  const aboutAna = events.filter(event => event.userId === user.id).reverse();
+  assert.deepEqual(aboutAna.map(event => [event.type, event.username, event.byUsername]), [['user-invited', 'ana', 'boss'], ['user-updated', 'ana', 'boss'], ['user-deleted', 'ana', 'boss']]);
+  assert.deepEqual(events.filter(event => event.userId === 'id-boss').map(event => [event.type, event.username, event.byUsername]), [['user-deleted', 'boss', 'admin']]);
+});

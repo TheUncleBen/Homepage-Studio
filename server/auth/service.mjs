@@ -388,7 +388,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
 
   async function audit(type, fields = {}, source) {
     const ip = source?.socket ? clientIp(source) : source?.ip;
-    const event = { type, ...fields, ...(ip ? { ip } : {}) };
+    const known = id => findUser(store.read(), id)?.username;
+    const about = fields.userId && !fields.username ? known(fields.userId) : undefined;
+    const byName = fields.by && fields.by !== fields.userId ? known(fields.by) : undefined;
+    const event = { type, ...fields, ...(about ? { username: about } : {}), ...(byName ? { byUsername: byName } : {}), ...(ip ? { ip } : {}) };
     await store.audit(event);
     try { onAudit(event, findUser(store.read(), fields.userId ?? fields.by)); } catch {}
   }
@@ -1232,7 +1235,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       });
       await store.sessions.remove(item => item.userId === body.id);
       await onUserRemoved(body.id, { names });
-      await audit('user-deleted', { userId: body.id, by: current.user.id }, current);
+      await audit('user-deleted', { userId: body.id, username: removed.username, by: current.user.id }, current);
       return admin.overview(current);
     },
     async revokeUserSessions(current, body) {
