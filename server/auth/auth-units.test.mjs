@@ -184,6 +184,18 @@ test('sign-in configuration requires HTTPS except on localhost', () => {
   assert.equal(parseTrustedProxies(''), null);
 });
 
+test('an administrator email set without its username is named in the start-up message', t => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'studio-seed-email-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const off = path.join(directory, 'off');
+  writeFileSync(off, 'off\n');
+  const origin = 'http://localhost:3000';
+  for (const env of [{ STUDIO_ADMIN_EMAIL: 'owner@example.test' }, { STUDIO_ADMIN_EMAIL: 'owner@example.test', STUDIO_ADMIN_PASSWORD_FILE: off }]) {
+    assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, ...env }), /STUDIO_ADMIN_EMAIL empty/, JSON.stringify(Object.keys(env)));
+  }
+  assert.throws(() => readAuthConfig({}, { STUDIO_PUBLIC_ORIGIN: origin, STUDIO_ADMIN_USERNAME: 'owner' }), /STUDIO_ADMIN_USERNAME and STUDIO_ADMIN_EMAIL empty/);
+});
+
 test('secrets come from mounted files, and an unused optional one says off', t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'studio-secrets-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));

@@ -36,7 +36,7 @@ function adminSeed(options, env) {
   const password = options.adminPassword ?? secretValue(env, 'STUDIO_ADMIN_PASSWORD', { optional: true });
   const email = options.adminEmail ?? env.STUDIO_ADMIN_EMAIL;
   if (!username && !password && !email) return null;
-  if (!username || !password) throw new Error('Seeding the first administrator needs STUDIO_ADMIN_USERNAME and its password in the studio_admin_password secret (STUDIO_ADMIN_PASSWORD_FILE) together. Leave the username empty and put off in the secret to skip seeding.');
+  if (!username || !password) throw new Error('Seeding the first administrator needs STUDIO_ADMIN_USERNAME and its password in the studio_admin_password secret (STUDIO_ADMIN_PASSWORD_FILE) together. To create the administrator in the browser instead, leave STUDIO_ADMIN_USERNAME and STUDIO_ADMIN_EMAIL empty and put off in the secret.');
   const name = String(username).trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._@-]{0,63}$/.test(name)) throw new Error('STUDIO_ADMIN_USERNAME must be 1 to 64 lowercase letters, numbers, dots, hyphens, underscores or @, starting with a letter or number.');
   const problem = passwordProblem(password);
