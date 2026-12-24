@@ -19,7 +19,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { serveSharedAsset, acceptedEncodings, etagMatches } from './static-assets.mjs';
 import { createIconFiles } from './icon-files.mjs';
-import { checkApplicationReadiness } from './application-health.mjs';
+import { checkApplicationReadiness, fullDiskOr } from './application-health.mjs';
 import { renderRobotsPolicy } from './indexing-policy.mjs';
 import { readAuthConfig } from './auth/config.mjs';
 import { readDeploymentName, brandFile, sendBrandFile } from './branding.mjs';
@@ -816,7 +816,7 @@ function createDashboardHandlers(options = {}) {
       if (error.closeConnection && !res.headersSent) res.setHeader('connection', 'close');
       if (error.retryAfter && !res.headersSent) res.setHeader('retry-after', String(error.retryAfter));
       if ((error instanceof ImageError || error instanceof ConnectionError) && error.details && !res.headersSent) return json(res, status, { error: error.message, code: error.code, details: error.details });
-      json(res, status, { error: status < 500 || error instanceof ConfigError || error instanceof BoardError || error instanceof DiscoveryError || error instanceof RendererError ? error.message : 'The editor could not read or save its configuration. Check the configuration and state volume permissions.', code: error.code || 'EDITOR_ERROR',
+      json(res, status, { error: status < 500 || error instanceof ConfigError || error instanceof BoardError || error instanceof DiscoveryError || error instanceof RendererError ? error.message : fullDiskOr(error, 'The editor could not read or save its configuration. Check the configuration and state volume permissions.'), code: error.code || 'EDITOR_ERROR',
         details: error instanceof ConfigError ? error.details : undefined });
       if (status >= 500 && !error.retryAfter) console.error('Editor request failed:', error.code || error.name);
     }
@@ -1520,7 +1520,7 @@ export function createStudioServer(options = {}) {
       const diagnostic = /^\/(?:[^/]+\/)?studio\/api\//.test(req.url.split('?')[0]);
       const status = error instanceof ConfigError && !diagnostic ? 503 : Number(error.status || error.statusCode) || 500;
       if (status >= 500 && wantsHtmlPage(req) && !res.headersSent) return notReadyPage(req, res, null);
-      json(res, status, { error: error instanceof DashboardError || error instanceof ConfigError || error instanceof PlatformError || status < 500 ? error.message : 'The dashboard could not be opened. Check the application logs and persistent storage.', code: error.code || 'DASHBOARD_ERROR' });
+      json(res, status, { error: error instanceof DashboardError || error instanceof ConfigError || error instanceof PlatformError || status < 500 ? error.message : fullDiskOr(error, 'The dashboard could not be opened. Check the application logs and persistent storage.'), code: error.code || 'DASHBOARD_ERROR' });
     }
   }
   const server = http.createServer(handleRequest);

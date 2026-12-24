@@ -488,6 +488,38 @@ test('an unsafe next address after sign-in falls back to the home page', async t
   }
 });
 
+test('a save on a full volume says the disk is full, and other storage failures keep their sentence', async t => {
+  const context = await setup(t);
+  const admin = await createAdmin(context);
+  const { request, post } = context;
+  const rename = fs.rename;
+  const attempts = async code => {
+    const failing = t.mock.method(fs, 'rename', (from, to) => (['settings.yaml', 'studio-platform.json', 'auth.json'].includes(path.basename(to)) ? Promise.reject(Object.assign(new Error('storage'), { code })) : rename(from, to)));
+    try {
+      const board = await request('/studio/api/board', { cookie: admin.cookie });
+      const platform = await request('/studio/api/platform', { cookie: admin.cookie });
+      return {
+        editor: await post('/studio/api/save', { revision: board.json.revision, settingsYaml: 'title: Full\n' }, { cookie: admin.cookie }),
+        studioPage: await post('/studio/api/platform', { revision: platform.json.revision, mode: 'light', accent: '#91b09e', base: 'graphite', background: null, css: '' }, { cookie: admin.cookie }),
+        signIn: await post('/studio/auth/admin/settings', { deploymentName: 'Full disk' }, { cookie: admin.cookie }),
+      };
+    } finally { failing.mock.restore(); }
+  };
+  const full = 'The disk is full. Free space on the configuration or state volume, then try again.';
+  const answers = await attempts('ENOSPC');
+  for (const [name, answer] of Object.entries(answers)) {
+    assert.equal(answer.status, 500, `${name}: ${answer.text}`);
+    assert.equal(answer.json.error, full, name);
+  }
+  assert.equal(answers.editor.json.code, 'ENOSPC');
+  assert.equal(answers.studioPage.json.code, 'ENOSPC');
+  const denied = await attempts('EACCES');
+  assert.equal(denied.editor.json.error, 'The editor could not read or save its configuration. Check the configuration and state volume permissions.');
+  assert.equal(denied.studioPage.json.error, 'The dashboard could not be opened. Check the application logs and persistent storage.');
+  assert.equal(denied.signIn.json.error, 'Sign-in failed unexpectedly. Check the application logs.');
+  for (const answer of Object.values(denied)) assert.equal(answer.status, 500, answer.text);
+});
+
 test('sign-in data that cannot be read fails closed', async t => {
   const context = await setup(t);
   await createAdmin(context);

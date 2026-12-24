@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { DashboardError } from './dashboard-paths.mjs';
 
+export const fullDiskOr = (error, otherwise) => (error?.code === 'ENOSPC' ? 'The disk is full. Free space on the configuration or state volume, then try again.' : otherwise);
+
 async function storageRoot(directory) {
   let handle, probe, owned = false;
   try {

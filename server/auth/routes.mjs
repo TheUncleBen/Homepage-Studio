@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import qrcode from 'qrcode-generator';
 import { AuthError } from './store.mjs';
+import { fullDiskOr } from '../application-health.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -242,7 +243,7 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
       const status = known ? error.status : 500;
       if (error.retryAfter && !res.headersSent) res.setHeader('retry-after', String(error.retryAfter));
       if (!known) console.error('Sign-in request failed:', error.code || error.name);
-      return json(res, status, { error: known ? error.message : 'Sign-in failed unexpectedly. Check the application logs.', code: known ? error.code : 'AUTH_FAILED' });
+      return json(res, status, { error: known ? error.message : fullDiskOr(error, 'Sign-in failed unexpectedly. Check the application logs.'), code: known ? error.code : 'AUTH_FAILED' });
     }
   }
   return { handle };
