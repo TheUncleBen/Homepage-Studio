@@ -185,7 +185,7 @@ function htmlRanges(text, file, inScript, isComment) {
     const kind = ['script', 'style'].includes(node.tagName) && location?.startTag ? node.tagName : null;
     if (kind && node.namespaceURI === html.NS.HTML) {
       const from = location.startTag.endOffset;
-      const code = ` ${text.slice(from, location.endTag?.startOffset ?? location.endOffset)}`;
+      const code = ` ${text.slice(from, location.endTag?.startOffset ?? text.length)}`;
       if (kind === 'style') ranges.push(...placed([...cssRanges(code), ...matchRanges(code, inStyle, isComment)], from - 1));
       else {
         const type = node.attrs.find(({ name }) => name === 'type')?.value.trim() ?? '';
@@ -195,9 +195,10 @@ function htmlRanges(text, file, inScript, isComment) {
     }
     for (const child of node.childNodes ?? []) {
       if (kind && child.nodeName === '#text' && child.sourceCodeLocation) {
-        const { startOffset, endOffset } = child.sourceCodeLocation;
-        const code = text.slice(startOffset, endOffset);
-        ranges.push(...placed(kind === 'style' ? cssRanges(code) : matchRanges(code, inScript, isComment), startOffset));
+        const { startOffset, endOffset, startLine } = child.sourceCodeLocation;
+        const code = text.slice(startOffset, endOffset).replace(/<!\[CDATA\[([\s\S]*?)(\]\]>|$)/g, (all, inner, end) => blank('<![CDATA[') + inner + blank(end));
+        const type = node.attrs.find(({ name }) => name === 'type')?.value.trim() ?? '';
+        ranges.push(...placed(kind === 'style' ? cssRanges(code) : htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file, startLine - 1), startOffset));
       }
       visit(child);
     }
