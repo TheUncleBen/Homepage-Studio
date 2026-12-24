@@ -1778,6 +1778,49 @@ for (const width of [320, 570]) test(`a long provider name is whole on a ${width
   expect(await problems(page, 'dialog form')).toEqual([]);
 });
 
+test('pressing Esc again and again never closes a dialog that holds typed text', async ({ page }) => {
+  await open(page, '/studio/admin#groups', 'admin', { 'GET /studio/auth/admin/overview': { ...admins(), groups: [{ id: 'g1', name: 'Family', kind: 'local', memberCount: 0 }] } });
+  await page.locator('.nav-row', { hasText: 'Family' }).click();
+  const family = page.getByRole('dialog', { name: 'Family' }), question = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await family.getByRole('textbox', { name: 'Name' }).pressSequentially(' typed');
+  for (let press = 1; press <= 8; press++) {
+    await page.keyboard.press('Escape');
+    await expect(question, `press ${press}`).toHaveCount(press % 2);
+    await expect(page.locator('dialog[open][aria-label="Family"]'), `press ${press}`).toHaveCount(1);
+  }
+  await expect(family.getByRole('textbox', { name: 'Name' })).toHaveValue('Family typed');
+  await family.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('pressing Esc again and again never closes a dialog that has to stay open', async ({ page }) => {
+  const press = async (dialog, asked) => {
+    for (let times = 1; times <= 8; times++) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+      await expect(dialog, `press ${times}`).toBeVisible();
+      await expect(page.locator('dialog[open]'), `press ${times}`).toHaveCount(1);
+      await asked?.();
+    }
+  };
+  const main = overview({ mainNeedsAddress: true, dashboards: [dashboard('default', { name: 'Main', slug: null, path: null })] });
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': main });
+  const address = page.getByRole('dialog').getByRole('textbox');
+  await address.fill('typed-address');
+  await press(page.getByRole('dialog'), () => expect(address).toHaveValue('typed-address'));
+
+  await page.unrouteAll();
+  await open(page, '/studio/admin#backups', 'admin', {
+    'GET /studio/api/backups': { backups: [{ name: 'one.tar.gz', createdAt: '2026-01-02T03:04:05Z', bytes: 2048 }] },
+    'POST /studio/api/backups': { restarting: true, start: 'same' }, 'GET /studio/live': { start: 'same' },
+  });
+  await page.locator('.nav-row', { hasText: 'KB' }).click();
+  await page.getByRole('button', { name: 'Restore this backup' }).click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await press(page.getByRole('dialog', { name: 'Restoring' }));
+});
+
 test('a notice for a skipped person is in sight while the dialog for others stays open, and a dashboard shared with nobody can be set', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   const view = { ...admins(), dashboards: [{ id: 'one', name: 'One', archived: false }, { id: 'two', name: 'Two', archived: false }] };

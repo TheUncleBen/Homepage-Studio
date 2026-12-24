@@ -321,6 +321,28 @@ test('a push monitor leaves maintenance when its window ends, from its last chec
   });
 });
 
+test('a push monitor leaves "paused" on Resume, from its last check-in, without waiting for the next one', async t => {
+  for (const signal of ['up', 'down']) await t.test(signal, async t => {
+    const m = monitor({ type: 'push', push: { period: 86400, grace: 600 } });
+    const env = await setup(t, { monitors: [m] });
+    env.engine.push(m, signal);
+    const checked = env.engine.state('m1').last_check;
+    m.paused = true;
+    env.tick(60e3);
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, 'paused');
+    m.paused = false;
+    env.tick(60e3);
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, signal);
+    assert.equal(env.engine.state('m1').last_check, checked);
+    assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n, signal === 'down' ? 1 : 0);
+    env.tick(60e3);
+    env.engine.tick();
+    assert.deepEqual(env.transitions.map(change => [change.previous, change.state]), [['unknown', signal], [signal, 'paused'], ['paused', signal]]);
+  });
+});
+
 test('the guide says what Can\'t check means: a failed DNS lookup is Down, and only a down parent gives Can\'t check', async t => {
   const parent = monitor({ id: 'p', name: 'Router', failures: 1 });
   const child = monitor({ id: 'c', name: 'NAS', parent: 'p', failures: 1 });

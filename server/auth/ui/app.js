@@ -70,7 +70,8 @@
     if (held) focusTitle();
     if (message && box.isConnected) reveal(box);
   }
-  const reveal = box => box.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  let revealing = null;
+  const reveal = box => { const first = !revealing; revealing = box; if (first) requestAnimationFrame(() => { const last = revealing; revealing = null; last.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }); };
   const changedNotices = () => h('div', { class: 'stack notices', role: 'status', 'aria-atomic': 'false' });
   function sayChanged(holder, { names, rest }) {
     for (const name of names) {
@@ -941,6 +942,9 @@
       };
     });
   }
+  function stayOpen(dialog) {
+    for (const type of ['keydown', 'cancel']) dialog.addEventListener(type, event => { if (type === 'cancel' || event.key === 'Escape') event.preventDefault(); }, { capture: true });
+  }
   function openDialog(title, build) {
     const dialog = h('dialog', { 'aria-label': title });
     const opener = document.activeElement === document.body ? lastBusy : document.activeElement;
@@ -954,6 +958,7 @@
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
     const typed = typingIn(dialog);
     leaveChecks.add(typed);
+    dialog.addEventListener('keydown', event => { if (event.key !== 'Escape' || event.defaultPrevented || !typed()) return; event.preventDefault(); askDiscard(() => shut()); });
     dialog.addEventListener('cancel', event => { if (event.defaultPrevented || !typed()) return; event.preventDefault(); askDiscard(() => shut()); });
     dialog.addEventListener('close', () => { leaveChecks.delete(typed); dialog.remove(); refocus(opener); });
     document.body.append(dialog);
@@ -1447,7 +1452,7 @@
         return;
       }
       const status = h('p', { class: 'muted', text: 'Studio is restarting to restore it. This page continues when it’s back.' });
-      openDialog('Restoring', () => h('div', { class: 'stack center' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), status)).addEventListener('cancel', event => event.preventDefault(), { capture: true });
+      stayOpen(openDialog('Restoring', () => h('div', { class: 'stack center' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), status)));
       let wentDown = false;
       let late = false;
       const started = Date.now();
@@ -1803,7 +1808,7 @@
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
             }, { danger: !invited, after: close.done });
           } }));
-          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true, after: close.done }) }));
+          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', async box => { const viaProvider = self && view.method === 'oidc'; const done = await act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'); if (done && viaProvider) go('/studio/auth/sign-in?signedOut=1'); return done; }, { danger: true, after: close.done }) }));
         }
         const sessionCount = user.sessionCount - (self ? 1 : 0);
         const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut' });
@@ -2485,7 +2490,7 @@
         });
         return form;
       });
-      dialog.addEventListener('cancel', event => event.preventDefault(), { capture: true });
+      stayOpen(dialog);
       dialog.addEventListener('close', () => { if (!saved) setTimeout(askMainAddress); });
     }
     function draw() {

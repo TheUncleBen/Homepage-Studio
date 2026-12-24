@@ -13,6 +13,7 @@ export default defineConfig({
   expect: { timeout: 10000 },
   reporter: 'line',
   outputDir: '.results-sign-in',
+  projects: [{ name: 'chromium' }, { name: 'webkit', grep: /a notice for a skipped person/, use: { browserName: 'webkit', launchOptions: {} } }],
   use: {
     baseURL: process.env.STUDIO_BROWSER_ORIGIN,
     browserName: 'chromium',

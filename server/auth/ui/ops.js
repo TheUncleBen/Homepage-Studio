@@ -406,9 +406,12 @@
       const queryInput = h('input', { type: 'search', class: 'ops-query', placeholder: 'Search the logs', 'aria-label': 'Search the logs', autocomplete: 'off', spellcheck: 'false', value: start?.query ?? before?.query ?? hashQuery.get('q') ?? '' });
       const chosen = { severity: fromHash('level'), source: fromHash('source'), resource: fromHash('resource'), class: fromHash('class') };
       let widget = fromHash('panel') ? { panel: fromHash('panel'), scope: fromHash('scope'), name: fromHash('name').slice(0, 80) } : null;
-      const linked = widget?.scope || /(?:^|\s)dashboard:"?([^\s"]+)/.exec(queryInput.value)?.[1];
+      const term = /(?:^|\s)(?:dashboard|scope):(?:"((?:[^"\\]|\\.)*)"|(\S+))/i.exec(queryInput.value);
+      const wanted = (term?.[1] ?? term?.[2] ?? '').replace(/\\(.)/g, '$1');
+      const named = access.dashboards.filter(entry => entry.id === wanted || String(entry.name).toLowerCase() === wanted.toLowerCase()).map(entry => entry.id);
+      const linked = widget?.scope || (named.length === 1 ? named[0] : wanted);
       if (before && !picked) filter = before.filter;
-      else if (filter && linked && !picked && offered(linked)) filter = linked;
+      else if (filter && linked && !picked && (offered(linked) || named.length > 1)) filter = offered(linked) ? linked : '';
       let range = RANGES.some(([option]) => option === fromHash('range')) ? fromHash('range') : '1h';
       let window_ = start ? { from: start.from, to: start.to } : before?.window ?? null;
       const rangeControl = segmented({ value: range, label: 'Time range', options: RANGES, onChange: option => { range = option; window_ = null; search(); } });

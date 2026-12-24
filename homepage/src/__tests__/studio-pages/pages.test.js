@@ -578,6 +578,34 @@ describe("My account", () => {
 });
 
 describe("Administration", () => {
+  it.each([
+    ["robin", "oidc", ["/studio/auth/sign-in?signedOut=1"]],
+    ["robin", "local", []],
+    ["sam", "oidc", []],
+  ])(
+    "unlinking %s from a %s session leaves for the signed-out page only when it ended this session",
+    async (id, method, visited) => {
+      const users = [
+        person("robin", { role: "admin", manualRole: "admin", linked: true }),
+        person("sam", { linked: true }),
+      ];
+      const view = admins({ oidc: { name: "Authentik" }, users, method });
+      const page = await openAdmin("#people", {
+        "GET /studio/auth/admin/overview": view,
+        "POST /studio/auth/admin/unlink": view,
+      });
+      page
+        .all(".nav-row")
+        .find((row) => row.textContent.includes(id))
+        .click();
+      page.one("dialog button", "Unlink Authentik").click();
+      page.one("dialog button", "Unlink", page.one("dialog[aria-label^='Unlink Authentik from']")).click();
+      await settle();
+      await settle();
+      expect(page.sent("POST /studio/auth/admin/unlink").length).toBe(1);
+      expect(page.visited).toEqual(visited);
+    },
+  );
   it("what needs email appears once email is set up", async () => {
     for (const email of [false, true]) {
       const answers = { "GET /studio/auth/admin/overview": admins({ email }) };
@@ -927,7 +955,7 @@ describe("Administration", () => {
         ["`${item.name} is deleted.`, box), { after: close.done }", "a saved item: it is deleted"],
         ["...target(item) })).items; close.done()", "a saved item: the new name is saved"],
         ["{ danger: !invited, after: close.done }", "Reset sign-in or a new link: the link is made and shown"],
-        ["'Unlinked.'), { danger: true, after: close.done }", "Unlink: the account is unlinked"],
+        ["return done; }, { danger: true, after: close.done }", "Unlink: the account is unlinked"],
         ["'Signed out everywhere.')) close.done()", "Sign out everywhere: done"],
         ["'Account disabled and signed out.')) close.done()", "Disable or enable the account: done"],
         ["box, 'Person deleted.'), { after: close.done }", "Delete a person: the person is deleted"],

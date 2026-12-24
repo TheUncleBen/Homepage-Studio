@@ -1106,7 +1106,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         dashboards: dashboards.map(entry => ({ id: entry.id, name: entry.name, slug: entry.slug, archived: entry.archived })),
         oidc: oidc ? { name: oidc.name, redirectUri: oidc.redirectUri, backchannelLogoutUri: new URL('/studio/auth/oidc/backchannel-logout', config.origin).href, refreshMinutes: oidc.refreshMinutes, lastSignIn: lastProviderSignIn } : null,
         deploymentNameDefault: config.deploymentName,
-        email: Boolean(mailer), keyConfigured: Boolean(config.key), fresh: current.fresh(), currentUserId: current.user.id,
+        email: Boolean(mailer), keyConfigured: Boolean(config.key), fresh: current.fresh(), currentUserId: current.user.id, method: current.session.method,
         canDisableLocal: canDisableLocal(data, current),
         proxy: { trustedConfigured: Boolean(config.trustedProxies), untrusted: untrustedProxy && now() - untrustedProxy.at < 24 * 60 * MINUTE ? untrustedProxy.address : null },
         deployment: { adminGroups: Boolean(deploymentGroups('adminGroups')), allowedGroups: Boolean(deploymentGroups('allowedGroups')), adminSeed: Boolean(config.adminSeed) },
@@ -1217,6 +1217,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       await store.sessions.remove(item => item.userId === user.id && item.method === 'oidc' && item.id !== current.session.id);
       await audit('identity-unlinked', { userId: user.id, by: current.user.id }, current);
       await notify(user, 'Single sign-on unlinked', `An administrator unlinked your ${oidc?.name ?? 'single sign-on'} account. It can no longer sign in to Studio as you.`);
+      if (user.id === current.user.id && current.session.method === 'oidc') await store.sessions.remove(item => item.id === current.session.id);
       return admin.overview(current);
     },
     async remove(current, body) {
