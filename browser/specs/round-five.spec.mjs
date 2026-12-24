@@ -130,3 +130,33 @@ for (const [kind, long] of Object.entries({ 'with spaces': 'Living room and gard
       }
     }
   });
+
+test("a new or renamed page's tab and its options button end inside a full tab strip", async ({ page, request }) => {
+  const outside = () => {
+    const strip = document.querySelector('.studio-pages-scroll').getBoundingClientRect();
+    const tab = document.querySelector('.studio-pages-scroll .studio-page-tab[aria-current="page"]');
+    return [tab, ...tab.querySelectorAll('button')].filter(node => {
+      const box = node.getBoundingClientRect();
+      return box.left < strip.left - 1 || box.right > strip.right + 1;
+    }).map(node => node.className);
+  };
+  for (const width of [1440, 390]) {
+    await seedNative(request, { widgetsYaml: JSON.stringify([{ greeting: { text: 'Pages fixture' } }]) }, board => {
+      board.pages = Array.from({ length: 19 }, (_, index) => ({ id: `p${index}`, name: `Room ${index + 1} and its sensors, east and west side`.slice(0, 40) }));
+      for (const panel of board.panels) panel.pageId = 'p0';
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await openEditor(page);
+    expect(await page.locator('.studio-pages-scroll').evaluate(strip => strip.scrollWidth > strip.clientWidth), `the strip is full at ${width} px`).toBe(true);
+    await page.getByRole('button', { name: 'Add page' }).click();
+    await page.getByRole('textbox', { name: 'Page name' }).fill('Garage and workshop cameras, north side');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Garage and workshop cameras, north side page options' })).toBeAttached();
+    await expect.poll(() => page.evaluate(outside), { message: `new page at ${width} px` }).toEqual([]);
+    await page.getByRole('button', { name: 'Garage and workshop cameras, north side', exact: true }).press('F2');
+    await page.getByRole('textbox', { name: 'Page name' }).fill('Garage, workshop and the garden cameras');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Garage, workshop and the garden cameras page options' })).toBeAttached();
+    await expect.poll(() => page.evaluate(outside), { message: `renamed page at ${width} px` }).toEqual([]);
+  }
+});
