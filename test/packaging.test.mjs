@@ -537,6 +537,8 @@ const NATIVE_GATES = [
   ['cross-engine', 'npm ci --prefix browser --ignore-scripts\nnode --test test/cross-engine-selection.test.mjs'],
 ];
 const CONTROLLER_GATES = ['npm ci --ignore-scripts', 'npm audit --omit=dev', 'npm test', 'node --test test/*.test.mjs', "python3 -m unittest discover -s test -p 'test_*.py'", 'node --test test/swarm-parser.mjs', 'python3 scripts/pack-candidate-source.py --source . --commit "$GITHUB_SHA" --check'];
+const DELIVERY = "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deliver-candidate]')";
+const STEP_CONDITIONS = [undefined, '${{ !cancelled() }}', "${{ !cancelled() && steps.build.outcome == 'success' }}", "${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}"];
 const buildsImage = job => (job.steps || []).some(step => /\bdocker\s+(?:buildx\s+)?build\b/.test(step.run || ''));
 
 test('every image-building workflow gates each architecture build on the required native source checks', async () => {
@@ -550,7 +552,6 @@ test('every image-building workflow gates each architecture build on the require
     const checks = workflow.jobs['native-checks'];
     assert.ok(checks, `${name} needs a native-checks job`);
     assert.equal(checks['runs-on'], 'ubuntu-24.04');
-    assert.equal(checks['continue-on-error'], undefined);
     assert.equal(checks.needs, undefined);
     const steps = checks.steps;
     let previous = -1;
@@ -558,7 +559,6 @@ test('every image-building workflow gates each architecture build on the require
       const index = steps.findIndex(step => step.run?.trim() === command);
       assert.ok(index > previous, `${name}: native-checks must run the ${gate} gate in order`);
       previous = index;
-      assert.equal(steps[index]['continue-on-error'], undefined);
       if (['audit', 'lint', 'unit'].includes(gate)) assert.equal(steps[index]['working-directory'], 'homepage');
       if (gate === 'action-pins') {
         assert.deepEqual(steps[index].env, { GITHUB_TOKEN: '${{ github.token }}' });
@@ -567,10 +567,7 @@ test('every image-building workflow gates each architecture build on the require
       if (gate === 'cross-engine') assert.equal(steps[index].env.STUDIO_REQUIRE_PLAYWRIGHT_LIST, '1');
       if (gate !== 'install') assert.match(steps[index].if, /^\$\{\{ !cancelled\(\)(?: && steps\.install\.outcome == 'success')? \}\}$/, `${name}: the ${gate} gate must report even after another gate fails`);
     }
-    for (const step of steps) {
-      if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/);
-      assert.doesNotMatch(step.run || '', /\|\|\s*(?:true|:)|set \+e/);
-    }
+    for (const step of steps) if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/);
     const builders = Object.entries(workflow.jobs).filter(([, job]) => buildsImage(job));
     assert.equal(builders.length, 1);
     for (const [jobName, job] of builders) {
@@ -585,8 +582,10 @@ test('every image-building workflow gates each architecture build on the require
         assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
         const publishing = job.steps.slice(job.steps.findLastIndex(step => /acceptance\.mjs/.test(step.run || '')) + 1);
         assert.ok(publishing.some(step => /candidate-pipeline\.mjs stage\b/.test(step.run || '')), `${name}: ${jobName} must stage the image only after every acceptance step`);
-        const later = Object.values(workflow.jobs).filter(other => [other.needs].flat().includes(jobName));
-        for (const item of [...publishing, ...later, ...later.flatMap(other => other.steps)]) assert.doesNotMatch(item.if || '', /always\(\)|cancelled\(\)|failure\(\)/, `${name}: ${item.name || item.uses || 'a job after ' + jobName} must run only when every earlier step succeeded`);
+        for (const step of job.steps) assert.ok([...STEP_CONDITIONS, DELIVERY].includes(step.if), `${name}: ${step.name || step.uses} has a condition not on the list: ${step.if}`);
+        for (const step of publishing) assert.equal(step.if, DELIVERY, `${name}: ${step.name || step.uses} must run only when every earlier step succeeded`);
+        const later = Object.entries(workflow.jobs).filter(([, other]) => [other.needs].flat().includes(jobName));
+        for (const [laterName, other] of later) for (const item of [other, ...other.steps]) assert.ok([undefined, DELIVERY].includes(item.if), `${name}: ${item.name || item.uses || laterName} must run only when every earlier step succeeded`);
       }
       const build = job.steps.find(step => /\bdocker\s+(?:buildx\s+)?build\b/.test(step.run || ''));
       assert.equal(build.if, '${{ !cancelled() }}', `${name}: ${jobName} must build even after the controller tests fail`);
@@ -595,6 +594,19 @@ test('every image-building workflow gates each architecture build on the require
       assert.deepEqual(job.strategy.matrix.include.map(item => item.arch).sort(), ['amd64', 'arm64']);
       const runs = job.steps.map(step => step.run || '').join('\n').split('\n').map(line => line.trim());
       for (const command of CONTROLLER_GATES) assert.ok(runs.includes(command), `${name}: ${jobName} must still run ${command}`);
+    }
+  }
+});
+
+test('no step or job of any workflow turns a failure into a success', async () => {
+  const directory = path.join(root, '.github/workflows');
+  for (const name of (await fs.readdir(directory)).filter(file => /\.ya?ml$/.test(file))) {
+    for (const [jobName, job] of Object.entries(parse(await fs.readFile(path.join(directory, name), 'utf8')).jobs)) {
+      assert.ok(!('continue-on-error' in job), `${name}: ${jobName} has continue-on-error`);
+      for (const step of job.steps) {
+        assert.ok(!('continue-on-error' in step), `${name}: ${jobName}: ${step.name || step.uses} has continue-on-error`);
+        assert.doesNotMatch(step.run || '', /\|\|\s*(?:true|:)|set \+e/, `${name}: ${jobName}: ${step.name || step.uses}`);
+      }
     }
   }
 });
