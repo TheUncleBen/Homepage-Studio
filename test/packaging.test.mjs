@@ -504,10 +504,11 @@ test('every workflow checks its pinned actions against the advisories before its
     const job = workflow.jobs[jobName];
     const step = job.steps.find(item => item.run === 'node scripts/check-action-pins.mjs --advisories');
     assert.ok(step, `${name}: ${jobName} must check the pinned actions`);
-    assert.deepEqual(step, { name: "Check the pinned actions against GitHub's security advisories", env: { GITHUB_TOKEN: '${{ github.token }}' }, run: step.run });
+    assert.deepEqual(step, { name: "Check the pinned actions against GitHub's security advisories", ...(jobName === 'native-checks' ? { if: '${{ !cancelled() }}' } : {}), env: { GITHUB_TOKEN: '${{ github.token }}' }, run: step.run });
     assert.deepEqual(job.permissions ?? workflow.permissions, { contents: 'read' });
     assert.equal(job['continue-on-error'], undefined);
-    for (const [other, { needs }] of Object.entries(workflow.jobs)) if (other !== jobName) assert.ok([needs].flat().includes(jobName) || [needs].flat().some(item => [workflow.jobs[item].needs].flat().includes(jobName)), `${name}: ${other} must wait for ${jobName}`);
+    const waits = other => other === 'result' || name !== 'validate.yml';
+    for (const [other, { needs }] of Object.entries(workflow.jobs)) if (other !== jobName && waits(other)) assert.ok([needs].flat().includes(jobName) || [needs].flat().some(item => [workflow.jobs[item].needs].flat().includes(jobName)), `${name}: ${other} must wait for ${jobName}`);
   }
   const { review } = parse(await fs.readFile(path.join(directory, 'promote-approved.yml'), 'utf8')).jobs;
   assert.deepEqual(review.steps.slice(2).map(step => step.run), ['node scripts/check-action-pins.mjs --advisories', 'node scripts/prepare-promotion-inputs.mjs review-inputs']);
@@ -563,6 +564,7 @@ test('every image-building workflow gates each architecture build on the require
         assert.deepEqual(checks.permissions ?? workflow.permissions, { contents: 'read' });
       }
       if (gate === 'cross-engine') assert.equal(steps[index].env.STUDIO_REQUIRE_PLAYWRIGHT_LIST, '1');
+      if (gate !== 'install') assert.match(steps[index].if, /^\$\{\{ !cancelled\(\)(?: && steps\.install\.outcome == 'success')? \}\}$/, `${name}: the ${gate} gate must report even after another gate fails`);
     }
     for (const step of steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/);
@@ -571,7 +573,17 @@ test('every image-building workflow gates each architecture build on the require
     const builders = Object.entries(workflow.jobs).filter(([, job]) => buildsImage(job));
     assert.equal(builders.length, 1);
     for (const [jobName, job] of builders) {
-      assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
+      if (name === 'validate.yml') {
+        assert.equal(job.needs, undefined, `${name}: ${jobName} must run beside native-checks`);
+        const { result } = workflow.jobs;
+        assert.deepEqual(Object.keys(workflow.jobs), [jobName, 'native-checks', 'result']);
+        assert.deepEqual([result.needs].flat().sort(), ['native-checks', jobName].sort());
+        assert.equal(result.if, 'always()');
+        assert.match(result.steps.at(-1).run, /all\(\.\[\]; \.result == "success"\)/);
+      } else assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
+      const build = job.steps.find(step => /\bdocker\s+(?:buildx\s+)?build\b/.test(step.run || ''));
+      assert.equal(build.if, '${{ !cancelled() }}', `${name}: ${jobName} must build even after the controller tests fail`);
+      for (const step of job.steps.filter(step => /acceptance\.mjs/.test(step.run || ''))) assert.match(step.if, /^\$\{\{ !cancelled\(\) && steps\.build\.outcome == 'success'/, step.name);
       assert.equal(job.if, checks.if, `${name}: native-checks must run whenever ${jobName} can`);
       assert.deepEqual(job.strategy.matrix.include.map(item => item.arch).sort(), ['amd64', 'arm64']);
       const runs = job.steps.map(step => step.run || '').join('\n').split('\n').map(line => line.trim());

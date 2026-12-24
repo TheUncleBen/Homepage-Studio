@@ -201,9 +201,14 @@ on linux/amd64:
 - a guard that the Firefox/WebKit selection still lists exactly the eight
   `@cross-engine` scenarios in each engine.
 
-These checks do not depend on the CPU architecture. Both architecture jobs
-(linux/amd64 and linux/arm64) need that job to pass before they start. Each then
-runs natively:
+These checks do not depend on the CPU architecture. The two architecture jobs
+(linux/amd64 and linux/arm64), the slowest, start at the same time as that job
+and do not wait for it, so a lint failure no longer hides the container results.
+The **Validation result** job waits for all three and passes only when every one
+passed, so the source checks stay required. Inside each job, a check runs and
+reports even after an earlier, independent check failed; only a step that needs
+an earlier one (for example the acceptance runs, which need the image build) is
+skipped when that one failed. Each architecture job runs natively:
 
 - the controller dependency audit, controller, tooling and Python tests, the
   Swarm parser check and the Docker-input and corresponding-source guard;
@@ -239,7 +244,9 @@ editor gating test in the native suite, and the sign-in phase.
 
 [`candidate-approved.yml`](.github/workflows/candidate-approved.yml) runs the same
 qualification, including the required native source checks job, on `implementation/native-dashboard`
-pushes and for an explicitly requested candidate. It then keeps the tested
+pushes and for an explicitly requested candidate. There the architecture jobs
+still wait for the source checks, because they can push the tested image to the
+registry; inside each job, independent checks also report after a failure. It then keeps the tested
 images under unique build tags, assembles the multi-architecture image, and
 saves the digest-pinned templates, corresponding source and verification report.
 [`promote-approved.yml`](.github/workflows/promote-approved.yml) promotes an

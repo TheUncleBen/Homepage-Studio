@@ -12,55 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  native-checks:
-    name: Native source checks (audit, lint, unit tests)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      NEXT_TELEMETRY_DISABLED: "1"
-      LOG_TARGETS: stdout
-    steps:
-      - name: Check out this exact source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Set up Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: 24.19.0
-          package-manager-cache: false
-      - name: Install the verified pinned pnpm and the frozen native lockfile
-        run: |
-          node scripts/install-pinned-pnpm.mjs upstream.lock.json
-          pnpm --dir homepage install --frozen-lockfile
-      - name: Check the native redirect security fix
-        run: STUDIO_NATIVE_SOURCE=homepage node --test test/native-redirect-security.mjs
-      - name: Audit locked production native dependencies
-        working-directory: homepage
-        run: pnpm audit --prod
-      - name: Lint the complete native source
-        working-directory: homepage
-        run: pnpm lint
-      - name: Check the controller, scripts, tests and browser specs
-        run: homepage/node_modules/.bin/eslint .
-      - name: Check that code carries no comments
-        run: node scripts/check-comments.mjs
-      - name: Check the pinned actions against GitHub's security advisories
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/check-action-pins.mjs --advisories
-      - name: Run the complete native unit test suite
-        working-directory: homepage
-        run: pnpm test
-      - name: Verify the Firefox and WebKit acceptance selection
-        env:
-          STUDIO_REQUIRE_PLAYWRIGHT_LIST: "1"
-        run: |
-          npm ci --prefix browser --ignore-scripts
-          node --test test/cross-engine-selection.test.mjs
-
   qualify:
-    needs: native-checks
     name: Native build and deployment (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -92,8 +44,10 @@ jobs:
           docker compose version
           docker buildx version
       - name: Install locked controller dependencies
+        id: controller
         run: npm ci --ignore-scripts
       - name: Verify controller and packaging behavior
+        if: ${{ !cancelled() && steps.controller.outcome == 'success' }}
         run: |
           npm audit --omit=dev
           npm test
@@ -102,12 +56,19 @@ jobs:
           node --test test/swarm-parser.mjs
           python3 scripts/pack-candidate-source.py --source . --commit "$GITHUB_SHA" --check
       - name: Build and load the complete application locally
+        id: build
+        if: ${{ !cancelled() }}
         run: docker build --progress=plain --build-arg STUDIO_BUILD_REVISION="$GITHUB_SHA" --tag homepage-studio-ci:application --file Dockerfile .
       - name: Install locked browser test dependencies
+        id: browser-dependencies
+        if: ${{ !cancelled() }}
         run: npm ci --prefix browser --ignore-scripts
       - name: Install all three browser engines in the disposable test runner
+        id: browsers
+        if: ${{ !cancelled() && steps.browser-dependencies.outcome == 'success' }}
         run: node browser/node_modules/@playwright/test/cli.js install --with-deps chromium firefox webkit
       - name: Exercise fresh Compose and Swarm deployments
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}
         env:
           STUDIO_TEST_CONTAINERS: "1"
           STUDIO_BROWSER_TESTS: "1"
@@ -115,12 +76,14 @@ jobs:
           STUDIO_EXPECTED_REVISION: ${{ github.sha }}
         run: node scripts/container-acceptance.mjs
       - name: Update the previous candidate in place to this image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           STUDIO_TEST_CONTAINERS: "1"
           STUDIO_IMAGE: homepage-studio-ci:application
           STUDIO_EXPECTED_REVISION: ${{ github.sha }}
         run: node scripts/upgrade-acceptance.mjs
       - name: Qualify both templates through pinned Portainer CE
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           STUDIO_TEST_CONTAINERS: "1"
           STUDIO_PORTAINER_TESTS: "1"
@@ -131,6 +94,62 @@ jobs:
         if: success()
         run: |
           printf '%s\n' '### Container qualification passed' 'Source: `'$GITHUB_SHA'`' 'Architecture: `${{ matrix.arch }}`' 'Tests built and ran the single local application image, fresh volumes, edits, snapshots, restarts, container replacement, standalone Compose, a one-node Swarm, three browser engines, real hidden-document timing, and both templates through pinned Portainer CE.' 'The disposable Portainer fixture transferred this same image through a temporary loopback registry only. No public registry login, public image push, release, date tag, or image artifact upload was performed.' >> "$GITHUB_STEP_SUMMARY"
+
+  native-checks:
+    name: Native source checks (audit, lint, unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      LOG_TARGETS: stdout
+    steps:
+      - name: Check out this exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.19.0
+          package-manager-cache: false
+      - name: Install the verified pinned pnpm and the frozen native lockfile
+        id: install
+        run: |
+          node scripts/install-pinned-pnpm.mjs upstream.lock.json
+          pnpm --dir homepage install --frozen-lockfile
+      - name: Check the native redirect security fix
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: STUDIO_NATIVE_SOURCE=homepage node --test test/native-redirect-security.mjs
+      - name: Audit locked production native dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: homepage
+        run: pnpm audit --prod
+      - name: Lint the complete native source
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: homepage
+        run: pnpm lint
+      - name: Check the controller, scripts, tests and browser specs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: homepage/node_modules/.bin/eslint .
+      - name: Check that code carries no comments
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/check-comments.mjs
+      - name: Check the pinned actions against GitHub's security advisories
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-action-pins.mjs --advisories
+      - name: Run the complete native unit test suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: homepage
+        run: pnpm test
+      - name: Verify the Firefox and WebKit acceptance selection
+        if: ${{ !cancelled() }}
+        env:
+          STUDIO_REQUIRE_PLAYWRIGHT_LIST: "1"
+        run: |
+          npm ci --prefix browser --ignore-scripts
+          node --test test/cross-engine-selection.test.mjs
 
   result:
     name: Validation result
