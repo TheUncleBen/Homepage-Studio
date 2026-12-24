@@ -201,6 +201,31 @@ describe("monitors and incidents", () => {
 describe("Logs", () => {
   const facets = (values) => ({ facets: values, total: 1 });
 
+  it.each([
+    ["an id", "dashboard:lab", "lab"],
+    ["a name", "dashboard:Workshop", "lab"],
+    ["a name in other capitals", "scope:WORKSHOP", "lab"],
+    ["a quoted name", 'dashboard:"My lab"', "mine"],
+    ["a name that holds quotes", String.raw`dashboard:"The \"old\" lab"`, "old"],
+    ["a name two dashboards have", "dashboard:Twin", null],
+    ["no dashboard's name", "dashboard:Nowhere", "home"],
+  ])("a link that names a dashboard by %s shows that dashboard, not the remembered one", async (_, term, shown) => {
+    const dashboards = [
+      { id: "home", name: "Home" },
+      { id: "lab", name: "Workshop" },
+      { id: "mine", name: "My lab" },
+      { id: "old", name: 'The "old" lab' },
+      { id: "twin-a", name: "Twin" },
+      { id: "twin-b", name: "Twin" },
+    ];
+    const page = await open(
+      `#logs?q=${encodeURIComponent(`refused ${term}`)}`,
+      { "GET /studio/api/ops/access": access({ dashboards }) },
+      { before: ({ window }) => window.localStorage.setItem("studio-ops-dashboard", "home") },
+    );
+    expect(page.sent("GET /studio/api/ops/logs/search").at(-1).query.get("dashboard")).toBe(shown);
+  });
+
   it("a widget's name in a link only labels its chip", async () => {
     const name = "W".repeat(100);
     const page = await open(`#logs?panel=p1&scope=one&name=${name}`);
@@ -236,7 +261,9 @@ describe("Logs", () => {
     expect(await said({}, {}, { partial: true, damaged: true })).toBe(
       "1 event. Some results are missing because a damaged log file was skipped.",
     );
-    expect(await said({ partial: true, damaged: false })).toBe("1 event (search stopped early; narrow it to see everything)");
+    expect(await said({ partial: true, damaged: false })).toBe(
+      "1 event (search stopped early; narrow it to see everything)",
+    );
     expect(await said({})).toBe("1 event");
     expect(await said({ partial: true, damaged: true }, {}, {}, true)).toBe(
       "1 kind of event. Some results are missing because a damaged log file was skipped.",
@@ -252,9 +279,14 @@ describe("Logs", () => {
 
   it("with a chip chosen, the facets asked for the chip's other choices also say a damaged log file was skipped", async () => {
     const answer = ({ query }) =>
-      query.get("q")?.includes("source:docker") ? { facets: {}, total: 1 } : { facets: {}, total: 1, partial: true, damaged: true };
+      query.get("q")?.includes("source:docker")
+        ? { facets: {}, total: 1 }
+        : { facets: {}, total: 1, partial: true, damaged: true };
     const page = await open("#logs?source=docker", { "GET /studio/api/ops/logs/facets": answer });
-    expect(page.sent("GET /studio/api/ops/logs/facets").map((item) => item.query.get("q"))).toEqual(["source:docker", null]);
+    expect(page.sent("GET /studio/api/ops/logs/facets").map((item) => item.query.get("q"))).toEqual([
+      "source:docker",
+      null,
+    ]);
     expect(page.one(".ops-status").textContent).toBe(
       "1 event. Some results are missing because a damaged log file was skipped.",
     );
@@ -435,7 +467,18 @@ describe("archived dashboards", () => {
     const answers = {
       "GET /studio/api/ops/config": configuration({
         monitors: [definition],
-        maintenance: [{ id: "w", name: "Update", scope: gone, kind: "now", start: Date.now(), end: Date.now() + HOUR, monitors: [], tags: [] }],
+        maintenance: [
+          {
+            id: "w",
+            name: "Update",
+            scope: gone,
+            kind: "now",
+            start: Date.now(),
+            end: Date.now() + HOUR,
+            monitors: [],
+            tags: [],
+          },
+        ],
       }),
       "GET /studio/api/ops/monitors": { monitors: [definition] },
       "GET /studio/api/ops/monitors/m": { ...detail({ scope: gone }), definition },
