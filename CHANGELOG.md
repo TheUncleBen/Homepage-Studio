@@ -38,8 +38,8 @@ build is identified by its source commit and image digest
   a dashboard's access list and your own profile. Before, the later save won
   without a word ([docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#in-studio)).
 - **Saved connections need a recent sign-in.** Adding, changing, renaming or
-  deleting one asks you to confirm it's you if you signed in a while ago. What
-  you typed stays.
+  deleting one, or using one in a widget, asks you to confirm it's you if you
+  signed in a while ago. What you typed stays.
 - **Reset sign-in** has its own email, which says that your sign-in was reset; it
   used to read like an invitation.
 - An emailed sign-in code is no longer in the email's subject.
@@ -52,7 +52,17 @@ build is identified by its source commit and image digest
   administrator would be left, it says how to change them safely, and no longer
   asks you to sign in again after listing the group.
 - **Activity** also lists devices Studio signed out, with the reason, and backups
-  created, downloaded, uploaded and deleted, and certificates trusted.
+  created, downloaded, uploaded, deleted and restored, and certificates trusted
+  and removed. A restore no longer replaces Activity with the backup's copy.
+- **Sign out** asks first when something isn't saved yet. So do the dialogs on
+  Studio's own pages before they close with something typed in them.
+- When an account's email address changes, the old address gets the security alert
+  too.
+- A password reset link no longer works while local sign-in is off.
+- Failed sign-in attempts are forgotten after 15 minutes without a new one.
+- **A damaged list of current sign-ins no longer closes Studio.** The file is set
+  aside and everyone signs in again
+  ([docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md#sign-in)).
 - One name for each thing: **Session policy** and **Devices**, on every page and
   in Logs.
 - Options that can't apply are hidden, such as **Sign out other devices** with
@@ -115,8 +125,10 @@ build is identified by its source commit and image digest
   while the docked dialog saves, happen once it is saved.
 - **An Investigate button on each card**, next to its status dot, for people with
   Monitoring or Logs on the dashboard.
-- **Names are shown in full.** The names of values, bars and legends wrap instead
-  of ending in an ellipsis, and the card grows if it must. A dialog's title shows
+- **Names are shown in full.** Card names, descriptions, headings and the names of
+  values, bars and legends wrap instead of ending in an ellipsis, and the card
+  grows if it must. A value's name gets smaller, down to 10 px, before a word in
+  it is split. A dialog's title shows
   the whole name. So do a dashboard's top bar and its menus, which wrap long
   dashboard, page and account names like the bar on Studio's own pages. On a
   tablet the search bar stays in the middle where the names leave room, and moves
@@ -149,6 +161,7 @@ build is identified by its source commit and image digest
   information widget, can no longer change the type either.
 - `true`, `false` and numbers typed in a new name and value row are saved as on,
   off and numbers.
+- **Edit widget stack** offers to configure only the widgets you may edit.
 - **Export dashboard** is under **Snapshots & restore**, beside the import.
 - A size follows **All sizes** again once you set its values back; **Use All sizes
   here** is gone.
@@ -198,8 +211,14 @@ build is identified by its source commit and image digest
   shows its reason once.
 - A monitor that comes back during maintenance is announced when the window ends.
 - Notices give their time with the time zone.
+- **Deleting a dashboard** pauses the monitors you added for it and stops its log
+  sources. They stay listed under *Removed dashboard*, so you can move them to
+  another one ([docs/MONITORING.md](docs/MONITORING.md#other-monitors)).
+- Warnings and worse are kept when a source sends more events than its limit.
 - **Not kept** in Overview also counts lines beyond the 1,000 held while Studio
-  starts, and widget errors too large to send.
+  starts, and widget errors and syslog messages that are too large.
+- A maintenance window added for now leaves the list a day after it ends. A daily
+  or weekly window with the same **From** and **To** time is refused.
 - Two syslog senders can't have the same address.
 - Archived dashboards are no longer offered for new monitors, sources and
   maintenance windows.
@@ -209,6 +228,8 @@ build is identified by its source commit and image digest
 
 **Running Studio**
 
+- **Restored archived dashboards** count the time until automatic deletion from
+  the restore, so they aren't deleted right after it.
 - **Read-only container.** Studio writes only to its two volumes and to `/tmp`.
 - **Icon downloads.** The Studio server, not the viewers, may contact
   `cdn.jsdelivr.net` for an icon it has no copy of; a request from another site

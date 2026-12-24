@@ -66,6 +66,11 @@ Administrators add monitors in Operations › Monitors › **New monitor**:
 | Docker container | A container's or Swarm service's state, health check, restarts and memory (see [Docker](#docker)) |
 | Group | Down when any (or all) of its monitors are down |
 
+When a dashboard is deleted, the monitors you added for it are paused and
+listed under *Removed dashboard*. To keep one, open it, choose another
+**Dashboard** for it and press **Resume**, or move it before you delete the
+dashboard.
+
 **Test now** runs the check once before you save. Trusted certificates from
 Administration count for web and certificate checks.
 
@@ -110,7 +115,9 @@ channel. A channel that keeps failing shows under Overview › Needs attention.
 
 Operations › Monitors › **Maintenance** adds a window now (for so many
 minutes), every day or every week, covering chosen monitors or every monitor
-with a tag. Monitors in maintenance are not counted as down and send nothing.
+with a tag. A daily or weekly window needs different **From** and **To** times.
+A window added for now leaves the list a day after it ends. Monitors in
+maintenance are not counted as down and send nothing.
 If a monitor was reported down before the window and is up when it ends, the
 "up again" notice is sent then.
 Daily and weekly times are in the server's time zone: the stack's `TIMEZONE`

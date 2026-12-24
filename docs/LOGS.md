@@ -89,7 +89,10 @@ is masked from then on. A masked value is gone; it cannot be recovered from the 
 
 Administration › Monitoring and logs › **Send logs to Studio** › Add. Each
 source belongs to one dashboard, and only people with Logs on that dashboard
-see its events. The token is shown once.
+see its events. The token is shown once. When that dashboard is deleted, the
+source stays listed under *Removed dashboard* and its events are no longer
+accepted until you choose another dashboard for it. The same goes for a syslog
+sender.
 
 ```sh
 curl -fsS https://homepage.example.test/studio/ingest/logs \
@@ -107,9 +110,10 @@ Each event needs `message`; it may have `level` (`error`, `warning`, `info`,
 A time more than a day away from when the event arrives is replaced by the
 time it arrived. Send up to 1000 events at once and about 60 requests a minute from one
 address. Each source may send about 200 events a second, with bursts of
-1000; past that the least important are left out. Overview › Studio counts
-them under **Not kept**, together with lines beyond the 1000 held while
-Studio starts and browser widget errors too large to send (about 16 KB).
+1000; past that, events less serious than a warning are left out. Overview ›
+Studio counts them under **Not kept**, together with lines beyond the 1000 held
+while Studio starts, and browser widget errors and syslog messages that are too
+large (about 16 KB).
 
 ### Syslog
 

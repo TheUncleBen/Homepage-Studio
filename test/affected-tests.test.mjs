@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, readdirSync } from 'node:fs';
-import { cacheKey, globToRegExp, main, repositoryFiles, runtimeState } from '../scripts/affected-tests.mjs';
+import { buildGraph, cacheKey, closure, globToRegExp, main, repositoryFiles, runtimeState, testFiles } from '../scripts/affected-tests.mjs';
 
 const CONFIG = new URL('../scripts/affected-tests.json', import.meta.url);
 const FILES = {
@@ -177,4 +177,123 @@ test('every test file the workflows run is on the test lists, with the settings 
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('root files a test names, paths joined from parts and files listed under "reads" are on the map', async t => {
+  const repo = await repository(t);
+  await repo.write('example.env', 'A=1\n');
+  await fs.mkdir(path.join(repo.root, 'server/ui'));
+  await repo.write('server/ui/page.js', 'export const page = 1;\n');
+  await repo.write('test/template.test.mjs', "import path from 'node:path';\nexport const template = path.join('..', 'example.env');\n");
+  await repo.write('server/f.test.mjs', "import { join } from 'node:path';\nexport const page = here => join(here, 'ui', 'page.js');\n");
+  await repo.write('test/code-check.test.mjs', "export const listed = 'ls-files';\n");
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'more');
+  repo.git('branch', '-f', 'base');
+  const selected = async (file, text) => {
+    await repo.write(file, text);
+    const result = await repo.chosen();
+    repo.git('checkout', '-q', file);
+    assert.equal(result.everything, false, result.reasons.join('; '));
+    return Object.values(result.selected).flat();
+  };
+  assert.deepEqual(await selected('example.env', 'A=2\n'), ['test/template.test.mjs']);
+  assert.deepEqual(await selected('server/ui/page.js', 'export const page = 2;\n'), ['server/f.test.mjs', 'test/code-check.test.mjs']);
+  assert.deepEqual(await selected('server/a.mjs', 'export const a = 1, planted = 1;\n'), ['server/b.test.mjs', 'test/code-check.test.mjs']);
+});
+
+test('a changed code file no test reaches means run everything, also when a test lists its folder', async t => {
+  const repo = await repository(t);
+  await repo.write('test/code-check.test.mjs', "export const listed = 'ls-files';\n");
+  await repo.write('server/planted.mjs', 'export const planted = 1;\n');
+  const result = await repo.chosen();
+  assert.equal(result.everything, true);
+  assert.match(result.reasons.join('\n'), /server\/planted\.mjs is not reached by the import map/);
+});
+
+test('a stored pass is not reused once a file is tracked or marked executable', async t => {
+  const repo = await repository(t);
+  await repo.write('server/c.test.mjs', "import test from 'node:test';\nimport { execFileSync } from 'node:child_process';\nconst listed = () => execFileSync('git', ['ls-files', '-s', 'server'], { encoding: 'utf8' });\ntest('c', () => { if (/planted/.test(listed()) || /^100755/m.test(listed())) throw new Error('c'); });\n");
+  await repo.write('server/planted.txt', 'planted\n');
+  await fs.chmod(path.join(repo.root, 'server/data.yaml'), 0o755);
+  const line = async () => (await repo.report('--run')).text.split('\n').find(item => /^(?:pass|FAIL) .*server\/c\.test\.mjs/.test(item));
+  assert.match(await line(), /^pass .*\(\d+ ms\)$/);
+  assert.match(await line(), /stored result/);
+  repo.git('add', 'server/planted.txt');
+  assert.match(await line(), /^FAIL/);
+  repo.git('rm', '-q', '--cached', 'server/planted.txt');
+  assert.match(await line(), /stored result/);
+  repo.git('add', 'server/data.yaml');
+  assert.match(await line(), /^FAIL/);
+});
+
+const OWN_FOLDERS = 'lists only folders it makes itself';
+const LISTS_NO_REPOSITORY_FOLDER = {
+  'homepage/src/__tests__/pages/studio-empty-ssr.test.jsx': OWN_FOLDERS,
+  'server/auth/service.test.mjs': OWN_FOLDERS,
+  'server/auth/store.test.mjs': OWN_FOLDERS,
+  'server/backups.test.mjs': OWN_FOLDERS,
+  'server/config.test.mjs': OWN_FOLDERS,
+  'server/dashboard-http.test.mjs': OWN_FOLDERS,
+  'server/dashboards.test.mjs': OWN_FOLDERS,
+  'server/discovery-store.test.mjs': OWN_FOLDERS,
+  'server/history.test.mjs': OWN_FOLDERS,
+  'server/http.test.mjs': OWN_FOLDERS,
+  'server/icon-files.test.mjs': OWN_FOLDERS,
+  'server/image-library.test.mjs': OWN_FOLDERS,
+  'server/observability/definitions.test.mjs': OWN_FOLDERS,
+  'server/observability/engine.test.mjs': OWN_FOLDERS,
+  'server/observability/logs.test.mjs': OWN_FOLDERS + ', and /proc/self/fd',
+  'server/static-assets.test.mjs': OWN_FOLDERS,
+  'server/upgrade.test.mjs': OWN_FOLDERS,
+  'test/acceptance-scripts.test.mjs': OWN_FOLDERS,
+  'test/action-pins.test.mjs': 'lists .github/workflows, where a change means run everything',
+  'test/private-terms.test.mjs': 'the script it starts lists only a repository the test makes',
+  'test/release-readiness.test.mjs': OWN_FOLDERS,
+  'test/renderer-process-probe.test.mjs': 'lists /proc only',
+  'test/test_candidate_source.py': 'the script it imports lists only repositories the test makes',
+};
+const LISTING = /\b(?:readdir|readdirSync|opendir|opendirSync|glob|globSync|rglob|iterdir|listdir|scandir)\(|(['"])ls-(?:files|tree)\1/;
+const listsRepository = text => {
+  const names = [...text.matchAll(/\b(?:const|let)\s+([\w$]+)\s*=[^;\n]*(?:import\.meta\.url|process\.cwd\(\))/g)].map(match => match[1].replaceAll('$', '\\$'));
+  const place = new RegExp(`import\\.meta\\.|process\\.cwd\\(${names.map(name => `|(?<![.\\w$])${name}(?![\\w$])`).join('')}`);
+  return text.split('\n').some(line => LISTING.test(line) && (line.includes('import.meta.glob(') || place.test(line.slice(line.search(LISTING)))));
+};
+function unlogged({ root, config, files, exempt }) {
+  const graph = buildGraph(root, config, files);
+  const text = file => readFileSync(path.join(root, file), 'utf8');
+  const tests = Object.values(testFiles(config, files)).flat();
+  const production = file => file.startsWith('server/') && !file.startsWith('server/fixtures/');
+  const helpers = new Set([...graph.scanned].filter(file => !production(file) && !tests.includes(file) && LISTING.test(text(file))));
+  const listing = tests.filter(file => LISTING.test(text(file)) || [...closure(graph, file)].some(item => helpers.has(item)));
+  return [
+    ...listing.filter(file => !config.reads[file] && !exempt[file]).map(file => `${file} lists a folder: add it under "reads" or to the exemptions`),
+    ...listing.filter(file => exempt[file] && listsRepository(text(file))).map(file => `${file} is exempt but lists a repository folder`),
+    ...Object.keys(exempt).filter(file => !listing.includes(file) || config.reads[file]).map(file => `${file} needs no exemption`),
+    ...Object.entries(config.reads).flatMap(([file, globs]) => [...(tests.includes(file) ? [] : [`${file} is no test`]), ...globs.filter(glob => !files.some(item => globToRegExp(glob).test(item))).map(glob => `${file}: ${glob} names no file`)]),
+  ];
+}
+
+test('every test that lists a repository folder has a "reads" entry or a logged exemption', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  assert.deepEqual(unlogged({ root, config: JSON.parse(readFileSync(CONFIG, 'utf8')), files: repositoryFiles(root), exempt: LISTS_NO_REPOSITORY_FOLDER }), []);
+});
+
+test('the check for tests that list folders finds planted faults', async t => {
+  const repo = await repository(t);
+  await fs.mkdir(path.join(repo.root, 'server/fixtures'));
+  await repo.write('server/fixtures/lister.mjs', "import { readdirSync } from 'node:fs';\nexport const names = folder => readdirSync(folder);\n");
+  await repo.write('server/planted-direct.test.mjs', "import { readdirSync } from 'node:fs';\nreaddirSync(new URL('.', import.meta.url));\n");
+  await repo.write('server/planted-helper.test.mjs', "import { names } from './fixtures/lister.mjs';\nnames('server');\n");
+  await repo.write('server/planted-exempt.test.mjs', "import { readdirSync } from 'node:fs';\nconst here = new URL('.', import.meta.url);\nreaddirSync(here);\n");
+  await repo.write('server/planted-own.test.mjs', "import { readdirSync } from 'node:fs';\nreaddirSync('/tmp');\n");
+  const config = { ...JSON.parse(readFileSync(CONFIG, 'utf8')), reads: { 'server/b.test.mjs': ['server/**', 'gone/**'] } };
+  const exempt = { 'server/planted-exempt.test.mjs': 'planted', 'server/planted-own.test.mjs': 'planted', 'server/c.test.mjs': 'planted' };
+  assert.deepEqual(unlogged({ root: repo.root, config, files: repositoryFiles(repo.root), exempt }), [
+    'server/planted-direct.test.mjs lists a folder: add it under "reads" or to the exemptions',
+    'server/planted-helper.test.mjs lists a folder: add it under "reads" or to the exemptions',
+    'server/planted-exempt.test.mjs is exempt but lists a repository folder',
+    'server/c.test.mjs needs no exemption',
+    'server/b.test.mjs: gone/** names no file',
+  ]);
 });

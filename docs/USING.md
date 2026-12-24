@@ -132,7 +132,7 @@ own layout, made from the desktop one:
   widgets rise to close any gap above them; on a phone small widgets pair up
   at half width (link tiles with link tiles, widget cards with widget cards)
   and the rest take the full width. A half-width card shows its status as a
-  dot, lets its name take two lines (on the narrowest screens without its
+  dot, lets its name wrap (on the narrowest screens without its
   logo), and puts a donut's legend under it.
 - Once you move or resize a widget on that size, the size keeps your
   arrangement, position and size, for every widget on it. Desktop never moves
@@ -224,7 +224,7 @@ where Homepage has nothing. They need no app and fetch nothing.
 
 | Widget | What it does |
 | --- | --- |
-| **Heading** | A title for a row of widgets. It starts one row tall with no fill and no edge, so it stands on the page without a card (its **Look** can add them); **Align** centres it. In a one-row card the text shrinks to fit. |
+| **Heading** | A title for a row of widgets. It starts one row tall with no fill and no edge, so it stands on the page without a card (its **Look** can add them); **Align** centres it. In a one-row card the text shrinks to fit; on the dashboard a longer text wraps instead of being cut. |
 | **Note** | Text you write yourself, on several lines: the guest Wi-Fi, on-call numbers, a reminder. Web addresses (`https://…`) become links that open in a new tab. It is plain text: nothing in it is read as HTML. Everyone who can see the dashboard can read it, so keep passwords and keys out of it. |
 | **Picture** | One picture from this dashboard's uploaded backgrounds, filling the card or shown whole, with a description for screen readers. Removing the picture from the library asks first while the widget uses it. An empty note or picture says what to do only in the editor; on the dashboard it is left out, as empty space. |
 | **Spacer** | Empty space that keeps the widgets around it in place. It is invisible on the dashboard and dashed while you edit. With **Behaviour › Show on** it can hold space in one layout only. |
@@ -395,7 +395,7 @@ widget, for the dots.
 
 In the editor, the stack's edit button opens **Edit widget stack**. Under
 **Widgets** you move members earlier or later (the arrows), configure one (the
-pencil), take one out (**×**) or **Add an existing widget**. **Size and position**
+pencil, shown on the widgets you may edit), take one out (**×**) or **Add an existing widget**. **Size and position**
 sets the stack's place on the 24-column layout, and **Unstack all** at the
 bottom turns every member back into an ordinary widget. **Slideshow** has the
 timing for that stack:
@@ -527,11 +527,13 @@ yet adds it to the widget's own `fields` list.
 
 Wherever a choice says **Auto**, it also says what Auto picked at the
 widget's current size (for example *Auto · Row*). Text scales with the widget
-down to the smallest size you set. A value's name in numbers, bars, legends
+down to the smallest size you set. A card's name and description wrap instead
+of being cut. A value's name in numbers, bars, legends
 and under a gauge is never cut: a long one
 wraps onto two lines, then the widget's text gets smaller, and once the name
-is at 10 px it takes as many lines as it needs. A word longer than its line
-breaks inside the word. A donut shows its first value's name in the middle
+is at 10 px it takes as many lines as it needs. For a word too long
+for its line the text also gets smaller, down to 10 px; a word that wouldn't
+fit even then breaks inside the word. A donut shows its first value's name in the middle
 while it fits there; otherwise the legend shows it, or the line under the donut
 when the legend is off.
 
@@ -725,9 +727,10 @@ Administrators manage dashboards from the **Dashboards** page.
 | **⋯ → Who can open it** | Opens **Administration → Dashboard access** |
 | **⋯ → Archive** | Takes it off line after you confirm. Its files and snapshots are kept and its address stays reserved |
 | **Restore** (under *Archived*) | Brings an archived dashboard back as it was |
-| **Delete** (under *Archived*) | Deletes it for good, with its files, snapshots and sharing, once you type its name. Its address becomes free |
+| **Delete** (under *Archived*) | Deletes it for good, with its files, snapshots and sharing, once you type its name. Its address becomes free. Monitors you added for it are paused, and its log sources stop ([MONITORING.md](MONITORING.md#other-monitors)) |
 
-An archived dashboard is deleted automatically 30 days after it was archived.
+An archived dashboard is deleted automatically 30 days after it was archived,
+or 30 days after the restore when it came back with a backup.
 Under *Archived*, administrators choose **7 days**, **30 days**, **90 days** or
 **Never**; each archived row says when it will go (*Archived 2 Nov · deleted
 automatically on 2 Dec*) or that it's kept until you delete it. Studio checks

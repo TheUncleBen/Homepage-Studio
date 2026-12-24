@@ -35,6 +35,21 @@
     "app": ["homepage/src/**/*.test.js", "homepage/src/**/*.test.jsx", "homepage/src/**/*.spec.js", "homepage/src/**/*.spec.jsx"],
     "browser": ["browser/specs/*.spec.mjs", "browser/sign-in/*.spec.mjs"]
   },
+  "reads": {
+    "server/catalog.test.mjs": ["homepage/src/widgets/**", "homepage/docs/widgets/**"],
+    "server/dockerfile-copies.test.mjs": ["server/**"],
+    "server/observability/sqlite.test.mjs": ["server/**"],
+    "server/save-reread.test.mjs": ["server/**"],
+    "server/widget-docs.test.mjs": ["docs/widgets/**"],
+    "test/affected-tests.test.mjs": ["server/**", "scripts/**", "test/**", "browser/**", "homepage/src/**"],
+    "test/code-check.test.mjs": ["server/**", "scripts/**", "test/**", "browser/**"],
+    "test/comment-check.test.mjs": ["**"],
+    "test/cross-engine-selection.test.mjs": ["browser/**"],
+    "test/icons.test.mjs": ["homepage/public/studio-icons/**", "homepage/src/**", "server/**"],
+    "test/packaging.test.mjs": ["server/*"],
+    "homepage/src/__tests__/pages/api/auth-boundary.test.js": ["homepage/src/pages/api/**"],
+    "homepage/src/__tests__/pages/no-colocated-tests.test.js": ["homepage/src/pages/**"]
+  },
   "env": {
     "test/native-redirect-security.mjs": { "STUDIO_NATIVE_SOURCE": "homepage" }
   },

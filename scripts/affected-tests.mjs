@@ -59,8 +59,10 @@ function literals(text) {
   const found = [];
   for (const match of text.matchAll(/(['"`])((?:\.{1,2}\/|[\w@-]+\/)[^'"`\s${}]*)\1/g)) found.push(match[2]);
   for (const match of text.matchAll(/`((?:\.{1,2}\/|[\w@-]+\/)[^`\s$]*)\$\{/g)) found.push(match[1]);
+  for (const match of text.matchAll(/(?:(['"`])[\w.@-]+\1\s*,\s*)+(['"`])[\w.@-]+\2/g)) found.push(match[0].split(',').map(part => part.trim().slice(1, -1)).join('/'));
   return found;
 }
+const rootNames = text => [...text.matchAll(/(['"`])([\w@-][\w.@-]*\.[\w.-]+)\1/g)].map(match => match[2]);
 
 export function buildGraph(root, config, files = repositoryFiles(root)) {
   const known = new Set(files);
@@ -95,6 +97,7 @@ export function buildGraph(root, config, files = repositoryFiles(root)) {
         if (target && (target.file ?? target.directory) !== file) { add(target); break; }
       }
     }
+    for (const name of rootNames(text)) if (known.has(name)) targets.add(name);
     targets.delete(file);
     edges.set(file, targets);
   }
@@ -134,27 +137,26 @@ export function affected({ root, config, changed, files = repositoryFiles(root),
   const testsReaching = file => new Set([...(reachedBy.get(file) ?? []), ...folders.filter(folder => file.startsWith(folder)).flatMap(folder => [...reachedBy.get(folder)])]);
   const chosen = new Set();
   const unmapped = [];
-  const reachedByNone = [];
   for (const file of changed) {
     if (matches(config.everything, file)) continue;
     const exists = present.has(file);
     const hits = exists ? [...testsReaching(file)] : [];
     for (const test of hits) chosen.add(test);
+    for (const [test, globs] of Object.entries(config.reads ?? {})) if (everyTest.has(test) && matches(globs, file)) chosen.add(test);
     if (!everyTest.has(file)) {
       for (const [pattern, specs] of Object.entries(config.browser)) {
         if (globToRegExp(pattern).test(file)) for (const spec of groups.browser.filter(item => matches(specs, item))) chosen.add(spec);
       }
     }
-    if (hits.length || matches(config.none, file)) continue;
+    if (graph.scanned.has(file) ? reachedBy.has(file) : hits.length || matches(config.none, file)) continue;
     if (!exists) { if (!matches(Object.values(config.tests).flat(), file)) unmapped.push(file); continue; }
-    if (graph.scanned.has(file)) reachedByNone.push(file);
-    else if (!Object.entries(config.browser).some(([pattern]) => globToRegExp(pattern).test(file))) unmapped.push(file);
+    if (graph.scanned.has(file) || !Object.entries(config.browser).some(([pattern]) => globToRegExp(pattern).test(file))) unmapped.push(file);
   }
   for (const file of unmapped) reasons.push(`${file} is not reached by the import map${present.has(file) ? '' : ' (removed)'}`);
   const everything = reasons.length > 0;
   const selected = {};
   for (const [runner, list] of Object.entries(groups)) selected[runner] = everything ? list : list.filter(test => chosen.has(test));
-  return { everything, reasons, selected, reachedByNone, changed };
+  return { everything, reasons, selected, changed };
 }
 
 export function codeState(root) {
@@ -172,6 +174,7 @@ const INSTALLED = ['node_modules/.package-lock.json', 'homepage/node_modules/.mo
 export function runtimeState(root) {
   const hash = createHash('sha256').update(`${process.version} ${process.platform} ${process.arch}\n`);
   for (const file of INSTALLED) hash.update(`${file} ${existsSync(path.join(root, file)) ? fileHash(root, file) : 'absent'}\n`);
+  hash.update(git(root, ['ls-files', '--format=%(objectmode) %(path)', '-z']));
   return hash.digest('hex');
 }
 export const cacheKey = (tree, root, file, runtime = runtimeState(root)) => createHash('sha256').update(`${tree}\n${fileHash(root, file)}\n${runtime}`).digest('hex');
@@ -277,7 +280,6 @@ export async function main(argv = process.argv.slice(2), log = console.log) {
   log(`${changed.length} changed file${changed.length === 1 ? '' : 's'} since ${options.base} (${since.slice(0, 12)}):`);
   for (const file of changed) log(`  ${file}`);
   if (result.everything) { log('Run everything:'); for (const reason of result.reasons) log(`  ${reason}`); }
-  for (const file of result.reachedByNone) log(`No test reaches ${file}.`);
   for (const [runner, list] of Object.entries(result.selected)) {
     if (!list.length) continue;
     log(`\n${runner}: ${RUNNERS[runner]}`);

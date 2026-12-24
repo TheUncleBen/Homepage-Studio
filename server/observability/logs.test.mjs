@@ -809,6 +809,7 @@ test('the guide says what happens to a time far from arrival, and how long each 
   const guide = readFileSync(new URL('../../docs/LOGS.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
   assert.match(guide, /A time more than a day away from when the event arrives is replaced by the time it arrived\./);
   assert.match(guide, /in SQLite files of about a day each for logs and a month each for sign-in and audit events\./);
+  assert.match(guide, /past that, events less serious than a warning are left out\. Overview › Studio counts them under \*\*Not kept\*\*, .* syslog messages that are too large \(about 16 KB\)\./);
 });
 
 test('past the allowance, warnings and worse are still kept, and less important events are left out and counted', async t => {

@@ -12,7 +12,7 @@ report() {
   echo "== $1"
   echo "node: $(node --version 2>/dev/null || echo none)"
   echo "font families:"
-  fc-list : family | sort -u | sed 's/^/  /'
+  { fc-list : family 2>/dev/null || true; } | sort -u | sed 's/^/  /'
   echo "Playwright browsers in ${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}:"
   ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" 2>/dev/null | sed 's/^/  /' || true
 }
@@ -51,15 +51,17 @@ if [ "$(node --version 2>/dev/null)" != "v$wanted" ]; then
     curl -sSfL -o "$download/$file" "https://nodejs.org/dist/v$wanted/$file"
     curl -sSfL -o "$download/SHASUMS256.txt" "https://nodejs.org/dist/v$wanted/SHASUMS256.txt"
     (cd "$download" && grep " $file\$" SHASUMS256.txt | sha256sum --check --status)
-    as_root mkdir -p "$target"
-    as_root tar -xJf "$download/$file" -C "$target" --strip-components=1
+    as_root rm -rf "$target" "$target.partial"
+    as_root mkdir -p "$target.partial"
+    as_root tar -xJf "$download/$file" -C "$target.partial" --strip-components=1
+    as_root mv "$target.partial" "$target"
   fi
   node_bin="$target/bin/node"
   echo "Node v$wanted is in $target. Put it first on PATH to match CI: export PATH=\"$target/bin:\$PATH\""
 fi
 
 as_root apt-get update -qq
-as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${runner_fonts[@]}" "${playwright_fonts[@]}" >/dev/null
+as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends fontconfig "${runner_fonts[@]}" "${playwright_fonts[@]}" >/dev/null
 (cd "$root" && env -u PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD "$node_bin" browser/node_modules/@playwright/test/cli.js install --with-deps chromium firefox webkit)
 
 allowed=" ${runner_fonts[*]} ${playwright_fonts[*]} "
@@ -77,7 +79,7 @@ if [ "${#extra[@]}" -gt 0 ]; then
     echo '<?xml version="1.0"?>'
     echo '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'
     echo '<fontconfig><selectfont><rejectfont>'
-    for file in "${extra[@]}"; do printf '<glob>%s</glob>\n' "$file"; done
+    printf '%s\n' "${extra[@]}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s|.*|<glob>&</glob>|'
     echo '</rejectfont></selectfont></fontconfig>'
   } | as_root tee "$hidden" >/dev/null
   as_root fc-cache -f >/dev/null

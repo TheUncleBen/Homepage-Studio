@@ -24,7 +24,8 @@ before browser or picture tests, run `scripts/prepare-local-machine.sh` (it
 uses `sudo` when not run as root, and needs `browser/node_modules`). It downloads
 and checks the Node version the workflows name into `/opt/node-v<version>-linux-<arch>`
 and says what to put on `PATH`; installs the fonts that GitHub's `ubuntu-24.04`
-image lists (`fonts-noto-color-emoji`, with `fonts-dejavu-core`) and the fonts
+image lists (`fonts-noto-color-emoji`, with `fonts-dejavu-core` and
+`fonts-dejavu-mono`), `fontconfig` where it is missing, and the fonts
 Playwright installs there for Chromium, Firefox and WebKit; installs the three
 browsers with their system packages, as CI does; and hides from fontconfig every
 other font file on the machine (for example Inter, which otherwise becomes the
@@ -119,8 +120,13 @@ or commit, uncommitted and new files included. It reads the static `import`,
 `export … from`, `import()`, `require()` and `vi.mock()` lines of `server/`,
 `scripts/`, `test/`, `browser/` and `homepage/src/` (with the app's `utils/`,
 `components/` and other aliases), and also every quoted path a file names that
-exists in the repository, such as a fixture or a file a test reads; a quoted
-folder covers every file in it. It then prints, by runner, every test file
+exists in the repository, such as a fixture or a file a test reads. A file in
+the root folder counts by its bare name, and a path given in quoted parts
+(`'ui', 'app.js'`) as if joined; a quoted folder covers every file in it. A test
+that lists a repository folder, or asks git which files are tracked, names no
+file, so `reads` in `scripts/affected-tests.json` says what it covers;
+`test/affected-tests.test.mjs` fails when such a test has neither an entry there
+nor a logged exemption. The script then prints, by runner, every test file
 whose imports reach a changed file: controller and tooling tests
 (`node --test`), Python tests, native app tests (`npx vitest run` from
 `homepage/`) and browser specs. Browser specs are chosen from
@@ -128,15 +134,20 @@ whose imports reach a changed file: controller and tooling tests
 they only run against a disposable deployment, so `--run` lists them as not run.
 
 The same file lists what means "run everything": workflows, package files and
-lockfiles, the Dockerfile, test runner configuration and the map itself. Any
-other changed file that the map does not reach, and any removed file that is
-not a test, also means run everything. Changed documentation runs only the
-tests that read it.
+lockfiles, the Dockerfile, test runner configuration and the map itself. So
+does a changed code file (in the folders read above) that no test imports or
+names by path, also when a test lists or names its folder; any other changed
+file that nothing reaches; and any removed file that is not a test. One
+exception: a changed file that is not code, in `server/`, `homepage/src/`,
+`homepage/public/` or `public/`, and that no test reaches, selects only the
+tests that list its folder and the browser specs mapped to it, which `--run`
+does not run. Changed documentation runs only the tests that read it.
 
 With `--run`, each passing result is stored in `~/.cache/homepage-studio-tests`
 (or `STUDIO_TEST_CACHE`, never inside the repository), keyed by the code state,
-the test file's own hash, the Node version, platform and architecture, and the
-installed package markers (`node_modules/.package-lock.json`,
+the test file's own hash, which files git tracks and which of them are marked
+executable, the Node version, platform and architecture, and the installed
+package markers (`node_modules/.package-lock.json`,
 `homepage/node_modules/.modules.yaml`, `browser/node_modules/.package-lock.json`).
 The code state is the tree hash of the working copy, which is
 `git rev-parse HEAD^{tree}` on a clean checkout. A test that passed for the same
@@ -231,7 +242,8 @@ instructions for the user. A tracked file of any other kind fails the check
 until it gets a scanner or an entry there. Not seen: comments inside a script or
 stylesheet that is itself text in another file, such as a heredoc in a workflow,
 a `<script>` or `<style>` element in an SVG or XML file (there only `<!-- -->`
-comments are read; inside HTML they are read too) or a `$$` string in SQL, and JSON keys with another
+comments are read; inside HTML they are read too) or a `$$` string in SQL,
+comments in an HTML attribute (`onclick`, `style`, `href="javascript:…"`), and JSON keys with another
 name, such as `comment`.
 
 A file listed in `scripts/upstream-unchanged.json` is skipped only while its
