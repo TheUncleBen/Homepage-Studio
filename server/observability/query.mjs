@@ -24,6 +24,15 @@ export function parseQuery(text) {
   return terms;
 }
 
+export function withDashboardIds(text, dashboards) {
+  const ids = new Set(dashboards.map(entry => entry.id));
+  return String(text ?? '').replace(/(^|\s)(-?)(dashboard|scope):(?:"((?:[^"\\]|\\.)*)"|(\S+))/gi, (whole, space, negate, field, quoted, bare) => {
+    const value = (quoted ?? bare).replace(/\\(.)/g, '$1').toLowerCase();
+    const found = ids.has(value) ? null : dashboards.find(entry => String(entry.name ?? '').toLowerCase() === value);
+    return found ? `${space}${negate}${field}:${found.id}` : whole;
+  });
+}
+
 export function queryProblem(text) {
   const input = String(text ?? '');
   if ((input.replace(/\\./g, '').match(/"/g) ?? []).length % 2) return 'A quote is left open: close it with another ".';

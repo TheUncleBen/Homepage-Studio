@@ -49,7 +49,7 @@ matches out:
 | `resource:plex` | One service, monitor or device |
 | `type:monitor.*` | An event type, `*` at the end for a family |
 | `class:timeout` | A kind of problem: `timeout`, `refused`, `dns`, `tls-untrusted`, `auth`, … |
-| `dashboard:<id>` | One dashboard |
+| `dashboard:<name or id>` | One dashboard |
 | `panel:<id>` | One widget |
 | `actor:alice` | What one person did |
 

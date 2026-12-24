@@ -891,6 +891,21 @@ for (const [name, alerts, run, real] of [
   }
 });
 
+test('a log alert finds a dashboard by its name as well as by its id', async t => {
+  const root = temporary(t);
+  const host = engineWith(root, 'const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 60000 ? 100 : ms);');
+  const { received, close, channel } = await hook();
+  t.after(async () => { await host.stop(); close(); });
+  host.start();
+  const lab = '11111111-1111-4111-8111-111111111111';
+  const alert = (id, query) => ({ id, name: id, query, threshold: 1, minutes: 5, quietMinutes: 30, channels: ['c1'] });
+  await host.set('definitions', { definitions: { alerts: [alert('By name', 'refused dashboard:lab'), alert('Quoted', 'refused dashboard:"Lab"'), alert('By id', `refused dashboard:${lab}`), alert('Other', 'refused dashboard:Home')], channels: [channel] }, dashboards: [...home, { id: lab, name: 'Lab' }], docker: {} });
+  host.cast('log', { source_type: 'renderer', scope: lab, severity: 3, message: 'Plex: connection refused' });
+  await until(() => received.length >= 3);
+  await wait(500);
+  assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: By id', 'Log alert: By name', 'Log alert: Quoted']);
+});
+
 const refuseIncidents = db => db.exec("CREATE TRIGGER full BEFORE INSERT ON incident BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
 
 test('an outage that can\'t be saved is reminded about, and its recovery reaches the timeline once it is saved', async t => {

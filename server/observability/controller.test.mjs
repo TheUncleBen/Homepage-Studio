@@ -175,6 +175,19 @@ test('an export that fails part-way is cut off, so it never looks like a complet
   assert.deepEqual([res.rows, res.destroyed, res.ended], [500, true, false]);
 });
 
+test('a log search finds a dashboard by its name as well as by its id, and only among the dashboards a person may read', async t => {
+  const { studio, api, search } = setup(t);
+  await studio.start();
+  studio.log({ source_type: 'studio', scope: 'default', message: 'named home line' });
+  studio.log({ source_type: 'studio', scope: LAB, message: 'named lab line' });
+  assert.ok(await until(async () => (await search('named')).length === 2));
+  const found = async (q, current) => (await api(`logs/search?range=1h&q=${encodeURIComponent(q)}`, { current })).value.events.map(event => event.message).sort();
+  for (const [q, wanted] of [['named dashboard:Lab', ['named lab line']], ['named dashboard:"lab"', ['named lab line']], [`named scope:${LAB}`, ['named lab line']], ['named -dashboard:Home', ['named lab line']], ['named dashboard:Nowhere', []]]) assert.deepEqual(await found(q), wanted, q);
+  const member = { user: { role: 'user', username: 'sam', id: 'u2' }, fresh: () => true, operations: id => ({ monitoring: false, logs: id === 'default' }) };
+  assert.deepEqual(await found('named dashboard:Lab', member), []);
+  assert.deepEqual(await found('named dashboard:Home', member), ['named home line']);
+});
+
 test('a log file damaged while Studio runs is set aside by the first search or export that meets it, with a notice, and logging goes on', async t => {
   for (const first of ['search', 'export']) await t.test(first, async t => {
     const { dir, studio, api, search } = setup(t);

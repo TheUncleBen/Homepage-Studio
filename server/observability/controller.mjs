@@ -10,6 +10,7 @@ import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/
 import { resolveEnvironmentVariables } from '../../homepage/src/utils/config/environment.mjs';
 import { loadYaml } from '../../homepage/src/utils/config/yaml-parser.mjs';
 import { dashboardConfigDir } from '../dashboard-paths.mjs';
+import { withDashboardIds } from './query.mjs';
 
 export const OBSERVABILITY_DIR = 'observability';
 const RANGES = { '15m': 15 * 60e3, '1h': 3600e3, '6h': 6 * 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '14d': 14 * 86400e3, '30d': 30 * 86400e3 };
@@ -197,8 +198,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     if (!(from < to) || to - from > 400 * 86400e3) throw new OpsError('Choose a time range.', 'INVALID_RANGE');
     return { from, to };
   }
-  function logParams(query, scopes, admin) {
-    const q = String(query.get('q') ?? '').slice(0, 1000);
+  function logParams(query, scopes, admin, dashboards) {
+    const q = withDashboardIds(String(query.get('q') ?? '').slice(0, 1000), dashboards);
     return { query: q, ...rangeOf(query), scopes: narrowed(scopes, query.get('dashboard')), restricted: admin };
   }
 
@@ -288,9 +289,9 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         const kind = route.slice(5);
         if (kind === 'export') {
           needAdmin({ fresh: true });
-          return await exportLogs(res, logParams(query, null, true), query.get('format') === 'csv' ? 'csv' : 'ndjson');
+          return await exportLogs(res, logParams(query, null, true, access.dashboards), query.get('format') === 'csv' ? 'csv' : 'ndjson');
         }
-        const params = logParams(query, access.logs, admin);
+        const params = logParams(query, access.logs, admin, access.dashboards);
         if (kind === 'search') {
           const before = /^(\d{1,15}):([0-9a-z]{8,40})$/.exec(String(query.get('before') ?? ''));
           const result = await queries.call('search', { ...params, limit: Math.max(1, Math.min(500, Math.floor(Number(query.get('limit'))) || 200)), before: before ? { ts: Number(before[1]), id: before[2] } : null, budgetMs: 8000 }, 15000);

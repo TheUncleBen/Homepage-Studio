@@ -13,7 +13,7 @@ import { createNotifier } from './notify.mjs';
 import { createDockerClient, checkContainer, statsSummary } from './docker.mjs';
 import { createMetrics, createHostSampler } from './metrics.mjs';
 import { canonicalAddress, createSyslogServer } from './syslog.mjs';
-import { createQueryRunner } from './query.mjs';
+import { createQueryRunner, withDashboardIds } from './query.mjs';
 import { cleanSettings, DEFAULT_SETTINGS } from './definitions.mjs';
 import { STUDIO_SCOPE, plural, serverTimeZone } from './model.mjs';
 import { DEFAULT_PLATFORM } from '../platform.mjs';
@@ -316,7 +316,7 @@ function evaluateAlerts() {
     const before = evaluated.get(rule.id);
     evaluated.delete(rule.id);
     if (Date.now() - last < rule.quietMinutes * 60e3) continue;
-    const to = Date.now(), span = rule.minutes * 60e3, search = { query: rule.query, to, scopes: null, restricted: true };
+    const to = Date.now(), span = rule.minutes * 60e3, search = { query: withDashboardIds(rule.query, [...dashboards.values()]), to, scopes: null, restricted: true };
     let count = 0;
     try {
       count = queries.count({ ...search, from: to - span });
