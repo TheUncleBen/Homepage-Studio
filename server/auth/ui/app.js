@@ -1803,7 +1803,7 @@
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
             }, { danger: !invited, after: close.done });
           } }));
-          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', box => act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'), { danger: true, after: close.done }) }));
+          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', async box => { const viaProvider = self && view.method === 'oidc'; const done = await act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'); if (done && viaProvider) go('/studio/auth/sign-in?signedOut=1'); return done; }, { danger: true, after: close.done }) }));
         }
         const sessionCount = user.sessionCount - (self ? 1 : 0);
         const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut' });

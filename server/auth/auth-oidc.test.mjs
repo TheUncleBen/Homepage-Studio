@@ -830,6 +830,34 @@ test('with local sign-in off, the last administrator cannot be unlinked from the
   assert.equal((await ctx.post('/studio/auth/account/unlink', {}, { cookie: sso.cookie })).status, 200);
 });
 
+test('an administrator who unlinks their own account in Administration ends this session only when single sign-on started it', async t => {
+  const ctx = await setup(t);
+  const admin = await createAdmin(ctx);
+  await ctx.post('/studio/auth/admin/settings', { oidc: { adminGroups: [], allowedGroups: ['studio-users'], autoCreate: false } }, { cookie: admin.cookie });
+  assert.ok((await link(ctx, admin.cookie)).confirmed);
+  const sso = await oidcSignIn(ctx);
+  const { id } = (await ctx.request('/studio/auth/account', { cookie: sso.cookie })).json.user;
+  const seen = (await ctx.request('/studio/auth/admin/overview', { cookie: sso.cookie })).json;
+  const own = await ctx.post('/studio/auth/admin/unlink', { id }, { cookie: sso.cookie });
+  assert.equal(own.status, 200, own.text);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: sso.cookie })).status, 401, 'the single sign-on session ends, as on My account');
+  assert.equal(seen.method, 'oidc', 'Administration knows how this session signed in');
+
+  assert.ok((await link(ctx, admin.cookie)).confirmed);
+  assert.equal((await ctx.request('/studio/auth/admin/overview', { cookie: admin.cookie })).json.method, 'local');
+  assert.equal((await ctx.post('/studio/auth/admin/unlink', { id }, { cookie: admin.cookie })).status, 200);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: admin.cookie })).status, 200, 'a local session stays');
+
+  assert.ok((await link(ctx, admin.cookie)).confirmed);
+  const second = await oidcSignIn(ctx);
+  const other = await invite(ctx, admin.cookie, 'other');
+  ctx.provider.state.user = { ...ctx.provider.state.user, sub: 'other-person', preferred_username: 'other', email: 'other@example.test' };
+  const linked = await link(ctx, other.cookie);
+  assert.ok(linked.confirmed, linked.response.headers.location);
+  assert.equal((await ctx.post('/studio/auth/admin/unlink', { id: other.id }, { cookie: second.cookie })).status, 200);
+  assert.equal((await ctx.request('/studio/auth/account', { cookie: second.cookie })).status, 200, 'unlinking someone else keeps the administrator signed in');
+});
+
 test('when the provider cannot be reached, "Sign in with" returns to the sign-in page with the reason', async t => {
   const ctx = await setup(t);
   await createAdmin(ctx);
