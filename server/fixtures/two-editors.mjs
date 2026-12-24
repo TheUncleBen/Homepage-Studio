@@ -56,7 +56,7 @@ export function lex(text) {
         at += 1;
         while (at < text.length && text[at] !== '`') {
           if (text[at] === '\\') { if (token.type === 'str') token.value += ESCAPES[text[at + 1]] ?? text[at + 1]; at += 2; }
-          else if (text[at] === '$' && text[at + 1] === '{') { token.type = 'tpl'; at += 2; read(true); }
+          else if (text[at] === '$' && text[at + 1] === '{') { token.type = 'tpl'; at += 2; const from = tokens.length; read(true); for (const inner of tokens.slice(from)) inner.template ??= true; }
           else { if (token.type === 'str') token.value += text[at]; at += 1; }
         }
         at += 1;
@@ -146,73 +146,211 @@ export function regexPrefix(source) {
 const snippet = (tokens, from, to) => tokens.slice(Math.max(0, from), to).map(token => (token.type === 'str' ? JSON.stringify(token.value) : token.type === 'regex' ? `/${token.value}/` : token.type === 'tpl' ? '`…`' : token.value)).join(' ');
 const memberStart = (tokens, index) => { let at = index; while (['.', '?.'].includes(tokens[at - 1]?.value) && tokens[at - 2]?.type === 'name') at -= 2; return at; };
 
-export function readRoutes(file, text, { variables = ['path', 'route'], prefix = {} } = {}) {
+const OPENERS = new Set(['(', '[', '{']);
+const WRAPPERS = new Set(['String', 'decodeURIComponent']);
+const DECLARE = new Set(['const', 'let', 'var']);
+const ENDS = new Set([';', ',', ')', '}', ']']);
+
+const chainEnd = (tokens, index) => {
+  let end = index;
+  for (;;) {
+    const next = tokens[end + 1];
+    if (['.', '?.'].includes(next?.value) && tokens[end + 2]?.type === 'name') end += 2;
+    else if (next?.value === '?.' && ['(', '['].includes(tokens[end + 2]?.value) && tokens[end + 2].match !== undefined) end = tokens[end + 2].match;
+    else if (next?.type === 'punct' && ['(', '['].includes(next.value) && next.match !== undefined) end = next.match;
+    else return end;
+  }
+};
+const enclosing = (tokens, index) => { for (let at = index - 1; at >= 0; at -= 1) if (tokens[at].type === 'punct' && OPENERS.has(tokens[at].value) && tokens[at].match > index) return at; return -1; };
+const scopeOf = (tokens, index) => { const open = enclosing(tokens, index); return open < 0 ? [index, tokens.length] : [index, tokens[open].match]; };
+const isParameter = (tokens, index) => {
+  if (tokens[index + 1]?.value === '=>') return true;
+  const open = enclosing(tokens, index);
+  if (tokens[open]?.value !== '(') return false;
+  const after = tokens[tokens[open].match + 1]?.value;
+  return (after === '=>' || (after === '{' && !BLOCKS.has(tokens[open - 1]?.value ?? '') && !['=', '(', ',', ':', '&&', '||', '?', 'return'].includes(tokens[open - 1]?.value))) && tokens.slice(open + 1, index).every(item => item.type === 'name' || [',', '{', '}', '=', '[', ']', '...'].includes(item.value) || item.type === 'str' || item.type === 'num');
+};
+const isKey = (tokens, index) => tokens[index + 1]?.value === ':' && ['{', ','].includes(tokens[index - 1]?.value) && tokens[enclosing(tokens, index)]?.value === '{';
+const isDestructured = (tokens, index) => { const open = enclosing(tokens, index); return tokens[open]?.value === '{' && tokens[tokens[open].match + 1]?.value === '=' && DECLARE.has(tokens[open - 1]?.value); };
+const render = (tokens, from, to) => snippet(tokens, from, Math.min(to, from + 16));
+
+export function describeUse(tokens, start, end, root = start) {
+  const prev = tokens[start - 1];
+  let head = '';
+  if (tokens[start].template && (prev?.type === 'tpl' || !prev?.template)) head = '`${';
+  else if (['(', ',', '{', '['].includes(prev?.value)) {
+    const open = enclosing(tokens, start);
+    head = tokens[open]?.value === '(' && tokens[open - 1]?.type === 'name' ? `${tokens[open - 1].value} (` : tokens[open]?.value ?? '';
+    if (prev.value === ',') head += ' …';
+  } else if (prev?.value === ':') head = `${tokens[start - 2]?.value} :`;
+  else if (prev?.value === '=') head = `${tokens[start - 2]?.value} =`;
+  else head = prev?.value ?? '';
+  if (end > root && !/\(|\[|\. (?:path|pathname)\b/.test(render(tokens, root, end + 1))) head = '';
+  const next = tokens[end + 1]?.value;
+  const tail = EQUALS.has(next) ? ` ${render(tokens, end + 1, end + 3)}` : next === '=' ? ' =' : '';
+  return `${head} ${render(tokens, start, end + 1)}${tail}`.trim();
+}
+
+function fileFacts(tokens) {
+  const constants = new Map(), objects = new Map(), declared = new Set(), regexes = new Map();
+  for (const [index, token] of tokens.entries()) {
+    if (token.type !== 'name' || !DECLARE.has(tokens[index - 1]?.value) || tokens[index + 1]?.value !== '=') continue;
+    declared.add(token.value);
+    if (tokens[index + 2]?.type === 'regex' && ENDS.has(tokens[index + 3]?.value ?? ';')) regexes.set(token.value, tokens[index + 2].value);
+    const literal = literalAt(tokens, index + 2);
+    if (literal?.value != null && ENDS.has(tokens[literal.end + 1]?.value ?? ';')) constants.set(token.value, literal.value);
+    const open = tokens[index + 2];
+    if (open?.value === '{' && open.match !== undefined) {
+      const keys = [];
+      for (let at = index + 3; at < open.match; at += 1) {
+        const item = tokens[at];
+        if (OPENERS.has(item.value) && item.type === 'punct' && item.match !== undefined) { at = item.match; continue; }
+        if (['name', 'str'].includes(item.type) && [',', '{'].includes(tokens[at - 1]?.value) && [':', '(', ',', '}'].includes(tokens[at + 1]?.value)) keys.push(item.value);
+      }
+      objects.set(token.value, keys);
+    }
+  }
+  const valueAt = (at, measured = false) => {
+    const token = tokens[at];
+    const after = end => measured ? tokens[end + 1]?.value === '.' && tokens[end + 2]?.value === 'length' : !['.', '?.', '(', '['].includes(tokens[end + 1]?.value);
+    if (token?.type === 'name' && constants.has(token.value) && after(at)) return { value: constants.get(token.value), end: at };
+    const literal = literalAt(tokens, at);
+    return literal?.value != null && after(literal.end) ? { value: literal.value, end: literal.end } : null;
+  };
+  return { constants, objects, declared, regexes, valueAt };
+}
+
+function tracker(tokens, defaults) {
+  const entries = defaults.map(name => ({ name, from: 0, to: tokens.length, base: '' }));
+  return {
+    at: (name, index) => entries.filter(item => item.name === name && item.from <= index && index <= item.to).sort((x, y) => y.from - x.from)[0],
+    add: (name, index, base) => { const [from, to] = scopeOf(tokens, index); if (!entries.some(item => item.name === name && item.from === from)) entries.push({ name, from, to, base }); },
+  };
+}
+
+const assignedName = (tokens, start, end) => (tokens[start - 1]?.value === '=' && tokens[start - 2]?.type === 'name' && !['.', '?.'].includes(tokens[start - 3]?.value) && ENDS.has(tokens[end + 1]?.value ?? ';') ? start - 2 : -1);
+
+export function readRoutes(file, text) {
   const tokens = lex(text);
-  const routes = new Set(), guards = [], unresolved = [];
+  const routes = new Set(), guards = [], unresolved = [], patterns = new Set();
+  const { declared, regexes, valueAt } = fileFacts(tokens);
   const add = (value, index, guard) => {
     const clean = value.split(/[?#\s]/)[0];
     if (!clean.startsWith('/studio/')) return;
     routes.add(clean);
     if (guard) guards.push({ index, route: clean });
   };
-  const declared = name => tokens.some((token, index) => token.value === name && ['const', 'let', 'var'].includes(tokens[index - 1]?.value) && tokens[index + 1]?.value === '=');
+  const requestUrl = index => tokens[index].value === 'req' && tokens[index + 1]?.value === '.' && tokens[index + 2]?.value === 'url' && !['.', '?.'].includes(tokens[index - 1]?.value);
+  const dispatches = tokens.some((token, index) => ((token.type === 'str' || token.type === 'tpl') && token.value.startsWith('/studio/')) || (token.type === 'regex' && token.value.includes('studio\\/')) || requestUrl(index));
+  const tracked = tracker(tokens, dispatches ? ['path', 'route'] : []);
+  const occurrences = [];
+  const prefixTest = (head, end) => tokens[head + 1]?.value === '.' && tokens[head + 2]?.value === 'startsWith' && tokens[head + 3]?.value === '(' && tokens[head + 3].match === end && valueAt(head + 4)?.end === end - 1;
+  const derivedBase = (head, end, base) => {
+    if (base === null) return null;
+    const steps = snippet(tokens, head + 1, end + 1);
+    if (/^(?:\. (?:path|pathname) ?)?(?:\. split \( "[^"]*" \) \[ 0 \])?$/.test(steps)) return base;
+    const sliced = tokens[head + 2]?.value === 'slice' && tokens[head + 3]?.match === end && valueAt(head + 4, true);
+    return sliced && sliced.end === end - 3 ? base + sliced.value : null;
+  };
   for (const [index, token] of tokens.entries()) {
     if (token.type === 'str' || token.type === 'tpl') {
       const literal = literalAt(tokens, index);
       if (literal) add(literal.value ?? literal.prefix, index, tokens[literal.end + 1]?.value === ':' && literal.value !== null);
     }
-    if (token.type === 'regex') { const read = regexPrefix(token.value); if (read) add(read.prefix, index, false); }
-    if (token.type !== 'name' || !variables.includes(token.value) || ['.', '?.'].includes(tokens[index - 1]?.value)) continue;
-    const base = prefix[token.value] ?? '';
-    const resolvedAt = at => { const literal = literalAt(tokens, at); return literal && literal.value !== null ? literal.value : null; };
-    const guard = value => add(base + value, index, true);
-    const fail = (from, to) => unresolved.push(`${file}: ${snippet(tokens, from, to)}`);
-    const next = tokens[index + 1], prev = tokens[index - 1];
-    if (EQUALS.has(next?.value)) {
-      const value = resolvedAt(index + 2);
-      if (value === null) fail(index, index + 3); else guard(value);
-    } else if (EQUALS.has(prev?.value)) {
-      const before = tokens[index - 2];
-      if (before?.type === 'str' && tokens[index - 3]?.value !== '+') guard(before.value); else fail(index - 2, index + 1);
-    } else if (next?.value === '.' && ['startsWith', 'endsWith', 'includes', 'indexOf', 'match', 'search', 'localeCompare'].includes(tokens[index + 2]?.value) && tokens[index + 3]?.value === '(') {
-      const value = resolvedAt(index + 4);
-      if (value === null || tokens[index + 2].value !== 'startsWith') fail(index, index + 6); else guard(value);
-    } else if (prev?.value === '(' && ['exec', 'test', 'match'].includes(tokens[index - 2]?.value) && tokens[index - 3]?.value === '.') {
-      const receiver = tokens[index - 4];
-      const read = receiver?.type === 'regex' ? regexPrefix(receiver.value) : null;
-      if (!read) fail(index - 4, index + 1);
-      else { const value = read.prefix; if (base || value.startsWith('/studio/')) { routes.add(base + value); guards.push({ index, route: base + value }); } }
-    } else if (prev?.value === '[' && tokens[index + 1]?.value === ']') {
-      if (!(tokens[index - 2]?.type === 'name' && declared(tokens[index - 2].value))) fail(index - 2, index + 2);
-    } else if (prev?.value === '(' && ['has', 'get', 'includes'].includes(tokens[index - 2]?.value) && tokens[index - 3]?.value === '.') {
-      const receiver = tokens[index - 4];
-      if (!(receiver?.value === ']' || (receiver?.type === 'name' && declared(receiver.value)))) fail(index - 4, index + 2);
-    } else if (prev?.value === '(' && tokens[index - 2]?.value === 'switch') fail(index - 2, index + 2);
+    if (token.type === 'regex') {
+      const read = regexPrefix(token.value);
+      if (read) add(read.prefix, index, false);
+      if (token.value.includes('studio\\/')) patterns.add(`/${token.value}/`);
+    }
   }
-  return { tokens, routes, guards, unresolved };
+  for (let pass = 0, before = -1; pass < 10 && occurrences.length !== before; pass += 1) {
+    before = occurrences.length;
+    occurrences.length = 0;
+    for (const [index, token] of tokens.entries()) {
+      if (token.type !== 'name' || ['.', '?.'].includes(tokens[index - 1]?.value)) continue;
+      if (dispatches && requestUrl(index)) { occurrences.push({ start: index, head: index + 2, base: '' }); continue; }
+      const entry = tracked.at(token.value, index);
+      if (!entry || isKey(tokens, index) || isParameter(tokens, index) || isDestructured(tokens, index)) continue;
+      if (DECLARE.has(tokens[index - 1]?.value) && tokens[index + 1]?.value === '=') continue;
+      occurrences.push({ start: index, head: index, base: entry.base });
+    }
+    for (const item of occurrences) {
+      const end = chainEnd(tokens, item.head), open = tokens[item.start - 1];
+      const close = tokens[end + 1]?.value === ')' ? end + 1 : tokens[end + 1]?.value === '||' && tokens[end + 2]?.type === 'str' && tokens[end + 3]?.value === ')' ? end + 3 : -1;
+      if (open?.value === '(' && open.match === close && WRAPPERS.has(tokens[item.start - 2]?.value) && !['.', '?.'].includes(tokens[item.start - 3]?.value)) Object.assign(item, { start: item.start - 2, head: close });
+    }
+    for (const { start, head, base } of occurrences) {
+      const end = chainEnd(tokens, head);
+      const target = assignedName(tokens, start, end);
+      if (target >= 0 && !prefixTest(head, end)) tracked.add(tokens[target].value, target, derivedBase(head, end, base));
+    }
+  }
+  for (const { start, head, base } of occurrences) {
+    const end = chainEnd(tokens, head);
+    const next = tokens[end + 1], prev = tokens[start - 1];
+    const own = derivedBase(head, end, base);
+    const guard = value => add(own + value, head, true);
+    if (assignedName(tokens, start, end) >= 0 && own !== null) continue;
+    if (own !== null && tokens[start - 1]?.value !== 'typeof') {
+      if (EQUALS.has(next?.value) && valueAt(end + 2)) { guard(valueAt(end + 2).value); continue; }
+      if (EQUALS.has(prev?.value) && tokens[start - 2]?.type === 'str' && tokens[start - 3]?.value !== '+') { guard(tokens[start - 2].value); continue; }
+      if (prev?.value === '[' && next?.value === ']' && tokens[start - 2]?.type === 'name' && declared.has(tokens[start - 2].value)) continue;
+      if (prev?.value === '(' && next?.value === ')' && ['has', 'get', 'includes'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && (tokens[start - 4]?.value === ']' || (tokens[start - 4]?.type === 'name' && declared.has(tokens[start - 4].value)))) continue;
+      const receiver = tokens[start - 4];
+      const source = receiver?.type === 'regex' ? receiver.value : receiver?.type === 'name' && tokens[start - 5]?.value !== '.' ? regexes.get(receiver.value) : undefined;
+      if (prev?.value === '(' && next?.value === ')' && ['exec', 'test'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && source !== undefined) {
+        patterns.add(own ? `/${source}/ under ${own}` : `/${source}/`);
+        const read = regexPrefix(source);
+        if (read && (own || read.prefix.startsWith('/studio/'))) { routes.add(own + read.prefix); guards.push({ index: head, route: own + read.prefix }); }
+        continue;
+      }
+    }
+    if (base !== null && prefixTest(head, end)) { add(base + valueAt(head + 4).value, head, true); continue; }
+    unresolved.push(`${file}: ${describeUse(tokens, start, end, head)}`);
+  }
+  return { tokens, routes, guards, unresolved, patterns };
 }
 
 export function readActions(file, tokens, guards = []) {
   const found = [], unresolved = [];
-  for (const [index, token] of tokens.entries()) {
-    if (token.type !== 'name' || token.value !== 'action') continue;
-    const start = memberStart(tokens, index);
-    if (tokens[start - 1]?.value === 'typeof' || tokens[index + 1]?.value === ':' || tokens[index + 1]?.value === '(') continue;
+  const { objects, valueAt } = fileFacts(tokens);
+  const tracked = tracker(tokens, ['action']);
+  const uses = [];
+  for (let pass = 0, before = -1; pass < 10 && uses.length !== before; pass += 1) {
+    before = uses.length;
+    uses.length = 0;
+    for (const [index, token] of tokens.entries()) {
+      if (token.type !== 'name') continue;
+      const member = ['.', '?.'].includes(tokens[index - 1]?.value);
+      if (member ? token.value !== 'action' : !tracked.at(token.value, index)) continue;
+      if (!member && (isParameter(tokens, index) || (DECLARE.has(tokens[index - 1]?.value) && tokens[index + 1]?.value === '='))) continue;
+      if (!member && isKey(tokens, index)) {
+        if (token.value === 'action' && tokens[index + 2]?.type === 'name' && isDestructured(tokens, index)) tracked.add(tokens[index + 2].value, enclosing(tokens, index), '');
+        continue;
+      }
+      if (!member && isDestructured(tokens, index)) continue;
+      uses.push({ start: member ? memberStart(tokens, index) : index, head: index });
+    }
+    for (const { start, head } of uses) {
+      const end = chainEnd(tokens, head);
+      const target = assignedName(tokens, start, end);
+      if (target >= 0 && end === head) tracked.add(tokens[target].value, target, '');
+    }
+  }
+  for (const { start, head } of uses) {
+    const end = chainEnd(tokens, head);
+    const next = tokens[end + 1], prev = tokens[start - 1];
     const values = [];
-    if (EQUALS.has(tokens[index + 1]?.value)) {
-      const literal = literalAt(tokens, index + 2);
-      if (literal?.value != null) values.push(literal.value); else unresolved.push(`${file}: ${snippet(tokens, start, index + 3)}`);
-    } else if (EQUALS.has(tokens[start - 1]?.value)) {
-      if (tokens[start - 2]?.type === 'str') values.push(tokens[start - 2].value); else unresolved.push(`${file}: ${snippet(tokens, start - 2, index + 1)}`);
-    } else if (tokens[start - 1]?.value === '(' && tokens[start - 2]?.value === 'includes' && tokens[start - 4]?.value === ']') {
-      const list = tokens.slice(tokens[start - 4].match + 1, start - 4);
-      if (list.every(item => item.type === 'str' || item.value === ',')) values.push(...list.filter(item => item.type === 'str').map(item => item.value));
-      else unresolved.push(`${file}: ${snippet(tokens, tokens[start - 4].match, index + 1)}`);
-    } else if (tokens[start - 1]?.value === 'case' || (tokens[start - 1]?.value === '(' && tokens[start - 2]?.value === 'switch') || (tokens[start - 1]?.value === ',' && tokens[start - 3]?.value === 'hasOwn')) unresolved.push(`${file}: ${snippet(tokens, start - 3, index + 2)}`);
-    if (!values.length) continue;
-    const within = token.within;
-    const range = within ? tokens.findLastIndex((item, at) => at < index && item.value === '{' && item.match > index && tokens[at - 1] && (tokens[tokens[at - 1].match - 1]?.value === within || tokens[at - 1].value === '=>')) : 0;
-    const guard = guards.filter(item => item.index < index && item.index > range).at(-1);
+    if (end === head && assignedName(tokens, start, end) >= 0) continue;
+    if (tokens[start - 1]?.value === 'typeof') values.length = 0;
+    else if (end === head && EQUALS.has(next?.value) && valueAt(end + 2)) values.push(valueAt(end + 2).value);
+    else if (end === head && EQUALS.has(prev?.value) && tokens[start - 2]?.type === 'str' && tokens[start - 3]?.value !== '+') values.push(tokens[start - 2].value);
+    else if (end === head && next?.value === ')' && prev?.value === '(' && tokens[start - 2]?.value === 'includes' && tokens[start - 3]?.value === '.' && tokens[start - 4]?.value === ']' && tokens.slice(tokens[start - 4].match + 1, start - 4).every(item => item.type === 'str' || item.value === ',')) values.push(...tokens.slice(tokens[start - 4].match + 1, start - 4).filter(item => item.type === 'str').map(item => item.value));
+    else if (end === head && next?.value === ']' && prev?.value === '[' && tokens[start - 2]?.type === 'name' && objects.has(tokens[start - 2].value)) values.push(...objects.get(tokens[start - 2].value));
+    if (!values.length) { unresolved.push(`${file}: ${describeUse(tokens, start, end, head)}`); continue; }
+    const within = tokens[head].within;
+    const range = within ? tokens.findLastIndex((item, at) => at < head && item.value === '{' && item.match > head && tokens[at - 1] && (tokens[tokens[at - 1].match - 1]?.value === within || tokens[at - 1].value === '=>')) : 0;
+    const guard = guards.filter(item => item.index < head && item.index > range).at(-1);
     const owner = guard ? guard.route : `${file}#${within ?? '(top level)'}`;
     for (const value of values) found.push({ owner, action: value });
   }
@@ -221,27 +359,23 @@ export function readActions(file, tokens, guards = []) {
 
 export function discoverEndpoints() {
   const read = file => readFileSync(new URL(file, ROOT), 'utf8');
-  const endpoints = new Set(), unresolved = [], actions = new Map();
-  const dispatch = {};
-  for (const [file, options] of Object.entries({ 'server/index.mjs': {}, 'server/auth/routes.mjs': {}, 'server/observability/controller.mjs': { prefix: { route: '/studio/api/ops/' } } })) {
-    const result = readRoutes(file, read(file), options);
-    for (const route of result.routes) endpoints.add(route);
-    unresolved.push(...result.unresolved);
-    dispatch[file] = result;
-  }
+  const endpoints = new Set(), unresolved = [], actions = new Map(), patterns = new Set();
   const sources = readdirSync(new URL('server/', ROOT), { recursive: true }).map(name => 'server/' + name.split(path.sep).join('/')).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && !name.startsWith('server/fixtures/'));
   for (const file of sources.sort()) {
-    const tokens = dispatch[file]?.tokens ?? lex(read(file));
-    const result = readActions(file, tokens, dispatch[file]?.guards);
+    const result = readRoutes(file, read(file));
+    for (const route of result.routes) endpoints.add(route);
+    for (const pattern of result.patterns) patterns.add(pattern);
     unresolved.push(...result.unresolved);
-    for (const { owner, action } of result.found) { if (!actions.has(owner)) actions.set(owner, new Set()); actions.get(owner).add(action); }
+    const acted = readActions(file, result.tokens, result.guards);
+    unresolved.push(...acted.unresolved);
+    for (const { owner, action } of acted.found) { if (!actions.has(owner)) actions.set(owner, new Set()); actions.get(owner).add(action); }
   }
   const ops = read('server/observability/controller.mjs');
   const kinds = ops.slice(ops.indexOf('const KINDS'), ops.indexOf('async function audit'));
   const opsKinds = new Set([...kinds.matchAll(/^ {4}(\w+): \{ list:/gm), ...kinds.matchAll(/kind === '(\w+)'/g)].map(match => match[1]));
   const registry = read('server/dashboards.mjs').match(/const fields = \{([^}]+)\}/)[1];
   const registryActions = new Set([...registry.matchAll(/(\w+): \[/g)].map(match => match[1]));
-  return { endpoints, opsKinds, registryActions, unresolved, actions };
+  return { endpoints, opsKinds, registryActions, unresolved, actions, patterns };
 }
 
 async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return server.address().port; }
