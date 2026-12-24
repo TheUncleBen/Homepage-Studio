@@ -145,8 +145,8 @@ aren't copied anywhere else, so a backup that only lives there is lost with
 the volume: download the ones you want to keep and store them off the node.
 Studio doesn't delete old backups itself, except the automatic *before-upgrade*
 ones: it keeps the newest three. A backup leaves out logs, everyone's
-current sign-ins, any unused recovery link, downloaded icons and the backups
-folder itself.
+current sign-ins (also a damaged list of them that Studio set aside), any
+unused recovery link, downloaded icons and the backups folder itself.
 
 **Restoring** replaces everything in Studio with the backup. Studio restarts
 and, as it starts, saves what's there now as a backup marked *Before restore*,
@@ -161,7 +161,8 @@ what's there now can't be saved first, Studio changes nothing and logs *was
 not restored* with the reason. Restored files are always readable and
 writable only by Studio, whatever the backup recorded. **Administration →
 Activity** stays as it is (the backup's copy is used only when there is none)
-and gains a *Backup restored* entry.
+and gains a *Backup restored* entry. The time until an archived dashboard is
+deleted automatically starts again at the restore.
 
 A backup holds regular files only. A restore therefore removes symbolic links and
 empty folders you put in the config volume. The `logs` folder there is left as

@@ -487,15 +487,19 @@ never contains passwords, codes, tokens or secrets.
 - **Requests from other sites** can't act for you: every change needs Studio's
   request header and a same-origin `Origin`, and Fetch Metadata is checked.
   Sign-in pages can't be framed.
-- **Unreadable sign-in data fails closed**: if `/app/state/auth` can't be read,
-  Studio answers `503` instead of opening up.
+- **Unreadable sign-in data fails closed**: if `/app/state/auth` can't be read
+  or `auth.json` is damaged, Studio answers `503` instead of opening up. A
+  damaged `sessions.json` only ends the current sign-ins: everyone signs in
+  again.
 - **Homepage's MCP endpoint** (`/api/mcp`) is turned off while sign-in is on,
   because it has its own separate access model.
 
 Sign-in data lives in `/app/state/auth/` (`auth.json`, `sessions.json`,
 `audit.jsonl`). It's part of the state volume, so the usual
 [volume backups](OPERATIONS.md#backups) include it. Treat those backups as
-sensitive.
+sensitive. A damaged `sessions.json` is kept beside the new one as
+`sessions.json.damaged-<time>` until you delete it; backups made in the app
+leave it out, and restoring one leaves it in place.
 
 ## Turning sign-in off
 

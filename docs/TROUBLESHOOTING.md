@@ -38,7 +38,8 @@ Then find the symptom below. What the health endpoints mean is in
 | --- | --- |
 | A page saying **Studio needs HTTPS before anyone can sign in** (`503`) | Sign-in is on but `STUDIO_PUBLIC_ORIGIN` is `http://` on an address other than localhost. Put Studio behind an HTTPS proxy and use the `https://` origin, or set `STUDIO_AUTH=off` if your proxy already controls access ([AUTHENTICATION.md](AUTHENTICATION.md)) |
 | Every address goes to **Create the administrator** | No account exists yet. Create it now; until then every dashboard is locked |
-| `503` with `Sign-in storage is unavailable` | `/app/state/auth` can't be read or holds damaged data. Check the state volume's permissions (UID 1000) and the log. Studio stays closed rather than open; restore the volume from a backup if the files are damaged |
+| `503` with `Sign-in storage is unavailable` | `/app/state/auth` can't be read, or its `auth.json` is damaged. Check the state volume's permissions (UID 1000) and the log. Studio stays closed rather than open; restore the volume from a backup if `auth.json` is damaged |
+| Everyone has to sign in again after a restart | The list of current sign-ins, `/app/state/auth/sessions.json`, was damaged. Studio renamed it to `sessions.json.damaged-<time>` and started a new one; accounts and settings aren't affected. Delete the renamed file when you no longer need it. A restored backup also signs everyone out |
 | A member sees **No dashboards have been shared with you yet** | Nothing is shared with them or their groups. **Administration → Dashboard access** |
 | A dashboard says it isn't available for one person but works for another | It isn't shared with that person; unshared dashboards look like missing ones on purpose |
 | **Confirm it's you** keeps appearing | Security changes need a sign-in within the policy's confirmation window (15 minutes by default) |
