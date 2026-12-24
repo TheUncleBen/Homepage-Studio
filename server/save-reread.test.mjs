@@ -316,8 +316,21 @@ const SAVES = [
   },
 ];
 
+const USES = {
+  nativeRedirect: 'Rewrites a native redirect under the dashboard’s own address; not a Studio route.',
+  handed: 'Hands the route to a reader whose own comparisons are read in its file.',
+  dashboardRecord: 'A field of the dashboard record the address belongs to, not the address.',
+  nameAfterPrefix: 'The name after a listed prefix (a file, a page or a dashboard id), read only after that prefix is matched.',
+  assets: 'Serves the sign-in page assets by file name; every asset address is listed under the assets prefix.',
+  returnAddress: 'The address to come back to after signing in, not a dispatch.',
+  query: 'Reads the query string of the request; the address itself is compared as path.',
+  logKinds: 'Kinds of the GET-only log reader under logs/, a listed read.',
+  history: 'The edit history’s own step names (snapshot actions), not a request field.',
+  audit: 'Wording of the audit event for an action already handled.',
+};
+
 const EXEMPT = {
-  reads: ['/studio/api/access', '/studio/api/state', '/studio/api/export', '/studio/api/history', '/studio/api/panel-status', '/studio/api/overview', '/studio/api/preview/', '/studio/api/images/', '/studio/api/my-images/', '/studio/api/backups/', '/studio/api/backups/file/', '/studio/auth/account', '/studio/auth/dashboards', '/studio/auth/admin/overview', '/studio/auth/admin/audit', '/studio/auth/state', '/studio/auth/assets/', '/studio/auth/assets/app.css', '/studio/auth/assets/app.js', '/studio/auth/assets/ops.js', '/studio/auth/assets/webauthn.js', '/studio/auth/oidc/start', '/studio/auth/oidc/callback', '/studio/auth/sign-in', '/studio/auth/setup', '/studio/auth/enroll', '/studio/auth/recover', '/studio/auth/recovery', '/studio/api/ops/access', '/studio/api/ops/overview', '/studio/api/ops/monitors', '/studio/api/ops/incidents', '/studio/api/ops/metrics', '/studio/api/ops/metrics/list', '/studio/api/ops/containers/', '/studio/api/ops/logs/', '/studio/api/ops/views', '/studio/auth/', '/studio/auth/admin/', '/studio/api/ops/', '/studio/', '/studio/health', '/studio/live', '/studio/ready', '/studio/config-ready', '/studio/application-ready', '/studio/catalog.json', '/studio/logo', '/studio/theme.css', '/studio/platform.css', '/studio/account', '/studio/admin', '/studio/dashboards', '/studio/edit', '/studio/operations', '/studio/settings'],
+  reads: ['/studio/api/access', '/studio/api/state', '/studio/api/export', '/studio/api/history', '/studio/api/panel-status', '/studio/api/overview', '/studio/api/preview/', '/studio/api/images/', '/studio/api/my-images/', '/studio/api/backups/', '/studio/api/backups/file/', '/studio/auth/account', '/studio/auth/dashboards', '/studio/auth/admin/overview', '/studio/auth/admin/audit', '/studio/auth/state', '/studio/auth/assets/', '/studio/auth/assets/app.css', '/studio/auth/assets/app.js', '/studio/auth/assets/ops.js', '/studio/auth/assets/webauthn.js', '/studio/auth/oidc/start', '/studio/auth/oidc/callback', '/studio/auth/sign-in', '/studio/auth/setup', '/studio/auth/enroll', '/studio/auth/recover', '/studio/auth/recovery', '/studio/api/ops/access', '/studio/api/ops/overview', '/studio/api/ops/monitors', '/studio/api/ops/incidents', '/studio/api/ops/metrics', '/studio/api/ops/metrics/list', '/studio/api/ops/containers/', '/studio/api/ops/logs/', '/studio/api/ops/views', '/studio/auth/', '/studio/auth/admin/', '/studio/api/ops/', '/studio/', '/studio/health', '/studio/live', '/studio/ready', '/studio/config-ready', '/studio/application-ready', '/studio/catalog.json', '/studio/brand/', '/studio/logo', '/studio/theme.css', '/studio/platform.css', '/studio/account', '/studio/admin', '/studio/dashboards', '/studio/edit', '/studio/operations', '/studio/settings'],
   reasons: {
     '/studio/api/history/probe': 'Records measured widget values, not anything a person typed; covered by the chart history tests.',
     '/studio/api/connection-test': 'Tests a connection and stores nothing.',
@@ -376,25 +389,129 @@ const EXEMPT = {
     'server/observability/engine.mjs#watchEvents': 'Docker event names read from the Docker engine, not a request field.',
   },
   unresolved: {
-    'server/index.mjs: path === basePath': 'Rewrites a native redirect under the dashboard’s own address; not a Studio route.',
-    'server/index.mjs: path . startsWith ( basePath +': 'Rewrites a native redirect under the dashboard’s own address; not a Studio route.',
-    'server/auth/routes.mjs: ) . get ( path )': 'Serves the sign-in page assets by file name; every asset address is listed under the assets prefix.',
+    'server/index.mjs: scoped = path === basePath': [1, USES.nativeRedirect],
+    'server/index.mjs: || path . startsWith ( basePath + "/" )': [1, USES.nativeRedirect],
+    'server/index.mjs: ? path': [1, USES.nativeRedirect],
+    'server/index.mjs: : path': [1, USES.nativeRedirect],
+    'server/index.mjs: { … path': [1, 'The request path rendererPost sends to the native renderer, not a Studio route.'],
+    'server/index.mjs: handleApi ( … path': [1, USES.handed],
+    'server/index.mjs: handlePublic ( … path': [1, USES.handed],
+    'server/index.mjs: brandFile ( path': [1, USES.handed],
+    'server/index.mjs: isAuthPath ( path': [1, USES.handed],
+    'server/index.mjs: isAuthNavigation ( … req . url . split ( "?" ) [ 0 ]': [1, USES.handed],
+    'server/index.mjs: requiredLevel ( … local': [2, USES.handed],
+    'server/index.mjs: handlePersonal ( … local': [1, USES.handed],
+    'server/index.mjs: handlePersonalConnections ( … local': [1, USES.handed],
+    'server/index.mjs: handleLibrary ( … local': [1, USES.handed],
+    'server/index.mjs: resolveDashboardRoute ( … req . url': [2, 'Finds the dashboard an address belongs to (server/dashboards.mjs); the address inside it, route.path, is read here as a route.'],
+    'server/index.mjs: sharedPublic ( pathname': [1, 'Shared icons and pictures outside /studio/ (server/dashboards.mjs); the routes after it are read here.'],
+    'server/index.mjs: route . dashboard': [10, USES.dashboardRecord],
+    'server/index.mjs: route . dashboard . id': [6, USES.dashboardRecord],
+    'server/index.mjs: route . dashboard . name': [1, USES.dashboardRecord],
+    'server/index.mjs: route . shared': [3, USES.dashboardRecord],
+    'server/index.mjs: route . redirect': [2, USES.dashboardRecord],
+    'server/index.mjs: url = route . path': [2, 'Hands the request to the dashboard’s own handler with the address inside the dashboard; that handler’s routes are read in this file.'],
+    'server/index.mjs: { req . url =': [1, 'Hands the request to the dashboard’s own handler with the address inside the dashboard; that handler’s routes are read in this file.'],
+    'server/index.mjs: } req . url =': [2, 'Hands the request to the dashboard’s own handler with the address inside the dashboard; that handler’s routes are read in this file.'],
+    'server/index.mjs: + route . path . slice ( local . length )': [1, 'Hands the request to the dashboard’s own handler with the address inside the dashboard; that handler’s routes are read in this file.'],
+    'server/index.mjs: local . length': [1, 'Hands the request to the dashboard’s own handler with the address inside the dashboard; that handler’s routes are read in this file.'],
+    'server/index.mjs: decodedName ( path . slice ( "/studio/api/preview/" . length )': [1, USES.nameAfterPrefix],
+    'server/index.mjs: decodedName ( path . slice ( "/studio/api/backups/file/" . length )': [1, USES.nameAfterPrefix],
+    'server/index.mjs: exportBackup ( path . slice ( "/studio/api/backups/" . length )': [1, USES.nameAfterPrefix],
+    'server/index.mjs: sendStudioPage ( … path . slice ( "/studio/" . length )': [1, USES.nameAfterPrefix],
+    'server/auth/routes.mjs: sendStudioPage ( … path . split ( "/" ) . pop ( )': [1, USES.nameAfterPrefix],
+    'server/branding.mjs: ? name': [1, USES.nameAfterPrefix],
+    'server/index.mjs: sendStudioAsset ( … path': [1, USES.assets],
+    'server/auth/routes.mjs: sendStudioAsset ( … path': [1, USES.assets],
+    'server/auth/routes.mjs: get ( path': [1, USES.assets],
+    'server/index.mjs: encodeURIComponent ( req . url': [1, USES.returnAddress],
+    'server/index.mjs: encodeURIComponent ( next': [1, USES.returnAddress],
+    'server/auth/routes.mjs: encodeURIComponent ( path': [1, USES.returnAddress],
+    'server/index.mjs: + req . url . slice ( 1 )': [1, USES.returnAddress],
+    'server/index.mjs: URL ( req . url': [1, USES.query],
+    'server/auth/routes.mjs: URL ( req . url': [1, USES.query],
+    'server/observability/controller.mjs: URL ( req . url': [2, USES.query],
+    'server/auth/service.mjs: URL ( req . url': [1, 'Reads the provider’s answer from the sign-in callback address (a listed read).'],
+    'server/index.mjs: path : req . url': [1, 'Passes the request on to the native renderer unchanged.'],
+    'server/index.mjs: requestPath : req . url': [1, 'Passes the request on to the native renderer unchanged.'],
+    'server/index.mjs: => String ( req . url ) . split ( "?" ) [ 0 ]': [1, 'Names the page for the request log of a native page (the editor’s own pages are read here).'],
+    'server/index.mjs: operations = String ( req . url || "" ) . split ( "?" ) [ 0 ] === "/studio/operations"': [1, 'Chooses the framed sign-in page for the Operations page, whose route is listed.'],
+    'server/icon-files.mjs: iconAddress ( String ( req . url ) . split ( "?" ) [ 0 ]': [1, 'Shared icon files under /studio-icons/, outside /studio/.'],
+    'server/static-assets.mjs: resolve ( … pathname . slice ( immutable ? "/_next/static/" . length : 1 )': [1, 'Native static files under /_next/ and the public folder, outside /studio/.'],
+    'server/static-assets.mjs: relative ( … path': [1, 'Native static files under /_next/ and the public folder, outside /studio/.'],
+    'server/auth/access.mjs: method path': [1, 'The step-up list holds method and route pairs; its literals are read as routes.'],
+    'server/auth/routes.mjs: ! route': [1, 'The handler the sign-in route table holds for this route; every key of that table is read as a route.'],
+    'server/auth/routes.mjs: await route ( )': [1, 'The handler the sign-in route table holds for this route; every key of that table is read as a route.'],
+    'server/auth/service.mjs: { … path =': [1, 'The cookie Path attribute, not a request.'],
+    'server/auth/service.mjs: `${ path': [1, 'The cookie Path attribute, not a request.'],
+    'server/observability/controller.mjs: `${ path': [2, 'A dotted field name while secrets are looked for in the settings, not an address.'],
+    'server/observability/controller.mjs: kind = route . slice ( 5 )': [1, USES.logKinds],
+    'server/observability/controller.mjs: if ( kind === "export"': [1, USES.logKinds],
+    'server/observability/controller.mjs: if ( kind === "search"': [1, USES.logKinds],
+    'server/observability/controller.mjs: if ( kind === "facets"': [1, USES.logKinds],
+    'server/observability/controller.mjs: if ( kind === "histogram"': [1, USES.logKinds],
+    'server/observability/controller.mjs: if ( kind === "groups"': [1, USES.logKinds],
+    'server/observability/controller.mjs: if ( kind === "context"': [1, USES.logKinds],
+    'server/config.mjs: snapshotAction ( action': [1, USES.history],
+    'server/config.mjs: `${ action': [1, USES.history],
+    'server/config.mjs: { … action': [1, USES.history],
+    'server/config.mjs: ; activeEdit . action =': [1, USES.history],
+    'server/config.mjs: commit ( … action': [1, USES.history],
+    'server/config.mjs: snapshotAction ( backup . action': [1, USES.history],
+    'server/config.mjs: action : backup . action': [1, USES.history],
+    'server/config.mjs: ( action': [1, USES.history],
+    'server/config.mjs: { action': [1, USES.history],
+    'server/config.mjs: typeof archive . action === "string"': [1, USES.history],
+    'server/config.mjs: test ( archive . action': [1, USES.history],
+    'server/auth/service.mjs: { action': [2, USES.audit],
+    'server/observability/controller.mjs: audit ( … action': [1, USES.audit],
+    'server/observability/controller.mjs: changed : action': [1, USES.audit],
+    'server/observability/controller.mjs: kind action': [1, USES.audit],
+    'server/index.mjs: String ( change . action': [2, USES.audit],
+    'server/dashboards.mjs: hasOwn ( … change . action': [1, 'Checks the dashboard action against the operations the registry accepts (its fields table, which is read as the list of dashboard actions).'],
+    'server/saved-items.mjs: { action': [1, 'The request’s action, taken from the parameters; its comparisons in this function are read.'],
+    'server/auth/mail.mjs: ) action': [1, 'The button of a sign-in e-mail, not a request field.'],
+    'server/observability/engine.mjs: ) : action': [1, 'Docker event names read from the Docker engine, not a request field.'],
+    'server/observability/engine.mjs: `${ action': [2, 'Docker event names read from the Docker engine, not a request field.'],
   },
+  patterns: [
+    '/^(?:[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}|\\/studio\\/api\\/images\\/[a-f0-9]{24})$/',
+    '/^\\/(?:(?:[^/]+\\/)?studio\\/(?:edit|settings)|studio\\/)$/',
+    '/^\\/(?:[^/]+\\/)?(?:api|studio)\\//',
+    '/^\\/(?:[^/]+\\/)?(?:api|studio\\/api)(?:\\/|$)/',
+    '/^\\/(?:[^/]+\\/)?studio\\/api\\//',
+    '/^\\/(?:api|_next|studio)(?:\\/|$)/',
+    '/^\\/(?:api|studio\\/api)\\//',
+    '/^\\/(?:studio-(?:edit|settings)(?:\\/|$)|_next\\/data\\/[^/]+\\/studio-(?:edit|settings)\\.json$)/',
+    '/^\\/studio\\/(?:push\\/[A-Za-z0-9_-]{16,64}|ingest\\/logs)$/',
+    '/^\\/studio\\/api\\/images\\/([^/]+)$/',
+    '/^\\/studio\\/api\\/images\\/[a-f0-9]{24}$/',
+    '/^\\/studio\\/api\\/my-images\\/([a-f0-9]{24})$/',
+    '/^\\/studio\\/api\\/my-images\\/[a-f0-9]{24}$/',
+    '/^\\/studio\\/push\\/([A-Za-z0-9_-]{16,64})$/',
+    '/^containers\\/([^/]+)$/ under /studio/api/ops/',
+    '/^incidents\\/([0-9a-f-]{36})(?:\\/(ack|note))?$/ under /studio/api/ops/',
+    '/^monitors\\/([^/]+)(?:\\/(check|history))?$/ under /studio/api/ops/',
+  ],
 };
 
 const normal = endpoint => endpoint.replace(/^\/home(?=\/studio\/)/, '');
 const covered = new Set(SAVES.map(entry => normal(entry.endpoint)));
 
 test('every endpoint has a save-reread-compare check or a logged exemption, and no entry names an endpoint that is gone', () => {
-  const { endpoints, opsKinds, registryActions, unresolved, actions } = discoverEndpoints();
+  const { endpoints, opsKinds, registryActions, unresolved, actions, patterns } = discoverEndpoints();
   const listed = new Set([...covered, ...EXEMPT.reads, ...Object.keys(EXEMPT.reasons)]);
   assert.deepEqual([...endpoints].filter(endpoint => !listed.has(endpoint)).sort(), [], 'endpoints with neither a check nor an exemption');
   assert.deepEqual([...listed].filter(endpoint => !endpoints.has(endpoint)).sort(), [], 'checks or exemptions for endpoints the code no longer has');
   for (const reason of Object.values(EXEMPT.reasons)) assert.ok(reason, 'every exemption has its reason');
   const opsCovered = new Set(SAVES.filter(entry => entry.endpoint === '/studio/api/ops/config').flatMap(entry => entry.covers.split(', ').map(item => item.split(':')[0])));
   assert.deepEqual([...opsKinds].filter(kind => !opsCovered.has(kind) && !EXEMPT.opsKinds[kind] && kind !== 'https').sort(), [], 'Operations kinds with neither a check nor an exemption');
-  assert.deepEqual([...new Set(unresolved)].filter(item => !EXEMPT.unresolved[item]).sort(), [], 'routes or actions compared in a way the reader cannot resolve');
-  assert.deepEqual(Object.keys(EXEMPT.unresolved).filter(item => !unresolved.includes(item)), [], 'exemptions for unresolved comparisons the code no longer has');
+  const counts = {};
+  for (const item of unresolved) counts[item] = (counts[item] ?? 0) + 1;
+  assert.deepEqual(Object.keys(counts).filter(item => !EXEMPT.unresolved[item]).sort(), [], 'uses of a route or an action that the reader does not resolve and no list names');
+  assert.deepEqual(Object.entries(EXEMPT.unresolved).filter(([item, [count, reason]]) => counts[item] !== count || !reason).map(([item, [count]]) => `${item}: listed ${count}, found ${counts[item] ?? 0}`), [], 'listed uses found another number of times: read the new or removed use and change the list');
+  assert.deepEqual([...patterns].filter(item => !EXEMPT.patterns.includes(item)).sort(), [], 'route patterns that are on no list');
+  assert.deepEqual(EXEMPT.patterns.filter(item => !patterns.has(item)), [], 'listed route patterns the code no longer has');
   const found = new Map([['/studio/api/dashboards', new Set(registryActions)]]);
   const unclaimed = [];
   for (const [owner, names] of actions) {
@@ -500,6 +617,7 @@ test('every save is reread and compared, and two editors from one revision lose 
       await saveRereadCompare(f, entry, known);
       if (!entry.fault) return;
       assert.ok(known.reached, `the step with the known fault was reached: ${entry.faultAt}`);
+      assert.ok(known.error, `the known fault is gone: remove fault and faultAt from this entry (${entry.faultAt})`);
       await st.test(`known fault: ${entry.faultAt}`, { todo: entry.fault }, () => { if (known.error) throw known.error; });
     });
   }
