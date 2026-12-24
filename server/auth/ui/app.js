@@ -2117,7 +2117,7 @@
       return holder;
     }
 
-    const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout']);
+    const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout', 'backup-restored']);
     async function loadActivity(holder) {
       try {
         const { events } = await api('admin/audit');

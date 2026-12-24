@@ -1200,6 +1200,35 @@ describe("Administration", () => {
     ]);
   });
 
+  it("Activity lists backup restores and trusted certificate removals; a restore from the command line says Studio itself", async () => {
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/overview": admins({ users: [person("sam")] }),
+      "GET /studio/auth/admin/audit": {
+        events: [
+          {
+            type: "backup-restored",
+            name: "studio-backup-1.json.gz",
+            by: "sam",
+            ip: "192.0.2.1",
+            at: "2026-01-01T00:00:02Z",
+          },
+          { type: "backup-restored", name: "studio-backup-2.json.gz", at: "2026-01-01T00:00:01Z" },
+          { type: "certificate-removed", name: "Example CA", by: "sam", ip: "192.0.2.1", at: "2026-01-01T00:00:00Z" },
+        ],
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(
+      page
+        .all(".item-row")
+        .map((row) => [row.querySelector(".nav-title").textContent, row.querySelector(".mono-detail").textContent]),
+    ).toEqual([
+      ["Backup restored", "studio-backup-1.json.gz · by sam · 192.0.2.1"],
+      ["Backup restored", "studio-backup-2.json.gz · Studio itself"],
+      ["Certificate removed", "Example CA · by sam · 192.0.2.1"],
+    ]);
+  });
+
   it("only events Studio or the provider record by themselves say Studio itself", async () => {
     const at = (second) => `2026-01-01T00:00:0${second}Z`;
     const page = await openAdmin("#activity", {

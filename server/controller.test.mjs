@@ -785,7 +785,21 @@ test('a busy, failed or unreachable renderer gives a browser the unavailable pag
   }
 });
 
-test('Activity records who made, downloaded, uploaded or deleted a backup and who trusted a certificate', async t => {
+test('a restore applied at the start leaves one Activity entry naming the backup and who asked for it', async t => {
+  const name = 'studio-backup-20261224-051500.json.gz';
+  const f = await setup(t, { signIn: true, restore: { restored: name, before: 'studio-backup-20261224-051600-before-restore.json.gz', by: { id: 'u-ben', username: 'ben', ip: '192.0.2.10' } } });
+  const cookie = await administrator(f);
+  const { events } = (await f.request('/studio/auth/admin/audit', { cookie })).json;
+  const restored = events.filter(event => event.type === 'backup-restored');
+  assert.deepEqual(restored.map(({ at, ...event }) => event), [{ type: 'backup-restored', name, by: 'u-ben', byUsername: 'ben', ip: '192.0.2.10' }]);
+  const { id } = (await f.request('/studio/auth/admin/overview', { cookie })).json.users[0];
+  const made = (await f.post('/studio/api/backups', { action: 'create' }, { cookie })).json.name;
+  assert.equal((await f.post('/studio/api/backups', { action: 'restore', name: made, confirmed: true }, { cookie })).status, 202);
+  const staged = JSON.parse(await fs.readFile(path.join(f.stateDir, 'studio-restore.json'), 'utf8'));
+  assert.deepEqual(staged.by, { id, username: 'admin', ip: '127.0.0.1' });
+});
+
+test('Activity records who made, downloaded, uploaded or deleted a backup and who trusted or removed a certificate', async t => {
   const f = await setup(t, { signIn: true });
   const cookie = await administrator(f);
   const { id } = (await f.request('/studio/auth/admin/overview', { cookie })).json.users[0];
@@ -801,8 +815,11 @@ test('Activity records who made, downloaded, uploaded or deleted a backup and wh
   const pem = await fs.readFile(new URL('./fixtures/example-ca.pem', import.meta.url), 'utf8');
   const trusted = await f.post('/studio/api/trusted-certificates', { action: 'add', pem }, { cookie });
   assert.equal((await f.post('/studio/api/trusted-certificates', { action: 'add', pem }, { cookie })).status, 400);
+  const certificate = trusted.json.certificates.find(entry => entry.source === 'added');
+  assert.equal((await f.post('/studio/api/trusted-certificates', { action: 'remove', id: certificate.id }, { cookie })).status, 200);
+  assert.equal((await f.post('/studio/api/trusted-certificates', { action: 'remove', id: certificate.id }, { cookie })).status, 404);
   const { events } = (await f.request('/studio/auth/admin/audit', { cookie })).json;
   const recorded = events.filter(event => /^(?:backup|certificate)-/.test(event.type)).reverse();
-  assert.deepEqual(recorded.map(event => [event.type, event.name]), [['backup-created', made], ['backup-downloaded', made], ['backup-uploaded', sent.name], ['backup-deleted', made], ['certificate-trusted', trusted.json.certificates[0].name]]);
-  for (const event of recorded) assert.deepEqual([event.by, event.ip, Number.isFinite(Date.parse(event.at)), Object.keys(event).sort().join()], [id, '127.0.0.1', true, 'at,by,ip,name,type']);
+  assert.deepEqual(recorded.map(event => [event.type, event.name]), [['backup-created', made], ['backup-downloaded', made], ['backup-uploaded', sent.name], ['backup-deleted', made], ['certificate-trusted', certificate.name], ['certificate-removed', certificate.name]]);
+  for (const event of recorded) assert.deepEqual([event.by, event.ip, Number.isFinite(Date.parse(event.at)), Object.keys(event).sort().join()], [id, '127.0.0.1', true, 'at,by,byUsername,ip,name,type']);
 });

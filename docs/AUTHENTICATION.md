@@ -460,8 +460,10 @@ Studio itself signs a device out, the entry says why: `expired`, `disabled`,
 more sign-in than **Devices at once**, or than the 5,000 devices Studio keeps,
 allows). Expired devices are removed within the hour, also when their browser
 never returns. It also lists
-backups created, downloaded, uploaded and deleted, and certificates trusted,
-with who did it and the name of the backup or certificate. Each event is
+backups created, downloaded, uploaded, deleted and restored, and certificates
+trusted and removed, with who did it and the name of the backup or
+certificate. A restore leaves Activity as it is. Entries keep the names of
+the people they are about, also after those people are deleted. Each event is
 also written to the container log as a line starting with `studio-auth`, so
 tools such as fail2ban or CrowdSec can act on repeated failures. The log
 never contains passwords, codes, tokens or secrets.

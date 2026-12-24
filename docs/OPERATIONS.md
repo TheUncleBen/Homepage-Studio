@@ -159,7 +159,9 @@ with the reason and starts normally. If writing it fails part-way, Studio
 logs *could not be written* and puts the *Before restore* backup back. If
 what's there now can't be saved first, Studio changes nothing and logs *was
 not restored* with the reason. Restored files are always readable and
-writable only by Studio, whatever the backup recorded.
+writable only by Studio, whatever the backup recorded. **Administration →
+Activity** stays as it is (the backup's copy is used only when there is none)
+and gains a *Backup restored* entry.
 
 A backup holds regular files only. A restore therefore removes symbolic links and
 empty folders you put in the config volume. The `logs` folder there is left as

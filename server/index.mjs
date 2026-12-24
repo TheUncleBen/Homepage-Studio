@@ -1030,7 +1030,11 @@ export function createStudioServer(options = {}) {
   }
   registryForAuth = prepareRegistry;
   if (authConfig.blocked) console.error('Sign-in is locked:', authConfig.blocked);
-  const authInitialization = auth ? auth.initialize().then(() => ({ ok: true }), error => { console.error('Sign-in storage is unavailable:', error.code || error.name); return { ok: false, code: error.code }; }) : Promise.resolve({ ok: true });
+  const restoredBy = options.restore?.by;
+  const authInitialization = auth ? auth.initialize().then(async () => {
+    if (options.restore?.restored) await auth.audit('backup-restored', { name: options.restore.restored, ...(restoredBy ? { by: restoredBy.id, byUsername: restoredBy.username } : {}) }, restoredBy?.ip ? { ip: restoredBy.ip } : undefined);
+    return { ok: true };
+  }, error => { console.error('Sign-in storage is unavailable:', error.code || error.name); return { ok: false, code: error.code }; }) : Promise.resolve({ ok: true });
 
   const acceptsHtml = req => String(req.headers.accept || '').split(',').some(entry => entry.trim().toLowerCase().split(';')[0] === 'text/html');
   function wantsNavigation(req) {
@@ -1378,7 +1382,12 @@ export function createStudioServer(options = {}) {
             for (const entry of listed.certificates) if (entry.source === 'added' && !known.has(entry.id)) await record('certificate-trusted', entry.name);
             return json(res, 200, listed);
           }
-          if (change?.action === 'remove' && typeof change.id === 'string') return json(res, 200, await trusted.remove(change.id));
+          if (change?.action === 'remove' && typeof change.id === 'string') {
+            const removed = (await trusted.list()).certificates.find(entry => entry.id === change.id);
+            const listed = await trusted.remove(change.id);
+            if (removed) await record('certificate-removed', removed.name);
+            return json(res, 200, listed);
+          }
         } catch (error) {
           if (error instanceof TrustError) return json(res, error.status, { error: error.message, code: error.code });
           throw error;
@@ -1424,7 +1433,7 @@ export function createStudioServer(options = {}) {
         if (change.action === 'delete') { await backups.remove(change.name); await record('backup-deleted', change.name); return json(res, 200, { backups: await backups.list() }); }
         if (change.action === 'restore') {
           if (change.confirmed !== true) return json(res, 400, { error: 'Confirm the restore first.', code: 'CONFIRMATION_REQUIRED' });
-          const staged = await backups.stageRestore(change.name);
+          const staged = await backups.stageRestore(change.name, current?.user ? { id: current.user.id, username: current.user.username, ip: current.ip } : undefined);
           console.log(`Studio restore: ${staged.name} staged${current?.user ? ' by ' + current.user.username : ''}; restarting to apply it.`);
           json(res, 202, { ...staged, restarting: Boolean(options.onRestoreStaged), start: startId });
           options.onRestoreStaged?.();
@@ -1640,15 +1649,16 @@ export function createStudioServer(options = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000);
+  let restore = null;
   try {
-    await applyPendingRestore({ ...studioRoots(), buildRevision: process.env.STUDIO_BUILD_REVISION });
+    restore = await applyPendingRestore({ ...studioRoots(), buildRevision: process.env.STUDIO_BUILD_REVISION });
     await upgradeData({ ...studioRoots(), buildRevision: process.env.STUDIO_BUILD_REVISION });
   } catch (error) {
     console.error('Studio did not start:', error instanceof UpgradeError || error instanceof BackupError ? error.message : `the data volumes could not be read or written (${error.code || error.message}).`);
     process.exit(1);
   }
   let restart = () => {};
-  const { server, initialization, shutdown, observability } = createStudioServer({ onRestoreStaged: () => restart() });
+  const { server, initialization, shutdown, observability } = createStudioServer({ onRestoreStaged: () => restart(), restore });
   observability?.captureConsole();
   const startup = await initialization;
   if (!startup.ok) console.error('Studio configuration startup requires attention:', startup.code);
