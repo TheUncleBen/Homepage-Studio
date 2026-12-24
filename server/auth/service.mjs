@@ -1273,6 +1273,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           if (mine.name !== undefined) {
             if (group.kind === 'idp') fail('Provider groups are named by the identity provider.', 'GROUP_READ_ONLY', 409);
             mine.name = cleanText(mine.name, 60, 'a group name');
+            if (data.groups.some(item => item.id !== group.id && item.kind === 'local' && item.name.toLowerCase() === mine.name.toLowerCase())) fail('A group with that name exists.', 'GROUP_EXISTS', 409);
           }
           changedElsewhere = dropTheirs(mine, loaded, group, ['name', 'policyId', 'defaultDashboardId']);
           if (mine.name !== undefined) group.name = mine.name;

@@ -615,3 +615,15 @@ test('a password reset link is refused once local sign-in is off, and the sessio
   assert.equal(service.store.sessions.all().filter(item => item.userId === 'id-ann').length, 1);
   assert.equal(mail.length, 1);
 });
+
+test('a group cannot be renamed to the name of another group, as it cannot be created with one', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' })] });
+  const { current } = await open('admin');
+  await service.admin.group(current, { action: 'create', name: 'Family' });
+  const { groups } = await service.admin.group(current, { action: 'create', name: 'Kids' });
+  const [family, kids] = groups;
+  await assert.rejects(service.admin.group(current, { action: 'create', name: 'family' }), { code: 'GROUP_EXISTS', status: 409 });
+  await assert.rejects(service.admin.group(current, { action: 'update', id: kids.id, name: 'family', loaded: { name: 'Kids' } }), { code: 'GROUP_EXISTS', status: 409, message: 'A group with that name exists.' });
+  await service.admin.group(current, { action: 'update', id: family.id, name: 'FAMILY', loaded: { name: 'Family' } });
+  assert.deepEqual(service.store.read().groups.map(group => group.name), ['FAMILY', 'Kids']);
+});
