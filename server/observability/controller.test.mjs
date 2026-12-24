@@ -209,10 +209,13 @@ test('a log file damaged while Studio runs is set aside by the first search or e
       await api('logs/export?range=1h&format=ndjson', { res: { writeHead() {}, write() { return true; }, end() { seen.ended = true; }, destroy() { seen.destroyed = true; }, on() {}, off() {} } });
       return seen;
     };
-    if (first === 'search') assert.equal((await api('logs/search?range=1h&q=early')).status, 200);
-    else assert.deepEqual(await download(), { destroyed: true, ended: false });
+    if (first === 'search') {
+      const answer = await api('logs/search?range=1h&q=early');
+      assert.deepEqual([answer.status, answer.value.damaged], [200, true]);
+    } else assert.deepEqual(await download(), { destroyed: true, ended: false });
     const notice = await until(async () => (await attention())[0]);
-    assert.match(notice, /^The history database was damaged\. Studio kept it in observability\/set-aside-\d+ and started a new one\. Delete that folder to clear this notice\.$/);
+    assert.match(notice, /^A damaged log file was moved to observability\/set-aside-\d+, and a new one was started\. To clear this notice, delete that folder\.$/);
+    assert.equal((await attention()).length, 1);
     studio.log({ source_type: 'renderer', message: 'later line' });
     assert.ok(await until(async () => (await search('later')).length === 1));
     assert.deepEqual(await download(), { destroyed: false, ended: true });

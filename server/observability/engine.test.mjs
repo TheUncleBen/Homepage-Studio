@@ -1046,6 +1046,30 @@ test('monitoring emails carry the name and accent the definitions bring, not the
   assert.deepEqual(seen, [['The Smiths', 'Router Is Down', '#b299be'], ['Garden Hub', 'Router Is Up Again', '#2a6f4e']]);
 });
 
+test('Overview names what was set aside: the history database, a log file, or both in one folder, each once', async t => {
+  const event = message => ({ ...normalizeEvent({ message }, { redact: text => text }), sensitivity: 'normal' });
+  const session = dir => { const storage = createStorage({ dir }); storage.streams.logs.write([event('line')]); storage.close(); };
+  const history = 'The history database was damaged. Studio kept it in observability/FOLDER and started a new one. Delete that folder to clear this notice.';
+  const logFile = 'A damaged log file was moved to observability/FOLDER, and a new one was started. To clear this notice, delete that folder.';
+  for (const [name, damage, wanted] of [
+    ['history database', ['main.db'], [history]],
+    ['log file', ['logs/000001.db'], [logFile]],
+    ['both', ['main.db', 'logs/000001.db'], [history, logFile]],
+  ]) await t.test(name, async t => {
+    const root = temporary(t), dir = join(root, 'observability');
+    mkdirSync(dir);
+    session(dir);
+    for (const file of damage) { writeFileSync(join(dir, file), 'damaged '.repeat(1000)); session(dir); }
+    const folders = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+    assert.equal(folders.length, 1);
+    const host = createEngineHost({ dir, stateRoot: root });
+    t.after(() => host.stop());
+    host.start();
+    const { attention } = await host.call('overview', { scopes: null, admin: true });
+    assert.deepEqual(attention.filter(item => item.kind === 'storage').map(item => item.text), wanted.map(text => text.replace('FOLDER', folders[0])));
+  });
+});
+
 test('Overview says that the disk is full while nothing can be saved, and stops once it can', async t => {
   const root = temporary(t), dir = join(root, 'observability');
   mkdirSync(dir);
@@ -1131,7 +1155,7 @@ test('a damaged log file of today or this month is set aside at the next event, 
   const aside = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
   assert.equal(aside.length, 1);
   for (const stream of ['logs', 'audit']) assert.match(readFileSync(join(dir, aside[0], stream, '000001.db'), 'latin1'), /^not a database at all/);
-  assert.deepEqual((await view()).attention, [{ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${aside[0]} and started a new one. Delete that folder to clear this notice.` }]);
+  assert.deepEqual((await view()).attention, [{ kind: 'storage', name: 'Studio', text: `A damaged log file was moved to observability/${aside[0]}, and a new one was started. To clear this notice, delete that folder.` }]);
   rmSync(join(dir, aside[0]), { recursive: true });
   assert.deepEqual((await view()).attention, []);
 });
@@ -1140,7 +1164,7 @@ test('every set-aside folder has its notice, also when the history database is d
   const root = temporary(t), dir = join(root, 'observability');
   const start = async () => { const host = createEngineHost({ dir, stateRoot: root }); host.start(); await host.call('health'); return host; };
   const folders = () => readdirSync(dir).filter(item => item.startsWith('set-aside-')).sort();
-  const notices = names => names.map(name => ({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${name} and started a new one. Delete that folder to clear this notice.` }));
+  const notices = names => names.map(name => ({ kind: 'storage', name: 'Studio', text: existsSync(join(dir, name, 'main.db')) ? `The history database was damaged. Studio kept it in observability/${name} and started a new one. Delete that folder to clear this notice.` : `A damaged log file was moved to observability/${name}, and a new one was started. To clear this notice, delete that folder.` }));
   const shown = async () => (await host.call('overview', { scopes: null, admin: true })).attention;
   let host = await start();
   t.after(() => host.stop());
@@ -1162,6 +1186,7 @@ test('every set-aside folder has its notice, also when the history database is d
   host = await start();
   const both = folders().filter(name => name !== untouched);
   assert.equal(both.length, 2);
+  assert.deepEqual(both.map(name => existsSync(join(dir, name, 'main.db'))), [false, true]);
   assert.deepEqual(await shown(), notices(both));
   rmSync(join(dir, first[0]), { recursive: true });
   assert.deepEqual(await shown(), notices(both.filter(name => name !== first[0])));
@@ -1187,7 +1212,7 @@ test('removing a person clears the name from every healthy log file and the sign
   const view = await host.call('overview', { scopes: null, admin: true });
   const [aside] = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
   assert.ok(existsSync(join(dir, aside, 'logs', '000001.db')));
-  assert.deepEqual(view.attention.map(item => item.text), [`The history database was damaged. Studio kept it in observability/${aside} and started a new one. Delete that folder to clear this notice.`]);
+  assert.deepEqual(view.attention.map(item => item.text), [`A damaged log file was moved to observability/${aside}, and a new one was started. To clear this notice, delete that folder.`]);
   for (const [healthy, message] of [['logs/000002.db', 'removed person did a thing'], ['audit/000001.db', 'removed person signed in']]) {
     const db = openDatabase(join(dir, healthy), { readOnly: true });
     try { assert.deepEqual(db.all('SELECT actor, message FROM event WHERE actor IS NOT NULL').map(row => ({ ...row })), [{ actor: 'removed person', message }]); } finally { db.close(); }

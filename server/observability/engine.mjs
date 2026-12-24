@@ -499,7 +499,12 @@ const handlers = {
       for (const id of notifier.failing()) { const channel = defs.channels.find(item => item.id === id); if (channel) attention.push({ kind: 'channel', name: channel.name, text: 'Notifications are failing to send' }); }
       const { storage: saving, reason } = studioHealth();
       if (saving !== 'ok' || reason) attention.push({ kind: 'storage', name: 'Studio', text: reason });
-      if (storage && existsSync(dir)) for (const damaged of readdirSync(dir).filter(name => /^set-aside-\d+$/.test(name)).sort()) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
+      const loggedAside = storage && db.get("SELECT value FROM meta WHERE key = 'damaged-log'")?.value;
+      if (storage && existsSync(dir)) for (const damaged of readdirSync(dir).filter(name => /^set-aside-\d+$/.test(name)).sort()) {
+        const history = existsSync(join(dir, damaged, 'main.db'));
+        if (history) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
+        if (!history || damaged === loggedAside) attention.push({ kind: 'storage', name: 'Studio', text: `A damaged log file was moved to ${basename(dir)}/${damaged}, and a new one was started. To clear this notice, delete that folder.` });
+      }
       if (health.syslog) attention.push({ kind: 'syslog', name: 'Syslog', text: health.syslog });
     }
     return { counts, total: list.length, incidents: open.map(incident => ({ ...cleanIncident(incident), monitorState: monitoring.state(incident.monitor_id)?.state ?? null })), attention: attention.slice(0, 20), health: admin ? studioHealth() : undefined };

@@ -204,7 +204,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       const late = deadlineFor(budgetMs);
       const columns = ['severity', 'source_type', 'resource', 'event_type', 'error_class', 'scope'];
       const out = Object.fromEntries(columns.map(column => [column, new Map()]));
-      let total = 0, partial = false;
+      let total = 0, partial = false, damaged = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) { partial = true; break; }
         const shown = entriesIn(segment, filter, from, to);
@@ -212,7 +212,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
           values: columns.map(column => db.all(`SELECT e.${column} AS v, COUNT(*) AS n FROM event e WHERE ${shown.sql} GROUP BY e.${column} ORDER BY n DESC LIMIT 25`, ...shown.args)),
           count: db.get(`SELECT COUNT(*) AS n FROM event e WHERE ${shown.sql}`, ...shown.args).n,
         }));
-        if (!found) { partial ||= found === null; continue; }
+        if (!found) { damaged ||= found === null; continue; }
         for (const [index, column] of columns.entries()) {
           for (const row of found.values[index]) {
             if (row.v === null) continue;
@@ -222,7 +222,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
         total += found.count;
       }
       const top = map => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([value, count]) => ({ value, count }));
-      return { total, partial, facets: Object.fromEntries(columns.map(column => [column, top(out[column])])) };
+      return { total, partial: partial || damaged, damaged, facets: Object.fromEntries(columns.map(column => [column, top(out[column])])) };
     },
     histogram({ query = '', from, to, scopes, restricted = false, buckets = 60, budgetMs = 8000 }) {
       const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
@@ -266,11 +266,11 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });
       const late = deadlineFor(budgetMs);
       const groups = new Map();
-      let partial = false;
+      let partial = false, damaged = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) { partial = true; break; }
         const rows = counted(segment, 'f, SUM(n) AS n, MIN(first) AS first, MAX(last) AS last, MIN(severity) AS severity, MAX(id) AS sample', 'GROUP BY f ORDER BY SUM(n) DESC LIMIT 200', { from, to, filter });
-        if (!rows) { partial ||= rows === null; continue; }
+        if (!rows) { damaged ||= rows === null; continue; }
         for (const row of rows) {
           const prior = groups.get(row.f);
           if (!prior) groups.set(row.f, { fingerprint: row.f, count: row.n, first: row.first, last: row.last, severity: row.severity, sample: row.sample, stream: segment.stream, seq: segment.seq });
@@ -282,11 +282,11 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
         const segment = mainDb().get('SELECT stream, seq, file FROM segment WHERE stream = ? AND seq = ?', group.stream, group.seq);
         if (!segment) continue;
         const row = readSegment(segment, db => db.get(`SELECT ${COLUMNS} FROM event e WHERE e.id = ?`, group.sample) ?? undefined);
-        partial ||= row === null;
+        damaged ||= row === null;
         if (row) group.event = rowToEvent(row, segment);
       }
       withRepeats(list.map(group => group.event).filter(Boolean));
-      return { groups: list, partial };
+      return { groups: list, partial: partial || damaged, damaged };
     },
     count({ query = '', from, to, scopes, restricted = false, budgetMs = 5000 }) {
       const filter = buildFilter(parseQuery(query), { from: from - GROUP_MAX_MS, to, scopes, restricted });

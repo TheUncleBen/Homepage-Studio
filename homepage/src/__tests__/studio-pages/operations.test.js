@@ -213,6 +213,24 @@ describe("Logs", () => {
     expect(page.sent("GET /studio/api/ops/logs/search").at(-1).query.has("q")).toBe(false);
   });
 
+  it("a search past a damaged log file says results are missing; only a search that stopped early says so", async () => {
+    const said = async (answer, facetAnswer = {}) => {
+      const page = await open("#logs", {
+        "GET /studio/api/ops/logs/search": { next: null, events: [event()], ...answer },
+        "GET /studio/api/ops/logs/facets": { facets: {}, total: 1, ...facetAnswer },
+      });
+      return page.one(".ops-status").textContent;
+    };
+    expect(await said({ partial: true, damaged: true }, { partial: true, damaged: true })).toBe(
+      "1 event. Some results are missing because a damaged log file was skipped.",
+    );
+    expect(await said({}, { partial: true, damaged: true })).toBe(
+      "1 event. Some results are missing because a damaged log file was skipped.",
+    );
+    expect(await said({ partial: true, damaged: false })).toBe("1 event (search stopped early; narrow it to see everything)");
+    expect(await said({})).toBe("1 event");
+  });
+
   it("a row with a chip chosen still lists the other choices", async () => {
     const answer = ({ query }) =>
       facets({

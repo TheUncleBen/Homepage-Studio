@@ -108,6 +108,7 @@ function createStream(dir, main, stream, journal) {
         if (fs.existsSync(join(target, file))) target += `-${Date.now()}`;
         forget(seq);
         main.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('damaged', ?)", aside);
+        main.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('damaged-log', ?)", aside);
         fs.mkdirSync(target, { recursive: true, mode: 0o700 });
         for (const suffix of ['', '-wal', '-shm', '-journal']) if (fs.existsSync(join(folder, file + suffix))) fs.renameSync(join(folder, file + suffix), join(target, file + suffix));
       });
