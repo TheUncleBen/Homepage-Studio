@@ -182,3 +182,36 @@ test('no field’s text is under 16 px on a touch screen', () => {
 test('a dialog that takes focus itself shows no outline', () => {
   has('dialog[tabindex="-1"]:focus', { outline: 'none' });
 });
+
+const EDGED_FIELD = '.row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select)';
+const EDGES = [[EDGED_FIELD, 'box-shadow'], ['.pill', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
+const edgeLooks = accents => {
+  const own = Object.fromEntries(Object.entries(app.find(rule => rule.selector === ':root').set).map(([name, value]) => [name.slice(2), value]));
+  const ownLight = { ...own, ...Object.fromEntries(Object.entries(app.filter(rule => rule.selector === ':root').at(-1).set).map(([name, value]) => [name.slice(2), value])) };
+  return [...Object.keys(BASES).flatMap(base => accents.flatMap(accent => [true, false].map(dark => [`${base} ${accent} ${dark ? 'dark' : 'light'}`, dark, appearanceTokens({ studioTheme: { mode: dark ? 'dark' : 'light', base, accent } }, dark).tokens]))), ['own dark', true, own], ['own light', false, ownLight]];
+};
+const edgeColour = (value, dark, tokens) => {
+  const pair = /^light-dark\((.+), (.+)\)$/.exec(value);
+  return tokens[/^var\(--([\w-]+)\)$/.exec(pair ? pair[dark ? 2 : 1] : value)?.[1]];
+};
+const PRESETS = ACCENT_PRESETS.map(preset => preset.color);
+const edgesReadOn = (background, accents = PRESETS) => {
+  for (const [selector, property] of EDGES) {
+    const value = style(selector)[property];
+    assert.ok(value, `${selector} sets ${property}`);
+    const edge = property === 'box-shadow' ? /^inset 0 0 0 1px (.+)$/.exec(value)?.[1] : value;
+    assert.ok(edge, `${selector} draws a 1 px edge inside: ${value}`);
+    for (const [name, dark, tokens] of edgeLooks(accents)) {
+      const behind = tokens[background];
+      const fill = selector === EDGED_FIELD ? null : edgeColour(selector === '.pill' ? 'var(--raised)' : 'var(--accent-solid)', dark, tokens);
+      const ratio = Math.max(contrastRatio(edgeColour(edge, dark, tokens), behind), fill ? contrastRatio(fill, behind) : 0);
+      assert.ok(ratio >= 3, `${selector} on ${behind} (${name}): ${ratio.toFixed(2)}`);
+    }
+  }
+};
+
+test('fields, pills, the main button and switched-on switches have an edge at 3:1 on Studio pages', () => edgesReadOn('surface'));
+
+test('the same edges read at 3:1 with a typed accent colour', { todo: 'a white or yellow accent in light mode leaves the main button and switches at 2.48 to 2.70 to 1; with Ben' }, () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
+
+test('the same edges read at 3:1 inside dialogs', { todo: 'the Slate base in light mode measures 2.98 to 1 for fields; with Ben' }, () => edgesReadOn('raised'));
