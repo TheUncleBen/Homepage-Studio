@@ -15,9 +15,20 @@ const tooLarge = () => new BackupError(`Studio's files are too large for a backu
 const MAX_BACKUP_FILES = 20000;
 const MAX_BACKUP_PASSES = 20;
 const NAME = /^studio-backup-\d{8}-\d{6}(?:-(?:uploaded|before-restore|before-upgrade))?(?:-\d+)?\.json\.gz$/;
-const SKIPPED_STATE = new Set([BACKUP_DIR, RESTORE_MARKER, 'auth/sessions.json', 'auth/recovery.json', 'observability']);
-const SKIPPED_CONFIG = new Set(['logs']);
-const setAsideSessions = (volume, path) => volume === 'state' && path.startsWith('auth/sessions.json.damaged-');
+export const STUDIO_PATHS = Object.freeze([
+  { volume: 'config', path: 'logs', restore: 'keep' },
+  { volume: 'state', path: BACKUP_DIR, restore: 'keep' },
+  { volume: 'state', path: RESTORE_MARKER, restore: 'remove' },
+  { volume: 'state', path: 'auth/sessions.json', restore: 'remove' },
+  { volume: 'state', path: 'auth/sessions.json.damaged-', prefix: true, restore: 'keep' },
+  { volume: 'state', path: 'auth/recovery.json', restore: 'remove' },
+  { volume: 'state', path: 'observability', restore: 'keep' },
+  { volume: 'state', path: ICON_CACHE_DIR, restore: 'keep', upload: 'drop' },
+  { volume: 'state', path: 'auth/audit.jsonl', backup: true, restore: 'keep' },
+  { volume: 'state', path: 'auth/audit.1.jsonl', backup: true, restore: 'keep' },
+]);
+const pathEntry = (volume, path) => typeof path === 'string' ? STUDIO_PATHS.find(entry => entry.volume === volume && (entry.prefix ? path.startsWith(entry.path) : path === entry.path || path.startsWith(entry.path + '/'))) : undefined;
+const leftOut = (volume, path) => { const entry = pathEntry(volume, path); return Boolean(entry && !entry.backup); };
 const base = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export class BackupError extends Error {
@@ -29,15 +40,15 @@ export class BackupError extends Error {
 const stamp = (date = new Date()) => date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 export const validBackupName = name => typeof name === 'string' && NAME.test(name);
 
-async function walk(root, skipped, prefix = '') {
+async function walk(root, volume, prefix = '') {
   const out = [];
   let entries;
   try { entries = await fs.readdir(join(root, prefix), { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return out; throw error; }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (skipped.has(path) || entry.name.endsWith('.tmp')) continue;
-    if (entry.isDirectory()) out.push(...await walk(root, skipped, path));
+    if (leftOut(volume, path) || entry.name.endsWith('.tmp')) continue;
+    if (entry.isDirectory()) out.push(...await walk(root, volume, path));
     else if (entry.isFile()) out.push(path);
   }
   return out;
@@ -84,9 +95,8 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
   async function readFiles(last) {
     const files = new Map();
     let total = 0;
-    for (const [volume, root, skipped] of [['config', configRoot, SKIPPED_CONFIG], ['state', stateRoot, new Set([...SKIPPED_STATE, ICON_CACHE_DIR])]]) {
-      for (const path of await walk(root, skipped)) {
-        if (setAsideSessions(volume, path)) continue;
+    for (const [volume, root] of [['config', configRoot], ['state', stateRoot]]) {
+      for (const path of await walk(root, volume)) {
         const full = join(root, path);
         let file = last.get(`${volume}/${path}`);
         try {
@@ -155,12 +165,12 @@ export async function parseBackup(bytes, { whole = true } = {}) {
   if (value?.format !== BACKUP_FORMAT) throw new BackupError('This file is not a Studio backup.');
   if (value.version !== 1) throw new BackupError('This backup was made by a newer version of Studio.', 'BACKUP_VERSION');
   if (!Array.isArray(value.files) || value.files.length > MAX_BACKUP_FILES) throw new BackupError('This backup is damaged.');
-  value.files = value.files.filter(file => file?.volume !== 'state' || !`${file.path}/`.startsWith(ICON_CACHE_DIR + '/'));
+  value.files = value.files.filter(file => pathEntry(file?.volume, file?.path)?.upload !== 'drop');
   const seen = new Set();
   for (const file of value.files) {
     const key = `${file?.volume}/${file?.path}`;
     if (!['config', 'state'].includes(file?.volume) || !safePath(file.path) || typeof file.data !== 'string' || seen.has(key)) throw new BackupError('This backup is damaged.');
-    if (setAsideSessions(file.volume, file.path) || [...(file.volume === 'state' ? SKIPPED_STATE : SKIPPED_CONFIG)].some(skipped => file.path === skipped || file.path.startsWith(skipped + '/'))) throw new BackupError('This backup is damaged.');
+    if (leftOut(file.volume, file.path)) throw new BackupError('This backup is damaged.');
     seen.add(key);
   }
   if (whole && !seen.has('config/studio-dashboards.json')) throw new BackupError('This backup has no dashboard list, so it is not a whole deployment.');
@@ -172,10 +182,17 @@ function checkDataVersion(backup) {
   if (backupDataVersion(backup) > DATA_VERSION) throw new BackupError('This backup was made by a newer version of Studio. Deploy that version, or a later one, to restore it.', 'BACKUP_VERSION');
 }
 
-async function clear(root, keep) {
+async function clear(root, volume, kept, prefix = '') {
   let entries;
-  try { entries = await fs.readdir(root); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  for (const name of entries) if (!keep.has(name)) await fs.rm(join(root, name), { recursive: true, force: true });
+  try { entries = await fs.readdir(join(root, prefix), { withFileTypes: true }); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  for (const entry of entries) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (kept(volume, path)) continue;
+    if (entry.isDirectory() && STUDIO_PATHS.some(item => item.volume === volume && item.path.startsWith(path + '/') && kept(volume, item.path))) {
+      await clear(root, volume, kept, path);
+      await fs.rmdir(join(root, path)).catch(error => { if (error.code !== 'ENOTEMPTY') throw error; });
+    } else await fs.rm(join(root, path), { recursive: true, force: true });
+  }
 }
 
 async function writeFiles(roots, files) {
@@ -199,7 +216,6 @@ function archivedFrom(backup, restoredAt) {
 }
 
 const REPLACING = 'replacing.json';
-const ACTIVITY = ['audit.jsonl', 'audit.1.jsonl'];
 async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredAt, by) {
   const directory = join(stateRoot, BACKUP_DIR);
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
@@ -207,11 +223,11 @@ async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredA
   await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name, ...(restoredAt ? { restoredAt } : {}), ...(by ? { by } : {}) }), { mode: 0o600 });
   await fs.rename(`${note}.${process.pid}.tmp`, note);
   if (restoredAt) archivedFrom(backup, restoredAt);
-  const auth = join(stateRoot, 'auth');
-  const activity = (await Promise.all(ACTIVITY.map(file => fs.lstat(join(auth, file)).then(stat => stat.isFile(), () => false)))).some(Boolean);
-  await clear(configRoot, SKIPPED_CONFIG); await clear(stateRoot, new Set([BACKUP_DIR, 'observability', ICON_CACHE_DIR, ...(activity ? ['auth'] : [])]));
-  if (activity) await clear(auth, new Set(ACTIVITY));
-  await writeFiles({ config: configRoot, state: stateRoot }, activity ? backup.files.filter(file => file.volume !== 'state' || !ACTIVITY.some(entry => file.path === 'auth/' + entry)) : backup.files);
+  const roots = { config: configRoot, state: stateRoot };
+  const activity = (await Promise.all(STUDIO_PATHS.filter(entry => entry.backup).map(entry => fs.lstat(join(roots[entry.volume], entry.path)).then(stat => stat.isFile(), () => false)))).some(Boolean);
+  const kept = (volume, path) => { const entry = pathEntry(volume, path); return entry?.restore === 'keep' && (!entry.backup || activity); };
+  await clear(configRoot, 'config', kept); await clear(stateRoot, 'state', kept);
+  await writeFiles(roots, backup.files.filter(file => !kept(file.volume, file.path)));
   await fs.rm(note, { force: true });
 }
 

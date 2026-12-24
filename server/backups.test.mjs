@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createConfigStore } from './config.mjs';
 import { createBackupStore, applyPendingRestore, parseBackup, restoreBackupFiles, run, RESTORE_MARKER, MAX_BACKUP_BYTES } from './backups.mjs';
+import { upgradeData } from './upgrade.mjs';
 import { createDashboardRegistry } from './dashboards.mjs';
 import { DASHBOARD_REGISTRY_FILE, DASHBOARD_REGISTRY_MARKER } from './dashboard-paths.mjs';
 import { createAuthStore } from './auth/store.mjs';
@@ -154,6 +155,70 @@ test('a session list that sign-in set aside as damaged stays out of backups and 
   assert.equal((await fs.readdir(path.join(stateRoot, 'auth'))).filter(name => name === aside[0]).length, 1, 'the set-aside file stays where it is');
   const holding = { format: 'homepage-studio-backup', version: 1, files: [{ volume: 'config', path: 'studio-dashboards.json', data: '' }, { volume: 'state', path: `auth/${aside[0]}`, data: '' }] };
   await assert.rejects(store.upload(gzipJson(holding)), { name: 'BackupError' });
+});
+
+const putBack = {
+  'a restore with Activity on disk': ({ configRoot, stateRoot }, name) => restoreBackupFiles({ configRoot, stateRoot, name }),
+  'a restore without Activity on disk': ({ configRoot, stateRoot }, name) => restoreBackupFiles({ configRoot, stateRoot, name }),
+  'the roll-back of a failed upgrade': async ({ configRoot, stateRoot }) => {
+    const breaks = [{ to: 1, name: 'breaks', run: async () => { throw new Error('step broke'); } }];
+    await assert.rejects(upgradeData({ configRoot, stateRoot, log: quiet, migrations: breaks, target: 1 }), { code: 'UPGRADE_FAILED' });
+  },
+};
+for (const [how, restore] of Object.entries(putBack)) {
+  test(`${how} keeps a session list that sign-in set aside as damaged`, async t => {
+    const roots = await deployment(t);
+    const aside = path.join(roots.stateRoot, 'auth/sessions.json.damaged-1766570000000');
+    await fs.writeFile(aside, '{"version":1,"sessions":{"id":"kept"}}');
+    const made = await createBackupStore(roots).create();
+    if (!how.includes('without')) await fs.writeFile(path.join(roots.stateRoot, 'auth/audit.jsonl'), '{"type":"line"}\n');
+    await restore(roots, made.name);
+    assert.equal(await fs.readFile(aside, 'utf8'), '{"version":1,"sessions":{"id":"kept"}}');
+    assert.equal(await fs.readFile(path.join(roots.stateRoot, 'auth/auth.json'), 'utf8'), '{"users":[]}');
+    await assert.rejects(fs.access(path.join(roots.stateRoot, 'auth/sessions.json')));
+  });
+}
+
+test('every path the path table names is left out of backups, refused in uploads, and kept or removed by restores and roll-backs as the table says', async t => {
+  const { STUDIO_PATHS } = await import('./backups.mjs');
+  assert.ok(STUDIO_PATHS.some(entry => !entry.backup && entry.restore === 'keep') && STUDIO_PATHS.some(entry => entry.restore === 'remove') && STUDIO_PATHS.some(entry => entry.backup));
+  const sample = entry => entry.prefix ? `${entry.path}walked` : entry.path;
+  for (const [how, restore] of Object.entries(putBack)) {
+    const roots = await deployment(t);
+    for (const file of ['auth/sessions.json', 'auth/recovery.json']) await fs.rm(path.join(roots.stateRoot, file));
+    const store = createBackupStore(roots);
+    await store.create();
+    const written = new Map();
+    for (const entry of STUDIO_PATHS) {
+      const file = path.join(roots[`${entry.volume}Root`], sample(entry));
+      if (await fs.stat(file).then(() => true, () => false)) continue;
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, `walked ${entry.path}`);
+      written.set(entry, `walked ${entry.path}`);
+    }
+    const made = await store.create();
+    const held = (await parseBackup(await store.read(made.name))).files.map(file => `${file.volume}/${file.path}`);
+    for (const entry of STUDIO_PATHS) {
+      assert.equal(held.includes(`${entry.volume}/${sample(entry)}`), Boolean(entry.backup), `${entry.volume}/${entry.path} in a backup`);
+      const holding = { format: 'homepage-studio-backup', version: 1, files: [{ volume: 'config', path: 'studio-dashboards.json', data: '' }, { volume: entry.volume, path: sample(entry), data: '' }] };
+      if (entry.backup) continue;
+      if (entry.upload === 'drop') assert.deepEqual((await parseBackup(gzipJson(holding))).files.map(file => file.path), ['studio-dashboards.json'], `${entry.path} dropped from an upload`);
+      else await assert.rejects(parseBackup(gzipJson(holding)), { name: 'BackupError' }, `${entry.path} refused in an upload`);
+    }
+    const activity = !how.includes('without');
+    for (const entry of STUDIO_PATHS.filter(item => item.backup)) {
+      if (activity) await fs.writeFile(path.join(roots[`${entry.volume}Root`], entry.path), `later ${entry.path}`);
+      else await fs.rm(path.join(roots[`${entry.volume}Root`], entry.path));
+    }
+    await restore(roots, made.name);
+    for (const entry of STUDIO_PATHS) {
+      const file = path.join(roots[`${entry.volume}Root`], sample(entry));
+      const now = await fs.readFile(file, 'utf8').catch(error => error.code === 'EISDIR' ? 'folder' : error.code);
+      if (entry.backup) assert.equal(now, activity ? `later ${entry.path}` : `walked ${entry.path}`, `${how}: ${entry.path}`);
+      else if (entry.restore === 'remove') assert.equal(now, 'ENOENT', `${how}: ${entry.path} removed`);
+      else assert.equal(now, written.get(entry) ?? 'folder', `${how}: ${entry.path} kept`);
+    }
+  }
 });
 
 test('uploads and restores accept only whole Studio backups with safe paths', async t => {
