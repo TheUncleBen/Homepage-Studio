@@ -16,7 +16,7 @@ import {
 import { mergeSizeView, setPageGrid, sizeView } from "./layouts.mjs";
 import { leftOutNotices, rebaseBoard, withinPageLimit } from "./rebase.mjs";
 
-import { validateBoardChange } from "../../../../server/board.mjs";
+import { validateBoardChange, validatePages } from "../../../../server/board.mjs";
 
 const panel = (id, x, extra = {}) => ({ id, kind: "service", pageId: "home", rect: { x, y: 0, w: 4, h: 2 }, ...extra });
 const board = (panels, extra = {}) => ({
@@ -233,6 +233,16 @@ describe("what rebaseBoard leaves out", () => {
       { id: "two", name: "Two", icon: "mdi-home" },
     ]);
     expect(left).toEqual(["name: Garden"]);
+  });
+  it.each([36, 38, 39, 40])("a new %i-character page name theirs just used stays within the page name limit", (length) => {
+    const name = "Garden and greenhouse sensors, east side".padEnd(length, "x").slice(0, length);
+    const mine = addPage(base, name, undefined, "mine").board;
+    const theirs = addPage(base, name, undefined, "theirs").board;
+    const { merged } = merge(base, mine, theirs);
+    const renamed = merged.pages.find((page) => page.id === "mine").name;
+    expect(renamed).not.toBe(name);
+    expect(renamed.length).toBeLessThanOrEqual(40);
+    expect(() => validatePages(merged.pages)).not.toThrow();
   });
   it("a size that would push a widget theirs moved, and no size that still fits", () => {
     const roomy = board([at("a", 0, 0), at("b", 8, 10), at("c", 16, 10)]);

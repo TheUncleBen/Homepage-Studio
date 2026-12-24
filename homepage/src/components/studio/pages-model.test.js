@@ -42,6 +42,17 @@ describe("pages", () => {
     expect(addPage(next, "Other", "home", "own-id").pageId).toBe("own-id");
   });
 
+  it("numbers a taken 40-character name within the page name limit", () => {
+    const name = "x".repeat(39) + "y";
+    let next = addPage(board(), name).board;
+    for (let count = 2; count <= 11; count += 1) {
+      const free = freePageName(next, name);
+      expect(pageNameProblem(next, free)).toBeNull();
+      expect(free.endsWith(` ${count}`)).toBe(true);
+      next = addPage(next, free).board;
+    }
+  });
+
   it("checks names like the controller", () => {
     expect(pageNameProblem(board(), " media ")).toMatch(/already/);
     expect(pageNameProblem(board(), "Media", "media")).toBeNull();
