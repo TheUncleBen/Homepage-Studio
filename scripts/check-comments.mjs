@@ -170,8 +170,25 @@ function htmlScriptRanges(code, type, marked, file, before) {
   }
 }
 
+function foreignText(raw, parseFragment) {
+  let code = '';
+  const map = [];
+  let last = 0;
+  const keep = piece => { for (let index = 0; index < piece.length; index += 1) map.push(last + index); code += piece; };
+  for (const match of raw.matchAll(/<!\[CDATA\[([\s\S]*?)(\]\]>|$)|&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);?/gi)) {
+    keep(raw.slice(last, match.index));
+    last = match.index;
+    if (match[0].startsWith('<')) keep(blank('<![CDATA[') + match[1] + blank(match[2]));
+    else for (const character of parseFragment(match[0]).childNodes[0]?.value ?? '') { map.push(match.index); code += character; }
+    last = match.index + match[0].length;
+  }
+  keep(raw.slice(last));
+  map.push(raw.length);
+  return { code, place: ranges => ranges.map(([start, end]) => [map[start], map[end]]) };
+}
+
 function htmlRanges(text, file, inScript, isComment) {
-  const { parse, html } = htmlParser();
+  const { parse, parseFragment, html } = htmlParser();
   const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
   const ranges = [];
   const placed = (found, from) => found.map(([start, end]) => [start + from, end + from]);
@@ -196,9 +213,9 @@ function htmlRanges(text, file, inScript, isComment) {
     for (const child of node.childNodes ?? []) {
       if (kind && child.nodeName === '#text' && child.sourceCodeLocation) {
         const { startOffset, endOffset, startLine } = child.sourceCodeLocation;
-        const code = text.slice(startOffset, endOffset).replace(/<!\[CDATA\[([\s\S]*?)(\]\]>|$)/g, (all, inner, end) => blank('<![CDATA[') + inner + blank(end));
+        const { code, place } = foreignText(text.slice(startOffset, endOffset), parseFragment);
         const type = node.attrs.find(({ name }) => name === 'type')?.value.trim() ?? '';
-        ranges.push(...placed(kind === 'style' ? cssRanges(code) : htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file, startLine - 1), startOffset));
+        ranges.push(...placed(place(kind === 'style' ? cssRanges(code) : htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file, startLine - 1)), startOffset));
       }
       visit(child);
     }
