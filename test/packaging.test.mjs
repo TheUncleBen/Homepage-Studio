@@ -538,6 +538,14 @@ const NATIVE_GATES = [
 ];
 const CONTROLLER_GATES = ['npm ci --ignore-scripts', 'npm audit --omit=dev', 'npm test', 'node --test test/*.test.mjs', "python3 -m unittest discover -s test -p 'test_*.py'", 'node --test test/swarm-parser.mjs', 'python3 scripts/pack-candidate-source.py --source . --commit "$GITHUB_SHA" --check'];
 const DELIVERY = "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deliver-candidate]')";
+const IMAGE_STEPS = [
+  'docker buildx build --load --provenance=false --sbom=false --platform "$STUDIO_TARGET_PLATFORM" --build-arg STUDIO_BUILD_REVISION="$GITHUB_SHA" --tag homepage-studio-ci:application --file Dockerfile .',
+  'npm ci --prefix browser --ignore-scripts\nnode browser/node_modules/@playwright/test/cli.js install --with-deps chromium firefox webkit',
+  'node scripts/container-acceptance.mjs',
+  'node scripts/upgrade-acceptance.mjs',
+  'node scripts/portainer-acceptance.mjs',
+  'node scripts/candidate-pipeline.mjs stage "$STUDIO_TARGET_PLATFORM"',
+];
 const STEP_CONDITIONS = [undefined, '${{ !cancelled() }}', "${{ !cancelled() && steps.build.outcome == 'success' }}", "${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}"];
 const buildsImage = job => (job.steps || []).some(step => /\bdocker\s+(?:buildx\s+)?build\b/.test(step.run || ''));
 
@@ -580,6 +588,8 @@ test('every image-building workflow gates each architecture build on the require
         assert.match(result.steps.at(-1).run, /all\(\.\[\]; \.result == "success"\)/);
       } else {
         assert.deepEqual([job.needs].flat(), ['native-checks'], `${name}: ${jobName} must need native-checks`);
+        const commands = job.steps.map(step => step.run?.trim() || '');
+        assert.deepEqual(commands.slice(commands.findIndex(run => /\bdocker\s+(?:buildx\s+)?build\b/.test(run)), commands.findIndex(run => /candidate-pipeline\.mjs stage\b/.test(run)) + 1), IMAGE_STEPS, `${name}: ${jobName} must run exactly these steps from the build to the stage step`);
         const publishing = job.steps.slice(job.steps.findLastIndex(step => /acceptance\.mjs/.test(step.run || '')) + 1);
         assert.ok(publishing.some(step => /candidate-pipeline\.mjs stage\b/.test(step.run || '')), `${name}: ${jobName} must stage the image only after every acceptance step`);
         for (const step of job.steps) assert.ok([...STEP_CONDITIONS, DELIVERY].includes(step.if), `${name}: ${step.name || step.uses} has a condition not on the list: ${step.if}`);
@@ -601,10 +611,14 @@ test('every image-building workflow gates each architecture build on the require
 test('no step or job of any workflow turns a failure into a success', async () => {
   const directory = path.join(root, '.github/workflows');
   for (const name of (await fs.readdir(directory)).filter(file => /\.ya?ml$/.test(file))) {
-    for (const [jobName, job] of Object.entries(parse(await fs.readFile(path.join(directory, name), 'utf8')).jobs)) {
+    const workflow = parse(await fs.readFile(path.join(directory, name), 'utf8'));
+    assert.ok(!('defaults' in workflow), `${name} has defaults`);
+    for (const [jobName, job] of Object.entries(workflow.jobs)) {
       assert.ok(!('continue-on-error' in job), `${name}: ${jobName} has continue-on-error`);
+      assert.ok(!('defaults' in job), `${name}: ${jobName} has defaults`);
       for (const step of job.steps) {
         assert.ok(!('continue-on-error' in step), `${name}: ${jobName}: ${step.name || step.uses} has continue-on-error`);
+        assert.ok(!('shell' in step), `${name}: ${jobName}: ${step.name || step.uses} sets its own shell`);
         assert.doesNotMatch(step.run || '', /\|\|\s*(?:true|:)|set \+e/, `${name}: ${jobName}: ${step.name || step.uses}`);
       }
     }

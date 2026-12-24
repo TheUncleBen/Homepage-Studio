@@ -179,7 +179,7 @@ function foreignText(raw, parseFragment) {
     keep(raw.slice(last, match.index));
     last = match.index;
     if (match[0].startsWith('<')) keep(blank('<![CDATA[') + match[1] + blank(match[2]));
-    else for (const character of parseFragment(match[0]).childNodes[0]?.value ?? '') { map.push(match.index); code += character; }
+    else { const decoded = parseFragment(match[0]).childNodes[0]?.value ?? ''; for (let index = 0; index < decoded.length; index += 1) map.push(match.index); code += decoded; }
     last = match.index + match[0].length;
   }
   keep(raw.slice(last));

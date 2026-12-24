@@ -70,6 +70,7 @@ const failing = {
   'a style comment after an end tag that only starts like the closing one': ['a.html', '<style>a::before { content: "</styles>"; } /* one */</style>\n<p>x</p><style>/* two */</style >\n', [[1, '/* one */'], [2, '/* two */']]],
   'script comments inside SVG and MathML in HTML': ['a.html', '<svg><script>let a; // one\n</script></svg>\n<math><script><![CDATA[run(); /* two */]]> // three\n</script></math>\n', [[1, '// one'], [3, '/* two */'], [3, '// three']], true],
   'script comments inside SVG after character references in HTML': ['a.html', '<svg><script>if (a &lt; b &amp;&amp; c &#x3E; d) run(); // one\n</script><style>a &gt; b { color: red; } /* two */</style></svg>\n', [[1, '// one'], [2, '/* two */']], true],
+  'a script comment inside SVG after character references above U+FFFF in HTML': ['a.html', '<svg><script>var s = "&#x1F600;&Afr;"; // one\n</script></svg>\n', [[1, '// one']], true],
   'a style comment in a style that is never closed in HTML': ['a.html', '<p>x</p>\n<style>a { color: red; } /* one */\n', [[2, '/* one */']]],
   'a script comment in a script that is never closed in HTML': ['a.html', '<p>x</p>\n<script>run(); // one\n', [[2, '// one']], true],
   'comments in JSON data in HTML': ['a.html', '<script type="application/json">{ "a": "// text" } // one\n</script>\n', [[1, '// one']]],

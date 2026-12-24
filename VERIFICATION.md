@@ -224,7 +224,8 @@ Portainer templates and example environment file, whose comments are
 instructions for the user. A tracked file of any other kind fails the check
 until it gets a scanner or an entry there. Not seen: comments inside a script or
 stylesheet that is itself text in another file, such as a heredoc in a workflow,
-a `<script>` or `<style>` element in an SVG or a `$$` string in SQL, and JSON keys with another
+a `<script>` or `<style>` element in an SVG or XML file (there only `<!-- -->`
+comments are read; inside HTML they are read too) or a `$$` string in SQL, and JSON keys with another
 name, such as `comment`.
 
 A file listed in `scripts/upstream-unchanged.json` is skipped only while its
