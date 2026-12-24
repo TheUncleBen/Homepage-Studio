@@ -94,3 +94,29 @@ test('every audit event is printed as one studio-auth line for log tools', async
   assert.ok(Date.parse(at));
   assert.deepEqual(event, { type: 'sign-in-failed', username: 'a\nb', ip: '198.51.100.7' });
 });
+
+test('a damaged session list is set aside and sign-in starts with no sessions, keeping the accounts', async t => {
+  for (const damaged of ['{{', JSON.stringify({ version: 2, sessions: [] }), JSON.stringify({ version: 1, sessions: {} })]) {
+    const stateRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-auth-store-'));
+    t.after(() => fs.rm(stateRoot, { recursive: true, force: true }));
+    const folder = path.join(stateRoot, 'auth');
+    const first = createAuthStore({ stateRoot });
+    await first.initialize();
+    await first.mutate(data => { data.settings.deploymentName = 'Kept'; });
+    await first.close();
+    const accounts = await fs.readFile(path.join(folder, 'auth.json'), 'utf8');
+    await fs.writeFile(path.join(folder, 'sessions.json'), damaged);
+    const store = createAuthStore({ stateRoot });
+    t.after(() => store.close());
+    await store.initialize();
+    assert.equal(store.ready, true, damaged);
+    assert.deepEqual(store.sessions.all(), [], damaged);
+    assert.equal(store.read().settings.deploymentName, 'Kept', damaged);
+    assert.equal(await fs.readFile(path.join(folder, 'auth.json'), 'utf8'), accounts, damaged);
+    const aside = (await fs.readdir(folder)).filter(name => name.startsWith('sessions.json.damaged-'));
+    assert.equal(aside.length, 1, damaged);
+    assert.equal(await fs.readFile(path.join(folder, aside[0]), 'utf8'), damaged);
+    await store.sessions.put({ id: 'new', userId: 'u', lastSeenAt: 1 });
+    assert.deepEqual(store.sessions.all().map(session => session.id), ['new']);
+  }
+});
