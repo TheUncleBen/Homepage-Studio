@@ -821,7 +821,7 @@
   }
 
   const TYPE_LABELS = { http: 'Web address', tcp: 'Port', ping: 'Ping', dns: 'DNS record', tls: 'Certificate', push: 'Push (heartbeat)', docker: 'Docker container', group: 'Group' };
-  const dashboardChoices = (dashboards, scope) => [...dashboards.filter(entry => !entry.archived || entry.id === scope).map(entry => [entry.id, entry.name]), ['studio', 'Studio only']];
+  const dashboardChoices = (dashboards, scope) => [...dashboards.filter(entry => !entry.archived || entry.id === scope).map(entry => [entry.id, entry.name]), ...(scope && scope !== 'studio' && !dashboards.some(entry => entry.id === scope) ? [[scope, 'Removed dashboard']] : []), ['studio', 'Studio only']];
   const typeLabel = type => TYPE_LABELS[type] ?? type;
   const CHANNEL_LABELS = { email: 'Email', webhook: 'Webhook', ntfy: 'ntfy', gotify: 'Gotify', discord: 'Discord', slack: 'Slack', teams: 'Microsoft Teams', telegram: 'Telegram', pushover: 'Pushover', matrix: 'Matrix', homeassistant: 'Home Assistant', apprise: 'Apprise' };
   function windowText(item) {
