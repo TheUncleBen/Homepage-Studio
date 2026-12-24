@@ -2912,6 +2912,7 @@ export default function StudioBoard({
                   blocked={nativeContentStale}
                   onApply={applyStack}
                   onClose={closeModal}
+                  canEdit={(panel) => isAdmin || Boolean(panel.nativeLocator?.discovered)}
                   onPanelEdit={(panel) => {
                     requestEditorAction(() => {
                       dismissEditor();

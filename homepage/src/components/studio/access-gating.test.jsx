@@ -40,9 +40,9 @@ const boardState = {
   hiddenDiscoveredIds: [],
 };
 
-function mount(access, mode = "live") {
+function mount(access, mode = "live", state = boardState) {
   const fetch = vi.fn(async (path, options) => {
-    let value = boardState;
+    let value = state;
     if (path === "/studio/api/access") value = access;
     if (path === "/studio/api/library" && !options?.method)
       value = {
@@ -133,6 +133,33 @@ describe("dashboard controls follow the sign-in access level", () => {
     const settings = mount({ authEnabled: true, level: "arrange", user }, "settings");
     expect(await screen.findByText("Save appearance")).toBeInTheDocument();
     expect(settings.fetch.mock.calls.some(([path]) => path === "/studio/api/state")).toBe(false);
+  });
+
+  it("Edit stack offers Configure only for the widgets this level may edit", async () => {
+    const stacked = structuredClone(boardState);
+    stacked.board.stacks = [
+      {
+        id: "pair",
+        panelIds: ["clock", "found"],
+        rect: { x: 0, y: 0, w: 4, h: 3 },
+        playback: { intervalMs: 5000, manualHoldMs: 30000, transition: "slide", autoplay: false },
+      },
+    ];
+    stacked.board.panels[1].rect = { ...stacked.board.panels[0].rect };
+    for (const [access, offered] of [
+      [{ authEnabled: true, level: "arrange", user }, ["Configure Found"]],
+      [{ authEnabled: false, level: "admin", user: null }, ["Configure Clock", "Configure Found"]],
+    ]) {
+      mount(access, "edit", stacked);
+      await waitFor(() => expect(screen.getByText("Done", { selector: "button" })).toBeEnabled());
+      fireEvent.click(screen.getAllByRole("button", { name: /^Edit stack/ })[0]);
+      const dialog = await screen.findByRole("dialog", { name: "Edit widget stack" });
+      const configure = within(dialog)
+        .queryAllByRole("button", { name: /^Configure / })
+        .map((button) => button.getAttribute("aria-label"));
+      expect(configure, access.level).toEqual(offered);
+      cleanup();
+    }
   });
 
   it("an administrator, or a server without sign-in, gets every editor control and no account menu without sign-in", async () => {
