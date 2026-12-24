@@ -9,6 +9,11 @@ const PEMS = ['example-ca.pem', 'self-signed-localhost.pem'].map(name => readFil
 const COLOURS = { one: '#111111', two: '#222222', three: '#333333', four: '#444444', five: '#555555' };
 const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5 };
 const DASH = '/home/studio/api/';
+const STEP = {
+  single: 'the second editor never saw the first editor’s value, so the save is refused or reported',
+  survives: 'the first editor’s change survives the second save',
+  sameField: 'both editors changed the same field, so the second save is refused or reported',
+};
 const ENGINES = [null, 'duckduckgo', 'bing', 'brave', 'startpage', 'kagi'];
 
 function at(value, dotted) {
@@ -40,16 +45,17 @@ const opsItem = (kind, make, edit) => ({
   change: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, item: { ...item, name: `${kind} ${tag}` } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].name`]: `${kind} ${tag}` } }; },
   other: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); const [field, value] = edit(item, tag); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, item: { ...item, [field]: value } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].${field}`]: value } }; },
   fault: 'An Operations item save replaces the whole item with no revision or loaded-values check: the second editor’s save puts back the old name the first editor changed.',
+  faultAt: STEP.survives,
 });
 const KIND_LISTS = { monitor: 'monitors', maintenance: 'maintenance', channel: 'channels', view: 'views', source: 'sources', alert: 'alerts' };
 
 const SAVES = [
   dashboardEdit(DASH + 'save', (s, tag) => ({ path: DASH + 'save', body: { revision: s.revision, settingsYaml: `title: Raw ${tag}\n`, customCss: `.raw-${tag} { color: red; }\n`, customJs: `window.raw${tag} = 1;\n`, bookmarksYaml: `- Raw ${tag}:\n    - Docs:\n        - href: https://docs.example.test/${tag}\n` }, expect: { settingsYaml: `title: Raw ${tag}\n`, customCss: `.raw-${tag} { color: red; }\n`, customJs: `window.raw${tag} = 1;\n`, bookmarksYaml: `- Raw ${tag}:\n    - Docs:\n        - href: https://docs.example.test/${tag}\n` } }), { covers: 'raw files, custom CSS, custom JavaScript' }),
   dashboardEdit(DASH + 'board', (s, tag) => ({ path: DASH + 'board', body: { revision: s.revision, board: { ...s.board, pages: s.board.pages.map((page, index) => (index ? page : { ...page, name: `Page ${tag}` })), panels: s.board.panels.map((panel, index) => (index ? panel : { ...panel, rect: { ...panel.rect, h: NUMBER[tag] + 1 } })) } }, expect: { 'board.pages.0.name': `Page ${tag}`, 'board.panels.0.rect.h': NUMBER[tag] + 1 } }), { covers: 'layout, page names' }),
-  dashboardEdit(DASH + 'service', (s, tag) => { const service = s.services.find(item => item.name.startsWith('Second')); return { path: DASH + 'service', body: { revision: s.revision, action: 'update', id: service.id, name: `Second ${tag}`, config: { description: `About ${tag}` } }, expect: { [`services.[id=${service.id}].name`]: `Second ${tag}`, [`services.[id=${service.id}].config.description`]: `About ${tag}` } }; }),
-  dashboardEdit(DASH + 'service-widget', (s, tag) => { const widget = s.serviceWidgets[0]; return { path: DASH + 'service-widget', body: { revision: s.revision, action: 'update', id: widget.id, config: { url: `https://${tag}.example.test` } }, expect: { [`serviceWidgets.[id=${widget.id}].config.url`]: `https://${tag}.example.test`, [`serviceWidgets.[id=${widget.id}].config.type`]: 'pfsense' } }; }),
-  dashboardEdit(DASH + 'info-widget', (s, tag) => ({ path: DASH + 'info-widget', body: { revision: s.revision, action: 'add', type: 'datetime', config: { text_size: tag === 'one' ? 'xl' : '4xl' } }, expect: { 'infoWidgets.length': s.infoWidgets.length + 1, 'infoWidgets.-1.type': 'datetime', 'infoWidgets.-1.config.text_size': tag === 'one' ? 'xl' : '4xl' } })),
-  dashboardEdit(DASH + 'bookmark', (s, tag) => ({ path: DASH + 'bookmark', body: { revision: s.revision, action: 'add', group: 'Reading', name: `Docs ${tag}`, config: { href: `https://docs.example.test/${tag}` } }, expect: { [`bookmarks.[name=Docs ${tag}].config.href`]: `https://docs.example.test/${tag}` } })),
+  dashboardEdit(DASH + 'service', (s, tag) => { const service = s.services.find(item => item.name.startsWith('Second')); return { path: DASH + 'service', body: { revision: s.revision, action: 'update', id: service.id, name: `Second ${tag}`, config: { description: `About ${tag}` } }, expect: { [`services.[id=${service.id}].name`]: `Second ${tag}`, [`services.[id=${service.id}].config.description`]: `About ${tag}` } }; }, { covers: 'update' }),
+  dashboardEdit(DASH + 'service-widget', (s, tag) => { const widget = s.serviceWidgets[0]; return { path: DASH + 'service-widget', body: { revision: s.revision, action: 'update', id: widget.id, config: { url: `https://${tag}.example.test` } }, expect: { [`serviceWidgets.[id=${widget.id}].config.url`]: `https://${tag}.example.test`, [`serviceWidgets.[id=${widget.id}].config.type`]: 'pfsense' } }; }, { covers: 'update' }),
+  dashboardEdit(DASH + 'info-widget', (s, tag) => ({ path: DASH + 'info-widget', body: { revision: s.revision, action: 'add', type: 'datetime', config: { text_size: tag === 'one' ? 'xl' : '4xl' } }, expect: { 'infoWidgets.length': s.infoWidgets.length + 1, 'infoWidgets.-1.type': 'datetime', 'infoWidgets.-1.config.text_size': tag === 'one' ? 'xl' : '4xl' } }), { covers: 'add' }),
+  dashboardEdit(DASH + 'bookmark', (s, tag) => ({ path: DASH + 'bookmark', body: { revision: s.revision, action: 'add', group: 'Reading', name: `Docs ${tag}`, config: { href: `https://docs.example.test/${tag}` } }, expect: { [`bookmarks.[name=Docs ${tag}].config.href`]: `https://docs.example.test/${tag}` } }), { covers: 'add' }),
   dashboardEdit(DASH + 'settings', (s, tag) => ({ path: DASH + 'settings', body: { revision: s.revision, config: { title: `Title ${tag}` } }, expect: { 'settingsConfig.title': `Title ${tag}` } }), { covers: 'dashboard settings' }),
   dashboardEdit(DASH + 'appearance', (s, tag) => ({ path: DASH + 'appearance', body: { revision: s.revision, config: { theme: NUMBER[tag] % 2 ? 'light' : 'dark' } }, expect: { 'settingsConfig.theme': NUMBER[tag] % 2 ? 'light' : 'dark' } })),
   dashboardEdit(DASH + 'discovery-visibility', (s, tag) => ({ path: DASH + 'discovery-visibility', body: { revision: s.revision, id: s.discoveredSources[0].id, hidden: NUMBER[tag] % 2 === 1 }, expect: { hiddenDiscoveredIds: NUMBER[tag] % 2 === 1 ? [s.discoveredSources[0].id] : [] } })),
@@ -127,6 +133,7 @@ const SAVES = [
     change: (s, tag) => ({ path: DASH + 'logo', body: { image: SVG(COLOURS[tag]) }, expect: { logo: SVG(COLOURS[tag]).split(',')[1] } }),
     single: true,
     fault: 'The dashboard logo is replaced with no revision check: an editor who never saw the other editor’s new logo silently replaces it.',
+    faultAt: STEP.single,
   },
   {
     endpoint: DASH + 'images', covers: 'add', load: state, read: (f, cookie) => f.request(DASH + 'images', { cookie }).then(answer => answer.json),
@@ -148,6 +155,7 @@ const SAVES = [
     other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Link one') || item.name.startsWith('Renamed')); return { path: DASH + 'connections', body: { action: 'update', id: entry.id, url: `https://moved-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://moved-${tag}.example.test` } }; },
     sameField: true,
     fault: 'A saved connection is updated with no revision or loaded-values check: when two editors rename the same connection, the second name silently replaces the first.',
+    faultAt: STEP.sameField,
   },
   {
     endpoint: DASH + 'connections', covers: 'delete', load: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json),
@@ -162,6 +170,7 @@ const SAVES = [
     other: (s, tag, f) => ({ path: DASH + 'library', body: { action: 'add', kind: 'widget', scope: 'dashboard', name: `Library ${tag}`, panelId: f.panelId }, expect: { [`widgets.[name=Library ${tag}].scope`]: 'dashboard' } }),
     sameField: true,
     fault: 'A saved widget or look is renamed or updated with no revision check: when two editors rename the same saved widget, the second name silently replaces the first.',
+    faultAt: STEP.sameField,
   },
   {
     endpoint: '/studio/api/saved-items', covers: 'rename, delete', load: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json),
@@ -170,6 +179,7 @@ const SAVES = [
     other: s => { const item = s.items.find(entry => entry.name === 'Item b'); return { path: '/studio/api/saved-items', body: { action: 'delete', place: item.place, kind: item.kind, id: item.id }, expect: { [`items.[id=${item.id}]`]: undefined } }; },
     sameField: true,
     fault: 'Saved items (Studio settings › Saved items) are renamed with no revision check: when two administrators rename the same item, the second name silently replaces the first.',
+    faultAt: STEP.sameField,
   },
   {
     endpoint: '/studio/api/trusted-certificates', covers: 'add, remove', load: (f, cookie) => f.request('/studio/api/trusted-certificates', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/trusted-certificates', { cookie }).then(answer => answer.json),
@@ -188,12 +198,14 @@ const SAVES = [
     change: (s, tag) => ({ path: DASH + 'preferences', body: { preferences: { ...s.preferences, mode: NUMBER[tag] % 2 ? 'dark' : 'light' } }, expect: { 'preferences.mode': NUMBER[tag] % 2 ? 'dark' : 'light' } }),
     other: (s, tag) => ({ path: DASH + 'preferences', body: { preferences: { ...s.preferences, motion: NUMBER[tag] % 2 ? 'reduced' : 'full' } }, expect: { 'preferences.motion': NUMBER[tag] % 2 ? 'reduced' : 'full' } }),
     fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: '/studio/auth/account/preferences', personal: true, load: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json),
     change: (s, tag) => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchEngine: ENGINES[NUMBER[tag]] } }, expect: { 'preferences.searchEngine': ENGINES[NUMBER[tag]] } }),
     other: s => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchOpens: 'same' } }, expect: { 'preferences.searchOpens': 'same' } }),
     fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: DASH + 'my-images', personal: true, covers: 'add', load: state, read: (f, cookie) => f.request(DASH + 'my-images', { cookie }).then(answer => answer.json),
@@ -223,7 +235,7 @@ const SAVES = [
   },
   opsItem('monitor', () => ({ name: 'monitor start', scope: 'default', type: 'http', interval: 600, http: { url: 'https://watched.example.test' } }), (item, tag) => ['interval', 600 + NUMBER[tag] * 60]),
   opsItem('maintenance', async f => ({ name: 'maintenance start', scope: 'default', kind: 'now', minutes: 60, monitors: [f.ops.monitor ?? (await ok(f, '/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'For maintenance', scope: 'default', type: 'push', push: { period: 3600 } } }, f.a)).item.id] }), (item, tag) => ['tags', [`tag-${tag}`]]),
-  opsItem('channel', () => ({ name: 'channel start', type: 'webhook', url: 'https://hook.example.test/start' }), (item, tag) => ['url', `https://hook.example.test/${tag}`]),
+  opsItem('channel', () => ({ name: 'channel start', type: 'ntfy', url: 'https://hook.example.test/start' }), (item, tag) => ['topicPriority', NUMBER[tag]]),
   opsItem('view', () => ({ name: 'view start', query: 'severity:error', range: '1h' }), (item, tag) => ['query', `severity:${tag === 'three' ? 'warn' : 'info'}`]),
   opsItem('source', () => ({ name: 'source start', kind: 'https', scope: 'default' }), (item, tag) => ['resource', `resource-${tag}`]),
   opsItem('alert', async f => ({ name: 'alert start', query: 'severity:error', threshold: 1, minutes: 5, quietMinutes: 30, channels: [f.ops.channel ?? (await ok(f, '/studio/api/ops/config', { kind: 'channel', action: 'save', item: { name: 'For alerts', type: 'webhook', url: 'https://alerts.example.test' } }, f.a)).item.id] }), (item, tag) => ['threshold', 10 + NUMBER[tag]]),
@@ -233,6 +245,7 @@ const SAVES = [
     change: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: item.paused ? 'resume' : 'pause', id: item.id }, expect: { [`monitors.[id=${item.id}].paused`]: !item.paused } }; },
     other: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: 'save', id: item.id, item: { ...item, name: `Pausable ${tag}` } }, expect: { [`monitors.[id=${item.id}].name`]: `Pausable ${tag}` } }; },
     fault: 'An Operations item save replaces the whole item with no revision or loaded-values check: a monitor saved from an older view un-pauses (or re-pauses) a monitor another administrator just paused or resumed.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: '/studio/api/ops/config', covers: 'settings', load: opsConfig, read: opsConfig,
@@ -304,7 +317,7 @@ const SAVES = [
 ];
 
 const EXEMPT = {
-  reads: ['/studio/api/access', '/studio/api/state', '/studio/api/export', '/studio/api/history', '/studio/api/panel-status', '/studio/api/overview', '/studio/api/preview/', '/studio/api/images/', '/studio/api/backups/', '/studio/api/backups/file/', '/studio/auth/account', '/studio/auth/dashboards', '/studio/auth/admin/overview', '/studio/auth/admin/audit', '/studio/auth/state', '/studio/auth/assets/', '/studio/auth/assets/app.css', '/studio/auth/assets/app.js', '/studio/auth/assets/ops.js', '/studio/auth/assets/webauthn.js', '/studio/auth/oidc/start', '/studio/auth/oidc/callback', '/studio/auth/sign-in', '/studio/auth/setup', '/studio/auth/enroll', '/studio/auth/recover', '/studio/auth/recovery', '/studio/api/ops/access', '/studio/api/ops/overview', '/studio/api/ops/monitors', '/studio/api/ops/incidents', '/studio/api/ops/metrics', '/studio/api/ops/metrics/list', '/studio/api/ops/containers/', '/studio/api/ops/logs/', '/studio/api/ops/views', '/studio/auth/', '/studio/auth/admin/', '/studio/api/ops/'],
+  reads: ['/studio/api/access', '/studio/api/state', '/studio/api/export', '/studio/api/history', '/studio/api/panel-status', '/studio/api/overview', '/studio/api/preview/', '/studio/api/images/', '/studio/api/my-images/', '/studio/api/backups/', '/studio/api/backups/file/', '/studio/auth/account', '/studio/auth/dashboards', '/studio/auth/admin/overview', '/studio/auth/admin/audit', '/studio/auth/state', '/studio/auth/assets/', '/studio/auth/assets/app.css', '/studio/auth/assets/app.js', '/studio/auth/assets/ops.js', '/studio/auth/assets/webauthn.js', '/studio/auth/oidc/start', '/studio/auth/oidc/callback', '/studio/auth/sign-in', '/studio/auth/setup', '/studio/auth/enroll', '/studio/auth/recover', '/studio/auth/recovery', '/studio/api/ops/access', '/studio/api/ops/overview', '/studio/api/ops/monitors', '/studio/api/ops/incidents', '/studio/api/ops/metrics', '/studio/api/ops/metrics/list', '/studio/api/ops/containers/', '/studio/api/ops/logs/', '/studio/api/ops/views', '/studio/auth/', '/studio/auth/admin/', '/studio/api/ops/', '/studio/', '/studio/health', '/studio/live', '/studio/ready', '/studio/config-ready', '/studio/application-ready', '/studio/catalog.json', '/studio/logo', '/studio/theme.css', '/studio/platform.css', '/studio/account', '/studio/admin', '/studio/dashboards', '/studio/edit', '/studio/operations', '/studio/settings'],
   reasons: {
     '/studio/api/history/probe': 'Records measured widget values, not anything a person typed; covered by the chart history tests.',
     '/studio/api/connection-test': 'Tests a connection and stores nothing.',
@@ -334,22 +347,74 @@ const EXEMPT = {
     '/studio/auth/admin/reset': 'One-way action on an account (new reset link), no edited field.', '/studio/auth/admin/unlink': 'One-way action on an account.', '/studio/auth/admin/delete': 'One-way action; a later edit of the deleted account answers 404.', '/studio/auth/admin/sessions/revoke': 'One-way action.',
   },
   opsKinds: { override: 'A card monitor override needs a card monitor, which only exists once the monitoring engine has read a card with a status check; it is stored with the same whole-value replacement as the items above (see the monitor fault).' },
-  registryActions: { expire: 'Refused by the endpoint (“Choose a supported dashboard operation”); the archive sweep runs it inside the server.' },
+  actions: {
+    '/studio/api/dashboards': { expire: 'Refused by the endpoint (“Choose a supported dashboard operation”); the archive sweep runs it inside the server.' },
+    '/studio/api/service': { add: 'Goes through the same revision-checked dashboard save as the covered update.', delete: 'Goes through the same revision-checked dashboard save as the covered update.' },
+    '/studio/api/service-widget': { add: 'Goes through the same revision-checked dashboard save as the covered update.', delete: 'Goes through the same revision-checked dashboard save as the covered update.' },
+    '/studio/api/info-widget': { update: 'Goes through the same revision-checked dashboard save as the covered add.', delete: 'Goes through the same revision-checked dashboard save as the covered add.' },
+    '/studio/api/bookmark': { update: 'Goes through the same revision-checked dashboard save as the covered add.', delete: 'Goes through the same revision-checked dashboard save as the covered add.' },
+    '/studio/api/library': { update: 'Same handler and the same missing revision check as the covered rename (the known saved-widget fault).', delete: 'One-way removal; a later change of the removed item answers 404.' },
+    '/studio/api/backups': { restore: 'Restarts the application to apply the backup; covered by the backup restore tests.' },
+    '/studio/auth/admin/policy': { delete: 'One-way removal; a later change of the removed policy answers 404.' },
+    '/studio/api/ops/config': { delete: 'One-way removal; a later change of the removed item answers 404.', token: 'Makes a new push or log-source token; there is no edited field to merge.' },
+  },
+  actionCode: {
+    'server/auth/service.mjs#group': ['/studio/auth/admin/group'],
+    'server/auth/service.mjs#policy': ['/studio/auth/admin/policy'],
+    'server/config.mjs#mutateServiceInner': ['/studio/api/service'],
+    'server/config.mjs#mutateInfoInner': ['/studio/api/info-widget'],
+    'server/config.mjs#mutateBookmarkInner': ['/studio/api/bookmark'],
+    'server/config.mjs#mutateServiceWidgetInner': ['/studio/api/service-widget'],
+    'server/dashboards.mjs#createDashboardRegistry': ['/studio/api/dashboards'],
+    'server/observability/controller.mjs#changeConfig': ['/studio/api/ops/config'],
+    'server/saved-items.mjs#change': ['/studio/api/saved-items', '/studio/auth/account/saved'],
+  },
+  notActions: {
+    'server/config.mjs#commit': 'The edit history’s own step names (undo, redo), set by the undo and redo endpoints, not a request field.',
+    'server/config.mjs#saveCurrent': 'The name the dashboard save gives its history step, not a request field.',
+    'server/observability/controller.mjs#audit': 'Wording of the audit event for an action already handled.',
+    'server/observability/engine.mjs#watchEvents': 'Docker event names read from the Docker engine, not a request field.',
+  },
+  unresolved: {
+    'server/index.mjs: path === basePath': 'Rewrites a native redirect under the dashboard’s own address; not a Studio route.',
+    'server/index.mjs: path . startsWith ( basePath +': 'Rewrites a native redirect under the dashboard’s own address; not a Studio route.',
+    'server/auth/routes.mjs: ) . get ( path )': 'Serves the sign-in page assets by file name; every asset address is listed under the assets prefix.',
+  },
 };
 
 const normal = endpoint => endpoint.replace(/^\/home(?=\/studio\/)/, '');
 const covered = new Set(SAVES.map(entry => normal(entry.endpoint)));
 
 test('every endpoint has a save-reread-compare check or a logged exemption, and no entry names an endpoint that is gone', () => {
-  const { endpoints, opsKinds, registryActions } = discoverEndpoints();
+  const { endpoints, opsKinds, registryActions, unresolved, actions } = discoverEndpoints();
   const listed = new Set([...covered, ...EXEMPT.reads, ...Object.keys(EXEMPT.reasons)]);
   assert.deepEqual([...endpoints].filter(endpoint => !listed.has(endpoint)).sort(), [], 'endpoints with neither a check nor an exemption');
   assert.deepEqual([...listed].filter(endpoint => !endpoints.has(endpoint)).sort(), [], 'checks or exemptions for endpoints the code no longer has');
   for (const reason of Object.values(EXEMPT.reasons)) assert.ok(reason, 'every exemption has its reason');
   const opsCovered = new Set(SAVES.filter(entry => entry.endpoint === '/studio/api/ops/config').flatMap(entry => entry.covers.split(', ').map(item => item.split(':')[0])));
   assert.deepEqual([...opsKinds].filter(kind => !opsCovered.has(kind) && !EXEMPT.opsKinds[kind] && kind !== 'https').sort(), [], 'Operations kinds with neither a check nor an exemption');
-  const registryCovered = new Set(SAVES.filter(entry => entry.endpoint === '/studio/api/dashboards').flatMap(entry => entry.covers.split(', ')));
-  assert.deepEqual([...registryActions].filter(action => !registryCovered.has(action) && !EXEMPT.registryActions[action]).sort(), [], 'dashboard actions with neither a check nor an exemption');
+  assert.deepEqual([...new Set(unresolved)].filter(item => !EXEMPT.unresolved[item]).sort(), [], 'routes or actions compared in a way the reader cannot resolve');
+  assert.deepEqual(Object.keys(EXEMPT.unresolved).filter(item => !unresolved.includes(item)), [], 'exemptions for unresolved comparisons the code no longer has');
+  const found = new Map([['/studio/api/dashboards', new Set(registryActions)]]);
+  const unclaimed = [];
+  for (const [owner, names] of actions) {
+    if (EXEMPT.notActions[owner]) continue;
+    const targets = owner.startsWith('/') ? [owner] : EXEMPT.actionCode[owner];
+    if (!targets) { unclaimed.push(owner); continue; }
+    for (const target of targets) { if (!found.has(target)) found.set(target, new Set()); for (const name of names) found.get(target).add(name); }
+  }
+  assert.deepEqual(unclaimed.sort(), [], 'actions compared in code that no endpoint claims');
+  for (const owner of [...Object.keys(EXEMPT.actionCode), ...Object.keys(EXEMPT.notActions)]) assert.ok(actions.has(owner), `${owner} still compares actions`);
+  const actionsCovered = endpoint => SAVES.filter(entry => normal(entry.endpoint) === endpoint && entry.covers).flatMap(entry => entry.covers.split(', ')).flatMap(item => (endpoint === '/studio/api/ops/config' ? (item.includes(':') ? [item.split(':')[1]] : []) : [item]));
+  const uncovered = [], stale = [];
+  for (const [endpoint, names] of found) {
+    const covers = new Set(actionsCovered(endpoint));
+    for (const name of names) if (!covers.has(name) && !EXEMPT.actions[endpoint]?.[name]) uncovered.push(`${endpoint}: ${name}`);
+    for (const name of covers) if (!names.has(name)) stale.push(`${endpoint}: ${name}`);
+    for (const name of Object.keys(EXEMPT.actions[endpoint] ?? {})) if (!names.has(name)) stale.push(`${endpoint}: ${name} (exemption)`);
+  }
+  assert.deepEqual(uncovered.sort(), [], 'actions with neither a check nor an exemption');
+  assert.deepEqual(stale.sort(), [], 'checks or exemptions for actions the code no longer has');
 });
 
 test('an endpoint listed as read-only refuses a save', async t => {
@@ -361,7 +426,16 @@ test('an endpoint listed as read-only refuses a save', async t => {
   }
 });
 
-async function saveRereadCompare(f, entry) {
+async function saveRereadCompare(f, entry, known) {
+  const step = (label, check) => {
+    if (entry.faultAt !== label) return check();
+    known.reached = true;
+    try { check(); } catch (error) {
+      if (!String(error.message).startsWith(label)) throw error;
+      known.error = error;
+    }
+    return known.error;
+  };
   const pair = entry.personal ? { a: f.a, b: f.a2 ??= await f.again() } : { a: f.a, b: f.b };
   await entry.prepare?.(f);
   const before = await entry.load(f, pair.a);
@@ -396,12 +470,12 @@ async function saveRereadCompare(f, entry) {
     return;
   }
   if (entry.single) {
-    assert.ok(answerB.status === 409 || entry.reported?.(answerB), `the second editor never saw the first editor’s value, so the save is refused or reported: ${answerB.status} ${answerB.text.slice(0, 200)}`);
+    if (step(STEP.single, () => assert.ok(answerB.status === 409 || entry.reported?.(answerB), `${STEP.single}: ${answerB.status} ${answerB.text.slice(0, 200)}`))) return;
     compare(firstExpect, reread, 'the first editor’s value is kept');
     return;
   }
   assert.equal(answerB.status, 200, `the second editor’s different change is merged: ${answerB.text}`);
-  compare(firstExpect, reread, 'the first editor’s change survives the second save');
+  step(STEP.survives, () => compare(firstExpect, reread, STEP.survives));
   compare(second.expect ?? second.expectFrom(answerB.json), reread, 'the second editor’s change is stored');
   entry.mergeCheck?.(reread, readBefore);
 
@@ -411,7 +485,7 @@ async function saveRereadCompare(f, entry) {
   const four = await entry.change(sameA, 'four', f), five = await entry.change(sameB, 'five', f);
   assert.equal((await f.post(four.path, four.body, pair.a)).status, 200);
   const late = await f.post(five.path, five.body, pair.b);
-  assert.ok(late.status === 409 || entry.reported?.(late), `both editors changed the same field, so the second save is refused or reported: ${late.status} ${late.text.slice(0, 200)}`);
+  if (step(STEP.sameField, () => assert.ok(late.status === 409 || entry.reported?.(late), `${STEP.sameField}: ${late.status} ${late.text.slice(0, 200)}`))) return;
   compare(four.expect, await entry.read(f, pair.a), 'the first editor’s value is kept');
 }
 
@@ -421,6 +495,12 @@ test('every save is reread and compared, and two editors from one revision lose 
   f.panelId = (await state(f, f.a)).serviceWidgets[0].id;
   for (const entry of SAVES) {
     const name = `${entry.endpoint}${entry.covers ? ` (${entry.covers})` : ''}`;
-    await t.test(name, entry.fault ? { todo: entry.fault } : {}, () => saveRereadCompare(f, entry));
+    await t.test(name, async st => {
+      const known = {};
+      await saveRereadCompare(f, entry, known);
+      if (!entry.fault) return;
+      assert.ok(known.reached, `the step with the known fault was reached: ${entry.faultAt}`);
+      await st.test(`known fault: ${entry.faultAt}`, { todo: entry.fault }, () => { if (known.error) throw known.error; });
+    });
   }
 });
