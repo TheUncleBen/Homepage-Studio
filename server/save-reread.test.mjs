@@ -500,6 +500,7 @@ test('every save is reread and compared, and two editors from one revision lose 
       await saveRereadCompare(f, entry, known);
       if (!entry.fault) return;
       assert.ok(known.reached, `the step with the known fault was reached: ${entry.faultAt}`);
+      assert.ok(known.error, `the known fault is gone: remove fault and faultAt from this entry (${entry.faultAt})`);
       await st.test(`known fault: ${entry.faultAt}`, { todo: entry.fault }, () => { if (known.error) throw known.error; });
     });
   }
