@@ -421,6 +421,7 @@ const EXEMPT = {
     'server/index.mjs: sendStudioPage ( … path . slice ( "/studio/" . length )': [1, USES.nameAfterPrefix],
     'server/auth/routes.mjs: sendStudioPage ( … path . split ( "/" ) . pop ( )': [1, USES.nameAfterPrefix],
     'server/branding.mjs: ? name': [1, USES.nameAfterPrefix],
+    'server/branding.mjs: has ( name': [1, USES.nameAfterPrefix],
     'server/index.mjs: sendStudioAsset ( … path': [1, USES.assets],
     'server/auth/routes.mjs: sendStudioAsset ( … path': [1, USES.assets],
     'server/auth/routes.mjs: get ( path': [1, USES.assets],

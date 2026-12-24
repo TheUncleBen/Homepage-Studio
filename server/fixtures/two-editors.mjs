@@ -294,8 +294,8 @@ export function readRoutes(file, text) {
     if (own !== null && tokens[start - 1]?.value !== 'typeof') {
       if (EQUALS.has(next?.value) && valueAt(end + 2)) { guard(valueAt(end + 2).value); continue; }
       if (EQUALS.has(prev?.value) && tokens[start - 2]?.type === 'str' && tokens[start - 3]?.value !== '+') { guard(tokens[start - 2].value); continue; }
-      if (prev?.value === '[' && next?.value === ']' && tokens[start - 2]?.type === 'name' && declared.has(tokens[start - 2].value)) continue;
-      if (prev?.value === '(' && next?.value === ')' && ['has', 'get', 'includes'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && (tokens[start - 4]?.value === ']' || (tokens[start - 4]?.type === 'name' && declared.has(tokens[start - 4].value)))) continue;
+      if (own === '' && prev?.value === '[' && next?.value === ']' && tokens[start - 2]?.type === 'name' && declared.has(tokens[start - 2].value)) continue;
+      if (own === '' && prev?.value === '(' && next?.value === ')' && ['has', 'get', 'includes'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && (tokens[start - 4]?.value === ']' || (tokens[start - 4]?.type === 'name' && declared.has(tokens[start - 4].value)))) continue;
       const receiver = tokens[start - 4];
       const source = receiver?.type === 'regex' ? receiver.value : receiver?.type === 'name' && tokens[start - 5]?.value !== '.' ? regexes.get(receiver.value) : undefined;
       if (prev?.value === '(' && next?.value === ')' && ['exec', 'test'].includes(tokens[start - 2]?.value) && tokens[start - 3]?.value === '.' && source !== undefined) {
