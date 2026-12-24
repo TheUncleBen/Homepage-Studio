@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createPersonalStore, PreferenceError, validatePreferences } from './personal.mjs';
+import * as personal from './personal.mjs';
+import { createPersonalStore, PreferenceError, validatePreferences, PREFERENCE_CHOICES } from './personal.mjs';
 
 test('preferences store only what differs from the default and refuse anything else', () => {
   assert.deepEqual(validatePreferences({ searchEngine: 'google', motion: 'reduced', clock: 'dashboard' }), { motion: 'reduced' });
@@ -26,4 +27,15 @@ test('each person has their own folder, and a damaged preferences file means the
   assert.throws(() => store.forUser('../../etc'), { code: 'AUTH_REQUIRED' });
   await store.removeUser(id);
   await assert.rejects(fs.stat(path.join(root, 'people', id)), { code: 'ENOENT' });
+});
+
+test('search engines are listed once, in the app, and the account page offers suggestions for the same engines', async () => {
+  assert.equal('SEARCH_ENGINES' in personal, false);
+  const read = file => fs.readFile(new URL(file, import.meta.url), 'utf8');
+  const table = (await read('../homepage/src/components/studio/preferences.js')).match(/export const SEARCH_ENGINES = Object\.freeze\(\{([\s\S]*?)\n\}\);/)[1];
+  const engines = [...table.matchAll(/^\s+(\w+): \{(.*)\},$/gm)];
+  assert.deepEqual([...engines.map(([, id]) => id), 'custom'], PREFERENCE_CHOICES.searchEngine);
+  const suggesting = engines.filter(([, , body]) => /suggestions:/.test(body)).map(([, id]) => id);
+  const accountPage = (await read('./auth/ui/app.js')).match(/const SUGGESTS = new Set\((\[[^\]]*\])\)/)[1];
+  assert.deepEqual(JSON.parse(accountPage.replaceAll("'", '"')), suggesting);
 });
