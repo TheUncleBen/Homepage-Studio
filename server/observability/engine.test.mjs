@@ -756,6 +756,26 @@ test('a syslog sender added while the listener runs is heard at once', async t =
   assert.ok(await until(async () => (await count()) > before));
 });
 
+test('"Syslog can\'t listen" leaves Overview once syslog is switched off or has no sender left', async t => {
+  const busy = dgram.createSocket('udp4');
+  await new Promise(resolve => busy.bind(0, '0.0.0.0', resolve));
+  const { port } = busy.address();
+  t.after(() => busy.close());
+  for (const [name, off] of [['switched off', { enabled: false, sources: true }], ['no sender left', { enabled: true, sources: false }]]) await t.test(name, async t => {
+    const root = temporary(t);
+    const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root, signIn: true });
+    t.after(() => host.stop());
+    host.start();
+    const define = ({ enabled, sources }) => host.set('definitions', { definitions: { settings: { batchSeconds: 1, logDays: 14, auditDays: 90, budgetMB: 1024, metricDays: 30, syslog: { enabled, port, udp: true, tcp: false } }, monitors: [], sources: sources ? [{ id: 's1', name: 'Router', kind: 'syslog', scope: 'default', address: '127.0.0.1' }] : [] }, dashboards: home, docker: {} });
+    const syslogNotes = async () => (await host.call('overview', { scopes: null, admin: true })).attention.filter(item => item.kind === 'syslog');
+    await define({ enabled: true, sources: true });
+    assert.ok(await until(async () => (await syslogNotes()).length));
+    await define(off);
+    assert.deepEqual(await syslogNotes(), []);
+    assert.equal((await host.call('health')).status, 'ok');
+  });
+});
+
 test('the address and name of a sign-in are deleted after 30 days', async t => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   mkdirSync(join(root, 'observability'));

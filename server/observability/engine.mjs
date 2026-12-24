@@ -293,7 +293,7 @@ async function syncSyslog() {
   if (key === syslogConfig) return;
   if (syslog) { await syslog.close().catch(() => {}); syslog = null; }
   syslogConfig = key;
-  if (!wanted) return;
+  if (!wanted) { health.syslog = null; return; }
   try {
     const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && canonicalAddress(item.address) === address);
     syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
