@@ -805,7 +805,7 @@ function createDashboardHandlers(options = {}) {
       if (path.startsWith('/studio/')) return json(res, 404, { error: 'This editor endpoint does not exist.' });
       await proxy(req, res, dashboard);
     } catch (error) {
-      if (error instanceof ConfigError && error.code === 'CONFIG_NOT_READY' && wantsHtmlPage(req) && !res.headersSent) {
+      if (error instanceof ConfigError && ['CONFIG_NOT_READY', 'RECOVERY_REQUIRED'].includes(error.code) && wantsHtmlPage(req) && !res.headersSent) {
         return notReadyPage(req, res, ['arrange', 'admin'].includes(req.studioLevel) ? lastNativeReason : null, req.studioAdmin === true);
       }
       const status = Number(error.status || error.statusCode) || 500;
@@ -1518,6 +1518,7 @@ export function createStudioServer(options = {}) {
       if (error instanceof DashboardError && error.code === 'DASHBOARD_NOT_FOUND' && wantsHtmlPage(req)) return unavailablePage(req, res, Number(error.status) || 404);
       const diagnostic = /^\/(?:[^/]+\/)?studio\/api\//.test(req.url.split('?')[0]);
       const status = error instanceof ConfigError && !diagnostic ? 503 : Number(error.status || error.statusCode) || 500;
+      if (status >= 500 && wantsHtmlPage(req) && !res.headersSent) return notReadyPage(req, res, null);
       json(res, status, { error: error instanceof DashboardError || error instanceof ConfigError || error instanceof PlatformError || status < 500 ? error.message : 'The dashboard could not be opened. Check the application logs and persistent storage.', code: error.code || 'DASHBOARD_ERROR' });
     }
   }
@@ -1661,7 +1662,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(1);
   }
   let restart = () => {};
-  const { server, initialization, shutdown, observability } = createStudioServer({ onRestoreStaged: () => restart(), restore });
+  let studio;
+  try { studio = createStudioServer({ onRestoreStaged: () => restart(), restore }); }
+  catch (error) { console.error('Studio did not start:', error.message); process.exit(1); }
+  const { server, initialization, shutdown, observability } = studio;
   observability?.captureConsole();
   const startup = await initialization;
   if (!startup.ok) console.error('Studio configuration startup requires attention:', startup.code);

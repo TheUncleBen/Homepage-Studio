@@ -446,6 +446,40 @@ test('a dashboard whose configuration does not load gets a 503 page in a browser
   } finally { await again.shutdown({ graceMs: 25 }); }
 });
 
+test('a damaged or missing dashboard list, or a stuck save journal, gets the 503 page in a browser and JSON elsewhere', async t => {
+  const damages = [
+    ['stuck save journal', f => fs.writeFile(path.join(dashboardStateDir(f.stateDir, f.child.id), 'transaction.json'), '{{'), ['/family'], 'RECOVERY_REQUIRED'],
+    ['damaged dashboard list', f => fs.writeFile(path.join(f.configDir, DASHBOARD_REGISTRY_FILE), '{{'), ['/family', '/home', '/studio/dashboards'], 'INVALID_DASHBOARD_REGISTRY'],
+    ['missing dashboard list', f => fs.rm(path.join(f.configDir, DASHBOARD_REGISTRY_FILE)), ['/family', '/home', '/studio/dashboards'], 'DASHBOARD_REGISTRY_MISSING'],
+  ];
+  for (const [name, damage, pages, code] of damages) {
+    const f = await fixture(t);
+    f.child = await f.create('family');
+    await damage(f);
+    const again = createStudioServer({ configDir: f.configDir, stateDir: f.stateDir, rendererDir: f.rendererDir, rendererPool: f.pool, allowedHosts: HOST, buildRevision: BUILD, auth: 'off', archiveSweepMs: 0 });
+    const port = await listen(again.server);
+    try {
+      const request = (target, accept) => new Promise((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port, path: target, agent: false, headers: { host: HOST, accept } }, res => {
+          const chunks = []; res.on('data', chunk => chunks.push(chunk));
+          res.on('end', () => { const text = Buffer.concat(chunks).toString('utf8'); let json; try { json = JSON.parse(text); } catch {} resolve({ status: res.statusCode, headers: res.headers, text, json }); });
+        }).on('error', reject);
+      });
+      for (const target of pages) {
+        const page = await request(target, 'text/html,application/xhtml+xml');
+        assert.equal(page.status, 503, `${name} ${target}: ${page.text}`);
+        assert.equal(page.headers['content-type'], 'text/html; charset=utf-8', `${name} ${target}`);
+        assert.match(page.text, /Error 503/, `${name} ${target}`);
+        const api = await request(target, 'application/json');
+        assert.match(api.headers['content-type'], /^application\/json/, `${name} ${target}`);
+        assert.equal(api.json?.code, code, `${name} ${target}`);
+      }
+      const api = await request('/family/api/config', 'text/html');
+      assert.match(api.headers['content-type'], /^application\/json/, name);
+    } finally { await again.shutdown({ graceMs: 25 }); }
+  }
+});
+
 test('saved widgets: saved from a dashboard, listed without settings, placed on another with their connection', async t => {
   const f = await fixture(t);
   await f.create('family');

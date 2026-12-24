@@ -116,8 +116,12 @@ export function createAuthStore({ stateRoot }) {
       await realDirectory(directory);
       const stored = await readJson(join(directory, AUTH_FILE));
       data = stored === undefined ? emptyAuthData() : checkShape(stored);
-      const storedSessions = await readJson(join(directory, SESSIONS_FILE));
-      if (storedSessions !== undefined && (storedSessions?.version !== 1 || !Array.isArray(storedSessions.sessions))) throw new AuthError('Session data has an unexpected format.', 'AUTH_STORAGE_INVALID', 503);
+      let storedSessions = await readJson(join(directory, SESSIONS_FILE)).catch(error => { if (error.code === 'AUTH_STORAGE_INVALID') return null; throw error; });
+      if (storedSessions !== undefined && (storedSessions?.version !== 1 || !Array.isArray(storedSessions.sessions))) {
+        await fs.rename(join(directory, SESSIONS_FILE), join(directory, `${SESSIONS_FILE}.damaged-${Date.now()}`));
+        console.error('studio-auth: sessions.json was damaged and is set aside; everyone signs in again.');
+        storedSessions = undefined;
+      }
       sessions = new Map((storedSessions?.sessions ?? []).map(session => [session.id, session]));
       if (stored === undefined) await writeJson(directory, AUTH_FILE, data);
       broken = null;

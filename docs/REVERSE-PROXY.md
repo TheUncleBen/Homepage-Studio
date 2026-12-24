@@ -80,8 +80,8 @@ docker network inspect homepage-studio --format '{{range .IPAM.Config}}{{.Subnet
 Every container on that network is then trusted to report the client address
 in `X-Forwarded-For`, so keep the network to the proxy and the services behind
 it. Make sure the proxy sets `X-Forwarded-For` (most do by default). To check,
-sign in and open **Administration → Activity**: the Address column should show
-your own device's address, not the proxy's. If Studio sees forwarded requests
+sign in and open **Administration → Activity**: the address at the end of each
+entry should be your own device's address, not the proxy's. If Studio sees forwarded requests
 from a proxy it doesn't trust, Activity names that proxy's address at the top,
 so you know what to add.
 

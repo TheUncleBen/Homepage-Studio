@@ -15,15 +15,6 @@ export class PreferenceError extends Error {
   constructor(message) { super(message); this.name = 'PreferenceError'; this.code = 'INVALID_PREFERENCES'; this.status = 400; }
 }
 
-export const SEARCH_ENGINES = Object.freeze({
-  google: { name: 'Google', url: 'https://www.google.com/search?q=%s', suggestions: true },
-  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s', suggestions: true },
-  bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s', suggestions: true },
-  brave: { name: 'Brave', url: 'https://search.brave.com/search?q=%s', suggestions: false },
-  startpage: { name: 'Startpage', url: 'https://www.startpage.com/do/search?q=%s', suggestions: false },
-  kagi: { name: 'Kagi', url: 'https://kagi.com/search?q=%s', suggestions: false },
-});
-
 export const PREFERENCE_CHOICES = Object.freeze({
   searchEngine: ['google', 'duckduckgo', 'bing', 'brave', 'startpage', 'kagi', 'custom'],
   searchSuggestions: [true, false],

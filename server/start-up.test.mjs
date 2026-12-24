@@ -22,9 +22,9 @@ async function volumes(t) {
   await fs.writeFile(path.join(roots.stateRoot, DATA_MARKER), JSON.stringify({ version: 1 }));
   return roots;
 }
-function start(roots) {
+function start(roots, env = {}) {
   const { configRoot, stateRoot } = roots;
-  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(TIMERS), ENTRY], { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOMEPAGE_CONFIG_DIR: configRoot, STUDIO_STATE_DIR: stateRoot, STUDIO_AUTH: 'off', HOMEPAGE_ALLOWED_HOSTS: 'localhost:3000', PORT: '0' } });
+  const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(TIMERS), ENTRY], { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOMEPAGE_CONFIG_DIR: configRoot, STUDIO_STATE_DIR: stateRoot, STUDIO_AUTH: 'off', HOMEPAGE_ALLOWED_HOSTS: 'localhost:3000', PORT: '0', ...env } });
   const exited = once(child, 'exit');
   let ended = false;
   child.once('close', () => { ended = true; });
@@ -67,6 +67,20 @@ test('a start that cannot finish a restore or an upgrade stops with an error bef
     await Promise.race([studio.exited, studio.says('listening on port').catch(() => {})]);
     assert.doesNotMatch(studio.output, /listening on port/);
     assert.equal(studio.child.exitCode, 1, studio.output);
+  }
+});
+
+test('a wrong setting stops the start with one "Studio did not start:" line and no stack trace', async t => {
+  for (const env of [{ STUDIO_AUTH: 'maybe' }, { STUDIO_AUTH: 'on', STUDIO_PUBLIC_ORIGIN: 'http://localhost:3000', STUDIO_ADMIN_USERNAME: 'owner', STUDIO_ADMIN_PASSWORD: 'short' }]) {
+    const roots = await volumes(t);
+    await fs.writeFile(path.join(roots.stateRoot, DATA_MARKER), JSON.stringify({ version: DATA_VERSION }));
+    const studio = start(roots, env);
+    await studio.exited;
+    assert.equal(studio.child.exitCode, 1, studio.output);
+    const lines = studio.output.trim().split('\n');
+    assert.equal(lines.length, 1, studio.output);
+    assert.match(lines[0], /^Studio did not start: /);
+    assert.doesNotMatch(studio.output, /^\s+at /m);
   }
 });
 

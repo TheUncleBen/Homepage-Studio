@@ -60,6 +60,22 @@ test('a failed migration puts the data back exactly and leaves the old version',
   assert.equal(await readDataVersion(r.stateRoot), null);
 });
 
+test('the before-upgrade backup of a folder without a dashboard list is put back after a failed step and after a Swarm rollback', async () => {
+  const bare = async () => { const r = await roots(); await fs.writeFile(join(r.configRoot, 'services.yaml'), '- Group: []\n'); return r; };
+  const failed = await bare();
+  const breaks = [{ to: 1, name: 'breaks', run: async ({ configRoot }) => { await fs.writeFile(join(configRoot, 'services.yaml'), 'half-done\n'); throw new Error('boom'); } }];
+  await assert.rejects(upgradeData({ ...failed, log: quiet, migrations: breaks, target: 1 }), e => e instanceof UpgradeError && e.code === 'UPGRADE_FAILED');
+  assert.equal(await fs.readFile(join(failed.configRoot, 'services.yaml'), 'utf8'), '- Group: []\n');
+  assert.equal(await readDataVersion(failed.stateRoot), null);
+  const rolled = await bare();
+  const one = { to: 1, name: 'one', run: async () => {} };
+  await upgradeData({ ...rolled, log: quiet, migrations: [one, { to: 2, name: 'two', run: async ({ configRoot }) => fs.writeFile(join(configRoot, 'services.yaml'), 'v2\n') }], target: 2 });
+  assert.equal((await readDataVersion(rolled.stateRoot)).confirmed, false);
+  const back = await upgradeData({ ...rolled, log: quiet, migrations: [one], target: 1 });
+  assert.equal(back.to, 1);
+  assert.equal(await fs.readFile(join(rolled.configRoot, 'services.yaml'), 'utf8'), '- Group: []\n');
+});
+
 test('data from a newer Studio is refused and left untouched', async () => {
   const r = await legacy();
   await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: DATA_VERSION + 5 }));

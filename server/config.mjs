@@ -1384,7 +1384,9 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
       const metadata = [];
       for (const name of names) {
         const id = name.slice(0, -5);
-        const backup = await readBackup(id);
+        let backup;
+        try { backup = await readBackup(id); }
+        catch (error) { if (error.code === 'INVALID_BACKUP') continue; throw error; }
         metadata.push({ id, createdAt: backup.createdAt, revision: backup.revision, changedFiles: backup.changedFiles, action: backup.action });
       }
       return metadata;

@@ -66,7 +66,7 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
   if (recorded && recorded.version > target && recorded.confirmed === false && typeof recorded.backup === 'string') {
     const store = createBackupStore({ configRoot, stateRoot, buildRevision });
     let version = NaN;
-    try { version = backupDataVersion(await parseBackup(await store.read(recorded.backup))); } catch { }
+    try { version = backupDataVersion(await parseBackup(await store.read(recorded.backup), { whole: false })); } catch { }
     if (version <= target) {
       await restoreBackupFiles({ configRoot, stateRoot, name: recorded.backup });
       log.log(`Studio upgrade: a newer version's upgrade was rolled back; put back ${recorded.backup}.`);

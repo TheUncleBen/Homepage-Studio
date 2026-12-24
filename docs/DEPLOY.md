@@ -560,7 +560,7 @@ Then check two things under **Administration**:
 
 - **Sign-in settings** shows no warning that `STUDIO_AUTH_KEY` is not set. If
   it does, the `studio_auth_key` secret isn't reaching Studio.
-- **Activity** shows your own device's address in the Address column, not
+- **Activity** shows your own device's address at the end of each entry, not
   the proxy's. If it shows the proxy's, `STUDIO_TRUSTED_PROXIES` doesn't match
   the network's subnet (step 2); Activity then names the proxy's address at
   the top. If it shows an internal Swarm address (often `10.0.0.x`), the
