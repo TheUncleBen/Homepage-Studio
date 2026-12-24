@@ -19,6 +19,21 @@ node --test test/swarm-parser.mjs                 # real Docker CLI Swarm parser
 python3 scripts/pack-candidate-source.py --source . --commit "$(git rev-parse HEAD)" --check
 ```
 
+To make a Linux machine (Ubuntu 24.04, as on GitHub) match the GitHub runner
+before browser or picture tests, run `scripts/prepare-local-machine.sh` (it
+uses `sudo` when not run as root, and needs `browser/node_modules`). It downloads
+and checks the Node version the workflows name into `/opt/node-v<version>-linux-<arch>`
+and says what to put on `PATH`; installs the fonts that GitHub's `ubuntu-24.04`
+image lists (`fonts-noto-color-emoji`, with `fonts-dejavu-core`) and the fonts
+Playwright installs there for Chromium, Firefox and WebKit; installs the three
+browsers with their system packages, as CI does; and hides from fontconfig every
+other font file on the machine (for example Inter, which otherwise becomes the
+`sans-serif` and `system-ui` font). `scripts/prepare-local-machine.sh --restore`
+shows the hidden fonts again. It prints Node, the font families and the
+installed browsers before and after. GitHub's runner list does not name every
+package of the base image, so a font that the base image has but does not list
+would also be hidden.
+
 Before every push, check the branch against the owner's private term list, kept
 outside the repository (exit code 0 passes, 1 means a term matched, 2 is an
 error). It checks the tree, every line and file path added since the base
