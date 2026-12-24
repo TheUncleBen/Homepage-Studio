@@ -168,7 +168,7 @@ the provider.
 
 Changing sign-in methods, the email address, people, sharing or settings, and
 administrator actions such as raw file saves, imports, exports, restores and
-changes to saved connections
+changes to saved connections, and using a saved connection in a widget,
 ask you to **confirm it's you** if you signed in more than a short while ago
 (15 minutes by default). In the dashboard editor, the confirmation opens in a
 new tab so unsaved changes stay put; confirm there, come back and save again.

@@ -74,7 +74,7 @@ const VIEW_GET = new Set(['/studio/api/board', '/studio/api/access', '/studio/ca
 const VIEW_POST = new Set(['/studio/api/preferences', '/studio/api/client-errors']);
 const ARRANGE_POST = new Set(['/studio/api/history/probe', '/studio/api/board', '/studio/api/undo', '/studio/api/redo', '/studio/api/discovery-visibility', '/studio/api/appearance', '/studio/api/logo', '/studio/api/images', '/studio/api/images/delete', '/studio/api/my-images', '/studio/api/my-images/delete', '/studio/api/my-images/use', '/studio/api/library', '/studio/api/library/use']);
 const ARRANGE_GET = new Set(['/studio/api/appearance', '/studio/api/images', '/studio/api/my-images', '/studio/api/library', '/studio/edit', '/studio/settings']);
-const STEP_UP = new Set(['POST /studio/api/save', 'POST /studio/api/import', 'POST /studio/api/restore', 'GET /studio/api/export', 'POST /studio/api/connections', 'POST /studio/api/my-connections']);
+const STEP_UP = new Set(['POST /studio/api/save', 'POST /studio/api/import', 'POST /studio/api/restore', 'GET /studio/api/export', 'POST /studio/api/connections', 'POST /studio/api/my-connections', 'POST /studio/api/my-connections/use']);
 
 export function requiredLevel(method, path) {
   if (!path.startsWith('/studio/')) {

@@ -174,6 +174,25 @@ describe("widget dialog connection", () => {
     expect(calls.find((call) => call.path.endsWith("/my-connections/use")).body).toEqual({ id: MINE });
   });
 
+  it("offers to confirm it's you when using a personal connection needs a recent sign-in", async () => {
+    stub({
+      fail: {
+        path: "/my-connections/use",
+        status: 401,
+        value: { error: "Confirm it’s you to continue.", code: "REAUTH_REQUIRED" },
+      },
+    });
+    const onChange = mount({ type: "x", url: connectionPlaceholder(ID, "url") });
+    fireEvent.click(await screen.findByRole("combobox", { name: "Connection" }));
+    fireEvent.click(await screen.findByRole("option", { name: /^Media.*Just me/ }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Confirm it’s you")).toBeTruthy();
+    expect(within(alert).getByRole("link", { name: "Confirm in a new tab" }).getAttribute("href")).toContain(
+      "/studio/auth/sign-in?reauth=1",
+    );
+    expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ url: connectionPlaceholder(MINE, "url") }));
+  });
+
   it("is hidden while nothing is saved, and saves typed settings as a connection", async () => {
     const calls = stub({ dashboard: [], mine: [], authEnabled: false });
     const onChange = mount({ type: "x", url: "https://nas.example.org", key: "secret" });

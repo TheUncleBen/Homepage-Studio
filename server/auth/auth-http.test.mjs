@@ -1186,7 +1186,7 @@ test('with sign-in off, the Dashboards page and its files are still served', asy
   }
 });
 
-test('adding, changing and deleting saved connections need a recent sign-in, on a dashboard and in My account', async t => {
+test('adding, changing, deleting and using saved connections need a recent sign-in, on a dashboard and in My account', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const context = await setup(t);
   const { request, post } = context;
@@ -1204,6 +1204,7 @@ test('adding, changing and deleting saved connections need a recent sign-in, on 
     for (const change of [{ action: 'add', name: 'Other', url: 'https://other.example.test' }, { action: 'update', id: ids[index], name: 'Renamed' }, { action: 'delete', id: ids[index] }]) stale.push(await post(place, change, { cookie }));
   }
   for (const change of [{ action: 'rename', name: 'Renamed' }, { action: 'delete' }]) stale.push(await post('/studio/auth/account/saved', { ...change, kind: 'connection', id: ids[1] }, { cookie }));
+  stale.push(await post('/home/studio/api/my-connections/use', { id: ids[1] }, { cookie }));
   for (const answer of stale) {
     assert.equal(answer.status, 401, answer.text);
     assert.equal(answer.json.code, 'REAUTH_REQUIRED');

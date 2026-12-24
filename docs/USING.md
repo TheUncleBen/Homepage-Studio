@@ -478,8 +478,8 @@ instead of **Enter here**). Changing a saved connection changes every widget
 that uses it. Keys are never shown again once saved; leave the key empty to
 keep it. Saved connections are listed in **Dashboard settings → Saved
 connections**, and a connection saved *Just me* follows you to any dashboard
-you edit; removing one of your own asks first. Only administrators can see or change them, and adding, changing or
-removing one asks you to
+you edit; removing one of your own asks first. Only administrators can see or change them, and adding, changing,
+removing or using one asks you to
 [confirm it's you](AUTHENTICATION.md#signing-in) if you signed in a while ago.
 
 **Test connection**, under the connection, sends the widget's first request
