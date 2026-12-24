@@ -1175,7 +1175,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       if (fields.length || !changedElsewhere.length) await audit('user-updated', { userId: id, by: current.user.id, fields }, current);
       for (let index = 0; index < ended; index++) await audit('session-ended', { userId: id, by: current.user.id, reason: 'disabled' }, current);
       if (oldEmail !== undefined) await notifyNewEmail(findUser(store.read(), id), oldEmail);
-      if (renamed) await notify(renamed.user, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
+      if (renamed) await notifyEmailChange(renamed.user, oldEmail, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
       return { ...await admin.overview(current), changedElsewhere };
     },
     async reset(current, body) {

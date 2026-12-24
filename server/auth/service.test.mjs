@@ -589,3 +589,14 @@ test('an email address changed by its owner or an administrator is announced to 
     ['intruder@example.net', 'Security Alert: Your Email Address Was Changed'],
   ]);
 });
+
+test('a username and email changed together by an administrator: the username alert reaches the old address too', async t => {
+  const mail = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('bob', { email: 'bob@example.test' })], config: mailTo(mail) });
+  const { current: admin } = await open('admin');
+  await service.admin.update(admin, { id: 'id-bob', username: 'robert', email: 'robert@example.org', loaded: { username: 'bob', email: 'bob@example.test' } });
+  await service.admin.update(admin, { id: 'id-bob', username: 'rob', loaded: { username: 'robert' } });
+  await service.settled();
+  const renames = mail.filter(message => /Username/.test(message.subject)).map(message => message.to);
+  assert.deepEqual(renames, ['robert@example.org', 'bob@example.test', 'robert@example.org']);
+});
