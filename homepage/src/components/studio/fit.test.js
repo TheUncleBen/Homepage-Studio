@@ -28,6 +28,25 @@ describe("standsUp", () => {
   it("fails a card with a block cut off at the bottom", () => {
     expect(standsUp(card([{}, { sh: 29, ch: 21 }]))).toBe(false);
   });
+  it("fails a card, and the fit too, when the block's edge cuts the letters of a name, not only the space under them", () => {
+    const passes = (past) => {
+      const root = card([{ sh: 101 }]);
+      const block = root.querySelector(".studio-block");
+      const name = document.createElement("span");
+      name.className = "studio-value-label";
+      name.style.fontSize = "10px";
+      block.append(name);
+      block.getBoundingClientRect = () => ({ bottom: 200, height: 100 });
+      vi.spyOn(document, "createRange").mockReturnValue({
+        selectNodeContents() {},
+        getClientRects: () => [{ bottom: 187 + past }, { bottom: 200 + past }],
+      });
+      return [standsUp(root), fits(root)];
+    };
+    expect(passes(1.5)).toEqual([true, true]);
+    expect(passes(1.6)).toEqual([false, false]);
+    vi.restoreAllMocks();
+  });
 });
 
 describe("a value's name", () => {

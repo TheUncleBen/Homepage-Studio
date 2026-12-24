@@ -34,12 +34,13 @@ function cutNames(panel, selector = '.studio-value-label, .studio-bar-label, .st
     const range = document.createRange();
     range.selectNodeContents(name);
     const lines = [...range.getClientRects()];
-    const problems = Number.parseFloat(getComputedStyle(name).fontSize) < 10 ? [`${name.textContent}: under 10 px`] : [];
+    const size = Number.parseFloat(getComputedStyle(name).fontSize);
+    const problems = size < 10 ? [`${name.textContent}: under 10 px`] : [];
     if (!lines.length) problems.push(`${name.textContent}: not drawn`);
     for (let node = name; node && node !== panel.parentElement; node = node.parentElement) {
       if (node !== panel && getComputedStyle(node).overflow === 'visible') continue;
       const box = node.getBoundingClientRect();
-      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2 || line.bottom > box.bottom + 2))
+      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2 || line.bottom > box.bottom + Math.min(2, size * 0.16)))
         problems.push(`${name.textContent}: cut by ${node.className}`);
     }
     return problems;
