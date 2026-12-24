@@ -223,10 +223,16 @@ const SAVES = [
     change: (s, tag) => { const image = s.images.filter(item => item.name.startsWith('Use'))[NUMBER[tag] - 1]; return { path: DASH + 'my-images/use', body: { id: image.id }, expect: { [`images.[name=${image.name}].kind`]: 'logo' } }; },
   },
   {
-    endpoint: DASH + 'my-connections', personal: true, covers: 'add, update, delete', load: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json),
+    endpoint: DASH + 'my-connections', personal: true, covers: 'add, update', load: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json),
     prepare: async f => { if (!(await f.request(DASH + 'my-connections', { cookie: f.a })).json.connections.some(item => item.name.startsWith('Own'))) await ok(f, DASH + 'my-connections', { action: 'add', name: 'Own start', url: 'https://own.example.test' }, f.a); },
     change: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Own')); return { path: DASH + 'my-connections', body: { action: 'update', id: entry.id, name: `Own ${tag}` }, expect: { [`connections.[id=${entry.id}].name`]: `Own ${tag}` } }; },
     other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Own')); return { path: DASH + 'my-connections', body: { action: 'update', id: entry.id, url: `https://own-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://own-${tag}.example.test` } }; },
+  },
+  {
+    endpoint: DASH + 'my-connections', personal: true, covers: 'delete', load: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json),
+    prepare: async f => { f.ownSpares = (f.ownSpares ?? 0) + 1; for (const name of ['a', 'b']) await ok(f, DASH + 'my-connections', { action: 'add', name: `Spare ${f.ownSpares}${name}`, url: 'https://spare.example.test' }, f.a); },
+    change: s => { const entry = s.connections.find(item => item.name.startsWith('Spare')); return { path: DASH + 'my-connections', body: { action: 'delete', id: entry.id }, expect: { [`connections.[id=${entry.id}]`]: undefined } }; },
+    other: s => { const entry = s.connections.findLast(item => item.name.startsWith('Spare')); return { path: DASH + 'my-connections', body: { action: 'delete', id: entry.id }, expect: { [`connections.[id=${entry.id}]`]: undefined } }; },
   },
   {
     endpoint: DASH + 'my-connections/use', personal: true, load: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json),
@@ -277,11 +283,27 @@ const SAVES = [
     sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
-    endpoint: '/studio/auth/admin/group', covers: 'create, delete, move, reorder', load: overview, read: overview,
+    endpoint: '/studio/auth/admin/group', covers: 'create, delete, reorder', load: overview, read: overview,
     change: (s, tag) => ({ path: '/studio/auth/admin/group', body: { action: 'create', name: `Crew ${tag}` }, expect: { [`groups.[name=Crew ${tag}].kind`]: 'local' } }),
     first: s => { const group = s.groups.find(item => item.name === 'Crew one'); return { path: '/studio/auth/admin/group', body: { action: 'delete', id: group.id }, expect: { [`groups.[id=${group.id}]`]: undefined } }; },
     other: s => ({ path: '/studio/auth/admin/group', body: { action: 'reorder', ids: [...s.groups.map(group => group.id)].reverse() } }),
     refuse: 'GROUPS_CHANGED',
+  },
+  {
+    endpoint: '/studio/auth/admin/group', covers: 'reorder', load: overview, read: overview,
+    prepare: async f => { const have = (await overview(f, f.a)).groups; for (const name of ['Order a', 'Order b', 'Order c']) if (!have.some(group => group.name === name)) await ok(f, '/studio/auth/admin/group', { action: 'create', name }, f.a); },
+    change: (s, tag) => { const ids = s.groups.map(group => group.id); const turned = [...ids.slice(NUMBER[tag] % ids.length), ...ids.slice(0, NUMBER[tag] % ids.length)]; return { path: '/studio/auth/admin/group', body: { action: 'reorder', ids: turned }, expect: { 'groups.0.id': turned[0], 'groups.-1.id': turned.at(-1) } }; },
+    single: true,
+    fault: 'The group order is replaced with no loaded-order check: an administrator who never saw the other administrator’s new order silently replaces it.',
+    faultAt: STEP.single,
+  },
+  {
+    endpoint: '/studio/auth/admin/group', covers: 'move', load: overview, read: overview,
+    change: s => { const group = s.groups.at(-1), above = s.groups.at(-2); return { path: '/studio/auth/admin/group', body: { action: 'move', id: group.id, direction: 'up' }, expect: { 'groups.-1.id': above.id, 'groups.-2.id': group.id } }; },
+    first: s => { const group = s.groups.at(-1), above = s.groups.at(-2); return { path: '/studio/auth/admin/group', body: { action: 'move', id: group.id, direction: 'up' }, expect: { 'groups.-1.id': above.id, 'groups.-2.id': group.id } }; },
+    other: s => ({ path: '/studio/auth/admin/group', body: { action: 'move', id: s.groups.at(-1).id, direction: 'up' }, expect: {} }),
+    fault: 'A group is moved one place from wherever it is now, with no loaded-order check: two administrators who both move the same group up from the same list move it two places.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: '/studio/auth/admin/policy', covers: 'create, update', load: overview, read: overview,
@@ -607,15 +629,24 @@ async function saveRereadCompare(f, entry, known) {
   compare(four.expect, await entry.read(f, pair.a), 'the first editor’s value is kept');
 }
 
+function claimedNotSent(entry, sent) {
+  const actions = new Set(sent.filter(([target]) => target === entry.endpoint).map(([, body]) => (entry.endpoint === '/studio/api/ops/config' ? [body.kind, body.action].filter(Boolean).join(':') : body.action)).filter(Boolean));
+  return actions.size ? (entry.covers ?? '').split(', ').filter(item => item && !actions.has(item)) : [];
+}
+
 test('every save is reread and compared, and two editors from one revision lose nothing', async t => {
   t.mock.method(console, 'log', () => {});
   const f = await startStudio(t);
+  const post = f.post, sent = [];
+  f.post = (target, body, cookie) => { sent.push([target, body]); return post(target, body, cookie); };
   f.panelId = (await state(f, f.a)).serviceWidgets[0].id;
   for (const entry of SAVES) {
     const name = `${entry.endpoint}${entry.covers ? ` (${entry.covers})` : ''}`;
     await t.test(name, async st => {
       const known = {};
+      sent.length = 0;
       await saveRereadCompare(f, entry, known);
+      assert.deepEqual(claimedNotSent(entry, sent), [], 'actions this entry says it covers and never sends');
       if (!entry.fault) return;
       assert.ok(known.reached, `the step with the known fault was reached: ${entry.faultAt}`);
       assert.ok(known.error, `the known fault is gone: remove fault and faultAt from this entry (${entry.faultAt})`);
