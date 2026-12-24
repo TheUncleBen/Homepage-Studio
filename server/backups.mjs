@@ -144,7 +144,7 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
   };
 }
 
-export async function parseBackup(bytes) {
+export async function parseBackup(bytes, { whole = true } = {}) {
   if (!Buffer.isBuffer(bytes) || !bytes.length) throw new BackupError('Choose a Studio backup file.');
   if (bytes.length > MAX_BACKUP_BYTES) throw new BackupError(`A backup can be at most ${MAX_BACKUP_BYTES / (1024 * 1024)} MiB.`, 'BACKUP_TOO_LARGE', 413);
   let value;
@@ -161,7 +161,7 @@ export async function parseBackup(bytes) {
     if ([...(file.volume === 'state' ? SKIPPED_STATE : SKIPPED_CONFIG)].some(skipped => file.path === skipped || file.path.startsWith(skipped + '/'))) throw new BackupError('This backup is damaged.');
     seen.add(key);
   }
-  if (!seen.has('config/studio-dashboards.json')) throw new BackupError('This backup has no dashboard list, so it is not a whole deployment.');
+  if (whole && !seen.has('config/studio-dashboards.json')) throw new BackupError('This backup has no dashboard list, so it is not a whole deployment.');
   return value;
 }
 
@@ -200,7 +200,7 @@ async function replaceVolumes({ configRoot, stateRoot }, name, backup) {
 
 export async function restoreBackupFiles({ configRoot, stateRoot, name }) {
   const store = createBackupStore({ configRoot, stateRoot });
-  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name)));
+  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !name.includes('-before-upgrade') }));
 }
 
 export async function finishInterruptedRestore({ configRoot, stateRoot, log = console }) {
