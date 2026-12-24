@@ -223,6 +223,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     await notify(user, title, event);
     if (oldEmail && oldEmail.toLowerCase() !== (user.email ?? '').toLowerCase()) await notify(user, title, event, oldEmail);
   }
+  async function notifyNewEmail(user, oldEmail) {
+    if ((user.email ?? null) !== (oldEmail ?? null)) await notifyEmailChange(user, oldEmail, 'Your email address was changed', `The email address of your Studio account was changed${user.email ? ` to ${user.email}` : ' and is now empty'}.`);
+  }
 
   let untrustedProxy = null;
   function clientIp(req, { signedIn = false } = {}) {
@@ -916,16 +919,18 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       if (changing && current.user.emailFromProvider && current.user.oidc) fail(`Your email follows your ${oidc?.name ?? 'single sign-on'} account. Change it there.`, 'EMAIL_FROM_PROVIDER', 409);
       if (changing || username !== current.user.username) requireFresh(current);
       if (!changing && username === current.user.username && displayName === current.user.displayName) return { ...accountView(current), changedElsewhere: [...changedElsewhere] };
-      let before;
+      let before, oldEmail;
       await store.mutate(data => {
         const user = findUser(data, current.user.id);
         for (const key of keepTheirs(mine, loaded, user)) changedElsewhere.add(key);
         before = user.username;
+        oldEmail = user.email ?? null;
         if (mine.username !== undefined && mine.username !== before && data.users.some(item => item.username === mine.username && item.id !== user.id)) fail('That username is taken.', 'USERNAME_TAKEN', 409);
         Object.assign(user, mine);
       });
       const renaming = mine.username !== undefined && mine.username !== before;
       await audit('profile-changed', { userId: current.user.id, ...(renaming ? { username: { from: before, to: username } } : {}) }, current);
+      await notifyNewEmail(findUser(store.read(), current.user.id), oldEmail);
       if (renaming) await notify({ ...current.user, username }, 'Your username was changed', `Your Studio username was changed from "${before}" to "${username}". Use the new one to sign in.`);
       return { ...accountView(await refreshed(current)), changedElsewhere: [...changedElsewhere] };
     },
@@ -1125,7 +1130,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       const { id, loaded, ...sent } = body ?? {};
       const mine = { ...sent, ...identityFields(sent) };
       if (mine.defaultDashboardId !== undefined) await checkDefaultDashboard(mine.defaultDashboardId);
-      let renamed = null, changedElsewhere = [];
+      let renamed = null, changedElsewhere = [], oldEmail;
       await store.mutate(data => {
         const user = findUser(data, id);
         if (!user) fail('That user no longer exists.', 'NOT_FOUND', 404);
@@ -1143,6 +1148,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         }
         if (mine.email !== undefined) {
           const { email } = mine;
+          oldEmail = user.email ?? null;
           if (email !== (user.email ?? null) && user.emailFromProvider && user.oidc) fail(`This account's email follows ${oidc?.name ?? 'the identity provider'}.`, 'EMAIL_FROM_PROVIDER', 409);
           user.email = email;
         }
@@ -1168,6 +1174,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       const fields = Object.keys(mine);
       if (fields.length || !changedElsewhere.length) await audit('user-updated', { userId: id, by: current.user.id, fields }, current);
       for (let index = 0; index < ended; index++) await audit('session-ended', { userId: id, by: current.user.id, reason: 'disabled' }, current);
+      if (oldEmail !== undefined) await notifyNewEmail(findUser(store.read(), id), oldEmail);
       if (renamed) await notify(renamed.user, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
       return { ...await admin.overview(current), changedElsewhere };
     },

@@ -569,3 +569,23 @@ test('a second link before a reset person finishes still says their sign-in was 
   for (const id of ['id-ann', 'id-ann', 'id-ann', 'id-old', 'id-old']) await service.admin.reset(current, { id, sendEmail: true });
   assert.deepEqual(mail.map(message => message.subject), [...Array(3).fill('Reset Your Homepage Studio Sign-In'), ...Array(2).fill('You’re Invited to Homepage Studio')]);
 });
+
+test('an email address changed by its owner or an administrator is announced to the old and the new address', async t => {
+  const mail = [];
+  const { service, open } = await setup(t, {
+    users: [person('admin', { role: 'admin' }), person('ann', { email: 'ann@example.test' }), person('bob', { email: 'bob@example.test' })],
+    config: mailTo(mail),
+  });
+  const { current: ann } = await open('ann');
+  await service.account.profile(ann, { email: 'intruder@example.net', loaded: { email: 'ann@example.test' } });
+  const { current: admin } = await open('admin');
+  await service.admin.update(admin, { id: 'id-bob', email: 'bob@example.org', loaded: { email: 'bob@example.test' } });
+  await service.admin.update(admin, { id: 'id-bob', displayName: 'Bob', loaded: { displayName: 'bob' } });
+  await service.settled();
+  assert.deepEqual(mail.map(message => [message.to, message.subject]).sort(), [
+    ['ann@example.test', 'Security Alert: Your Email Address Was Changed'],
+    ['bob@example.org', 'Security Alert: Your Email Address Was Changed'],
+    ['bob@example.test', 'Security Alert: Your Email Address Was Changed'],
+    ['intruder@example.net', 'Security Alert: Your Email Address Was Changed'],
+  ]);
+});
