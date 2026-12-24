@@ -440,7 +440,7 @@ const EXEMPT = {
     'server/icon-files.mjs: iconAddress ( String ( req . url ) . split ( "?" ) [ 0 ]': [1, 'Shared icon files under /studio-icons/, outside /studio/.'],
     'server/static-assets.mjs: resolve ( … pathname . slice ( immutable ? "/_next/static/" . length : 1 )': [1, 'Native static files under /_next/ and the public folder, outside /studio/.'],
     'server/static-assets.mjs: relative ( … path': [1, 'Native static files under /_next/ and the public folder, outside /studio/.'],
-    'server/auth/access.mjs: method path': [1, 'The step-up list holds method and route pairs; its literals are read as routes.'],
+    'server/auth/access.mjs: method path': [1, 'The step-up list only sets the level of routes that are read where they are dispatched.'],
     'server/auth/routes.mjs: ! route': [1, 'The handler the sign-in route table holds for this route; every key of that table is read as a route.'],
     'server/auth/routes.mjs: await route ( )': [1, 'The handler the sign-in route table holds for this route; every key of that table is read as a route.'],
     'server/auth/service.mjs: { … path =': [1, 'The cookie Path attribute, not a request.'],
