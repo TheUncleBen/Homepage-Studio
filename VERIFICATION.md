@@ -130,26 +130,35 @@ they only run against a disposable deployment, so `--run` lists them as not run.
 The same file lists what means "run everything": workflows, package files and
 lockfiles, the Dockerfile, test runner configuration and the map itself. Any
 other changed file that the map does not reach, and any removed file that is
-not a test, also means run everything. Changed documentation runs nothing.
+not a test, also means run everything. Changed documentation runs only the
+tests that read it.
 
 With `--run`, each passing result is stored in `~/.cache/homepage-studio-tests`
-(or `STUDIO_TEST_CACHE`, never inside the repository), keyed by the code state
-and the test file's own hash. The code state is the tree hash of the working
-copy, which is `git rev-parse HEAD^{tree}` on a clean checkout. A test that
-passed for the same code state is not run again; a failure is never stored.
+(or `STUDIO_TEST_CACHE`, never inside the repository), keyed by the code state,
+the test file's own hash, the Node version, platform and architecture, and the
+installed package markers (`node_modules/.package-lock.json`,
+`homepage/node_modules/.modules.yaml`, `browser/node_modules/.package-lock.json`).
+The code state is the tree hash of the working copy, which is
+`git rev-parse HEAD^{tree}` on a clean checkout. A test that passed for the same
+key is not run again. A failure is never stored, nor a run that skipped tests,
+nor any pass when the code state changed while the tests ran.
 
 ### Saving, rereading and two editors
 
-`server/save-reread.test.mjs` finds every editor endpoint in the controller,
-sign-in and Operations route code, every Operations kind and every dashboard
-list action. Each one either has an entry that saves a change, reads it back
+`server/save-reread.test.mjs` reads the controller, sign-in and Operations
+route code as tokens and finds every `/studio/` route, however it is written
+(any quote kind, a template, joined strings or a regular expression), every
+Operations kind and every action an endpoint handles, also in the functions it
+hands the request to. A route or action compared in a way the reader cannot
+resolve fails the check until it is on the written list. Each one either has an entry that saves a change, reads it back
 and compares it field by field, then lets two editors save different changes
 from the same revision, or is on its written list of exemptions with a reason.
 A new endpoint with neither fails the check. The second editor's save must be
 refused with the documented conflict answer and change nothing, or be merged
 with nothing lost; when both change the same field, it must be refused or
-reported. Endpoints listed as read-only must refuse a save. Known faults run as
-`todo` entries, named in the test, until they are fixed.
+reported. Endpoints listed as read-only must refuse a save. For a known fault,
+named in the test, only the one step it breaks runs as `todo` and must fail with
+that step's message; every other step of that entry is an ordinary assertion.
 
 ### Pinned GitHub actions
 
