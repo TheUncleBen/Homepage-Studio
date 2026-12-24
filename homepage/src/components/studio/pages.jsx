@@ -253,7 +253,7 @@ function EditTabs({
   const scroller = useRef(null);
   useEffect(() => {
     tabs.current.get(currentId)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [currentId]);
+  }, [currentId, renaming]);
   const openMenu = (event) => {
     const box = event.currentTarget.getBoundingClientRect();
     setMenu({ x: box.left, y: box.bottom + 4, from: event.currentTarget });

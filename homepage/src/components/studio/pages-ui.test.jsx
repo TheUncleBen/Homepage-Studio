@@ -186,6 +186,30 @@ describe("Pages on a dashboard", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("scrolls a new or renamed page's tab into view once its name field closes", async () => {
+    const scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this.textContent);
+    };
+    try {
+      await mount({ mode: "edit" });
+      fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+      const name = await screen.findByRole("textbox", { name: "Page name" });
+      fireEvent.change(name, { target: { value: "Network" } });
+      scrolled.length = 0;
+      fireEvent.keyDown(name, { key: "Enter" });
+      await waitFor(() => expect(scrolled.some((text) => text.includes("Network"))).toBe(true));
+      fireEvent.keyDown(screen.getByRole("button", { name: "Network", exact: true }), { key: "F2" });
+      const again = await screen.findByRole("textbox", { name: "Page name" });
+      fireEvent.change(again, { target: { value: "Network and storage" } });
+      scrolled.length = 0;
+      fireEvent.keyDown(again, { key: "Enter" });
+      await waitFor(() => expect(scrolled.some((text) => text.includes("Network and storage"))).toBe(true));
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
   it("Esc while naming a new page takes it back; Enter keeps it as New page", async () => {
     await mount({ mode: "edit" });
     const nav = screen.getByRole("navigation", { name: "Pages" });
