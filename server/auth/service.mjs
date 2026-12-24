@@ -116,7 +116,7 @@ export function publicUser(user, data) {
     id: user.id, username: user.username, displayName: user.displayName, email: user.email ?? null,
     role: effectiveRole(data, user, user.source === 'oidc' ? 'oidc' : 'local'), manualRole: user.role, providerAdmin: Boolean(user.providerAdmin && user.oidc),
     disabled: Boolean(user.disabled), source: user.source, createdAt: user.createdAt,
-    status: user.status, groupIds: user.groupIds ?? [], oidcGroups: user.oidcGroups ?? [], policyId: user.policyId ?? null, defaultDashboardId: user.defaultDashboardId ?? null,
+    status: user.status, signInReset: Boolean(user.signInReset), groupIds: user.groupIds ?? [], oidcGroups: user.oidcGroups ?? [], policyId: user.policyId ?? null, defaultDashboardId: user.defaultDashboardId ?? null,
     linked: Boolean(user.oidc), emailFromProvider: Boolean(user.emailFromProvider && user.oidc), displayNameFromProvider: Boolean(user.displayNameFromProvider && user.oidc),
     factors: {
       password: Boolean(user.password), totp: Boolean(user.totp),

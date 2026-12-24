@@ -1694,7 +1694,7 @@
       const people = view.users.slice().sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username));
       const rows = people.map(user => {
         const name = user.displayName || user.username;
-        const status = user.disabled ? badge('Disabled', 'danger') : user.status === 'invited' ? badge(user.invitePending ? 'Invited' : 'Invite expired', 'warn') : null;
+        const status = user.disabled ? badge('Disabled', 'danger') : user.status === 'invited' ? badge(user.invitePending ? (user.signInReset ? 'Sign-in reset' : 'Invited') : 'Invite expired', 'warn') : null;
         const detail = [name !== user.username ? user.username : null, user.role === 'admin' ? 'Administrator' : 'Member', signInKind(user), user.lastSeenAt ? 'active ' + ago(user.lastSeenAt) : null].filter(Boolean).join(' · ');
         return navRow({ leading: avatar(name), title: name, badges: [user.id === view.currentUserId ? badge('You', 'accent') : null, status], detail, onClick: () => userDialog(user) });
       });
@@ -1772,7 +1772,7 @@
         const accountActions = [];
         if (user.source === 'local') {
           const invited = user.status === 'invited';
-          if (!self) accountActions.push(actionRow(invited ? 'New invitation link' : 'Reset sign-in', { iconName: 'key', onClick: () => {
+          if (!self) accountActions.push(actionRow(invited ? (user.signInReset ? 'New reset link' : 'New invitation link') : 'Reset sign-in', { iconName: 'key', onClick: () => {
             close();
             confirmDialog(invited ? 'Create a new invitation link?' : `Reset sign-in for ${name}?`, invited ? 'The previous link stops working.' : 'Their password, authenticator app, passkeys and backup codes are removed and they are signed out. They set up new ones with a one-time link.', invited ? 'Create link' : 'Reset sign-in', async () => {
               const result = await api('admin/reset', { id: user.id, sendEmail: view.email && Boolean(user.email) });

@@ -641,3 +641,13 @@ test('Activity keeps the name of a person after they are deleted, for entries ab
   assert.deepEqual(aboutAna.map(event => [event.type, event.username, event.byUsername]), [['user-invited', 'ana', 'boss'], ['user-updated', 'ana', 'boss'], ['user-deleted', 'ana', 'boss']]);
   assert.deepEqual(events.filter(event => event.userId === 'id-boss').map(event => [event.type, event.username, event.byUsername]), [['user-deleted', 'boss', 'admin']]);
 });
+
+test('the people list says which invited people had their sign-in reset', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann')] });
+  const { current } = await open('admin');
+  await service.admin.reset(current, { id: 'id-ann' });
+  const { user } = await service.admin.invite(current, { username: 'mia' });
+  const { users } = await service.admin.overview(current);
+  assert.deepEqual(users.filter(item => item.status === 'invited').map(item => [item.username, item.signInReset]).sort(), [['ann', true], ['mia', false]]);
+  assert.equal(user.signInReset, false);
+});

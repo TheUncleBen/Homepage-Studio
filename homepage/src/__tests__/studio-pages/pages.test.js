@@ -503,6 +503,25 @@ describe("Administration", () => {
     expect(titles.lee).toEqual(["Access", "Sign-in"]);
   });
 
+  it("a person whose sign-in was reset reads Sign-in reset, with a New reset link, and a new person still reads Invited", async () => {
+    const users = [
+      person("robin", { role: "admin", manualRole: "admin" }),
+      person("ana", { status: "invited", invitePending: true, signInReset: true }),
+      person("mia", { status: "invited", invitePending: true }),
+    ];
+    const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": admins({ users }) });
+    const seen = {};
+    for (const name of ["ana", "mia"]) {
+      const row = page.one(".nav-title > span", name).closest("button");
+      const badge = page.all(".badge", row).map((node) => node.textContent);
+      row.click();
+      seen[name] = [badge, page.all("dialog button.action-row").map((button) => button.textContent)[0]];
+      page.one("dialog button", "Cancel").click();
+      await settle();
+    }
+    expect(seen).toEqual({ ana: [["Sign-in reset"], "New reset link"], mia: [["Invited"], "New invitation link"] });
+  });
+
   const dialogDefault = (page) => {
     const row = defaultRow(page, "Default dashboard");
     return {
