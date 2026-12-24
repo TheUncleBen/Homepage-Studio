@@ -25,6 +25,7 @@ let defs = { settings: structuredClone(DEFAULT_SETTINGS), monitors: [], maintena
 let definitionsLoaded = false;
 let dashboards = new Map();
 let dockerServers = {};
+const removedScope = scope => dashboards.size > 0 && scope !== STUDIO_SCOPE && !dashboards.has(scope);
 const boundRaw = new Map();
 let ca;
 
@@ -307,7 +308,7 @@ async function syncSyslog() {
   syslogConfig = key;
   if (!wanted) { health.syslog = null; return; }
   try {
-    const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && canonicalAddress(item.address) === address);
+    const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && !removedScope(item.scope) && canonicalAddress(item.address) === address);
     syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onTooLarge: () => handlers.notKept({ count: 1 }), onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
       const source = senderOf(address);
       if (!source) { unknownSenders++; return; }
@@ -537,7 +538,7 @@ const handlers = {
     return monitoring.push(effective(monitor), signal, body ? redactor.text(body, 10240).slice(0, 1000) : null);
   },
   intake({ tokenHash, records, address }) {
-    const source = defs.sources.find(item => item.kind === 'https' && item.tokenHash === tokenHash);
+    const source = defs.sources.find(item => item.kind === 'https' && !removedScope(item.scope) && item.tokenHash === tokenHash);
     if (!source) return null;
     let accepted = 0;
     for (const record of records) {

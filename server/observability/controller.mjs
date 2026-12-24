@@ -602,7 +602,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     async refreshSecrets() { await pushSecrets().catch(error => console.error('Monitoring and logs could not update its secret list:', error.code || error.message)); },
     workerOutput,
     auditEvent,
-    async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} await pushDefinitions().catch(() => {}); },
+    async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} await definitions.mutate(draft => { for (const monitor of draft.monitors) if (monitor.scope === id) monitor.paused = true; }).catch(() => {}); await pushDefinitions().catch(() => {}); },
     async forgetUser(userId, names = []) { try { await engine.call('forgetUser', { userId, names }, 60000); } catch (error) { console.error('Monitoring and logs could not remove a person from the logs:', error.code || error.message); } },
     async health() { try { return await engine.call('health', null, 2000); } catch { return { status: 'unavailable' }; } },
     async stop() {

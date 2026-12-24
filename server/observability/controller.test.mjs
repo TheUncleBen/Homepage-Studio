@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import dgram from 'node:dgram';
+import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
@@ -214,6 +216,47 @@ test('a log file damaged while Studio runs is set aside by the first search or e
     studio.log({ source_type: 'renderer', message: 'later line' });
     assert.ok(await until(async () => (await search('later')).length === 1));
     assert.deepEqual(await download(), { destroyed: false, ended: true });
+  });
+});
+
+test('deleting a dashboard pauses its monitors and stops its log sources; other dashboards and Studio go on', async t => {
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, resolve));
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  for (const readable of [true, false]) await t.test(readable ? 'the dashboard list is read' : 'the dashboard list can\'t be read', async t => {
+    let list = DASHBOARDS;
+    const { root, studio, api } = setup(t, { listDashboards: async () => { if (!list) throw new Error('unreadable'); return list; } });
+    const monitor = (id, scope, more) => ({ id, name: id, scope, interval: 60, timeout: 5, failures: 1, retryInterval: 20, successes: 1, paused: false, tags: [], parent: null, notify: { channels: [] }, ...more });
+    const web = { type: 'http', http: { url: 'http://127.0.0.1:9/', method: 'GET', accept: ['200-299'] } };
+    const source = (id, scope, more) => ({ id, name: id, scope, resource: '', ...more });
+    writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, settings: { syslog: { enabled: true, port, udp: true, tcp: false } },
+      monitors: [monitor('lab-web', LAB, web), monitor('lab-push', LAB, { type: 'push', push: { tokenHash: hashToken('lab-push-token-0123'), period: 3600, grace: 60 } }), monitor('home-web', 'default', web), monitor('studio-web', 'studio', web)],
+      sources: [source('lab-app', LAB, { kind: 'https', tokenHash: hashToken('lab-intake-token-0123456789') }), source('lab-router', LAB, { kind: 'syslog', address: '127.0.0.1' }), source('home-app', 'default', { kind: 'https', tokenHash: hashToken('home-intake-token-0123456789') }), source('studio-app', 'studio', { kind: 'https', tokenHash: hashToken('studio-intake-token-0123456789') })] }));
+    await studio.start();
+    const intake = async token => {
+      let answer;
+      await studio.handlePublic({ method: 'POST', url: '/studio/ingest/logs', headers: { authorization: `Bearer ${token}` } }, { setHeader() {} }, '/studio/ingest/logs', { json: (_, status) => { answer = status; }, readBody: async () => ({ message: 'hello' }), clientIp: () => '192.0.2.9' });
+      return answer;
+    };
+    const client = dgram.createSocket('udp4');
+    t.after(() => client.close());
+    const unknown = async () => (await api('config')).value.storage.unknownSyslogSenders ?? 0;
+    const syslogKept = async () => { const before = await unknown(); await new Promise(resolve => client.send('<11>1 - host app - - - hello', port, '127.0.0.1', resolve)); await wait(300); return (await unknown()) === before; };
+    assert.equal(await intake('lab-intake-token-0123456789'), 202);
+    assert.ok(await syslogKept());
+    list = readable ? DASHBOARDS.filter(entry => entry.id !== LAB) : null;
+    await studio.forgetDashboard(LAB);
+    const stored = JSON.parse(readFileSync(join(root, 'observability.json'), 'utf8')).monitors.map(item => [item.id, item.paused]);
+    assert.deepEqual(stored, [['lab-web', true], ['lab-push', true], ['home-web', false], ['studio-web', false]]);
+    const state = async id => (await api(`monitors/${id}`)).value?.monitor?.state;
+    assert.ok(await until(async () => (await state('lab-web')) === 'paused'));
+    assert.ok(await until(async () => (await state('lab-push')) === 'paused'));
+    assert.notEqual(await state('home-web'), 'paused');
+    assert.equal(await intake('lab-intake-token-0123456789'), readable ? 401 : 202);
+    assert.equal(await syslogKept(), !readable);
+    assert.equal(await intake('home-intake-token-0123456789'), 202);
+    assert.equal(await intake('studio-intake-token-0123456789'), 202);
   });
 });
 
