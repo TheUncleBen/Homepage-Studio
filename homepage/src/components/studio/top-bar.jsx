@@ -71,6 +71,7 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("unavailable"))))
       .then((view) => {
         setOperations(Boolean(view.operations));
+        setFailed(false);
         setList(view.dashboards.filter((entry) => !entry.archived && entry.path));
       })
       .catch(() => setFailed(true));

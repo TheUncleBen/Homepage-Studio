@@ -729,6 +729,7 @@
       if (opening) list.querySelector('[role=menuitem]').focus();
       if (!opening || loaded) return;
       loaded = true;
+      list.querySelector('.switcher-note')?.remove();
       const note = h('p', { class: 'switcher-note', text: 'Loading…' });
       list.append(note);
       try {
