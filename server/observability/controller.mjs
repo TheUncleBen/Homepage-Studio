@@ -10,7 +10,6 @@ import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/
 import { resolveEnvironmentVariables } from '../../homepage/src/utils/config/environment.mjs';
 import { loadYaml } from '../../homepage/src/utils/config/yaml-parser.mjs';
 import { dashboardConfigDir } from '../dashboard-paths.mjs';
-import { withDashboardIds } from './query.mjs';
 
 export const OBSERVABILITY_DIR = 'observability';
 const RANGES = { '15m': 15 * 60e3, '1h': 3600e3, '6h': 6 * 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '14d': 14 * 86400e3, '30d': 30 * 86400e3 };
@@ -199,8 +198,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     return { from, to };
   }
   function logParams(query, scopes, admin, dashboards) {
-    const q = withDashboardIds(String(query.get('q') ?? '').slice(0, 1000), dashboards);
-    return { query: q, ...rangeOf(query), scopes: narrowed(scopes, query.get('dashboard')), restricted: admin };
+    const q = String(query.get('q') ?? '').slice(0, 1000);
+    return { query: q, ...rangeOf(query), scopes: narrowed(scopes, query.get('dashboard')), restricted: admin, dashboards: dashboards.map(({ id, name }) => ({ id, name })) };
   }
 
   async function handleApi(req, res, path, { current, json, readBody, manifest }) {

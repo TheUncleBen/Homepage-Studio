@@ -5,6 +5,7 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,10 +29,10 @@ function setup(t, options = {}) {
   t.mock.method(console, 'error', () => {});
   const studio = createObservability({ stateRoot: root, configRoot, signIn: true, listDashboards: async () => DASHBOARDS, ...options });
   t.after(async () => { await studio.stop(); rmSync(root, { recursive: true, force: true }); });
-  const api = async (target, { body, current = ADMIN, res = {} } = {}) => {
+  const api = async (target, { body, current = ADMIN, res = {}, dashboards = DASHBOARDS } = {}) => {
     const url = `/studio/api/ops/${target}`;
     let answer;
-    await studio.handleApi({ method: body ? 'POST' : 'GET', url, headers: {} }, res, url.split('?')[0], { current, json: (_, status, value) => { answer = { status, value }; }, readBody: async () => body, manifest: { dashboards: DASHBOARDS } });
+    await studio.handleApi({ method: body ? 'POST' : 'GET', url, headers: {} }, res, url.split('?')[0], { current, json: (_, status, value) => { answer = { status, value }; }, readBody: async () => body, manifest: { dashboards } });
     return answer;
   };
   const search = async q => (await api(`logs/search?range=1h&q=${encodeURIComponent(q)}`)).value.events;
@@ -190,19 +191,57 @@ test('a log search finds a dashboard by its name as well as by its id, and only 
   assert.deepEqual(await found('named dashboard:Home', member), ['named home line']);
 });
 
+test('a dashboard name in a log search leaves quoted words and the end of a long query alone, and finds every readable dashboard with that name', async t => {
+  const TWIN = '22222222-2222-4222-8222-222222222222';
+  const dashboards = [...DASHBOARDS, { id: TWIN, name: 'lab', slug: 'lab-2' }];
+  const { studio, api, search } = setup(t, { listDashboards: async () => dashboards });
+  await studio.start();
+  studio.log({ source_type: 'studio', scope: 'default', message: 'twin moved to dashboard:Lab today' });
+  studio.log({ source_type: 'studio', scope: LAB, message: 'twin lab line tail' });
+  studio.log({ source_type: 'studio', scope: TWIN, message: 'twin second lab line' });
+  assert.ok(await until(async () => (await search('twin')).length === 3));
+  const found = async (q, current) => (await api(`logs/search?range=1h&q=${encodeURIComponent(q)}`, { current, dashboards })).value.events.map(event => event.message).sort();
+  assert.deepEqual(await found('"moved to dashboard:Lab today"'), ['twin moved to dashboard:Lab today']);
+  const long = 'twin dashboard:Lab tail';
+  assert.deepEqual(await found(' '.repeat(1000 - long.length) + long), ['twin lab line tail']);
+  assert.deepEqual(await found('twin dashboard:Lab'), ['twin lab line tail', 'twin second lab line']);
+  assert.deepEqual(await found('twin -dashboard:LAB'), ['twin moved to dashboard:Lab today']);
+  const member = { user: { role: 'user', username: 'sam', id: 'u2' }, fresh: () => true, operations: id => ({ monitoring: false, logs: id !== LAB }) };
+  assert.deepEqual(await found('twin dashboard:Lab', member), ['twin second lab line']);
+});
+
+function damageLogFile(dir) {
+  const file = join(dir, 'logs', '000001.db');
+  const db = openDatabase(file);
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.exec('VACUUM');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.close();
+  writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
+}
+
+test('of the Logs page\'s requests, the first to meet a damaged log file says so, whichever kind it is', async t => {
+  for (const order of [['histogram', 'search', 'facets'], ['histogram', 'groups', 'facets'], ['facets', 'search', 'histogram'], ['groups', 'histogram', 'facets']]) await t.test(order.join(', '), async t => {
+    const { dir, studio, api, search } = setup(t);
+    await studio.start();
+    for (let i = 0; i < 50; i++) studio.log({ source_type: 'renderer', message: `early line ${i}` });
+    assert.ok(await until(async () => (await search('early')).length === 50));
+    damageLogFile(dir);
+    const answer = async kind => (await api(`logs/${kind}?range=1h&q=early`)).value;
+    const answers = [await answer(order[0])];
+    assert.ok(await until(async () => (await api('overview')).value.attention.length === 1));
+    for (const kind of order.slice(1)) answers.push(await answer(kind));
+    assert.deepEqual(answers.map(answer => [answer.damaged, answer.partial]), [[true, true], [false, false], [false, false]]);
+  });
+});
+
 test('a log file damaged while Studio runs is set aside by the first search or export that meets it, with a notice, and logging goes on', async t => {
   for (const first of ['search', 'export']) await t.test(first, async t => {
     const { dir, studio, api, search } = setup(t);
     await studio.start();
     for (let i = 0; i < 50; i++) studio.log({ source_type: 'renderer', message: `early line ${i}` });
     assert.ok(await until(async () => (await search('early')).length === 50));
-    const file = join(dir, 'logs', '000001.db');
-    const db = openDatabase(file);
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    db.exec('VACUUM');
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    db.close();
-    writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
+    damageLogFile(dir);
     const attention = async () => (await api('overview')).value.attention.map(item => item.text);
     const download = async () => {
       const seen = { destroyed: false, ended: false };
@@ -228,12 +267,18 @@ test('deleting a dashboard pauses its monitors and stops its log sources; other 
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
   for (const readable of [true, false]) await t.test(readable ? 'the dashboard list is read' : 'the dashboard list can\'t be read', async t => {
-    let list = DASHBOARDS;
-    const { root, studio, api } = setup(t, { listDashboards: async () => { if (!list) throw new Error('unreadable'); return list; } });
-    const monitor = (id, scope, more) => ({ id, name: id, scope, interval: 60, timeout: 5, failures: 1, retryInterval: 20, successes: 1, paused: false, tags: [], parent: null, notify: { channels: [] }, ...more });
-    const web = { type: 'http', http: { url: 'http://127.0.0.1:9/', method: 'GET', accept: ['200-299'] } };
+    let list = readable ? DASHBOARDS : null;
+    let healthy = true;
+    const site = http.createServer((req, res) => { res.statusCode = healthy ? 200 : 500; res.end(); });
+    const received = [];
+    const hook = http.createServer(async (req, res) => { let body = ''; for await (const chunk of req) body += chunk; received.push(JSON.parse(body).title); res.end(); });
+    for (const server of [site, hook]) await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => { site.close(); hook.close(); });
+    const { root, studio, api, search } = setup(t, { listDashboards: async () => { if (!list) throw new Error('unreadable'); return list; } });
+    const monitor = (id, scope, more) => ({ id, name: id, scope, interval: 60, timeout: 5, failures: 1, retryInterval: 20, successes: 1, paused: false, tags: [], parent: null, notify: { channels: ['c1'] }, ...more });
+    const web = { type: 'http', http: { url: `http://127.0.0.1:${site.address().port}/`, method: 'GET', accept: ['200-299'] } };
     const source = (id, scope, more) => ({ id, name: id, scope, resource: '', ...more });
-    writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, settings: { syslog: { enabled: true, port, udp: true, tcp: false } },
+    writeFileSync(join(root, 'observability.json'), JSON.stringify({ version: 1, settings: { syslog: { enabled: true, port, udp: true, tcp: false } }, channels: [{ id: 'c1', name: 'Hook', type: 'webhook', url: `http://127.0.0.1:${hook.address().port}/` }],
       monitors: [monitor('lab-web', LAB, web), monitor('lab-push', LAB, { type: 'push', push: { tokenHash: hashToken('lab-push-token-0123'), period: 3600, grace: 60 } }), monitor('home-web', 'default', web), monitor('studio-web', 'studio', web)],
       sources: [source('lab-app', LAB, { kind: 'https', tokenHash: hashToken('lab-intake-token-0123456789') }), source('lab-router', LAB, { kind: 'syslog', address: '127.0.0.1' }), source('home-app', 'default', { kind: 'https', tokenHash: hashToken('home-intake-token-0123456789') }), source('studio-app', 'studio', { kind: 'https', tokenHash: hashToken('studio-intake-token-0123456789') })] }));
     await studio.start();
@@ -245,9 +290,20 @@ test('deleting a dashboard pauses its monitors and stops its log sources; other 
     const client = dgram.createSocket('udp4');
     t.after(() => client.close());
     const unknown = async () => (await api('config')).value.storage.unknownSyslogSenders ?? 0;
-    const syslogKept = async () => { const before = await unknown(); await new Promise(resolve => client.send('<11>1 - host app - - - hello', port, '127.0.0.1', resolve)); await wait(300); return (await unknown()) === before; };
+    let sent = 0;
+    const syslog = async () => {
+      const before = await unknown();
+      const word = `syslogprobe${++sent}`;
+      await new Promise(resolve => client.send(`<11>1 - host app - - - ${word}`, port, '127.0.0.1', resolve));
+      return until(async () => ((await unknown()) > before ? 'refused' : (await search(word)).length ? 'kept' : null));
+    };
+    const checkIn = async () => {
+      let answer;
+      await studio.handlePublic({ method: 'GET', url: '/studio/push/lab-push-token-0123?status=down', headers: {} }, { setHeader() {} }, '/studio/push/lab-push-token-0123', { json: (_, status, value) => { answer = [status, value]; }, readBody: async () => null, clientIp: () => '192.0.2.9' });
+      return answer;
+    };
     assert.equal(await intake('lab-intake-token-0123456789'), 202);
-    assert.ok(await syslogKept());
+    assert.equal(await syslog(), 'kept');
     list = readable ? DASHBOARDS.filter(entry => entry.id !== LAB) : null;
     await studio.forgetDashboard(LAB);
     const stored = JSON.parse(readFileSync(join(root, 'observability.json'), 'utf8')).monitors.map(item => [item.id, item.paused]);
@@ -256,8 +312,15 @@ test('deleting a dashboard pauses its monitors and stops its log sources; other 
     assert.ok(await until(async () => (await state('lab-web')) === 'paused'));
     assert.ok(await until(async () => (await state('lab-push')) === 'paused'));
     assert.notEqual(await state('home-web'), 'paused');
+    healthy = false;
+    for (const id of ['lab-web', 'home-web']) await api(`monitors/${id}/check`, { body: {} });
+    assert.deepEqual(await checkIn(), [200, { ok: true }]);
+    assert.ok(await until(() => received.length > 0));
+    assert.ok(await until(async () => (await state('home-web')) === 'down'));
+    assert.deepEqual([await state('lab-web'), await state('lab-push')], ['paused', 'paused']);
+    assert.ok(received.every(title => !title.includes('lab-')), received.join(', '));
     assert.equal(await intake('lab-intake-token-0123456789'), readable ? 401 : 202);
-    assert.equal(await syslogKept(), !readable);
+    assert.equal(await syslog(), readable ? 'refused' : 'kept');
     assert.equal(await intake('home-intake-token-0123456789'), 202);
     assert.equal(await intake('studio-intake-token-0123456789'), 202);
   });

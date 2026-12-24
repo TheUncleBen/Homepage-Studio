@@ -596,7 +596,7 @@ test('monitoring is given the name chosen in Sign-in settings and the platform a
   const names = [];
   const post = Worker.prototype.postMessage;
   t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { if (message?.call === 'definitions') names.push(`${message.params.siteName} ${message.params.accent}`); return post.call(this, message, ...rest); });
-  const until = async fn => { for (let i = 0; i < 100 && !fn(); i++) await new Promise(resolve => setTimeout(resolve, 100)); return fn(); };
+  const until = async (fn, tries = 100) => { for (let i = 0; i < tries && !fn(); i++) await new Promise(resolve => setTimeout(resolve, 100)); return fn(); };
   const context = await setup(t, { deploymentName: 'Family Hub' });
   const admin = await createAdmin(context);
   assert.equal((await context.post('/studio/auth/admin/settings', { deploymentName: 'The Smiths' }, { cookie: admin.cookie })).status, 200);
@@ -606,10 +606,33 @@ test('monitoring is given the name chosen in Sign-in settings and the platform a
   assert.ok(await until(() => names.at(-1) === 'The Smiths #2a6f4e'), names.join(', '));
   await context.app.shutdown({ graceMs: 0 });
   names.length = 0;
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const mkdir = fs.mkdir;
+  t.mock.method(fs, 'mkdir', async (target, ...rest) => { if (path.basename(String(target)) === 'auth') await held; return mkdir(target, ...rest); });
   const again = createStudioServer({ configDir: context.configDir, stateDir: context.stateDir, upstream: `http://127.0.0.1:${context.upstreamPort}`, allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN, deploymentName: 'Family Hub' });
   t.after(() => again.shutdown({ graceMs: 0 }).catch(() => {}));
+  await until(() => names.length > 0, 30);
+  release();
   assert.ok(await until(() => names.length > 0));
   assert.deepEqual([...new Set(names)], ['The Smiths #2a6f4e']);
+});
+
+test('a dashboard deleted after its archive time has its monitors paused', async t => {
+  const context = await setup(t, { archiveSweepMs: 100 });
+  const admin = await createAdmin(context);
+  const registry = await context.request('/studio/api/dashboards', { cookie: admin.cookie });
+  const garden = (await context.post('/studio/api/dashboards', { revision: registry.json.revision, action: 'create', name: 'Garden', slug: 'garden' }, { cookie: admin.cookie })).json.dashboard;
+  const save = await context.post('/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Shed', scope: garden.id, type: 'http', interval: 600, http: { url: 'http://127.0.0.1:9/' } } }, { cookie: admin.cookie });
+  assert.equal(save.status, 200, save.text);
+  const archived = await context.post('/studio/api/dashboards', { revision: (await context.request('/studio/api/dashboards', { cookie: admin.cookie })).json.revision, action: 'archive', id: garden.id, confirmed: true }, { cookie: admin.cookie });
+  assert.equal(archived.status, 200, archived.text);
+  const paused = async () => JSON.parse(await fs.readFile(path.join(context.stateDir, 'observability.json'), 'utf8')).monitors.map(monitor => [monitor.name, monitor.paused]);
+  assert.deepEqual(await paused(), [['Shed', false]]);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 86400e3 });
+  let found;
+  for (let i = 0; i < 100 && (found = await paused())[0][1] !== true; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(found, [['Shed', true]]);
 });
 
 test('the deployment name comes from the environment, an administrator can change it, and the logo is public', async t => {

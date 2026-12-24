@@ -214,11 +214,17 @@ describe("Logs", () => {
   });
 
   it("a search past a damaged log file says results are missing; only a search that stopped early says so", async () => {
-    const said = async (answer, facetAnswer = {}) => {
+    const said = async (answer, facetAnswer = {}, histogramAnswer = {}, grouped = false) => {
       const page = await open("#logs", {
         "GET /studio/api/ops/logs/search": { next: null, events: [event()], ...answer },
+        "GET /studio/api/ops/logs/groups": { groups: [{ fingerprint: "f", count: 1, event: event() }], ...answer },
         "GET /studio/api/ops/logs/facets": { facets: {}, total: 1, ...facetAnswer },
+        "GET /studio/api/ops/logs/histogram": { bars: [], step: 60000, ...histogramAnswer },
       });
+      if (grouped) {
+        page.one("button", "Similar together").click();
+        await settle();
+      }
       return page.one(".ops-status").textContent;
     };
     expect(await said({ partial: true, damaged: true }, { partial: true, damaged: true })).toBe(
@@ -227,8 +233,21 @@ describe("Logs", () => {
     expect(await said({}, { partial: true, damaged: true })).toBe(
       "1 event. Some results are missing because a damaged log file was skipped.",
     );
+    expect(await said({}, {}, { partial: true, damaged: true })).toBe(
+      "1 event. Some results are missing because a damaged log file was skipped.",
+    );
     expect(await said({ partial: true, damaged: false })).toBe("1 event (search stopped early; narrow it to see everything)");
     expect(await said({})).toBe("1 event");
+    expect(await said({ partial: true, damaged: true }, {}, {}, true)).toBe(
+      "1 kind of event. Some results are missing because a damaged log file was skipped.",
+    );
+    expect(await said({}, {}, { partial: true, damaged: true }, true)).toBe(
+      "1 kind of event. Some results are missing because a damaged log file was skipped.",
+    );
+    expect(await said({ partial: true, damaged: false }, {}, {}, true)).toBe(
+      "1 kind of event (search stopped early; narrow it to see everything)",
+    );
+    expect(await said({}, {}, {}, true)).toBe("1 kind of event");
   });
 
   it("a row with a chip chosen still lists the other choices", async () => {
