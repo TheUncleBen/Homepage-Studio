@@ -159,6 +159,46 @@ for (const [kind, label] of Object.entries({ words: WORDS, 'one word': WORD, 'a 
     }
   });
 
+function splitNames(panel) {
+  return [...panel.querySelectorAll('.studio-value-label')].filter(name => {
+    if (!name.checkVisibility() || Number.parseFloat(getComputedStyle(name).fontSize) <= 10) return false;
+    const { overflowWrap, wordBreak } = name.style;
+    name.style.overflowWrap = 'normal';
+    name.style.wordBreak = 'normal';
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const box = name.getBoundingClientRect();
+    const split = [...range.getClientRects()].some(line => line.right > box.right + 1);
+    Object.assign(name.style, { overflowWrap, wordBreak });
+    return split;
+  }).map(name => name.textContent);
+}
+
+test('a name is not split inside a word when the values arrive long after the page', async ({ page, request }) => {
+  const labels = ['Up', 'Latency', 'Checks'];
+  await page.route('**/api/services/proxy?**', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' });
+  });
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Late: [{ Late: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: labels.map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } }] }]),
+  }, board => {
+    board.panels[0].rect = { x: 0, y: 0, w: 8, h: 5 };
+    board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'list', values: labels }] };
+  });
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/dashboard');
+    const panel = page.locator('.studio-panel').first();
+    await expect(panel.getByText('1,440', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(1000);
+    expect(await panel.evaluate(splitNames), `${width} px`).toEqual([]);
+  }
+});
+
 const OWN = '.studio-card-name strong, .studio-card-name small, .studio-card-note, .studio-filler-heading .studio-filler-text';
 const NAME = `Media server in the cellar rack ${'with the long description of what it does '.repeat(5)}`.slice(0, 200).trim();
 const DESCRIPTION = `Films, series and music ${'for every room of the house and the garden '.repeat(5)}`.slice(0, 200).trim();

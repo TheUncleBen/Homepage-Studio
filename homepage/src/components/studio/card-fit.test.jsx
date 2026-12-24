@@ -186,6 +186,56 @@ describe("when a card is fitted again", () => {
     expect(cardFits.get("w").fits).toBe(true);
   });
 
+  const nameThatSplits = (container, from) => {
+    const name = document.createElement("span");
+    name.className = "studio-value-label";
+    name.style.cssText = "font-size: 12px; line-height: 20px";
+    const card = container.querySelector(".studio-card");
+    const splits = () => Number(card.style.getPropertyValue("--s")) > from;
+    for (const [key, get] of Object.entries({
+      clientHeight: () => 40,
+      clientWidth: () => 100,
+      scrollWidth: () => (splits() && name.style.overflowWrap === "normal" ? 150 : 100),
+    }))
+      Object.defineProperty(name, key, { get });
+    container.querySelector("p").append(name);
+    return name;
+  };
+
+  it("fits again when a name that arrived after a clean fit is split inside a word, though nothing overflows", async () => {
+    content = (scale) => ({ height: 50 * scale });
+    const { container } = show();
+    expect(cardFits.get("w").scale).toBeGreaterThan(1);
+    fitCard.mockClear();
+    await change(() => nameThatSplits(container, 1).append("Checks"));
+    await frame();
+    expect(fitCard).toHaveBeenCalledTimes(1);
+    expect(cardFits.get("w").scale).toBeLessThanOrEqual(1);
+    await change(() => (container.querySelector("p").firstChild.data = "12"));
+    await frame();
+    expect(fitCard).toHaveBeenCalledTimes(1);
+  });
+
+  it("fits once, not at every new value, when no size keeps a name's word whole", async () => {
+    content = (scale) => ({ height: 50 * scale });
+    const { container } = show();
+    const value = container.querySelector("p").firstChild;
+    await change(() => {
+      value.data = "12";
+      nameThatSplits(container, 0).append("Checks");
+    });
+    await frame();
+    fitCard.mockClear();
+    for (const next of ["13", "47", "99"]) {
+      await change(() => (value.data = next));
+      await frame();
+    }
+    expect(fitCard).not.toHaveBeenCalled();
+    await change(() => (value.data = "100"));
+    await frame();
+    expect(fitCard).toHaveBeenCalledTimes(1);
+  });
+
   it("fits new text once a frame, however many values change in it", async () => {
     content = (scale) => ({ height: 200 * scale });
     const { container } = show();
