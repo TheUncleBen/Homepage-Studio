@@ -8,6 +8,7 @@ import { createConfigStore } from './config.mjs';
 import { createBackupStore, applyPendingRestore, parseBackup, restoreBackupFiles, run, RESTORE_MARKER, MAX_BACKUP_BYTES } from './backups.mjs';
 import { createDashboardRegistry } from './dashboards.mjs';
 import { DASHBOARD_REGISTRY_FILE, DASHBOARD_REGISTRY_MARKER } from './dashboard-paths.mjs';
+import { createAuthStore } from './auth/store.mjs';
 
 async function deployment(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-backups-'));
@@ -131,6 +132,28 @@ test('a backup is refused rather than mixed when files never stop changing', asy
   });
   await assert.rejects(store.create(), { code: 'BACKUP_BUSY', status: 409 });
   assert.deepEqual(await store.list(), []);
+});
+
+test('a session list that sign-in set aside as damaged stays out of backups and uploads, and stays on disk', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  await fs.rm(path.join(stateRoot, 'auth/auth.json'));
+  await fs.writeFile(path.join(stateRoot, 'auth/sessions.json'), JSON.stringify({ version: 1, sessions: { id: 'kept-out', userId: 'u' } }));
+  const error = console.error;
+  console.error = () => {};
+  const auth = createAuthStore({ stateRoot });
+  try { await auth.initialize(); } finally { console.error = error; }
+  t.after(() => auth.close());
+  const aside = (await fs.readdir(path.join(stateRoot, 'auth'))).filter(name => name.startsWith('sessions.json.damaged-'));
+  assert.equal(aside.length, 1);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const made = await store.create();
+  const paths = (await parseBackup(await store.read(made.name))).files.map(file => `${file.volume}/${file.path}`);
+  assert.ok(paths.includes('state/auth/auth.json'));
+  assert.deepEqual(paths.filter(file => file.includes('sessions.json')), []);
+  assert.doesNotMatch(zlib.gunzipSync(await store.read(made.name)).toString('utf8'), /kept-out/);
+  assert.equal((await fs.readdir(path.join(stateRoot, 'auth'))).filter(name => name === aside[0]).length, 1, 'the set-aside file stays where it is');
+  const holding = { format: 'homepage-studio-backup', version: 1, files: [{ volume: 'config', path: 'studio-dashboards.json', data: '' }, { volume: 'state', path: `auth/${aside[0]}`, data: '' }] };
+  await assert.rejects(store.upload(gzipJson(holding)), { name: 'BackupError' });
 });
 
 test('uploads and restores accept only whole Studio backups with safe paths', async t => {

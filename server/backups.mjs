@@ -17,6 +17,7 @@ const MAX_BACKUP_PASSES = 20;
 const NAME = /^studio-backup-\d{8}-\d{6}(?:-(?:uploaded|before-restore|before-upgrade))?(?:-\d+)?\.json\.gz$/;
 const SKIPPED_STATE = new Set([BACKUP_DIR, RESTORE_MARKER, 'auth/sessions.json', 'auth/recovery.json', 'observability']);
 const SKIPPED_CONFIG = new Set(['logs']);
+const setAsideSessions = (volume, path) => volume === 'state' && path.startsWith('auth/sessions.json.damaged-');
 const base = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export class BackupError extends Error {
@@ -85,6 +86,7 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
     let total = 0;
     for (const [volume, root, skipped] of [['config', configRoot, SKIPPED_CONFIG], ['state', stateRoot, new Set([...SKIPPED_STATE, ICON_CACHE_DIR])]]) {
       for (const path of await walk(root, skipped)) {
+        if (setAsideSessions(volume, path)) continue;
         const full = join(root, path);
         let file = last.get(`${volume}/${path}`);
         try {
@@ -158,7 +160,7 @@ export async function parseBackup(bytes, { whole = true } = {}) {
   for (const file of value.files) {
     const key = `${file?.volume}/${file?.path}`;
     if (!['config', 'state'].includes(file?.volume) || !safePath(file.path) || typeof file.data !== 'string' || seen.has(key)) throw new BackupError('This backup is damaged.');
-    if ([...(file.volume === 'state' ? SKIPPED_STATE : SKIPPED_CONFIG)].some(skipped => file.path === skipped || file.path.startsWith(skipped + '/'))) throw new BackupError('This backup is damaged.');
+    if (setAsideSessions(file.volume, file.path) || [...(file.volume === 'state' ? SKIPPED_STATE : SKIPPED_CONFIG)].some(skipped => file.path === skipped || file.path.startsWith(skipped + '/'))) throw new BackupError('This backup is damaged.');
     seen.add(key);
   }
   if (whole && !seen.has('config/studio-dashboards.json')) throw new BackupError('This backup has no dashboard list, so it is not a whole deployment.');
