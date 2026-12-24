@@ -88,6 +88,16 @@ function neededHeight(node, base, look, blocks, counts) {
   return need;
 }
 
+function fitAsTallAs(need, node, ...args) {
+  const panel = node.closest(".studio-panel");
+  if (!panel || need <= panel.offsetHeight) return fitCard(node, ...args);
+  const kept = panel.style.height;
+  panel.style.height = `${need}px`;
+  const result = fitCard(node, ...args);
+  panel.style.height = kept;
+  return result;
+}
+
 export function useBlockFit(card) {
   const ref = useRef(null);
   const box = useBox(ref);
@@ -122,7 +132,7 @@ export function useBlockFit(card) {
     const counts = Object.fromEntries(drawn || []);
     const shown = drawn ? blocks.filter((block) => Object.hasOwn(counts, block.id)) : [];
     const need = card.baseHeight ? neededHeight(node, card.baseHeight, effective, shown, counts) : 0;
-    const result = fitCard(node, effective, shown, counts);
+    const result = fitAsTallAs(card.editing ? 0 : need, node, effective, shown, counts);
     last.current = {
       key,
       clean: Boolean(result?.fits && !result.squeezed && !result.relaxed && !need),

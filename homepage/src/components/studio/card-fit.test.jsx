@@ -107,6 +107,17 @@ describe("how tall a card needs to be", () => {
     expect(container.querySelector(".studio-panel").style.height).toBe("");
   });
 
+  it("is the height the card is first drawn for, so its text is never shown at the smallest size before it grows", () => {
+    content = (scale) => ({ height: 300 * scale });
+    const { container, unmount } = show({ baseHeight: 100 });
+    expect(cardFits.get("w")).toMatchObject({ fits: true, squeezed: false });
+    expect(cardFits.get("w").scale).toBeGreaterThanOrEqual(0.9);
+    expect(container.querySelector(".studio-panel").style.height).toBe("");
+    unmount();
+    show({ baseHeight: 100, editing: true });
+    expect(cardFits.get("w").squeezed).toBe(true);
+  });
+
   it("counts for a plain tile with no blocks, whose name and why it is down must show (UI review H1)", () => {
     content = () => ({ height: 140 });
     const { container } = show({ baseHeight: 100 });

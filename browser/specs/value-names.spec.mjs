@@ -199,6 +199,34 @@ test('a name is not split inside a word when the values arrive long after the pa
   }
 });
 
+test('a card that grows for a long name is never shown at the smallest text size first', async ({ page, request }) => {
+  await answerWith(page, { Up: 99, [LONG]: 182, Checks: 1440 });
+  await page.addInitScript(() => {
+    window.__scales = [];
+    const look = () => {
+      const card = document.querySelector('.studio-panel .studio-card');
+      if (card?.querySelector('.studio-value-label')) window.__scales.push(Number(card.style.getPropertyValue('--s')));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Long: [{ Long: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: ['Up', LONG, 'Checks'].map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } }] }]),
+  }, board => {
+    board.panels[0].rect = { x: 0, y: 0, w: 4, h: 3 };
+    board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'list' }] };
+  });
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto('/dashboard');
+  await expect(page.locator('.studio-panel').first().getByText('1,440', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1500);
+  const smallest = await page.evaluate(() => Math.min(...window.__scales));
+  expect(smallest).toBeGreaterThan(0.6);
+});
+
 const OWN = '.studio-card-name strong, .studio-card-name small, .studio-card-note, .studio-filler-heading .studio-filler-text';
 const NAME = `Media server in the cellar rack ${'with the long description of what it does '.repeat(5)}`.slice(0, 200).trim();
 const DESCRIPTION = `Films, series and music ${'for every room of the house and the garden '.repeat(5)}`.slice(0, 200).trim();
