@@ -140,6 +140,24 @@ test('a card\'s status says what kind of failure it is, never the address or the
   assert.doesNotMatch(JSON.stringify(p1), /private|ECONN|127\.0\.0\.1/);
 });
 
+test('what is logged before the start is kept until the engine knows every saved key, and is masked', async t => {
+  for (const damaged of [false, true]) await t.test(damaged ? 'the monitoring settings are damaged' : 'the monitoring settings are read', async t => {
+    const order = [];
+    const post = Worker.prototype.postMessage;
+    t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { order.push(message?.call ?? message?.cast); return post.call(this, message, ...rest); });
+    const { root, studio, search } = setup(t, { connectionsOf: async () => { await wait(300); return [{ name: 'Plex', secrets: { key: 'EARLYKEY-0123456' } }]; }, authConfig: { oidc: { clientSecret: 'EARLYCLIENT-0123456' } } });
+    if (damaged) writeFileSync(join(root, 'observability.json'), '{{');
+    studio.log({ source_type: 'studio', source_id: 'controller', category: 'application', severity: 3, event_type: 'studio.log', message: 'earlyline EARLYKEY-0123456 EARLYCLIENT-0123456' });
+    const starting = studio.start();
+    studio.log({ source_type: 'studio', source_id: 'controller', category: 'application', severity: 3, event_type: 'studio.log', message: 'earlyline again EARLYKEY-0123456 EARLYCLIENT-0123456' });
+    await starting;
+    const events = await until(async () => { const found = await search('earlyline'); return found.length === 2 ? found : null; });
+    assert.ok(events);
+    assert.doesNotMatch(JSON.stringify(events), /EARLYKEY|EARLYCLIENT/);
+    assert.ok(order.indexOf('secrets') >= 0 && order.indexOf('secrets') < order.indexOf('log'), order.join(', '));
+  });
+});
+
 test('the list of saved keys goes to the engine again only when it changed', async t => {
   const sent = callsTo(t, 'secrets');
   let key = 'first-0123456789';
