@@ -277,6 +277,7 @@ function headingDrawings(texts) {
       inFull: line.scrollWidth <= line.clientWidth + 1,
       size: getComputedStyle(line).fontSize,
       height: Math.round(line.closest('.studio-panel').getBoundingClientRect().height),
+      lines: Math.round(line.clientHeight / Number.parseFloat(getComputedStyle(line).lineHeight)),
     };
   });
 }
@@ -294,7 +295,7 @@ test('a one-row Heading that fits on one line keeps its one-line drawing on ever
   const same = async where => {
     await expect(page.getByText(FITS, { exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(headingDrawings, texts).then(([long, short]) => ({ ...long, size: long.size === short.size, height: long.height === short.height })), { message: where })
-      .toEqual({ wrapped: false, inFull: true, size: true, height: true });
+      .toEqual({ wrapped: false, inFull: true, size: true, height: true, lines: 1 });
     await page.waitForTimeout(500);
     const [long, short] = await page.evaluate(headingDrawings, texts);
     expect(long, where).toEqual({ ...short, inFull: true });
@@ -313,3 +314,28 @@ test('a one-row Heading that fits on one line keeps its one-line drawing on ever
   await move.press('Shift+ArrowUp');
   expect(await same('taller, then one row again')).toEqual(fresh);
 });
+
+for (const [width, text] of [[390, FITS], [1440, 'Network, storage, backups and power for the house and the lab, too']]) {
+  test(`a one-row Heading wraps at the same size in the editor as on the page: ${width} px`, async ({ page, request }) => {
+    await seedNative(request, {
+      servicesYaml: JSON.stringify([{ Own: [{ 'Media server': { href: 'https://media.example.test/', description: 'Films and series' } }] }]),
+      widgetsYaml: JSON.stringify([{ heading: { text } }]),
+    }, board => {
+      for (const panel of board.panels)
+        panel.rect = panel.nativeLocator?.type === 'heading' ? { x: 0, y: 0, w: 8, h: 1 } : { x: 0, y: 1, w: 6, h: 2 };
+    });
+    await page.setViewportSize({ width, height: 1080 });
+    const drawing = async () => {
+      await expect(page.getByText(text, { exact: true })).toBeVisible();
+      await page.waitForTimeout(500);
+      const [heading] = await page.evaluate(headingDrawings, [text]);
+      return { wrapped: heading.wrapped, inFull: heading.inFull, size: heading.size, lines: heading.lines };
+    };
+    await page.goto('/dashboard');
+    const shown = await drawing();
+    expect(shown).toMatchObject({ wrapped: true, inFull: true, lines: 2 });
+    await page.goto('/dashboard/studio/edit');
+    await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled();
+    expect(await drawing()).toEqual(shown);
+  });
+}
