@@ -48,9 +48,9 @@ own address on the same host (`/family`, `/admin`, ...).
   - Every build is tested in CI on both architectures, as a Compose service,
     as a one-node Swarm stack and through a real Portainer, in Chromium,
     Firefox and WebKit ([VERIFICATION.md](VERIFICATION.md)).
-- **What it looks like:** charcoal and gray surfaces, soft white text and a
-  muted eggplant accent by default. Each dashboard can switch to light or
-  follow the device, pick its own accent and carry its own custom CSS
+- **What it looks like:** restrained gray and white surfaces and a muted
+  eggplant accent, light or dark as the device is set, by default. Each
+  dashboard can switch to dark or light, pick its own accent and carry its own custom CSS
   ([docs/APPEARANCE.md](docs/APPEARANCE.md)).
 - **On a phone or tablet:** the board reflows to 16 columns on medium widths
   and 8 on narrow ones. In the editor, tap a widget to show its controls and
@@ -87,8 +87,8 @@ piece can be swapped, and the guide links to the alternatives.
 ### Using it
 
 1. Open your dashboard's address. A new deployment first asks you to create
-   the administrator account, then shows an empty dashboard and an **Add your
-   first widget** button.
+   the administrator account, then opens **Dashboards** and asks for the main
+   dashboard's address. To add widgets, choose **Edit** for that dashboard.
 2. [docs/USING.md](docs/USING.md) walks through adding content, arranging it,
    stacks and slideshows, configuration, snapshots and extra dashboards.
 
