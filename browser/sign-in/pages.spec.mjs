@@ -1796,7 +1796,7 @@ test('pressing Esc again and again never closes a dialog that holds typed text',
 
 test('pressing Esc again and again never closes a dialog that has to stay open', async ({ page }) => {
   const press = async (dialog, asked) => {
-    for (let times = 1; times <= 4; times++) {
+    for (let times = 1; times <= 8; times++) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(100);
       await expect(dialog, `press ${times}`).toBeVisible();
