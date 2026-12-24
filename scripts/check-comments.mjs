@@ -49,6 +49,18 @@ function typescript() {
   return loadedTypescript;
 }
 
+let loadedHtmlParser;
+function htmlParser() {
+  if (loadedHtmlParser) return loadedHtmlParser;
+  try {
+    const jsdom = createRequire(fs.realpathSync(path.join(repositoryRoot, 'homepage/node_modules/jsdom/package.json')));
+    loadedHtmlParser = jsdom(jsdom.resolve('parse5'));
+  } catch (error) {
+    throw new ParserUnavailableError(`The comment check needs the parse5 package that jsdom brings into homepage/node_modules. Install it with "pnpm --dir homepage install --frozen-lockfile". (${error.code || error.message})`);
+  }
+  return loadedHtmlParser;
+}
+
 const extensionOf = name => path.posix.extname(name).toLowerCase();
 
 function isOutOfScope(file) {
@@ -158,29 +170,48 @@ function htmlScriptRanges(code, type, marked, file, before) {
   }
 }
 
+function htmlRanges(text, file, inScript, isComment) {
+  const { parse, html } = htmlParser();
+  const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
+  const ranges = [];
+  const placed = (found, from) => found.map(([start, end]) => [start + from, end + from]);
+  const visit = node => {
+    const location = node.sourceCodeLocation;
+    if (node.nodeName === '#comment' && location) {
+      const value = text.slice(location.startOffset, location.endOffset);
+      if (isComment(value)) ranges.push([location.startOffset, location.endOffset]);
+      else ranges.push(...placed(matchRanges(value, /<!--[\s\S]*?(?:-->|$)/g, () => true), location.startOffset));
+    }
+    const kind = ['script', 'style'].includes(node.tagName) && location?.startTag ? node.tagName : null;
+    if (kind && node.namespaceURI === html.NS.HTML) {
+      const from = location.startTag.endOffset;
+      const code = ` ${text.slice(from, location.endTag?.startOffset ?? location.endOffset)}`;
+      if (kind === 'style') ranges.push(...placed([...cssRanges(code), ...matchRanges(code, inStyle, isComment)], from - 1));
+      else {
+        const type = node.attrs.find(({ name }) => name === 'type')?.value.trim() ?? '';
+        ranges.push(...placed(htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file, location.startTag.endLine - 1), from - 1));
+      }
+      return;
+    }
+    for (const child of node.childNodes ?? []) {
+      if (kind && child.nodeName === '#text' && child.sourceCodeLocation) {
+        const { startOffset, endOffset } = child.sourceCodeLocation;
+        const code = text.slice(startOffset, endOffset);
+        ranges.push(...placed(kind === 'style' ? cssRanges(code) : matchRanges(code, inScript, isComment), startOffset));
+      }
+      visit(child);
+    }
+    if (node.content) visit(node.content);
+  };
+  visit(parse(text, { sourceCodeLocationInfo: true, scriptingEnabled: false }));
+  return ranges;
+}
+
 function markupRanges(text, file) {
   const isComment = value => value.startsWith('<!--');
   const inScript = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^\\`])*`/g;
   const ranges = [];
-  if (/\.html$/i.test(file)) {
-    let lines = 0;
-    let counted = 0;
-    const inStyle = /\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
-    for (const { 0: value, index, groups: { open, tag, attributes, content } } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|(?<open><(?<tag>script|style)(?=[\s\/>])(?<attributes>(?:"[^"]*"|'[^']*'|[^"'>])*)>)(?<content>[\s\S]*?)<\/\k<tag>|<(?:[!?]|\/(?![a-z>]))[^>]*(?:>|$)|<(?:\/|(?!(?:script|style)[\t\n\f\r \/>]))[a-z][^\t\n\f\r \/>]*(?:[\t\n\f\r \/]|[^\t\n\f\r \/>][^\t\n\f\r \/>=]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\t\n\f\r >"'][^\t\n\f\r >]*)?)?)*(?:>|$)/gi)) {
-      if (isComment(value)) ranges.push([index, index + value.length]);
-      if (/^<(?:\?|!(?!--|doctype)|\/(?![a-z]))/i.test(value)) ranges.push(...matchRanges(value, /<!--[\s\S]*?(?:-->|$)/g, () => true).map(([start, end]) => [start + index, end + index]));
-      if (!open) continue;
-      const from = index + open.length;
-      lines += text.slice(counted, from).split('\n').length - 1;
-      counted = from;
-      const code = ` ${content}`;
-      const placed = found => found.map(([start, end]) => [start + from - 1, end + from - 1]);
-      if (/^style$/i.test(tag)) { ranges.push(...placed([...cssRanges(code), ...matchRanges(code, inStyle, isComment)])); continue; }
-      const type = /(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i.exec(attributes)?.[1] ?? '';
-      ranges.push(...placed(htmlScriptRanges(code, type, matchRanges(code, inScript, isComment), file, lines)));
-    }
-    return ranges;
-  }
+  if (/\.html$/i.test(file)) return htmlRanges(text, file, inScript, isComment);
   for (const { 0: value, index } of text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?(?:-->|$)|<script\b[^>]*(?<!\/)>[\s\S]*?<\/script/gi)) {
     if (isComment(value)) ranges.push([index, index + value.length]);
     if (/^<script/i.test(value)) ranges.push(...matchRanges(value, inScript, isComment).map(([start, end]) => [start + index, end + index]));

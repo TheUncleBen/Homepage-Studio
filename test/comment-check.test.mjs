@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -16,6 +17,10 @@ const HOMEPAGE_IMPORT = '308771961057db5e38985a1055b395eedd9d2c19';
 const needsTypescript = { skip: false };
 try { createRequire(import.meta.url).resolve(path.join(root, 'homepage/node_modules/typescript')); }
 catch { needsTypescript.skip = 'homepage/node_modules is not installed'; }
+const needsHtmlParser = { skip: false };
+try { createRequire(fsSync.realpathSync(path.join(root, 'homepage/node_modules/jsdom/package.json'))).resolve('parse5'); }
+catch { needsHtmlParser.skip = 'homepage/node_modules is not installed'; }
+const needs = (file, script) => ({ skip: (script && needsTypescript.skip) || (/\.html$/i.test(file) && needsHtmlParser.skip) });
 
 async function fixture(t, contents, executable = []) {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'studio-comments-')));
@@ -62,6 +67,7 @@ const failing = {
   'an HTML comment after a bogus end tag that holds a tag opening': ['a.html', '</<a b="><!-- c -->">\n', [[1, '<!-- c -->']]],
   'an HTML comment in a data section outside SVG': ['a.html', '<![CDATA[ > <!-- c --> ]]>\n', [[1, '<!-- c -->']]],
   'an HTML comment mark inside a comment that opens with another mark': ['a.html', '<? <!-- c -->\n<!x <!-- d -->\n</ <!-- e -->\n<![x <!-- f -->\n', [[1, '<!-- c -->'], [2, '<!-- d -->'], [3, '<!-- e -->'], [4, '<!-- f -->']]],
+  'a style comment after an end tag that only starts like the closing one': ['a.html', '<style>a::before { content: "</styles>"; } /* one */</style>\n<p>x</p><style>/* two */</style >\n', [[1, '/* one */'], [2, '/* two */']]],
   'comments in JSON data in HTML': ['a.html', '<script type="application/json">{ "a": "// text" } // one\n</script>\n', [[1, '// one']]],
   'comments in files with capital endings': ['A.YML', 'a: b # one\n', [[1, '# one']]],
   'comments in a script with a capital ending': ['A.TS', 'export const a = <T,>(b: T) => b; // one\n', [[1, '// one']], true],
@@ -85,14 +91,14 @@ const failing = {
 };
 
 for (const [name, [file, text, expected, script]] of Object.entries(failing)) {
-  test(`fails on ${name}`, script ? needsTypescript : {}, async t => {
+  test(`fails on ${name}`, needs(file, script), async t => {
     assert.deepEqual(brief(await check(t, { [file]: text })), expected);
   });
 }
 
 const slowShapes = {
-  'unclosed tags, attributes and marks': [[...[' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]), ...['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA['].map(part => ['', part])], {}],
-  'inline scripts': [['<script></script>', '<script>\n</script>\n', '<p><script>a()</script></p>\n\n\n'].map(part => ['', part]), needsTypescript],
+  'unclosed tags, attributes and marks': [[...[' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]), ...['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA['].map(part => ['', part])], needs('a.html')],
+  'inline scripts': [['<script></script>', '<script>\n</script>\n', '<p><script>a()</script></p>\n\n\n'].map(part => ['', part]), needs('a.html', true)],
 };
 for (const [name, [shapes, options]] of Object.entries(slowShapes)) test(`finishes within two seconds on 200 KB of ${name}`, options, async t => {
   for (const [start, part] of shapes) {
@@ -124,6 +130,7 @@ const passing = {
   'a comment mark after a quote that never closes in HTML': ['a.html', '<p>x</p>\n<a b=\'><!-- c -->\n'],
   'a comment mark in a tag that never closes in HTML': ['a.html', '<p title="x">y</p>\n<i <!-- d --\n'],
   'comment marks in the attribute values of an end tag and of a document type': ['a.html', '<!doctype html "<!-- a -->"><p>x</p b="><!-- c -->">\n'],
+  'comment marks in text that HTML does not read as markup': ['a.html', '<title><!-- a --></title><textarea>\n<!-- b -->\n</textarea><xmp><!-- c --></xmp><iframe><!-- d --></iframe><noembed><!-- e --></noembed>\n'],
   'comment marks in a text template in HTML': ['a.html', '<script type="text/x-template"><a href="https://example.com">it // text</a></script>\n'],
   'comment marks in script strings in SVG': ['a.svg', '<svg><script>var a = "<!-- b -->";</script><script><![CDATA[var c = "<!--";]]></script></svg>\n'],
   'comment marks in dollar-quoted SQL strings': ['a.sql', 'SELECT $$ -- a \' /* b $$, $tag$ -- c $$ /* d */ $tag$, 1;\n'],
@@ -132,7 +139,7 @@ const passing = {
 };
 
 for (const [name, [file, text, script]] of Object.entries(passing)) {
-  test(`accepts ${name}`, script ? needsTypescript : {}, async t => {
+  test(`accepts ${name}`, needs(file, script), async t => {
     assert.deepEqual(await check(t, { [file]: text }), []);
   });
 }
@@ -281,6 +288,12 @@ test('the command scans tracked files and reports through its exit code', async 
   const unavailable = run();
   assert.equal(unavailable.status, 2);
   assert.match(unavailable.stderr, /needs the typescript package/);
+  git('rm', '-q', '--cached', 'b.mjs');
+  await fs.writeFile(path.join(directory, 'c.html'), '<p>x</p>\n');
+  git('add', 'c.html');
+  const noHtmlParser = run();
+  assert.equal(noHtmlParser.status, 2);
+  assert.match(noHtmlParser.stderr, /needs the parse5 package/);
 });
 
 test('stops on a script that cannot be parsed', needsTypescript, async t => {

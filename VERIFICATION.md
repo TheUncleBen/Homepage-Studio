@@ -98,7 +98,13 @@ It checks every tracked script, stylesheet, Python, shell, YAML, TOML, JSON,
 HTML, SVG, XML, SQL, Docker, ignore and editor settings file, including Python
 docstrings, Python strings that stand alone as a statement, JSON keys named
 `"//"`, shell text in workflows, `<script>` and `<style>` content in HTML, and
-scripts without an extension (read by their `#!` line). What it
+scripts without an extension (read by their `#!` line). HTML is read with the
+HTML parser parse5 (the copy jsdom brings into `homepage/node_modules`), so it
+sees the same comments, `<script>` and `<style>` content and plain text (for
+example in `<title>` and `<textarea>`) as a browser. Scripts are read with the
+TypeScript parser and stylesheets, also inside `<style>`, with patterns. Where
+`homepage/node_modules` is not installed, the check stops with exit code 2, and
+the tests that need either parser are skipped. What it
 leaves out is listed in `outOfScope` in the script and pinned by a test:
 documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses and notices,
 `third-party/`, the included icon sets (`homepage/public/studio-icons/mdi/` and
