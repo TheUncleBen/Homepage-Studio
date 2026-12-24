@@ -512,7 +512,7 @@ function ensureGroup(doc, groupPath) {
   return sequence;
 }
 
-export function createConfigStore({ configDir, stateDir, backupRetention = DEFAULT_BACKUP_RETENTION, discoveryReader }) {
+export function createConfigStore({ configDir, stateDir, backupRetention = DEFAULT_BACKUP_RETENTION, discoveryReader, widgetName = async () => null }) {
   if (!configDir || !stateDir) fail('Both configDir and stateDir are required.', 'INVALID_STORE_OPTIONS', 500);
   if (!Number.isSafeInteger(backupRetention) || backupRetention < 1) fail('backupRetention must be a positive whole number.', 'INVALID_STORE_OPTIONS', 500);
   configDir = path.resolve(configDir);
@@ -949,6 +949,11 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const current = await readCurrent();
     checkRevision(change.revision, current);
     if (!['add', 'update', 'delete'].includes(change.action)) fail('Unknown service widget action.', 'INVALID_ACTION', 400);
+    const typed = change.action === 'add' && change.type != null && change.config?.type != null && change.config.type !== change.type ? String(change.config.type) : null;
+    if (typed) {
+      const [chosen, other] = await Promise.all([widgetName(change.type), widgetName(typed)]);
+      fail(`“type: ${typed}” doesn't match ${chosen || change.type}. Delete that line${other ? `, or choose ${other}` : ''}.`, 'WIDGET_TYPE_MISMATCH');
+    }
     const existing = change.action === 'add' ? null : current.serviceWidgets.find((entry) => entry.id === change.id);
     if (change.action !== 'add' && !existing) fail('That service widget no longer exists.', 'TILE_NOT_FOUND', 404);
     let service = current.services.find((entry) => entry.id === (existing?.serviceId ?? change.serviceId));

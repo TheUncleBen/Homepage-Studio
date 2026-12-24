@@ -280,7 +280,8 @@ let catalogNameMap;
 function catalogNames() {
   catalogNameMap ||= readFile(join(base, 'public', 'catalog.json'), 'utf8').then((text) => {
     const catalog = JSON.parse(text);
-    return new Map([...(catalog.service || []), ...(catalog.info || [])].filter((entry) => typeof entry?.type === 'string' && typeof entry.name === 'string').map((entry) => [entry.type, entry.name]));
+    const names = (list) => (list || []).filter((entry) => typeof entry?.type === 'string' && typeof entry.name === 'string').map((entry) => [entry.type, entry.name]);
+    return Object.assign(new Map([...names(catalog.service), ...names(catalog.info)]), { service: new Map(names(catalog.service)) });
   }, () => { catalogNameMap = undefined; return null; });
   return catalogNameMap;
 }
@@ -339,7 +340,7 @@ function createDashboardHandlers(options = {}) {
   const connections = createConnectionStore({ dir: stateDir });
   const library = createLibrary({ dir: stateDir, looks: false });
   const history = createHistoryStore({ stateDir });
-  const store = createConfigStore({ configDir, stateDir, backupRetention, discoveryReader: async (host, dashboard) => {
+  const store = createConfigStore({ configDir, stateDir, backupRetention, widgetName: async (type) => (await catalogNames())?.service.get(type), discoveryReader: async (host, dashboard) => {
     const lease = await acquireNative(host, dashboard);
     try { return await createDiscoveryClient({ upstream: lease.origin.href }).read(host); }
     finally { lease.release(); }
