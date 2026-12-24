@@ -150,21 +150,24 @@ fixtures as tokens. Every `/studio/` string in them (any quote kind, a template'
 fixed start, or joined strings) counts as a route, and every regular expression
 that holds a `/studio/` address or is matched against a route must be on the
 list of route patterns by its whole source. In a file that handles requests (it
-holds a `/studio/` address or reads `req.url`), every use of `req.url`, `path`,
-`route`, and of a name given one of them, must either be read as a route
-(compared with a string, tested with `startsWith` or a listed pattern, or looked
-up in a table of that file) or be on the written list of other uses, with a
-reason and the number of times it occurs. In every server file, each use of
-`action` or `.action`, and of a name given it, must likewise be read as an
-action (compared with a string, found in a list of strings, or looked up in an
-object of that file whose keys are the actions) or be on that list. Any other
-use fails the check. The reader also finds every Operations kind, and ties
-actions compared in the functions an endpoint hands the request to back to that
-endpoint. Limits: a route handed to a function is followed only when that
-function names its parameter `path` or `route` in a file that handles requests;
-every such hand-over is on the list, and its reason says where it goes. A value
-returned by a function (such as `pathOf(req)`) is not followed. A `/` right
-after `++` or `--` is read as the start of a regular expression.
+holds a `/studio/` address or reads `req.url`), every use of `req.url` (also
+written `req['url']` or taken from `req` by destructuring), `path`, `route`, and
+of a name given one of them, must either be read as a route (compared with a
+string, tested with `startsWith` or a listed pattern, or, when the name holds
+the whole address, looked up in a table of that file) or be on the written list
+of other uses, with a reason and the number of times it occurs. In every server
+file, each use of `action`, `.action` or `['action']`, and of a name given it,
+must likewise be read as an action (compared with a string, found in a list of
+strings, or looked up in an object of that file whose keys are the actions) or
+be on that list. Any other use fails the check. The reader also finds every
+Operations kind, and ties actions compared in the functions an endpoint hands
+the request to back to that endpoint. Limits: a route handed to a function is
+followed only when that function names its parameter `path` or `route` in a
+file that handles requests; every such hand-over is on the list, and its reason
+says where it goes. A value returned by a function (such as `pathOf(req)`) is
+not followed, nor is `req` given another name, nor a value reached through
+`Object.values` or a spread copy. A `/` right after `++` or `--` is read as the
+start of a regular expression.
 
 Each route and action either has an entry that saves a change, reads it back
 and compares it field by field, then lets two editors save different changes
