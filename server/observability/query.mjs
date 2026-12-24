@@ -223,12 +223,12 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       const step = Math.max(1000, Math.ceil((to - from) / buckets));
       const late = deadlineFor(budgetMs);
       const counts = new Map();
-      let partial = false;
+      let partial = false, damaged = false;
       for (const segment of listSegments(from - GROUP_MAX_MS, to)) {
         if (late()) { partial = true; break; }
         const shown = entriesIn(segment, filter, from, to);
         const rows = readSegment(segment, db => db.all(`SELECT MAX(e.ts - ?, 0) / ? AS b, MIN(e.severity) AS worst, COUNT(*) AS n, SUM(e.severity <= 3) AS errors, SUM(e.severity = 4) AS warnings FROM event e WHERE ${shown.sql} GROUP BY b`, from, step, ...shown.args));
-        if (!rows) { partial ||= rows === null; continue; }
+        if (!rows) { damaged ||= rows === null; continue; }
         for (const row of rows) {
           const index = Math.floor(row.b);
           const prior = counts.get(index) ?? { n: 0, errors: 0, warnings: 0 };
@@ -237,7 +237,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
       }
       const bars = [];
       for (let i = 0; i * step < to - from; i++) bars.push({ start: from + i * step, ...(counts.get(i) ?? { n: 0, errors: 0, warnings: 0 }) });
-      return { step, bars, partial };
+      return { step, bars, partial: partial || damaged, damaged };
     },
     context({ id, stream, seq, scopes, restricted = false, span = 50 }) {
       const segment = mainDb().get('SELECT stream, seq, file FROM segment WHERE stream = ? AND seq = ?', stream, seq);

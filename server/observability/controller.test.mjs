@@ -209,19 +209,38 @@ test('a dashboard name in a log search leaves quoted words and the end of a long
   assert.deepEqual(await found('twin dashboard:Lab', member), ['twin second lab line']);
 });
 
+function damageLogFile(dir) {
+  const file = join(dir, 'logs', '000001.db');
+  const db = openDatabase(file);
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.exec('VACUUM');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.close();
+  writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
+}
+
+test('of the Logs page\'s requests, the first to meet a damaged log file says so, whichever kind it is', async t => {
+  for (const order of [['histogram', 'search', 'facets'], ['histogram', 'groups', 'facets'], ['facets', 'search', 'histogram'], ['groups', 'histogram', 'facets']]) await t.test(order.join(', '), async t => {
+    const { dir, studio, api, search } = setup(t);
+    await studio.start();
+    for (let i = 0; i < 50; i++) studio.log({ source_type: 'renderer', message: `early line ${i}` });
+    assert.ok(await until(async () => (await search('early')).length === 50));
+    damageLogFile(dir);
+    const answer = async kind => (await api(`logs/${kind}?range=1h&q=early`)).value;
+    const answers = [await answer(order[0])];
+    assert.ok(await until(async () => (await api('overview')).value.attention.length === 1));
+    for (const kind of order.slice(1)) answers.push(await answer(kind));
+    assert.deepEqual(answers.map(answer => [answer.damaged, answer.partial]), [[true, true], [false, false], [false, false]]);
+  });
+});
+
 test('a log file damaged while Studio runs is set aside by the first search or export that meets it, with a notice, and logging goes on', async t => {
   for (const first of ['search', 'export']) await t.test(first, async t => {
     const { dir, studio, api, search } = setup(t);
     await studio.start();
     for (let i = 0; i < 50; i++) studio.log({ source_type: 'renderer', message: `early line ${i}` });
     assert.ok(await until(async () => (await search('early')).length === 50));
-    const file = join(dir, 'logs', '000001.db');
-    const db = openDatabase(file);
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    db.exec('VACUUM');
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    db.close();
-    writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
+    damageLogFile(dir);
     const attention = async () => (await api('overview')).value.attention.map(item => item.text);
     const download = async () => {
       const seen = { destroyed: false, ended: false };
