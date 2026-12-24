@@ -360,6 +360,99 @@ test('a restored archived dashboard counts its retention from the restore, also 
   assert.equal(JSON.parse(Buffer.from(backup.files.find(file => file.path === DASHBOARD_REGISTRY_FILE).data, 'base64').toString()).dashboards[1].archivedAt, old, 'the backup itself is unchanged');
 });
 
+test('whether Activity on disk is kept is decided once, also when the restore is cut off or put back', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const files = [path.join(stateRoot, 'auth/audit.1.jsonl'), path.join(stateRoot, 'auth/audit.jsonl')];
+  const read = () => Promise.all(files.map(file => fs.readFile(file, 'utf8').catch(error => error.code)));
+  await fs.writeFile(files[0], 'older\n'); await fs.writeFile(files[1], 'newest\n');
+  const made = await store.create();
+  for (const file of files) await fs.rm(file);
+  const failing = async (match, work) => {
+    const writeFile = fs.writeFile;
+    let note;
+    fs.writeFile = async (file, ...rest) => {
+      if (match(String(file))) { note ??= await fs.readFile(path.join(store.directory, 'replacing.json'), 'utf8'); throw Object.assign(new Error('full'), { code: 'ENOSPC' }); }
+      return writeFile(file, ...rest);
+    };
+    try { await work(); } finally { fs.writeFile = writeFile; }
+    return note;
+  };
+  const note = await failing(file => file === files[1], async () => {
+    await store.stageRestore(made.name);
+    assert.equal((await applyPendingRestore({ configRoot, stateRoot, log: quiet })).restored, null);
+  });
+  assert.deepEqual(await read(), ['ENOENT', 'ENOENT'], 'putting back leaves no part of the backup\'s Activity');
+  await fs.writeFile(files[0], 'older\n');
+  await fs.writeFile(path.join(store.directory, 'replacing.json'), note);
+  assert.equal((await applyPendingRestore({ configRoot, stateRoot, log: quiet })).restored, made.name);
+  assert.deepEqual(await read(), ['older\n', 'newest\n']);
+  const { activity, ...older } = JSON.parse(note);
+  assert.equal(activity, false);
+  await fs.rm(files[1]); await fs.writeFile(files[0], 'own\n');
+  await fs.writeFile(path.join(store.directory, 'replacing.json'), JSON.stringify(older));
+  await applyPendingRestore({ configRoot, stateRoot, log: quiet });
+  assert.deepEqual(await read(), ['own\n', 'ENOENT'], 'a note from an older image decides from the disk');
+});
+
+test('a restore cut off before it replaced anything is tried once more at the next start, and never a third time', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const made = await store.create();
+  const by = { id: 'u-ben', username: 'ben', ip: '192.0.2.10' };
+  const services = path.join(configRoot, 'services.yaml'), marker = path.join(stateRoot, RESTORE_MARKER);
+  const readFile = fs.readFile;
+  t.after(() => { fs.readFile = readFile; });
+  const cutOff = () => new Promise((resolve, reject) => {
+    fs.readFile = async (file, ...rest) => { if (String(file).endsWith(made.name)) { resolve(); return new Promise(() => {}); } return readFile(file, ...rest); };
+    applyPendingRestore({ configRoot, stateRoot, log: quiet }).then(result => reject(new Error('not cut off: ' + JSON.stringify(result))), reject);
+  }).finally(() => { fs.readFile = readFile; });
+  await store.stageRestore(made.name, by);
+  await fs.writeFile(services, 'changed\n');
+  await cutOff();
+  const result = await applyPendingRestore({ configRoot, stateRoot, log: quiet });
+  assert.deepEqual([result?.restored, result?.by], [made.name, by]);
+  assert.equal(await fs.readFile(services, 'utf8'), '- Media: []\n');
+  await assert.rejects(fs.access(marker));
+  await fs.writeFile(services, 'changed\n');
+  await store.stageRestore(made.name, by);
+  await cutOff(); await cutOff();
+  assert.equal(await applyPendingRestore({ configRoot, stateRoot, log: quiet }), null, 'a restore that stops Studio twice is given up');
+  assert.equal(await fs.readFile(services, 'utf8'), 'changed\n');
+});
+
+test('a full disk that keeps the request from being marked leaves one try, and the start goes on', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  await store.stageRestore((await store.create()).name);
+  const writeFile = fs.writeFile, errors = [];
+  fs.writeFile = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  try { assert.equal(await applyPendingRestore({ configRoot, stateRoot, log: { log() {}, error: message => errors.push(message) } }), null); }
+  finally { fs.writeFile = writeFile; }
+  assert.match(errors[0], /couldn't be saved first/);
+  await assert.rejects(fs.access(path.join(stateRoot, RESTORE_MARKER)));
+});
+
+test('a restore that cannot be written puts back a volume that has no dashboard list', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const made = await store.create();
+  await fs.rm(path.join(configRoot, 'studio-dashboards.json'));
+  await fs.writeFile(path.join(configRoot, 'services.yaml'), 'plain folder\n');
+  await store.stageRestore(made.name);
+  const writeFile = fs.writeFile;
+  let failed = false;
+  fs.writeFile = async (file, ...rest) => { if (!failed && String(file).endsWith('board.json')) { failed = true; throw Object.assign(new Error('full'), { code: 'ENOSPC' }); } return writeFile(file, ...rest); };
+  let result;
+  try { result = await applyPendingRestore({ configRoot, stateRoot, log: quiet }); }
+  finally { fs.writeFile = writeFile; }
+  assert.equal(result.restored, null);
+  assert.equal(await fs.readFile(path.join(configRoot, 'services.yaml'), 'utf8'), 'plain folder\n');
+  await assert.rejects(fs.access(path.join(configRoot, 'studio-dashboards.json')));
+  await assert.rejects(fs.access(path.join(stateRoot, RESTORE_MARKER)));
+  await assert.rejects(store.stageRestore(result.before), { code: 'INVALID_BACKUP' });
+});
+
 test('a staged restore of a missing or damaged backup changes nothing', async t => {
   const { configRoot, stateRoot } = await deployment(t);
   await fs.writeFile(path.join(stateRoot, RESTORE_MARKER), JSON.stringify({ name: 'studio-backup-20260101-000000.json.gz' }));

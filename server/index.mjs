@@ -998,13 +998,14 @@ export function createStudioServer(options = {}) {
   }, removeDashboard: async entry => {
     try { await rendererPool.drain?.(entry.id); } catch (error) { console.error('Dashboard worker cleanup failed:', error.code || error.name); }
     handlers.delete(entry.id);
+    const forgotten = await Promise.allSettled([auth?.forgetDashboard(entry.id), observability?.forgetDashboard(entry.id)]);
     for (const directory of new Set([dashboardConfigDir(configRoot, entry.id), dashboardStateDir(stateRoot, entry.id)])) {
       try { await requireRealDirectory(directory); }
       catch (error) { if (error.code === 'ENOENT') continue; throw error; }
       await fs.rm(directory, { recursive: true, force: true });
     }
-    await auth?.forgetDashboard(entry.id);
-    await observability?.forgetDashboard(entry.id);
+    const failed = forgotten.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
   }, cleanupDashboard: async entry => {
     if (entry.id === 'default') throw new DashboardError('The original dashboard cannot be removed.', 'DEFAULT_DASHBOARD_REQUIRED');
     const owned = unpublished.get(entry.id);

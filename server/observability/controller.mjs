@@ -121,7 +121,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   const engineLog = event => console.error(`Monitoring and logs: ${event.message}`);
   const engine = createEngineHost({ dir, stateRoot, smtp, siteName: siteName(), publicOrigin, signIn, onLog: engineLog });
   const queries = createQueryHost({ dir, onLog: engineLog, handlers: { damaged: file => engine.cast('damaged', file) } });
-  let started = false;
+  let stopped = false;
   const cardTargets = new Map();
 
   async function dashboardsList() {
@@ -141,13 +141,14 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   }
   async function pushSecrets() {
     const list = secretValues(authConfig);
-    const defs = await definitions.read();
+    let damaged = null;
+    const defs = await definitions.read().catch(error => { damaged = error; return { channels: [], monitors: [] }; });
     for (const channel of defs.channels) for (const field of ['url', 'token', 'secret', 'password']) if (channel[field]) list.set(channel[field], `${channel.name} ${field}`);
     for (const monitor of defs.monitors) for (const header of monitor.http?.headers ?? []) list.set(header.value, `${monitor.name} header`);
     const add = (value, label) => { if (typeof value === 'string' && value.length >= 6) list.set(value, label); };
     const addConnection = connection => { for (const field of ['key', 'password']) add(connection.secrets?.[field], `${connection.name} ${field}`); };
     const dashboards = await dashboardsList();
-    let complete = Boolean(dashboards) && !list.incomplete;
+    let complete = Boolean(dashboards) && !list.incomplete && !damaged;
     const unread = () => { complete = false; return []; };
     for (const entry of dashboards ?? []) {
       for (const connection of await connectionsOf(entry).catch(unread)) addConnection(connection);
@@ -157,10 +158,12 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     if (!complete) for (const [value, label] of secretsSent) if (!list.has(value)) list.set(value, label);
     const entries = [...list.entries()].filter(([value]) => typeof value === 'string' && value.length >= 6);
     const digest = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
-    if (digest === secretsDigest && engine.running) return;
-    secretsDigest = digest;
-    secretsSent = entries;
-    await engine.set('secrets', { list: entries });
+    if (digest !== secretsDigest || !engine.running) {
+      secretsDigest = digest;
+      secretsSent = entries;
+      await engine.set('secrets', { list: entries });
+    }
+    if (damaged) throw damaged;
   }
   let secretsDigest = null, secretsSent = [];
   async function pushCa() {
@@ -554,8 +557,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     } catch { return null; }
   }
 
-  function log(event) { if (started) engine.cast('log', event); }
-  function notKept(count) { if (started) engine.cast('notKept', { count }); }
+  function log(event) { if (!stopped) engine.cast('log', event); }
+  function notKept(count) { if (!stopped) engine.cast('notKept', { count }); }
   const consoleOriginals = {};
   function captureConsole() {
     for (const [name, severity] of [['error', 3], ['warn', 4], ['log', 6], ['info', 6]]) {
@@ -576,13 +579,13 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
   const AUDIT_NAMES = { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out' };
   function auditEvent(event, user) {
     const { type, ip, userId, by, ...rest } = event;
+    if (userId && !user) delete rest.username;
     const security = /sign-in|signed-in|signed-out|reauth|recovery|session|password|link|setup|enrolled|logout/.test(type);
     log({ source_type: 'audit', source_id: 'sign-in', category: security ? 'security' : 'audit', severity: /failed/.test(type) ? 4 : 5, event_type: `auth.${type}`, actor: user?.username ?? null, message: `${user?.username ?? 'Someone'}: ${AUDIT_NAMES[type] ?? type.replace(/-/g, ' ')}`, fields: { ...rest, ...(ip ? { ip } : {}), ...(userId || by ? { user_id: userId ?? by } : {}), ...(user?.username ? { username: user.username } : {}) } });
   }
 
   return {
     async start() {
-      started = true;
       await pushSecrets().catch(() => {});
       engine.start();
       queries.start();
@@ -601,12 +604,12 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     async refreshSecrets() { await pushSecrets().catch(error => console.error('Monitoring and logs could not update its secret list:', error.code || error.message)); },
     workerOutput,
     auditEvent,
-    async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} await definitions.mutate(draft => { for (const monitor of draft.monitors) if (monitor.scope === id) monitor.paused = true; }).catch(() => {}); await pushDefinitions().catch(() => {}); },
+    async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} try { await definitions.mutate(draft => { for (const monitor of draft.monitors) if (monitor.scope === id) monitor.paused = true; }); } finally { await pushDefinitions().catch(() => {}); } },
     async forgetUser(userId, names = []) { try { await engine.call('forgetUser', { userId, names }, 60000); } catch (error) { console.error('Monitoring and logs could not remove a person from the logs:', error.code || error.message); } },
     async health() { try { return await engine.call('health', null, 2000); } catch { return { status: 'unavailable' }; } },
     async stop() {
       for (const [name, original] of Object.entries(consoleOriginals)) console[name] = original;
-      started = false;
+      stopped = true;
       await Promise.all([engine.stop(), queries.stop()]);
     },
   };

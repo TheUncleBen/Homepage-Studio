@@ -321,6 +321,40 @@ test('removing a person takes their name out of the logs and incidents', async t
   assert.doesNotMatch(JSON.stringify(timeline), /carol|Member/, 'the incident timeline no longer names her');
 });
 
+test('the entry about deleting a person does not bring their name back into the logs, and keeps the administrator\'s address', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const member = await inviteMember(context, admin.cookie, 'carol');
+  assert.equal((await post('/studio/auth/admin/delete', { id: member.invited.id }, { cookie: admin.cookie })).status, 200);
+  const events = await eventually(async () => {
+    const found = (await request('/studio/api/ops/logs/search?range=1h&limit=200', { cookie: admin.cookie })).json.events ?? [];
+    return found.some(event => event.event_type === 'auth.user-deleted') ? found : null;
+  });
+  assert.ok(events);
+  assert.doesNotMatch(JSON.stringify(events), /carol/i);
+  assert.equal(events.find(event => event.event_type === 'auth.user-deleted').personal.ip, '127.0.0.1');
+  const { events: activity } = (await request('/studio/auth/admin/audit', { cookie: admin.cookie })).json;
+  assert.equal(activity.find(event => event.type === 'user-deleted').username, 'carol');
+});
+
+test('entries written while sign-in starts reach the logs', async t => {
+  const name = 'studio-backup-20261224-051500.json.gz';
+  const context = await setup(t, { adminUsername: 'owner', adminPassword: PASSWORD, restore: { restored: name, by: null } });
+  const { request, post } = context;
+  const signedIn = await eventually(async () => { const answer = await post('/studio/auth/password', { username: 'owner', password: PASSWORD }); return answer.status === 200 ? answer : null; });
+  const { token } = signedIn.json;
+  const totp = await post('/studio/auth/enroll/totp/start', { token });
+  await post('/studio/auth/enroll/totp/confirm', { token, code: currentCode(totp.json.secret) });
+  const cookie = sessionCookie(await post('/studio/auth/enroll/finish', { token }));
+  let types = [];
+  await eventually(async () => {
+    types = ((await request('/studio/api/ops/logs/search?range=1h&limit=200', { cookie })).json.events ?? []).map(event => event.event_type);
+    return types.includes('auth.setup-completed');
+  });
+  for (const type of ['auth.admin-seeded', 'auth.backup-restored']) assert.equal(types.filter(item => item === type).length, 1, types.join(', '));
+});
+
 test('with sign-in off, Operations, export and log intake are closed', async t => {
   const context = await setup(t, { auth: 'off' });
   const { request, post } = context;

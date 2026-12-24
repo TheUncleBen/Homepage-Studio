@@ -59,6 +59,12 @@ function safePath(path) {
   return path.split('/').every(segment => segment && segment !== '.' && segment !== '..') && posix.normalize(path) === path;
 }
 
+async function writeRequest(stateRoot, request) {
+  const temporary = join(stateRoot, `${RESTORE_MARKER}.${process.pid}.tmp`);
+  await fs.writeFile(temporary, JSON.stringify(request), { mode: 0o600 });
+  await fs.rename(temporary, join(stateRoot, RESTORE_MARKER));
+}
+
 export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unreleased' }) {
   const directory = join(stateRoot, BACKUP_DIR);
   const fileOf = name => {
@@ -148,9 +154,7 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
     },
     async stageRestore(name, by) {
       checkDataVersion(await parseBackup(await this.read(name)));
-      const temporary = join(stateRoot, `${RESTORE_MARKER}.${process.pid}.tmp`);
-      await fs.writeFile(temporary, JSON.stringify({ name, requestedAt: new Date().toISOString(), ...(by ? { by } : {}) }), { mode: 0o600 });
-      await fs.rename(temporary, join(stateRoot, RESTORE_MARKER));
+      await writeRequest(stateRoot, { name, requestedAt: new Date().toISOString(), ...(by ? { by } : {}) });
       return { name };
     },
   };
@@ -216,31 +220,35 @@ function archivedFrom(backup, restoredAt) {
 }
 
 const REPLACING = 'replacing.json';
-async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredAt, by) {
+async function hasActivity({ configRoot, stateRoot }) {
+  const roots = { config: configRoot, state: stateRoot };
+  return (await Promise.all(STUDIO_PATHS.filter(entry => entry.backup).map(entry => fs.lstat(join(roots[entry.volume], entry.path)).then(stat => stat.isFile(), () => false)))).some(Boolean);
+}
+async function replaceVolumes({ configRoot, stateRoot }, name, backup, restoredAt, by, activity) {
   const directory = join(stateRoot, BACKUP_DIR);
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const note = join(directory, REPLACING);
-  await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name, ...(restoredAt ? { restoredAt } : {}), ...(by ? { by } : {}) }), { mode: 0o600 });
+  await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name, activity, ...(restoredAt ? { restoredAt } : {}), ...(by ? { by } : {}) }), { mode: 0o600 });
   await fs.rename(`${note}.${process.pid}.tmp`, note);
+  await fs.rm(join(stateRoot, RESTORE_MARKER), { force: true });
   if (restoredAt) archivedFrom(backup, restoredAt);
   const roots = { config: configRoot, state: stateRoot };
-  const activity = (await Promise.all(STUDIO_PATHS.filter(entry => entry.backup).map(entry => fs.lstat(join(roots[entry.volume], entry.path)).then(stat => stat.isFile(), () => false)))).some(Boolean);
   const kept = (volume, path) => { const entry = pathEntry(volume, path); return entry?.restore === 'keep' && (!entry.backup || activity); };
   await clear(configRoot, 'config', kept); await clear(stateRoot, 'state', kept);
   await writeFiles(roots, backup.files.filter(file => !kept(file.volume, file.path)));
   await fs.rm(note, { force: true });
 }
 
-export async function restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by }) {
+export async function restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by, activity }) {
   const store = createBackupStore({ configRoot, stateRoot });
-  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !name.includes('-before-upgrade') }), restoredAt, by);
+  await replaceVolumes({ configRoot, stateRoot }, name, await parseBackup(await store.read(name), { whole: !/-before-(?:upgrade|restore)/.test(name) }), restoredAt, by, activity ?? await hasActivity({ configRoot, stateRoot }));
 }
 
 export async function finishInterruptedRestore({ configRoot, stateRoot, log = console }) {
-  let name, restoredAt, by;
-  try { ({ name, restoredAt, by } = JSON.parse(await fs.readFile(join(stateRoot, BACKUP_DIR, REPLACING), 'utf8'))); }
+  let name, restoredAt, by, activity;
+  try { ({ name, restoredAt, by, activity } = JSON.parse(await fs.readFile(join(stateRoot, BACKUP_DIR, REPLACING), 'utf8'))); }
   catch (error) { if (error.code === 'ENOENT') return null; throw new BackupError(`An interrupted restore can't be finished: its note in ${BACKUP_DIR}/ is damaged.`, 'RESTORE_INTERRUPTED', 503); }
-  try { await restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by }); }
+  try { await restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by, activity }); }
   catch (error) { throw new BackupError(`An interrupted restore of ${name} couldn't be finished (${error.code || error.message}).`, 'RESTORE_INTERRUPTED', 503); }
   log.log(`Studio restore: finished putting back ${name}, which a previous start was interrupted while restoring.`);
   return restoredAt ? { restored: name, by: by ?? null } : null;
@@ -252,19 +260,23 @@ export async function applyPendingRestore({ configRoot, stateRoot, buildRevision
   let request;
   try { request = JSON.parse(await fs.readFile(marker, 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return finished; await fs.rm(marker, { force: true }); log.error('Studio restore: the staged restore could not be read, so nothing was restored.'); return null; }
-  await fs.rm(marker, { force: true });
+  const drop = () => fs.rm(marker, { force: true });
+  if (request?.attempted) await drop();
+  else await writeRequest(stateRoot, { ...request, attempted: true }).catch(drop);
   const store = createBackupStore({ configRoot, stateRoot, buildRevision });
   let backup;
   try { backup = await parseBackup(await store.read(request.name)); checkDataVersion(backup); }
-  catch (error) { log.error(`Studio restore: ${request.name} was not restored: ${error.message}`); return null; }
+  catch (error) { await drop(); log.error(`Studio restore: ${request.name} was not restored: ${error.message}`); return null; }
   let before;
   try { before = await store.create('before-restore'); }
-  catch (error) { log.error(`Studio restore: ${request.name} was not restored: what is there now couldn't be saved first (${error.message})`); return null; }
+  catch (error) { await drop(); log.error(`Studio restore: ${request.name} was not restored: what is there now couldn't be saved first (${error.message})`); return null; }
+  const activity = await hasActivity({ configRoot, stateRoot });
   try {
-    await replaceVolumes({ configRoot, stateRoot }, request.name, backup, new Date().toISOString(), request.by);
+    await replaceVolumes({ configRoot, stateRoot }, request.name, backup, new Date().toISOString(), request.by, activity);
   } catch (error) {
+    await drop();
     log.error(`Studio restore: ${request.name} could not be written (${error.code || error.message}); putting back ${before.name}.`);
-    await restoreBackupFiles({ configRoot, stateRoot, name: before.name });
+    await restoreBackupFiles({ configRoot, stateRoot, name: before.name, activity });
     return { restored: null, before: before.name };
   }
   log.log(`Studio restore: restored ${request.name}. What was there before is kept as ${before.name}.`);
