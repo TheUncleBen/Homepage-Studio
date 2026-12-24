@@ -168,7 +168,7 @@
   const controlValue = node => node.hasAttribute('aria-checked') ? node.getAttribute('aria-checked') : node.hasAttribute('aria-pressed') ? node.getAttribute('aria-pressed') : ['checkbox', 'radio'].includes(node.type) ? node.checked : node.value;
   function typingIn(dialog) {
     const seen = new Map();
-    const note = root => { for (const node of [root, ...root.querySelectorAll(CONTROLS)]) if (node.matches(CONTROLS) && !seen.has(node)) seen.set(node, controlValue(node)); };
+    const note = root => { for (const node of [root, ...root.querySelectorAll(CONTROLS)]) if (node.matches(CONTROLS) && !node.closest('[data-no-draft]') && !seen.has(node)) seen.set(node, controlValue(node)); };
     note(dialog);
     new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) note(node); }).observe(dialog, { childList: true, subtree: true });
     return () => dialog.isConnected && [...seen].some(([node, value]) => node.isConnected && controlValue(node) !== value);
@@ -253,7 +253,7 @@
   };
 
   function backupCodesView(codes, { onDone, doneLabel = 'Continue' }) {
-    const confirm = h('input', { type: 'checkbox' });
+    const confirm = h('input', { type: 'checkbox', 'data-no-draft': true });
     const done = h('button', { class: 'primary block', type: 'button', disabled: true, onclick: onDone, text: doneLabel });
     confirm.addEventListener('change', () => { done.disabled = !confirm.checked; });
     const text = codes.join('\n') + '\n';
@@ -2145,7 +2145,7 @@
       try {
         const { events } = await api('admin/audit');
         const describe = event => {
-          const person = (id, stored) => typeof stored === 'string' && !view.users.some(item => item.id === id) ? stored : userName(id);
+          const person = (id, stored) => typeof (stored?.to ?? stored) === 'string' && !view.users.some(item => item.id === id) ? stored?.to ?? stored : userName(id);
           const who = event.userId ? person(event.userId, event.username) : event.username ? event.username : '';
           const by = event.by && event.by !== event.userId ? `by ${person(event.by, event.byUsername)}` : '';
           const from = event.ip || (SYSTEM_EVENTS.has(event.type) || event.by === 'deployment' ? 'Studio itself' : '');

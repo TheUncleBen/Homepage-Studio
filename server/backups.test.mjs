@@ -208,6 +208,24 @@ test('a restore keeps Activity as it is, names who asked for it, and brings the 
   assert.equal(await fs.readFile(rotated, 'utf8'), 'older\n');
 });
 
+test('a restore cut off and finished at the next start still says who asked for it, and a roll-back cut off says nothing', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const made = await store.create();
+  const by = { id: 'u-ben', username: 'ben', ip: '192.0.2.10' };
+  const notes = [];
+  const rename = fs.rename;
+  fs.rename = async (from, to) => { if (path.basename(to) === 'replacing.json') notes.push(await fs.readFile(from, 'utf8')); return rename(from, to); };
+  await store.stageRestore(made.name, by);
+  try { await restoreBackupFiles({ configRoot, stateRoot, name: (await applyPendingRestore({ configRoot, stateRoot, log: quiet })).before }); }
+  finally { fs.rename = rename; }
+  const [restore, rollBack] = notes;
+  await fs.writeFile(path.join(store.directory, 'replacing.json'), restore);
+  assert.deepEqual(await applyPendingRestore({ configRoot, stateRoot, log: quiet }), { restored: made.name, by });
+  await fs.writeFile(path.join(store.directory, 'replacing.json'), rollBack);
+  assert.equal(await applyPendingRestore({ configRoot, stateRoot, log: quiet }), null);
+});
+
 test('a restored archived dashboard counts its retention from the restore, also when the restore was cut off', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-backups-archive-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -247,7 +265,7 @@ test('a restored archived dashboard counts its retention from the restore, also 
   assert.equal(JSON.parse(note).restoredAt, restoredAt);
   await fs.rm(path.join(roots.configRoot, DASHBOARD_REGISTRY_FILE));
   await fs.writeFile(path.join(store.directory, 'replacing.json'), note);
-  assert.equal(await applyPendingRestore({ ...roots, log: quiet }), null);
+  assert.deepEqual(await applyPendingRestore({ ...roots, log: quiet }), { restored: made.name, by: null });
   dashboards = await surviving();
   assert.equal(dashboards.find(entry => entry.id === archivedId).archivedAt, restoredAt);
   const backup = await parseBackup(await store.read(made.name));

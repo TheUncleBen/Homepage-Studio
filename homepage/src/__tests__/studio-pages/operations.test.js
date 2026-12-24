@@ -475,6 +475,34 @@ describe("dialogs with something typed", () => {
   });
 });
 
+describe("dialogs with nothing typed", () => {
+  it("choosing a format in Export these events asks nothing on Esc or Cancel", async () => {
+    const page = await open("#logs");
+    const question = () =>
+      page.all("dialog[open]").some((node) => node.textContent.includes("Discard unsaved changes?"));
+    const seen = [];
+    for (const leave of ["escape", "cancel"]) {
+      page.one("button", "Export").click();
+      await settle();
+      const dialog = page.dialog();
+      page.one("[role=radio]", "JSON lines", dialog).click();
+      if (leave === "escape") dialog.dispatchEvent(new page.window.Event("cancel", { cancelable: true }));
+      else page.one("button", "Cancel", dialog).click();
+      await settle();
+      seen.push([
+        leave,
+        question(),
+        !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true })),
+      ]);
+      if (dialog.open) dialog.close();
+    }
+    expect(seen).toEqual([
+      ["escape", false, false],
+      ["cancel", false, false],
+    ]);
+  });
+});
+
 describe("Enter in a single-line field", () => {
   it("saves a monitor", async () => {
     const page = await open("#monitors", {
