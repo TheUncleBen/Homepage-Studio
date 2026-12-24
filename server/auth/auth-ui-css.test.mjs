@@ -184,7 +184,7 @@ test('a dialog that takes focus itself shows no outline', () => {
 });
 
 const EDGED_FIELD = '.row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select)';
-const EDGES = [[EDGED_FIELD, 'box-shadow'], ['.pill', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
+const EDGES = [[EDGED_FIELD, 'box-shadow'], ['.pill', 'box-shadow'], ['.pill.accent:hover:not(:disabled)', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
 const edgeLooks = accents => {
   const own = Object.fromEntries(Object.entries(app.find(rule => rule.selector === ':root').set).map(([name, value]) => [name.slice(2), value]));
   const ownLight = { ...own, ...Object.fromEntries(Object.entries(app.filter(rule => rule.selector === ':root').at(-1).set).map(([name, value]) => [name.slice(2), value])) };
@@ -192,7 +192,8 @@ const edgeLooks = accents => {
 };
 const edgeColour = (value, dark, tokens) => {
   const pair = /^light-dark\((.+), (.+)\)$/.exec(value);
-  return tokens[/^var\(--([\w-]+)\)$/.exec(pair ? pair[dark ? 2 : 1] : value)?.[1]];
+  const picked = pair ? pair[dark ? 2 : 1] : value;
+  return picked === 'transparent' ? null : tokens[/^var\(--([\w-]+)\)$/.exec(picked)?.[1]];
 };
 const PRESETS = ACCENT_PRESETS.map(preset => preset.color);
 const edgesReadOn = (background, accents = PRESETS) => {
@@ -204,7 +205,8 @@ const edgesReadOn = (background, accents = PRESETS) => {
     for (const [name, dark, tokens] of edgeLooks(accents)) {
       const behind = tokens[background];
       const fill = selector === EDGED_FIELD ? null : edgeColour(selector === '.pill' ? 'var(--raised)' : 'var(--accent-solid)', dark, tokens);
-      const ratio = Math.max(contrastRatio(edgeColour(edge, dark, tokens), behind), fill ? contrastRatio(fill, behind) : 0);
+      const drawn = edgeColour(edge, dark, tokens);
+      const ratio = Math.max(drawn ? contrastRatio(drawn, behind) : 0, fill ? contrastRatio(fill, behind) : 0);
       assert.ok(ratio >= 3, `${selector} on ${behind} (${name}): ${ratio.toFixed(2)}`);
     }
   }
@@ -214,4 +216,4 @@ test('fields, pills, the main button and switched-on switches have an edge at 3:
 
 test('the same edges read at 3:1 with a typed accent colour', { todo: 'a white or yellow accent in light mode leaves the main button and switches at 2.48 to 2.70 to 1; with Ben' }, () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
 
-test('the same edges read at 3:1 inside dialogs', { todo: 'the Slate base in light mode measures 2.98 to 1 for fields; with Ben' }, () => edgesReadOn('raised'));
+test('the same edges read at 3:1 inside dialogs', { todo: 'the Slate base in light mode measures 2.98 to 1 for fields and pills; with Ben' }, () => edgesReadOn('raised'));
