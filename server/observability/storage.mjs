@@ -6,7 +6,6 @@ import { isDamaged, openDatabase } from './sqlite.mjs';
 import { MAIN_SCHEMA, SCHEMA_STEPS, SCHEMA_VERSION, SEGMENT_SCHEMA } from './schema.mjs';
 import { searchText } from './model.mjs';
 
-export const STREAMS = { logs: 'logs', audit: 'audit' };
 const SEGMENT_MAX_BYTES = 256 * 1024 * 1024;
 
 export function localDay(ts) {

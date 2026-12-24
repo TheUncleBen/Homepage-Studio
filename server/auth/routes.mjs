@@ -113,10 +113,6 @@ export function isAuthNavigation(method, path) {
   return ['GET', 'HEAD'].includes(method) && (PUBLIC_PAGES.has(path) || SIGNED_IN_PAGES.has(path) || path === '/studio/auth/oidc/start' || path === '/studio/auth/oidc/callback');
 }
 
-export function isPublicAuthPath(path) {
-  return PUBLIC_PAGES.has(path) || path.startsWith('/studio/auth/assets/') || path === '/studio/auth/state' || /^\/studio\/auth\/(password|second-factor(\/passkey|\/email)?|passkey\/(options|verify)|setup\/(start|resume)|invite\/(details|start)|enroll\/(totp\/start|totp\/confirm|passkey\/options|passkey\/verify|finish)|recover\/(request|details|finish)|recovery\/redeem|oidc\/(start|callback|backchannel-logout)|sign-out)$/.test(path);
-}
-
 export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
   async function handle(req, res, current) {
     const url = new URL(req.url, auth.config.origin);
