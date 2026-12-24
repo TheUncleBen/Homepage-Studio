@@ -9,6 +9,11 @@ const PEMS = ['example-ca.pem', 'self-signed-localhost.pem'].map(name => readFil
 const COLOURS = { one: '#111111', two: '#222222', three: '#333333', four: '#444444', five: '#555555' };
 const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5 };
 const DASH = '/home/studio/api/';
+const STEP = {
+  single: 'the second editor never saw the first editor’s value, so the save is refused or reported',
+  survives: 'the first editor’s change survives the second save',
+  sameField: 'both editors changed the same field, so the second save is refused or reported',
+};
 const ENGINES = [null, 'duckduckgo', 'bing', 'brave', 'startpage', 'kagi'];
 
 function at(value, dotted) {
@@ -40,6 +45,7 @@ const opsItem = (kind, make, edit) => ({
   change: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, item: { ...item, name: `${kind} ${tag}` } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].name`]: `${kind} ${tag}` } }; },
   other: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); const [field, value] = edit(item, tag); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, item: { ...item, [field]: value } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].${field}`]: value } }; },
   fault: 'An Operations item save replaces the whole item with no revision or loaded-values check: the second editor’s save puts back the old name the first editor changed.',
+  faultAt: STEP.survives,
 });
 const KIND_LISTS = { monitor: 'monitors', maintenance: 'maintenance', channel: 'channels', view: 'views', source: 'sources', alert: 'alerts' };
 
@@ -127,6 +133,7 @@ const SAVES = [
     change: (s, tag) => ({ path: DASH + 'logo', body: { image: SVG(COLOURS[tag]) }, expect: { logo: SVG(COLOURS[tag]).split(',')[1] } }),
     single: true,
     fault: 'The dashboard logo is replaced with no revision check: an editor who never saw the other editor’s new logo silently replaces it.',
+    faultAt: STEP.single,
   },
   {
     endpoint: DASH + 'images', covers: 'add', load: state, read: (f, cookie) => f.request(DASH + 'images', { cookie }).then(answer => answer.json),
@@ -148,6 +155,7 @@ const SAVES = [
     other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Link one') || item.name.startsWith('Renamed')); return { path: DASH + 'connections', body: { action: 'update', id: entry.id, url: `https://moved-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://moved-${tag}.example.test` } }; },
     sameField: true,
     fault: 'A saved connection is updated with no revision or loaded-values check: when two editors rename the same connection, the second name silently replaces the first.',
+    faultAt: STEP.sameField,
   },
   {
     endpoint: DASH + 'connections', covers: 'delete', load: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json),
@@ -162,6 +170,7 @@ const SAVES = [
     other: (s, tag, f) => ({ path: DASH + 'library', body: { action: 'add', kind: 'widget', scope: 'dashboard', name: `Library ${tag}`, panelId: f.panelId }, expect: { [`widgets.[name=Library ${tag}].scope`]: 'dashboard' } }),
     sameField: true,
     fault: 'A saved widget or look is renamed or updated with no revision check: when two editors rename the same saved widget, the second name silently replaces the first.',
+    faultAt: STEP.sameField,
   },
   {
     endpoint: '/studio/api/saved-items', covers: 'rename, delete', load: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json),
@@ -170,6 +179,7 @@ const SAVES = [
     other: s => { const item = s.items.find(entry => entry.name === 'Item b'); return { path: '/studio/api/saved-items', body: { action: 'delete', place: item.place, kind: item.kind, id: item.id }, expect: { [`items.[id=${item.id}]`]: undefined } }; },
     sameField: true,
     fault: 'Saved items (Studio settings › Saved items) are renamed with no revision check: when two administrators rename the same item, the second name silently replaces the first.',
+    faultAt: STEP.sameField,
   },
   {
     endpoint: '/studio/api/trusted-certificates', covers: 'add, remove', load: (f, cookie) => f.request('/studio/api/trusted-certificates', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/trusted-certificates', { cookie }).then(answer => answer.json),
@@ -188,12 +198,14 @@ const SAVES = [
     change: (s, tag) => ({ path: DASH + 'preferences', body: { preferences: { ...s.preferences, mode: NUMBER[tag] % 2 ? 'dark' : 'light' } }, expect: { 'preferences.mode': NUMBER[tag] % 2 ? 'dark' : 'light' } }),
     other: (s, tag) => ({ path: DASH + 'preferences', body: { preferences: { ...s.preferences, motion: NUMBER[tag] % 2 ? 'reduced' : 'full' } }, expect: { 'preferences.motion': NUMBER[tag] % 2 ? 'reduced' : 'full' } }),
     fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: '/studio/auth/account/preferences', personal: true, load: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json),
     change: (s, tag) => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchEngine: ENGINES[NUMBER[tag]] } }, expect: { 'preferences.searchEngine': ENGINES[NUMBER[tag]] } }),
     other: s => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchOpens: 'same' } }, expect: { 'preferences.searchOpens': 'same' } }),
     fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: DASH + 'my-images', personal: true, covers: 'add', load: state, read: (f, cookie) => f.request(DASH + 'my-images', { cookie }).then(answer => answer.json),
@@ -223,7 +235,7 @@ const SAVES = [
   },
   opsItem('monitor', () => ({ name: 'monitor start', scope: 'default', type: 'http', interval: 600, http: { url: 'https://watched.example.test' } }), (item, tag) => ['interval', 600 + NUMBER[tag] * 60]),
   opsItem('maintenance', async f => ({ name: 'maintenance start', scope: 'default', kind: 'now', minutes: 60, monitors: [f.ops.monitor ?? (await ok(f, '/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'For maintenance', scope: 'default', type: 'push', push: { period: 3600 } } }, f.a)).item.id] }), (item, tag) => ['tags', [`tag-${tag}`]]),
-  opsItem('channel', () => ({ name: 'channel start', type: 'webhook', url: 'https://hook.example.test/start' }), (item, tag) => ['url', `https://hook.example.test/${tag}`]),
+  opsItem('channel', () => ({ name: 'channel start', type: 'ntfy', url: 'https://hook.example.test/start' }), (item, tag) => ['topicPriority', NUMBER[tag]]),
   opsItem('view', () => ({ name: 'view start', query: 'severity:error', range: '1h' }), (item, tag) => ['query', `severity:${tag === 'three' ? 'warn' : 'info'}`]),
   opsItem('source', () => ({ name: 'source start', kind: 'https', scope: 'default' }), (item, tag) => ['resource', `resource-${tag}`]),
   opsItem('alert', async f => ({ name: 'alert start', query: 'severity:error', threshold: 1, minutes: 5, quietMinutes: 30, channels: [f.ops.channel ?? (await ok(f, '/studio/api/ops/config', { kind: 'channel', action: 'save', item: { name: 'For alerts', type: 'webhook', url: 'https://alerts.example.test' } }, f.a)).item.id] }), (item, tag) => ['threshold', 10 + NUMBER[tag]]),
@@ -233,6 +245,7 @@ const SAVES = [
     change: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: item.paused ? 'resume' : 'pause', id: item.id }, expect: { [`monitors.[id=${item.id}].paused`]: !item.paused } }; },
     other: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: 'save', id: item.id, item: { ...item, name: `Pausable ${tag}` } }, expect: { [`monitors.[id=${item.id}].name`]: `Pausable ${tag}` } }; },
     fault: 'An Operations item save replaces the whole item with no revision or loaded-values check: a monitor saved from an older view un-pauses (or re-pauses) a monitor another administrator just paused or resumed.',
+    faultAt: STEP.survives,
   },
   {
     endpoint: '/studio/api/ops/config', covers: 'settings', load: opsConfig, read: opsConfig,
@@ -361,7 +374,16 @@ test('an endpoint listed as read-only refuses a save', async t => {
   }
 });
 
-async function saveRereadCompare(f, entry) {
+async function saveRereadCompare(f, entry, known) {
+  const step = (label, check) => {
+    if (entry.faultAt !== label) return check();
+    known.reached = true;
+    try { check(); } catch (error) {
+      if (!String(error.message).startsWith(label)) throw error;
+      known.error = error;
+    }
+    return known.error;
+  };
   const pair = entry.personal ? { a: f.a, b: f.a2 ??= await f.again() } : { a: f.a, b: f.b };
   await entry.prepare?.(f);
   const before = await entry.load(f, pair.a);
@@ -396,12 +418,12 @@ async function saveRereadCompare(f, entry) {
     return;
   }
   if (entry.single) {
-    assert.ok(answerB.status === 409 || entry.reported?.(answerB), `the second editor never saw the first editor’s value, so the save is refused or reported: ${answerB.status} ${answerB.text.slice(0, 200)}`);
+    if (step(STEP.single, () => assert.ok(answerB.status === 409 || entry.reported?.(answerB), `${STEP.single}: ${answerB.status} ${answerB.text.slice(0, 200)}`))) return;
     compare(firstExpect, reread, 'the first editor’s value is kept');
     return;
   }
   assert.equal(answerB.status, 200, `the second editor’s different change is merged: ${answerB.text}`);
-  compare(firstExpect, reread, 'the first editor’s change survives the second save');
+  step(STEP.survives, () => compare(firstExpect, reread, STEP.survives));
   compare(second.expect ?? second.expectFrom(answerB.json), reread, 'the second editor’s change is stored');
   entry.mergeCheck?.(reread, readBefore);
 
@@ -411,7 +433,7 @@ async function saveRereadCompare(f, entry) {
   const four = await entry.change(sameA, 'four', f), five = await entry.change(sameB, 'five', f);
   assert.equal((await f.post(four.path, four.body, pair.a)).status, 200);
   const late = await f.post(five.path, five.body, pair.b);
-  assert.ok(late.status === 409 || entry.reported?.(late), `both editors changed the same field, so the second save is refused or reported: ${late.status} ${late.text.slice(0, 200)}`);
+  if (step(STEP.sameField, () => assert.ok(late.status === 409 || entry.reported?.(late), `${STEP.sameField}: ${late.status} ${late.text.slice(0, 200)}`))) return;
   compare(four.expect, await entry.read(f, pair.a), 'the first editor’s value is kept');
 }
 
@@ -421,6 +443,12 @@ test('every save is reread and compared, and two editors from one revision lose 
   f.panelId = (await state(f, f.a)).serviceWidgets[0].id;
   for (const entry of SAVES) {
     const name = `${entry.endpoint}${entry.covers ? ` (${entry.covers})` : ''}`;
-    await t.test(name, entry.fault ? { todo: entry.fault } : {}, () => saveRereadCompare(f, entry));
+    await t.test(name, async st => {
+      const known = {};
+      await saveRereadCompare(f, entry, known);
+      if (!entry.fault) return;
+      assert.ok(known.reached, `the step with the known fault was reached: ${entry.faultAt}`);
+      await st.test(`known fault: ${entry.faultAt}`, { todo: entry.fault }, () => { if (known.error) throw known.error; });
+    });
   }
 });
