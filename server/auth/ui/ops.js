@@ -457,7 +457,7 @@
           if (mine !== searchNumber) return;
           drawHistogram(hist);
           drawFacets(facetData, Object.fromEntries(own.map((field, index) => [field, others[index]])));
-          const missing = list.damaged || facetData.damaged || hist.damaged ? '. Some results are missing because a damaged log file was skipped.' : '';
+          const missing = list.damaged || facetData.damaged || hist.damaged || others.some(other => other?.damaged) ? '. Some results are missing because a damaged log file was skipped.' : '';
           const early = (list.partial || (!grouped && facetData.partial)) && !missing ? ' (search stopped early; narrow it to see everything)' : '';
           if (grouped) { drawGroups(list.groups); status.textContent = `${plural(list.groups.length, 'kind of event', 'kinds of event')}${early}${missing}`; }
           else { next = list.next; drawEvents(list.events, false); status.textContent = `${plural(facetData.total, 'event', 'events')}${early}${missing}`; }

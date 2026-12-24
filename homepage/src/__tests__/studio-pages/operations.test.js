@@ -250,6 +250,16 @@ describe("Logs", () => {
     expect(await said({}, {}, {}, true)).toBe("1 kind of event");
   });
 
+  it("with a chip chosen, the facets asked for the chip's other choices also say a damaged log file was skipped", async () => {
+    const answer = ({ query }) =>
+      query.get("q")?.includes("source:docker") ? { facets: {}, total: 1 } : { facets: {}, total: 1, partial: true, damaged: true };
+    const page = await open("#logs?source=docker", { "GET /studio/api/ops/logs/facets": answer });
+    expect(page.sent("GET /studio/api/ops/logs/facets").map((item) => item.query.get("q"))).toEqual(["source:docker", null]);
+    expect(page.one(".ops-status").textContent).toBe(
+      "1 event. Some results are missing because a damaged log file was skipped.",
+    );
+  });
+
   it("a row with a chip chosen still lists the other choices", async () => {
     const answer = ({ query }) =>
       facets({
