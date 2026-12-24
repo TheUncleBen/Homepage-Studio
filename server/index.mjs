@@ -1648,7 +1648,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(1);
   }
   let restart = () => {};
-  const { server, initialization, shutdown, observability } = createStudioServer({ onRestoreStaged: () => restart() });
+  let studio;
+  try { studio = createStudioServer({ onRestoreStaged: () => restart() }); }
+  catch (error) { console.error('Studio did not start:', error.message); process.exit(1); }
+  const { server, initialization, shutdown, observability } = studio;
   observability?.captureConsole();
   const startup = await initialization;
   if (!startup.ok) console.error('Studio configuration startup requires attention:', startup.code);
