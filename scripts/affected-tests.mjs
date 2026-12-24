@@ -136,7 +136,7 @@ export function affected({ root, config, changed, files = repositoryFiles(root),
   const unmapped = [];
   const reachedByNone = [];
   for (const file of changed) {
-    if (matches(config.everything, file) || matches(config.none, file)) continue;
+    if (matches(config.everything, file)) continue;
     const exists = present.has(file);
     const hits = exists ? [...testsReaching(file)] : [];
     for (const test of hits) chosen.add(test);
@@ -145,7 +145,7 @@ export function affected({ root, config, changed, files = repositoryFiles(root),
         if (globToRegExp(pattern).test(file)) for (const spec of groups.browser.filter(item => matches(specs, item))) chosen.add(spec);
       }
     }
-    if (hits.length) continue;
+    if (hits.length || matches(config.none, file)) continue;
     if (!exists) { if (!matches(Object.values(config.tests).flat(), file)) unmapped.push(file); continue; }
     if (graph.scanned.has(file)) reachedByNone.push(file);
     else if (!Object.entries(config.browser).some(([pattern]) => globToRegExp(pattern).test(file))) unmapped.push(file);
@@ -168,7 +168,13 @@ export function codeState(root) {
 }
 
 const fileHash = (root, file) => createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex');
-export const cacheKey = (tree, root, file) => `${tree}-${fileHash(root, file)}`;
+const INSTALLED = ['node_modules/.package-lock.json', 'homepage/node_modules/.modules.yaml', 'browser/node_modules/.package-lock.json'];
+export function runtimeState(root) {
+  const hash = createHash('sha256').update(`${process.version} ${process.platform} ${process.arch}\n`);
+  for (const file of INSTALLED) hash.update(`${file} ${existsSync(path.join(root, file)) ? fileHash(root, file) : 'absent'}\n`);
+  return hash.digest('hex');
+}
+export const cacheKey = (tree, root, file, runtime = runtimeState(root)) => createHash('sha256').update(`${tree}\n${fileHash(root, file)}\n${runtime}`).digest('hex');
 const cachePath = (cache, key) => path.join(cache, key.slice(0, 2), key + '.json');
 export function stored(cache, key) {
   try { return JSON.parse(readFileSync(cachePath(cache, key), 'utf8')); } catch { return null; }
@@ -178,11 +184,12 @@ function store(cache, key, value) {
   writeFileSync(cachePath(cache, key), JSON.stringify(value, null, 2) + '\n');
 }
 
-function run(command, args, cwd) {
+const skipped = output => /^# skip(?:ped)? [1-9]/m.test(output) || /\bskipped=[1-9]/.test(output);
+function run(command, args, cwd, extra = {}) {
   return new Promise(resolve => {
     const started = Date.now();
     const { NODE_TEST_CONTEXT, ...env } = process.env;
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env });
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, ...extra } });
     let output = '';
     child.stdout.on('data', chunk => { output = (output + chunk).slice(-20000); });
     child.stderr.on('data', chunk => { output = (output + chunk).slice(-20000); });
@@ -199,13 +206,15 @@ async function pool(items, size, work) {
   return results;
 }
 
-export async function runSelected({ root, selected, cache, log = console.log }) {
+export async function runSelected({ root, selected, cache, env = {}, log = console.log }) {
   const tree = codeState(root);
+  const runtime = runtimeState(root);
   const summary = [];
+  const passes = [];
   const record = (runner, file, key, result) => {
     const passed = result.code === 0;
     const entry = { runner, file, tree, passed, ms: result.ms, at: new Date().toISOString(), output: passed ? '' : result.output };
-    if (passed) store(cache, key, entry);
+    if (passed && !result.skipped) passes.push({ key, entry });
     summary.push({ runner, file, passed, reused: false });
     log(`${passed ? 'pass' : 'FAIL'}  ${runner}  ${file}  (${result.ms} ms)`);
     if (!passed) log(result.output.split('\n').slice(-40).join('\n'));
@@ -213,7 +222,7 @@ export async function runSelected({ root, selected, cache, log = console.log }) 
   const todo = {};
   for (const [runner, list] of Object.entries(selected)) {
     for (const file of list) {
-      const key = cacheKey(tree, root, file);
+      const key = cacheKey(tree, root, file, runtime);
       const earlier = stored(cache, key);
       if (earlier?.passed) { summary.push({ runner, file, passed: true, reused: true }); log(`pass  ${runner}  ${file}  (stored result for this code state)`); continue; }
       (todo[runner] ??= []).push({ file, key });
@@ -221,9 +230,9 @@ export async function runSelected({ root, selected, cache, log = console.log }) 
   }
   const width = Math.max(1, Math.min(4, Math.floor((os.availableParallelism?.() ?? 2) / 2)));
   for (const runner of ['controller', 'tooling']) {
-    await pool(todo[runner] ?? [], width, async ({ file, key }) => record(runner, file, key, await run(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', file], root)));
+    await pool(todo[runner] ?? [], width, async ({ file, key }) => { const result = await run(process.execPath, ['--test', '--test-reporter=tap', '--test-timeout=120000', '--test-force-exit', file], root, env[file]); record(runner, file, key, { ...result, skipped: skipped(result.output) }); });
   }
-  for (const { file, key } of todo.python ?? []) record('python', file, key, await run('python3', ['-m', 'unittest', 'discover', '-s', path.dirname(file), '-p', path.basename(file)], root));
+  for (const { file, key } of todo.python ?? []) { const result = await run('python3', ['-m', 'unittest', 'discover', '-s', path.dirname(file), '-p', path.basename(file)], root, env[file]); record('python', file, key, { ...result, skipped: skipped(result.output) }); }
   if (todo.app?.length) {
     const report = path.join(os.tmpdir(), `affected-tests-vitest-${process.pid}.json`);
     const result = await run('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${report}`, ...todo.app.map(({ file }) => path.relative('homepage', file))], path.join(root, 'homepage'));
@@ -232,13 +241,14 @@ export async function runSelected({ root, selected, cache, log = console.log }) 
     rmSync(report, { force: true });
     for (const { file, key } of todo.app) {
       const entry = parsed?.testResults?.find(item => path.resolve(item.name) === path.join(root, file));
-      record('app', file, key, entry ? { code: entry.status === 'passed' ? 0 : 1, output: entry.message || result.output, ms: (entry.endTime ?? 0) - (entry.startTime ?? 0) } : { code: 1, output: result.output, ms: result.ms });
+      record('app', file, key, entry ? { code: entry.status === 'passed' ? 0 : 1, output: entry.message || result.output, ms: (entry.endTime ?? 0) - (entry.startTime ?? 0), skipped: (entry.assertionResults ?? []).some(item => ['skipped', 'pending'].includes(item.status)) } : { code: 1, output: result.output, ms: result.ms });
     }
   }
   for (const { file } of todo.browser ?? []) {
     summary.push({ runner: 'browser', file, passed: null, reused: false });
     log(`not run  browser  ${file}  (needs a disposable deployment: run scripts/container-acceptance.mjs)`);
   }
+  if (passes.length && codeState(root) === tree && runtimeState(root) === runtime) for (const { key, entry } of passes) store(cache, key, entry);
   return summary;
 }
 
@@ -276,7 +286,7 @@ export async function main(argv = process.argv.slice(2), log = console.log) {
   if (!Object.values(result.selected).some(list => list.length)) log('\nNo test depends on these changes.');
   if (!options.run) return 0;
   log('');
-  const summary = await runSelected({ root, selected: result.selected, cache: path.resolve(options.cache), log });
+  const summary = await runSelected({ root, selected: result.selected, cache: path.resolve(options.cache), env: config.env ?? {}, log });
   const failed = summary.filter(entry => entry.passed === false);
   log(`\n${summary.filter(entry => entry.passed).length} passed (${summary.filter(entry => entry.reused).length} from stored results), ${failed.length} failed, ${summary.filter(entry => entry.passed === null).length} not run.`);
   return failed.length ? 1 : 0;

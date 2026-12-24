@@ -30,10 +30,13 @@
   ],
   "tests": {
     "controller": ["server/**/*.test.mjs"],
-    "tooling": ["test/*.test.mjs", "test/swarm-parser.mjs"],
+    "tooling": ["test/*.test.mjs", "test/swarm-parser.mjs", "test/native-redirect-security.mjs"],
     "python": ["test/test_*.py"],
     "app": ["homepage/src/**/*.test.js", "homepage/src/**/*.test.jsx", "homepage/src/**/*.spec.js", "homepage/src/**/*.spec.jsx"],
     "browser": ["browser/specs/*.spec.mjs", "browser/sign-in/*.spec.mjs"]
+  },
+  "env": {
+    "test/native-redirect-security.mjs": { "STUDIO_NATIVE_SOURCE": "homepage" }
   },
   "browser": {
     "server/auth/**": ["browser/sign-in/*.spec.mjs", "browser/specs/*.spec.mjs"],
