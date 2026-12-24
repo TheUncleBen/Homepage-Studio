@@ -1376,7 +1376,7 @@ export default function ContentEditor({
                 {savingAs && (
                   <SaveAsWidget
                     library={library}
-                    defaultName={name || panel?.title || ""}
+                    defaultName={(name || panel?.title || "").slice(0, 60).trim()}
                     panelId={boardPanel.id}
                     changed={
                       name !== initialName || serviceChanged || editorDraftChanged(initial, draft) || lookChanged

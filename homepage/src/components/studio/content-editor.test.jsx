@@ -933,6 +933,47 @@ describe("adding a widget", () => {
     expect(body).toEqual({ action: "add", kind: "widget", scope: "everyone", name: "Clock", panelId: "info-1" });
     vi.unstubAllGlobals();
   });
+  it("starts with a name the saved widget may have when the widget's own name is longer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ scopes: ["dashboard", "everyone"], looks: [], widgets: [] })),
+    );
+    const title = "Media server in the cellar rack, number seven of the eleven in that row";
+    const board = {
+      version: 3,
+      columns: 24,
+      pages: [{ id: "home", name: "Home" }],
+      panels: [{ id: "info-1", kind: "informationWidget", title, pageId: "home", rect: { x: 0, y: 0, w: 6, h: 2 } }],
+      stacks: [],
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <StudioDialog title="Edit" onClose={vi.fn()}>
+          <ContentEditor
+            state={{
+              revision: "r1",
+              services: [],
+              groups: [],
+              bookmarks: [],
+              infoWidgets: [{ id: "info-1", type: "datetime", config: {} }],
+            }}
+            catalog={catalog}
+            panel={{ ...board.panels[0], nativeLocator: { index: 0, type: "datetime" } }}
+            wholeBoard={board}
+            renderPreview={() => null}
+            onSaved={vi.fn()}
+            onCancel={vi.fn()}
+            onReload={vi.fn()}
+            onDuplicate={vi.fn()}
+          />
+        </StudioDialog>
+      </SWRConfig>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as a saved widget" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue(title.slice(0, 60).trim());
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("the preview's resize corner", () => {
