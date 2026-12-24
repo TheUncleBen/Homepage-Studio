@@ -1528,6 +1528,23 @@ describe("Native board save and draft safety", () => {
     ]);
   });
 
+  it("says a new page was saved under another name when another tab just added a page with its name", async () => {
+    const accepted = await applyAfterTheirSave({
+      stale: true,
+      move: async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+        const name = await screen.findByRole("textbox", { name: "Page name" });
+        fireEvent.change(name, { target: { value: "Garden" } });
+        fireEvent.keyDown(name, { key: "Enter" });
+      },
+      change: (saved) => {
+        saved.pages.push({ id: "theirs", name: "Garden" });
+      },
+    });
+    expect(accepted.at(-1).pages.map((page) => page.name)).toEqual(["Home", "Garden 2", "Garden"]);
+    expect(leftOut()).toEqual(["“Garden” is already in use. This page was saved as “Garden 2”."]);
+  });
+
   const nineteen = (saved) => {
     for (let index = 2; index < 20; index += 1) saved.pages.push({ id: `p${index}`, name: `Page ${index}` });
   };
@@ -1631,6 +1648,18 @@ describe("Native board save and draft safety", () => {
       expect(leaveIsAsked()).toBe(false);
       press("Done")();
       await waitFor(() => expect(onLeave).toHaveBeenCalledTimes(1));
+    });
+
+    it("names a page that waits under its new name, and says it was saved under it once it is", async () => {
+      const { server } = await twentyPagesElsewhere({ pages: ["Garden"] });
+      await addGarden();
+      await waitFor(() => expect(leftOut()).toEqual([pageLimit("Garden 2")]));
+      deletePageTwo();
+      await waitFor(() => expect(server.saves).toHaveLength(1));
+      expect(server.saves[0].pages.map((page) => page.name)).toContain("Garden 2");
+      await waitFor(() =>
+        expect(leftOut()).toEqual(["“Garden” is already in use. This page was saved as “Garden 2”."]),
+      );
     });
 
     it("keeps its widgets on it exactly as placed, and every other change is saved", async () => {

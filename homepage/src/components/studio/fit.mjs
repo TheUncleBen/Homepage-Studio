@@ -4,9 +4,9 @@ export const MAX_SCALE = 1.6;
 export const LAST_RESORT = 0.4;
 const MAX_COMBOS = 48;
 const NAMES = ".studio-value-label, .studio-bar-label, .studio-chart-name";
-const NAME_LINES = 2;
-const SMALLEST_NAME = 10;
-const LONG_NAME_SCALE = 2 / 3;
+export const NAME_LINES = 2;
+export const SMALLEST_NAME = 10;
+export const LONG_NAME_SCALE = 2 / 3;
 const HOLE = 0.34;
 
 export const floorOf = (look) => (look.text === "fixed" ? FIXED_TEXT : TEXT_FLOOR)[look.textSize] ?? 0.9;
@@ -107,6 +107,8 @@ export function fits(card, whole = false) {
   if (header > 0.7)
     for (const node of card.querySelectorAll(".studio-card-name strong, .studio-card-name small, .studio-card-note")) {
       if (node.scrollHeight > node.clientHeight + 1) return false;
+      if (Math.round(node.clientHeight / Number.parseFloat(getComputedStyle(node).lineHeight)) > NAME_LINES)
+        return false;
       if (breaksWord(node)) return false;
     }
   if (header > 0.7)
@@ -276,6 +278,22 @@ export function layout(card, look, blocks, counts, width, height, floor = floorO
   return pick ? { ...pick, scale: high > floorOf(look) ? low : grow(pick, low, false) } : null;
 }
 
+function smallerNames(card, { look, blocks }, counts, width, height, from) {
+  const all = candidates(look, blocks, counts, width, height);
+  const larger = () =>
+    [...card.querySelectorAll(NAMES)].some(
+      (node) => Number.parseFloat(getComputedStyle(node).fontSize) > SMALLEST_NAME,
+    );
+  for (let scale = from - 0.05; scale >= LAST_RESORT - 0.001 && larger(); scale -= 0.05) {
+    const pick = all.find((one) => {
+      apply(card, blocks, one, scale);
+      return fits(card, true);
+    });
+    if (pick) return { pick, scale };
+  }
+  return null;
+}
+
 export function fitCard(card, look, blocks, counts) {
   const width = card.clientWidth;
   const height = card.clientHeight;
@@ -306,8 +324,16 @@ export function fitCard(card, look, blocks, counts) {
     apply(card, used.blocks, first, LAST_RESORT);
     return { pick: first, scale: LAST_RESORT, squeezed: true, relaxed: true, fits: false, width, height };
   }
-  const scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
+  let scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
   apply(card, used.blocks, best, scale);
+  if (!namesFit(card, true)) {
+    const whole = smallerNames(card, used, counts, width, height, scale);
+    if (whole) {
+      best = { ...whole.pick, scale: whole.scale };
+      scale = whole.scale;
+    }
+    apply(card, used.blocks, best, scale);
+  }
   for (const node of card.querySelectorAll(".studio-chart-round")) {
     node.toggleAttribute("data-tiny", drawnSize(node) < 110 || Boolean(node.closest("[data-under]")));
     if (nameInHole(node) && !fits(card)) node.setAttribute("data-tiny", "");

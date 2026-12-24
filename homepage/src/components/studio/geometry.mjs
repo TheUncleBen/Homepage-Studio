@@ -509,7 +509,10 @@ function freePageId(board, base) {
 export function freePageName(board, base = "New page") {
   const names = new Set((board.pages || []).map((page) => page.name.toLocaleLowerCase()));
   if (!names.has(base.toLocaleLowerCase())) return base;
-  for (let index = 2; ; index += 1) if (!names.has(`${base} ${index}`.toLocaleLowerCase())) return `${base} ${index}`;
+  for (let index = 2; ; index += 1) {
+    const name = `${base.slice(0, PAGE_NAME_LIMIT - String(index).length - 1).trimEnd()} ${index}`;
+    if (!names.has(name.toLocaleLowerCase())) return name;
+  }
 }
 
 export const pagesOf = (board) => (board.pages?.length ? board.pages : [{ id: firstPageId(board), name: "Home" }]);

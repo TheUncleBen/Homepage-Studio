@@ -29,7 +29,7 @@ const twoPages = {
   stacks: [],
 };
 
-async function mount({ board = twoPages, mode = "live", undoGate } = {}) {
+async function mount({ board = twoPages, mode = "live", undoGate, refuse } = {}) {
   let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board) };
   const writes = [];
   const past = [];
@@ -39,6 +39,8 @@ async function mount({ board = twoPages, mode = "live", undoGate } = {}) {
     if (options?.method === "POST") {
       const body = JSON.parse(options.body);
       writes.push({ path, body });
+      const refused = refuse?.(path, body, state);
+      if (refused) return { ok: false, status: 409, json: async () => refused };
       if (path.endsWith("/studio/api/undo") || path.endsWith("/studio/api/redo")) {
         await undoGate;
         const [from, to] = path.endsWith("/undo") ? [past, future] : [future, past];
@@ -143,6 +145,36 @@ describe("Pages on a dashboard", () => {
     expect(writes[2].path).toBe("/studio/api/redo");
   });
 
+  it("Undo soon after someone else's save says the step can't be undone, not that an arrangement is unsaved", async () => {
+    let theirs = false;
+    const sentence = "This dashboard was changed somewhere else, so this step can no longer be undone.";
+    const refuse = (path, body) => {
+      if (!path.endsWith("/studio/api/undo")) return null;
+      if (body.revision !== "their-save")
+        return { error: "The dashboard changed since it was loaded.", code: "REVISION_CONFLICT" };
+      return { error: sentence, code: "UNDO_UNAVAILABLE" };
+    };
+    const { writes } = await mount({ mode: "edit", refuse });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path, options) => {
+      const answer = await real(path, options);
+      if (!theirs || options?.method === "POST" || path !== "/studio/api/board") return answer;
+      const value = await answer.json();
+      return { ok: true, status: 200, json: async () => ({ ...value, revision: "their-save" }) };
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Move clock\./ }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    theirs = true;
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText(sentence);
+    expect(
+      writes.filter((write) => write.path.endsWith("/studio/api/undo")).map((write) => write.body.revision),
+    ).toEqual(["r2", "their-save"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/unsaved arrangement/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  });
+
   it("Ctrl+Z with nothing to undo does nothing: no request, no conflict banner", async () => {
     const { writes } = await mount({ mode: "edit" });
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
@@ -151,6 +183,30 @@ describe("Pages on a dashboard", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(writes).toHaveLength(0);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("scrolls a new or renamed page's tab into view once its name field closes", async () => {
+    const scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this.textContent);
+    };
+    try {
+      await mount({ mode: "edit" });
+      fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+      const name = await screen.findByRole("textbox", { name: "Page name" });
+      fireEvent.change(name, { target: { value: "Network" } });
+      scrolled.length = 0;
+      fireEvent.keyDown(name, { key: "Enter" });
+      await waitFor(() => expect(scrolled.some((text) => text.includes("Network"))).toBe(true));
+      fireEvent.keyDown(screen.getByRole("button", { name: "Network", exact: true }), { key: "F2" });
+      const again = await screen.findByRole("textbox", { name: "Page name" });
+      fireEvent.change(again, { target: { value: "Network and storage" } });
+      scrolled.length = 0;
+      fireEvent.keyDown(again, { key: "Enter" });
+      await waitFor(() => expect(scrolled.some((text) => text.includes("Network and storage"))).toBe(true));
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
   });
 
   it("Esc while naming a new page takes it back; Enter keeps it as New page", async () => {

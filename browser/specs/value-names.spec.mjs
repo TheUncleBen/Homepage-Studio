@@ -26,8 +26,8 @@ const ROUND = {
 const WIDTHS = { 240: 4, 354: 6, 600: 10 };
 const WHOLE = 'Transcodes waiting for hardware decoders';
 
-function cutNames(panel) {
-  const names = [...panel.querySelectorAll('.studio-value-label, .studio-bar-label, .studio-chart-name, .studio-chart-hole .studio-chart-centre')];
+function cutNames(panel, selector = '.studio-value-label, .studio-bar-label, .studio-chart-name, .studio-chart-hole .studio-chart-centre') {
+  const names = [...panel.querySelectorAll(selector)];
   const drawn = names.filter(name => name.checkVisibility());
   const hidden = names.filter(name => !drawn.includes(name) && !name.closest('.studio-chart-legend') && !drawn.some(other => other.textContent === name.textContent));
   return [...hidden.map(name => `${name.textContent}: not drawn`), ...drawn.flatMap(name => {
@@ -157,3 +157,111 @@ for (const [kind, label] of Object.entries({ words: WORDS, 'one word': WORD, 'a 
       }
     }
   });
+
+const OWN = '.studio-card-name strong, .studio-card-name small, .studio-card-note, .studio-filler-heading .studio-filler-text';
+const NAME = `Media server in the cellar rack ${'with the long description of what it does '.repeat(5)}`.slice(0, 200).trim();
+const DESCRIPTION = `Films, series and music ${'for every room of the house and the garden '.repeat(5)}`.slice(0, 200).trim();
+
+function ownTextProblems(panel, selector) {
+  const problems = [];
+  for (const node of panel.querySelectorAll(selector)) {
+    const style = getComputedStyle(node);
+    const lines = Math.round(node.getBoundingClientRect().height / Number.parseFloat(style.lineHeight));
+    const card = node.closest('.studio-card');
+    const smallest = card ? Number.parseFloat(card.style.getPropertyValue('--s')) <= 0.7 : Boolean(node.closest('[data-wrap]')?.style.getPropertyValue('--studio-heading-size'));
+    if (style.webkitLineClamp && style.webkitLineClamp !== 'none') problems.push(`${node.textContent.slice(0, 20)}: line clamp`);
+    if (lines > 2 && !smallest) problems.push(`${node.textContent.slice(0, 20)}: ${lines} lines above the smallest size`);
+    const kept = node.style.overflowWrap;
+    node.style.overflowWrap = 'normal';
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const box = node.getBoundingClientRect();
+    const split = [...range.getClientRects()].some(line => line.right > box.right + 1);
+    node.style.overflowWrap = kept;
+    if (split && !smallest && !/\S{30}/.test(node.textContent)) problems.push(`${node.textContent.slice(0, 20)}: word split above the smallest size`);
+  }
+  return problems;
+}
+
+for (const [kind, name] of Object.entries({ words: NAME, 'one word': 'W'.repeat(40) }))
+  test(`card names, descriptions and headings show in full: ${kind}`, async ({ page, request }) => {
+    await page.route('**/api/services/proxy?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99}' }));
+    await seedNative(request, {
+      servicesYaml: JSON.stringify([{ Own: [
+        { [`Service ${name}`]: { href: 'https://media.example.test/', description: DESCRIPTION } },
+        { [`Widget ${name}`]: { description: DESCRIPTION, widget: { type: 'customapi', url: 'https://metrics.example.test/', mappings: [{ field: 'a', label: 'Up', format: 'number' }] } } },
+      ] }]),
+      bookmarksYaml: JSON.stringify([{ Links: [{ [`Bookmark ${name}`]: [{ href: 'https://docs.example.test/', description: DESCRIPTION }] }] }]),
+      widgetsYaml: JSON.stringify([{ heading: { text: `Heading ${name}` } }]),
+    }, board => {
+      board.panels.forEach((panel, index) => {
+        panel.rect = panel.nativeLocator?.type === 'heading' ? { x: 0, y: 0, w: 24, h: 1 } : { x: (index % 4) * 6, y: 2, w: 6, h: 2 };
+      });
+    });
+    for (const viewport of [{ width: 1440, height: 1080 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/dashboard');
+      for (const label of ['Service', 'Widget', 'Bookmark', 'Heading']) {
+        const panel = page.locator('.studio-panel').filter({ has: page.getByText(`${label} ${name}`, { exact: true }) }).first();
+        await panel.scrollIntoViewIfNeeded();
+        await expect(panel.getByText(`${label} ${name}`, { exact: true })).toBeVisible();
+        const where = `${label} at ${viewport.width} px`;
+        const drawn = label === 'Heading' && !(await panel.locator('.studio-filler-heading[data-wrap]').count()) ? '.studio-filler-heading:not(*)' : OWN;
+        if (drawn !== OWN) expect(await panel.locator('.studio-filler-text').evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${where}: one line in full`).toBe(true);
+        await expect.poll(() => panel.evaluate(cutNames, drawn), { message: where }).toEqual([]);
+        await expect.poll(() => panel.evaluate(ownTextProblems, OWN), { message: where }).toEqual([]);
+        if (label === 'Bookmark') await expect(panel.getByText(DESCRIPTION, { exact: true }), where).toBeVisible();
+      }
+    }
+  });
+
+const LISTED = '.studio-icon-option span, .studio-icon-value, .studio-background-name, .studio-select-text, .studio-select-list > li, .studio-find-text strong, .studio-find-text small';
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+test('names show in full in the icon chooser, images, page list, search and dropdowns', async ({ page, request }) => {
+  const garden = 'Garden and greenhouse sensors, east side';
+  const image = 'Holiday photograph of the harbour at sunset, summer 2026, final edit number three.png';
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Own: [{ [NAME]: { href: 'https://media.example.test/', description: DESCRIPTION } }] }]),
+  }, board => {
+    board.pages = [{ id: 'home', name: 'Home' }, { id: 'p2', name: garden }, { id: 'p3', name: 'Workshop and garage cameras, north side.' }];
+    for (const panel of board.panels) panel.pageId = 'home';
+  });
+  const shown = async (where, root) => {
+    await expect(root.locator(LISTED).first(), where).toBeVisible();
+    await expect.poll(() => root.evaluate(cutNames, LISTED), { message: where }).toEqual([]);
+  };
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/dashboard');
+  await page.locator('.studio-search-bar').click();
+  await page.keyboard.type('cellar rack');
+  await shown('search', page.getByRole('listbox', { name: 'Results' }));
+  await page.keyboard.press('Escape');
+
+  await page.goto('/dashboard/studio/settings');
+  const settings = page.locator('dialog[open]');
+  await settings.getByRole('button', { name: /^Images/ }).click();
+  await settings.locator('input[type=file]').first().setInputFiles({ name: image, mimeType: 'image/png', buffer: PIXEL });
+  await expect(settings.locator('.studio-background-name').filter({ hasText: 'Holiday photograph' }).first()).toBeVisible();
+  await shown('images', settings);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard/studio/edit');
+  await page.locator('.studio-page-select').nth(1).click();
+  await page.locator('.studio-page-menu-button').click();
+  await page.getByRole('menuitem', { name: 'Icon…' }).click();
+  const icons = page.locator('dialog[open]');
+  await icons.getByRole('searchbox').or(icons.getByRole('textbox')).first().fill('abacus');
+  await expect(icons.locator('.studio-icon-option').first()).toBeVisible();
+  await shown('icon chooser', icons);
+  await page.keyboard.press('Escape');
+  await page.locator('.studio-page-select').nth(0).click();
+  await page.locator('.studio-page-menu-button').click();
+  await page.getByRole('menuitem', { name: 'Delete page…' }).click();
+  const remove = page.locator('dialog[open]');
+  await remove.locator('.studio-select-button').click();
+  await expect(page.locator('.studio-select-list > li').first()).toBeVisible();
+  await shown('Delete page list', page.locator('body'));
+  await page.getByRole('option', { name: garden }).click();
+  await shown('Delete page choice', remove);
+});

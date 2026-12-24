@@ -211,7 +211,16 @@ const TRANSITIONS = [
   ["none", "None"],
 ];
 
-export default function StackEditor({ stack, board, onApply, onClose, onPanelEdit, fitting = false, blocked = false }) {
+export default function StackEditor({
+  stack,
+  board,
+  onApply,
+  onClose,
+  onPanelEdit,
+  canEdit = () => true,
+  fitting = false,
+  blocked = false,
+}) {
   const [draft, setDraft] = useState(() => structuredClone(stack));
   const [movedOut, setMovedOut] = useState([]);
   const [adding, setAdding] = useState(false);
@@ -357,14 +366,16 @@ export default function StackEditor({ stack, board, onApply, onClose, onPanelEdi
                   >
                     <StudioIcon name="down" size={15} />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onPanelEdit(panel)}
-                    disabled={fitting || blocked}
-                    aria-label={`Configure ${panel?.title}`}
-                  >
-                    <StudioIcon name="edit" size={15} />
-                  </button>
+                  {panel && canEdit(panel) && (
+                    <button
+                      type="button"
+                      onClick={() => onPanelEdit(panel)}
+                      disabled={fitting || blocked}
+                      aria-label={`Configure ${panel.title}`}
+                    >
+                      <StudioIcon name="edit" size={15} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="studio-member-remove"

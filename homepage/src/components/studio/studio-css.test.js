@@ -103,6 +103,62 @@ describe("long names without a space", () => {
   });
 });
 
+describe("names a person gave", () => {
+  const appCss = readFileSync(new URL("../../../../server/auth/ui/app.css", import.meta.url), "utf8");
+  const NOT_NAMES = {
+    "studio.css": [
+      ".studio-search-bar > span",
+      ".studio-panel-title strong",
+      ".studio-snapshot small",
+      ".studio-row-label > :is(label, span)",
+      ".studio-section-summary",
+      ".studio-action-detail",
+      ".studio-block .studio-chart-note",
+      ".studio-log-source",
+      ".studio-log-message",
+      ".studio-edit-bar-note",
+      ".studio-filler-heading .studio-filler-text",
+      ".studio-card-error-compact .studio-card-error-line",
+    ],
+    "app.css": [".preview-tile-head > span:last-child"],
+  };
+  const cutting = (text) =>
+    rulesOf(text)
+      .filter(
+        ({ values }) =>
+          values["text-overflow"]?.includes("ellipsis") || values["-webkit-line-clamp"] || values["line-clamp"],
+      )
+      .flatMap(({ selectors }) => selectors);
+  it("are cut with an ellipsis or a line clamp nowhere but in the listed text that is not a name", () => {
+    expect(cutting(css)).toEqual(NOT_NAMES["studio.css"]);
+    expect(cutting(appCss)).toEqual(NOT_NAMES["app.css"]);
+  });
+  it.each([
+    ".studio-card-name strong",
+    ".studio-card .studio-card-name strong",
+    ".studio-card-name small",
+    ".studio-card-name .studio-card-note",
+    ".studio-icon-option span",
+    ".studio-icon-value",
+    ".studio-background-name",
+    ".studio-select-text",
+    ".studio-select-list > li",
+    ".studio-find-text strong",
+    ".studio-find-text small",
+    ".studio-size-preview-unit",
+  ])("wrap in %s, also inside a narrow card", (selector) => {
+    for (const { selectors, values } of rules.filter((entry) => entry.selectors.includes(selector))) {
+      expect(values["white-space"], selectors.join()).not.toBe("nowrap");
+      for (const cut of ["text-overflow", "-webkit-line-clamp", "line-clamp"]) expect(values[cut], cut).toBeUndefined();
+    }
+  });
+  it("wraps a Heading that no longer fits on one line instead of cutting it", () => {
+    const wrapped = declared(".studio-filler-heading[data-wrap] .studio-filler-text");
+    expect(wrapped).toMatchObject({ "white-space": "normal", "text-overflow": "clip", overflow: "visible" });
+    expect(declared(".studio-filler-heading[data-wrap]")).toMatchObject({ "container-type": "normal", height: "auto" });
+  });
+});
+
 describe("widget dialog", () => {
   it("leaves the preview caption clear of the tab bar, which reaches up over the gap", () => {
     const gap = Number(/gap: (\d+)px;/.exec(rule(".studio-widget-layout"))[1]);

@@ -115,3 +115,19 @@ test('an outside page icon stored earlier stays through other saves, and only it
   const imported = await store.importArchive({ revision: later.revision, archive: await store.exportCurrent() });
   assert.equal(imported.board.pages[1].icon, icon);
 });
+
+test('Duplicate page keeps the whole word "copy" within 40 characters, for every name length', async (t) => {
+  const store = await pageStore(t);
+  let current = await store.load();
+  for (let length = 30; length <= 40; length += 1) {
+    const name = 'Garden and greenhouse sensors, east side'.padEnd(length, 'x').slice(0, length);
+    current = await store.saveBoard({ revision: current.revision, board: { ...current.board, pages: [{ id: 'home', name: 'Home' }, { id: 'media', name }] } });
+    const once = await store.duplicatePage({ revision: current.revision, pageId: 'media' });
+    const twice = await store.duplicatePage({ revision: once.revision, pageId: 'media' });
+    const [first, second] = [once.board.pages[2].name, twice.board.pages[2].name];
+    assert.match(first, / copy$/, `${length} characters`);
+    assert.match(second, / copy 2$/, `${length} characters`);
+    for (const copy of [first, second]) assert.ok(copy.length <= 40 && name.startsWith(copy.replace(/ copy( 2)?$/, '')), copy);
+    current = await store.saveBoard({ revision: twice.revision, board: { ...twice.board, pages: [{ id: 'home', name: 'Home' }, { id: 'media', name }], panels: twice.board.panels.filter((panel) => panel.pageId === 'home' || panel.pageId === 'media') } });
+  }
+});

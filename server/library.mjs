@@ -50,7 +50,8 @@ export function validWidget(value) {
   if (Buffer.byteLength(JSON.stringify(config)) > MAX_CONFIG_BYTES) fail('That widget\'s settings are too large to save.');
   const out = { kind: value.kind, type: value.type, config };
   if (value.kind === 'serviceWidget') {
-    out.title = validName(value.title, 'the widget');
+    if (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 256 || /[\u0000-\u001f]/.test(value.title)) fail('That widget cannot be saved.');
+    out.title = value.title;
     const service = {};
     for (const key of SERVICE_KEYS) {
       const item = value.service?.[key];

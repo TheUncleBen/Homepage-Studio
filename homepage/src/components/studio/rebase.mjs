@@ -27,6 +27,7 @@ export function addLeftOut(list, entries) {
 export function leftOutNotices(list) {
   const named = (kind) => list.filter((item) => item.kind === kind).map((item) => `“${item.name}”`);
   const changed = named("changed");
+  const held = new Set(list.filter((item) => item.kind === "page").map((item) => item.id));
   return [
     changed.length === 1 &&
       `Saved, except 1 change. Someone else changed ${changed[0]} first. Check it and make your change again.`,
@@ -35,6 +36,9 @@ export function leftOutNotices(list) {
     ...named("name").map(
       (name) => `Saved, except the new name ${name}. Another page already uses it. Choose a different name.`,
     ),
+    ...list
+      .filter((item) => item.kind === "renamed" && !held.has(item.id))
+      .map((item) => `“${item.name}” is already in use. This page was saved as “${item.to}”.`),
     ...named("size").map(
       (name) =>
         `Saved, except the new size of ${name}. It no longer fits beside a widget someone else moved. Resize it again.`,
@@ -71,7 +75,7 @@ function stackChanged(from, to, id) {
 export function rebaseBoard(base, mine, theirs, leftOut = [], editedStacks = []) {
   if (!theirs) return mine;
   if (!mine || !base) return theirs;
-  const leave = (kind, id, name) => addLeftOut(leftOut, [{ kind, id, name }]);
+  const leave = (kind, id, name, to) => addLeftOut(leftOut, [{ kind, id, name, ...(to && { to }) }]);
   const leaveUnit = (id, kind = "changed") => leave(kind, id, unitTitle(base, id));
   const pages = mergePages(base, mine, theirs, leave);
   const pageIds = new Set(pages.map((page) => page.id));
@@ -292,7 +296,9 @@ function mergePages(base, mine, theirs, leave) {
     const now = their.get(page.id);
     if (now?.name === page.name || !names(page.id).includes(page.name.toLocaleLowerCase())) return page;
     if (now) leave("name", page.id, page.name);
-    return { ...page, name: now?.name ?? freePageName({ pages }, page.name) };
+    const name = now?.name ?? freePageName({ pages }, page.name);
+    if (!now) leave("renamed", page.id, page.name, name);
+    return { ...page, name };
   });
 }
 

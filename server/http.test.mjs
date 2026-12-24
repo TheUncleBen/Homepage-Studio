@@ -579,6 +579,23 @@ test('native readiness rejects mismatched protocol, pinned source, and build rev
   }
 });
 
+test('adding a widget with a typed type: line that differs from the chosen kind is refused and names both widgets', async (t) => {
+  const { request, post } = await setup(t);
+  const state = (await request('/studio/api/state')).json;
+  const add = (type, typed) => post('/studio/api/service-widget', { revision: state.revision, action: 'add', newService: { name: 'Media', group: 'Home' }, type, config: { type: typed, url: 'http://media.example.test' } });
+  for (const [type, typed, message] of [
+    ['plex', 'jellyfin', '“type: jellyfin” doesn\'t match Plex. Delete that line, or choose Jellyfin.'],
+    ['plex', 'not-a-widget', '“type: not-a-widget” doesn\'t match Plex. Delete that line.'],
+    ['plex', 'datetime', '“type: datetime” doesn\'t match Plex. Delete that line.'],
+  ]) {
+    const result = await add(type, typed);
+    assert.equal(result.status, 422, typed);
+    assert.deepEqual([result.json.error, result.json.code], [message, 'WIDGET_TYPE_MISMATCH']);
+  }
+  assert.equal((await request('/studio/api/state')).json.revision, state.revision);
+  assert.equal((await add('plex', 'plex')).status, 200);
+});
+
 test('independent content, board, settings and private export endpoints work together with revision protection', async (t) => {
   const { request, post } = await setup(t);
   let state = (await request('/studio/api/state')).json;

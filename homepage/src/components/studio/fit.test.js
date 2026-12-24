@@ -184,6 +184,28 @@ describe("whether everything on a card shows in full", () => {
     expect(named(sizes, { scale: 0.7 })).toBe(true);
   });
 
+  it.each([
+    ["name", "strong", ""],
+    ["description", "small", ""],
+    ["note", "small", "studio-card-note"],
+  ])(
+    "fails a card's %s on a third line while smaller text can still help it, and lets it take more lines once at its smallest",
+    (_, part, className) => {
+      const lined = (lines, scale) => {
+        const root = card([{}]);
+        root.style.setProperty("--s", String(scale));
+        const node = add(add(root, "studio-card-name"), className, { sh: lines * 13, ch: lines * 13 }, part);
+        node.style.lineHeight = "13px";
+        return fits(root);
+      };
+      expect(lined(2, 1)).toBe(true);
+      expect(lined(3, 1)).toBe(false);
+      expect(lined(3, 0.71)).toBe(false);
+      expect(lined(3, 0.7)).toBe(true);
+      expect(lined(9, 0.7)).toBe(true);
+    },
+  );
+
   it("measures a name's lines to a fraction of a pixel, and by its scroll width where there are no lines (UI review R1)", () => {
     let lines = [];
     vi.spyOn(document, "createRange").mockReturnValue({ selectNodeContents() {}, getClientRects: () => lines });
@@ -373,6 +395,33 @@ describe("fitting a card", () => {
     const broken = word({});
     expect(fitCard(broken.root, {}, blocks, counts)).toMatchObject({ fits: true, squeezed: false, scale: 0.9 });
     expect(broken.dir()).toBe("row");
+  });
+
+  it("draws value names smaller, down to 10 px and under the owner's smallest text, before it breaks a word in one", () => {
+    const named = (wordAt) => {
+      const { root, dir } = wide({ row: 1.6, col: 1.6 });
+      const name = sized(document.createElement("span"), { ch: 26 });
+      name.className = "studio-value-label";
+      const size = () => Math.max(10, 11.5 * scaleOf(root));
+      Object.defineProperty(name, "scrollWidth", {
+        get: () => (name.style.overflowWrap === "normal" && size() > wordAt ? 140 : 100),
+      });
+      root.querySelector(".studio-block").append(name);
+      const real = window.getComputedStyle;
+      vi.spyOn(window, "getComputedStyle").mockImplementation((node) =>
+        node === name ? { fontSize: `${size()}px`, lineHeight: "13px" } : real(node),
+      );
+      const result = fitCard(root, {}, blocks, counts);
+      vi.mocked(window.getComputedStyle).mockRestore();
+      return { result, size: size(), dir: dir() };
+    };
+    const smaller = named(10.2);
+    expect(smaller.result).toMatchObject({ fits: true, squeezed: false });
+    expect(smaller.result.scale).toBeLessThan(0.9);
+    expect(smaller.size).toBeLessThanOrEqual(10.2);
+    const smallest = named(9);
+    expect(smallest.result).toMatchObject({ fits: true, squeezed: false, scale: 0.9 });
+    expect(smallest.size).toBeCloseTo(10.35);
   });
 
   it("tries a way of drawing with attributes and styles only, never by drawing the card again", () => {

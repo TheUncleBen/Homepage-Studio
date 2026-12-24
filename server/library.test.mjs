@@ -55,7 +55,7 @@ test('a saved widget finds the saved connections it uses', () => {
   const config = { url: placeholder('ABCDEF0123456789', 'url'), key: placeholder('ABCDEF0123456789', 'key') };
   assert.deepEqual(connectionIdsOf(config), ['ABCDEF0123456789']);
   assert.throws(() => validWidget({ kind: 'service', type: 'x', config: {} }), /cannot be saved/);
-  assert.throws(() => validWidget({ ...widget, title: '' }), /1 to 60/);
+  assert.throws(() => validWidget({ ...widget, title: '' }), /cannot be saved/);
 });
 
 test('a library never grows past what it can read back, so entries can always be listed and deleted', async (t) => {
@@ -72,4 +72,14 @@ test('a library never grows past what it can read back, so entries can always be
   assert.equal(list.length, saved);
   await library.remove(list[0].id);
   await library.add({ kind: 'widget', name: 'Fits again', widget: big });
+});
+
+test('a service widget saves under a short name whatever the length of its own name, up to the 256 a widget name may have', async (t) => {
+  const library = createLibrary({ dir: await tempDir(t) });
+  for (const length of [61, 200, 256]) {
+    const title = 'Media server in the cellar rack '.repeat(9).slice(0, length);
+    const entry = await library.add({ kind: 'widget', name: `Media ${length}`, widget: { ...widget, title } });
+    assert.equal(entry.widget.title, title);
+  }
+  for (const title of ['x'.repeat(257), ' ', 'line\nbreak']) assert.throws(() => validWidget({ ...widget, title }), /cannot be saved/);
 });
