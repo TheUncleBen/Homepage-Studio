@@ -90,10 +90,12 @@ for (const [name, [file, text, expected, script]] of Object.entries(failing)) {
   });
 }
 
-test('finishes within two seconds on 200 KB of unclosed tags, attributes and marks', async t => {
-  const attributes = [' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]);
-  const repeated = ['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA[', '<script></script>', '<script>\n</script>\n', '<p><script>a()</script></p>\n\n\n'].map(part => ['', part]);
-  for (const [start, part] of [...attributes, ...repeated]) {
+const slowShapes = {
+  'unclosed tags, attributes and marks': [[...[' b="c"', ' b=c', ' b', ' ', ' b=c="', ' b = ', 'b', '='].map(part => ['<a', part]), ...['<a ', '<a b="c" ', '<!--', '</', '"', '<![CDATA['].map(part => ['', part])], {}],
+  'inline scripts': [['<script></script>', '<script>\n</script>\n', '<p><script>a()</script></p>\n\n\n'].map(part => ['', part]), needsTypescript],
+};
+for (const [name, [shapes, options]] of Object.entries(slowShapes)) test(`finishes within two seconds on 200 KB of ${name}`, options, async t => {
+  for (const [start, part] of shapes) {
     const text = start + part.repeat(Math.ceil(200 * 1024 / part.length));
     const directory = await fixture(t, { 'a.html': text });
     const code = `import { checkTree } from ${JSON.stringify(pathToFileURL(script).href)}; process.stdout.write(JSON.stringify(checkTree({ root: ${JSON.stringify(directory)}, files: ['a.html'] })));`;
