@@ -70,7 +70,8 @@
     if (held) focusTitle();
     if (message && box.isConnected) reveal(box);
   }
-  const reveal = box => box.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  let revealing = null;
+  const reveal = box => { const first = !revealing; revealing = box; if (first) requestAnimationFrame(() => { const last = revealing; revealing = null; last.scrollIntoView?.({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }); };
   const changedNotices = () => h('div', { class: 'stack notices', role: 'status', 'aria-atomic': 'false' });
   function sayChanged(holder, { names, rest }) {
     for (const name of names) {
