@@ -184,6 +184,28 @@ describe("whether everything on a card shows in full", () => {
     expect(named(sizes, { scale: 0.7 })).toBe(true);
   });
 
+  it.each([
+    ["name", "strong", ""],
+    ["description", "small", ""],
+    ["note", "small", "studio-card-note"],
+  ])(
+    "fails a card's %s on a third line while smaller text can still help it, and lets it take more lines once at its smallest",
+    (_, part, className) => {
+      const lined = (lines, scale) => {
+        const root = card([{}]);
+        root.style.setProperty("--s", String(scale));
+        const node = add(add(root, "studio-card-name"), className, { sh: lines * 13, ch: lines * 13 }, part);
+        node.style.lineHeight = "13px";
+        return fits(root);
+      };
+      expect(lined(2, 1)).toBe(true);
+      expect(lined(3, 1)).toBe(false);
+      expect(lined(3, 0.71)).toBe(false);
+      expect(lined(3, 0.7)).toBe(true);
+      expect(lined(9, 0.7)).toBe(true);
+    },
+  );
+
   it("measures a name's lines to a fraction of a pixel, and by its scroll width where there are no lines (UI review R1)", () => {
     let lines = [];
     vi.spyOn(document, "createRange").mockReturnValue({ selectNodeContents() {}, getClientRects: () => lines });

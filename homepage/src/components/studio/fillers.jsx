@@ -1,7 +1,8 @@
-import { useContext } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 
 import { CardLookContext } from "./card-look";
 import { dashboardPath } from "./dashboard-path.mjs";
+import { LONG_NAME_SCALE, NAME_LINES, SMALLEST_NAME } from "./fit.mjs";
 import { IMAGE_REFERENCE } from "./uploaded-images";
 
 export const FILLER_TYPES = Object.freeze(["heading", "note", "picture", "spacer"]);
@@ -24,10 +25,39 @@ export function noteParts(text) {
   return parts;
 }
 
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function wrapHeading(box) {
+  const text = box.firstElementChild;
+  box.removeAttribute("data-wrap");
+  box.style.removeProperty("--studio-heading-size");
+  if (text.scrollWidth <= text.clientWidth + 1) return;
+  box.setAttribute("data-wrap", "");
+  const lines = Math.round(text.clientHeight / Number.parseFloat(getComputedStyle(text).lineHeight));
+  if (lines > NAME_LINES)
+    box.style.setProperty("--studio-heading-size", `max(${SMALLEST_NAME}px, ${LONG_NAME_SCALE}em)`);
+}
+
 function Heading({ options }) {
   const text = typeof options.text === "string" ? options.text.trim() : "";
+  const textSize = size(options.text_size, "xl");
+  const ref = useRef(null);
+  useIsoLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return undefined;
+    wrapHeading(box);
+    if (typeof ResizeObserver === "undefined") return undefined;
+    let width = box.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      wrapHeading(box);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text, textSize]);
   return (
-    <div className={`studio-filler studio-filler-heading studio-datetime-${size(options.text_size, "xl")}`}>
+    <div ref={ref} className={`studio-filler studio-filler-heading studio-datetime-${textSize}`}>
       <h2 className="studio-filler-text">{text || "Heading"}</h2>
     </div>
   );

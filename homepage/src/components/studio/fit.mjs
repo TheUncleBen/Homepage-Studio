@@ -4,9 +4,9 @@ export const MAX_SCALE = 1.6;
 export const LAST_RESORT = 0.4;
 const MAX_COMBOS = 48;
 const NAMES = ".studio-value-label, .studio-bar-label, .studio-chart-name";
-const NAME_LINES = 2;
-const SMALLEST_NAME = 10;
-const LONG_NAME_SCALE = 2 / 3;
+export const NAME_LINES = 2;
+export const SMALLEST_NAME = 10;
+export const LONG_NAME_SCALE = 2 / 3;
 const HOLE = 0.34;
 
 export const floorOf = (look) => (look.text === "fixed" ? FIXED_TEXT : TEXT_FLOOR)[look.textSize] ?? 0.9;
@@ -107,6 +107,8 @@ export function fits(card, whole = false) {
   if (header > 0.7)
     for (const node of card.querySelectorAll(".studio-card-name strong, .studio-card-name small, .studio-card-note")) {
       if (node.scrollHeight > node.clientHeight + 1) return false;
+      if (Math.round(node.clientHeight / Number.parseFloat(getComputedStyle(node).lineHeight)) > NAME_LINES)
+        return false;
       if (breaksWord(node)) return false;
     }
   if (header > 0.7)
