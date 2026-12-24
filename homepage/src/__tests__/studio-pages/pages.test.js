@@ -7,6 +7,8 @@ import {
   admins,
   appCss,
   appSource,
+  askedEverywhere,
+  asksBeforeDropping,
   dashboard,
   deferred,
   openStudioPage,
@@ -193,6 +195,38 @@ describe("signing in and setting up", () => {
     expect(username).toMatchObject({ value: "sam", hidden: true, readOnly: true });
     expect(before(username, page.one('input[type="password"]'))).toBe(true);
   });
+
+  it("the code step of a password reset asks for the code the way the second sign-in step does", async () => {
+    const methods = ["totp", "backup"];
+    const code = (page) => {
+      const input = page.one(".code-input");
+      const attributes = Object.fromEntries(
+        [...input.attributes]
+          .filter(({ name }) => !["id", "aria-describedby", "data-autofocus"].includes(name))
+          .map(({ name, value }) => [name, value]),
+      );
+      return { attributes, hint: page.document.getElementById(input.getAttribute("aria-describedby"))?.textContent };
+    };
+    const signIn = openStudioPage("/studio/auth/sign-in", "sign-in", {
+      "GET /studio/auth/state": { localSignIn: true },
+      "POST /studio/auth/password": { next: "second-factor", token: TOKEN, methods },
+    });
+    await vi.waitFor(() => signIn.one("h1", "Sign in"));
+    signIn.one("form").dispatchEvent(new signIn.window.Event("submit", { cancelable: true }));
+    await vi.waitFor(() => signIn.one(".code-input"));
+    const asked = [code(signIn)];
+    signIn.one("button", "Backup code").click();
+    asked.push(code(signIn));
+    const reset = openStudioPage(`/studio/auth/recover#${TOKEN}`, "recover", {
+      "POST /studio/auth/recover/details": { username: "sam", methods, passkeyOptions: null },
+    });
+    await vi.waitFor(() => reset.one(".code-input"));
+    const resetAsked = [code(reset)];
+    reset.one('input[value="backup"]').click();
+    resetAsked.push(code(reset));
+    expect(asked[0].attributes.inputmode).toBe("numeric");
+    expect(resetAsked).toEqual(asked);
+  });
 });
 
 describe("page chrome", () => {
@@ -335,6 +369,30 @@ describe("My account", () => {
     }
   });
 
+  it("Done asks first after a saved item's new name was typed, and never after backup codes were saved", async () => {
+    const page = await openAccount({
+      "GET /studio/auth/account/saved": { items: [{ kind: "logo", id: "x", name: "Mine" }] },
+      "POST /studio/auth/account/backup-codes": { backupCodes: ["AAAAA-AAAAA"] },
+    });
+    const question = () =>
+      page.all("dialog[open]").some((node) => node.textContent.includes("Discard unsaved changes?"));
+    page.one(".nav-title > span", "Mine").closest("button").click();
+    page.type(page.field("Name", page.dialog()), "Theirs");
+    page.one("button", "Done", page.dialog()).click();
+    await settle();
+    expect(question()).toBe(true);
+    page.one("dialog[open] button", "Discard changes").click();
+    await settle();
+    expect(page.has("dialog[open]")).toBe(false);
+    page.one(".pill", "New codes").click();
+    page.one("dialog[open] button", "Create new codes").click();
+    await vi.waitFor(() => page.one("dialog[open] input[type=checkbox]"));
+    page.one("dialog[open] input[type=checkbox]").click();
+    page.one("dialog[open] button", "Done").click();
+    await settle();
+    expect([question(), page.has("dialog[open]")]).toEqual([false, false]);
+  });
+
   it("Saved comes after Search and before Display", async () => {
     const page = await openAccount({ "GET /studio/auth/account/saved": saved });
     const shown = groupTitles(page).filter((title) => ["Search", "Saved", "Display"].includes(title));
@@ -462,6 +520,25 @@ describe("My account", () => {
     }
     expect((await manage({})).has("button", "Remove passkey")).toBe(true);
   });
+  it.each([
+    ["oidc", ["/studio/auth/sign-in?signedOut=1"], false],
+    ["local", [], true],
+  ])(
+    "unlinking single sign-on from a %s session goes to the signed-out page only when it ended this session",
+    async (method, visited, said) => {
+      const linked = { user: person("robin", { linked: true }), oidc: { name: "Authentik" }, method };
+      const page = await openAccount({
+        "GET /studio/auth/account": account(linked),
+        "POST /studio/auth/account/unlink": account({ oidc: { name: "Authentik" }, method: "local" }),
+      });
+      page.one("button.action-row", "Unlink Authentik account").click();
+      page.one("dialog button", "Unlink").click();
+      await settle();
+      await settle();
+      expect(page.visited).toEqual(visited);
+      expect(page.document.body.textContent.includes("Your Authentik account is unlinked.")).toBe(said);
+    },
+  );
 });
 
 describe("Administration", () => {
@@ -501,6 +578,25 @@ describe("Administration", () => {
     expect(await actions("lee")).toEqual(["Sign out everywhere (1)", "Disable account", "Delete"]);
     expect(titles.kim).toEqual(["Access"]);
     expect(titles.lee).toEqual(["Access", "Sign-in"]);
+  });
+
+  it("a person whose sign-in was reset reads Sign-in reset, with a New reset link, and a new person still reads Invited", async () => {
+    const users = [
+      person("robin", { role: "admin", manualRole: "admin" }),
+      person("ana", { status: "invited", invitePending: true, signInReset: true }),
+      person("mia", { status: "invited", invitePending: true }),
+    ];
+    const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": admins({ users }) });
+    const seen = {};
+    for (const name of ["ana", "mia"]) {
+      const row = page.one(".nav-title > span", name).closest("button");
+      const badge = page.all(".badge", row).map((node) => node.textContent);
+      row.click();
+      seen[name] = [badge, page.all("dialog button.action-row").map((button) => button.textContent)[0]];
+      page.one("dialog button", "Cancel").click();
+      await settle();
+    }
+    expect(seen).toEqual({ ana: [["Sign-in reset"], "New reset link"], mia: [["Invited"], "New invitation link"] });
   });
 
   const dialogDefault = (page) => {
@@ -619,6 +715,8 @@ describe("Administration", () => {
       page.type(page.field("Name", page.dialog()), "Mine");
       expect(asks(), name).toBe(true);
       page.one("dialog button", "Cancel").click();
+      page.one("dialog[open] button", "Discard changes").click();
+      await settle();
       expect(asks(), name).toBe(false);
       await settle();
     }
@@ -661,6 +759,8 @@ describe("Administration", () => {
       page.one("dialog [role=radio], dialog [role=switch]", other).click();
       expect(asks(), `${open}: ${other}`).toBe(true);
       page.one("dialog button", "Cancel").click();
+      page.one("dialog[open] button", "Discard changes").click();
+      await settle();
       expect(asks(), `${open}: cancelled`).toBe(false);
       await settle();
       await show();
@@ -670,6 +770,91 @@ describe("Administration", () => {
       if (page.dialog()) page.one("dialog button", "Done").click();
       await settle();
     }
+  });
+
+  it("Esc, Cancel and leaving the page ask first in every Administration dialog with something typed", async () => {
+    const view = admins({ groups: [{ id: "family", name: "Family", kind: "local", memberCount: 1 }] });
+    const page = await openAdmin("#people", {
+      "GET /studio/auth/admin/overview": view,
+      "GET /studio/api/trusted-certificates": { certificates: [] },
+    });
+    const write = (name, text) => (dialog) => page.type(page.field(name, dialog), text);
+    const seen = [];
+    for (const [section, opener, change] of [
+      ["People", () => page.one(".pill", "Invite a person").click(), write("Username", "mia")],
+      ["People", () => openRow(page, "sam"), write("Name", "Mine")],
+      ["Groups", () => page.one(".pill", "New group").click(), write("Name", "Kids")],
+      ["Groups", () => openRow(page, "Family"), write("Name", "Mine")],
+      ["Session policies", () => page.one(".pill", "New session policy").click(), write("Name", "Strict")],
+      [
+        "Trusted certificates",
+        () => page.one("button", "Add certificate").click(),
+        (dialog) => page.type(page.one("textarea", null, dialog), "-----BEGIN CERTIFICATE-----"),
+      ],
+    ]) {
+      page.one(".admin-section", section).click();
+      await settle();
+      opener();
+      await settle();
+      seen.push(await asksBeforeDropping(page, page.dialog().getAttribute("aria-label"), change));
+    }
+    expect(seen).toEqual(
+      ["Invite a person", "sam", "New group", "Family", "New session policy", "Add a trusted certificate"].map(
+        askedEverywhere,
+      ),
+    );
+  });
+
+  it("leaving Administration asks while the default look isn't saved", async () => {
+    const page = await openAdmin("#appearance", {
+      "GET /studio/api/platform": {
+        mode: "system",
+        accent: "#b299be",
+        base: "graphite",
+        baseChoices: [],
+        css: "",
+        revision: "r1",
+      },
+    });
+    await vi.waitFor(() => page.one("button", "Save default look"));
+    const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+    const css = page.field("Platform CSS");
+    expect(asks()).toBe(false);
+    page.type(css, "body { color: red; }");
+    expect(asks()).toBe(true);
+    page.one(".admin-section", "People").click();
+    expect(asks()).toBe(true);
+    page.one(".admin-section", "Appearance").click();
+    page.type(page.field("Platform CSS"), "");
+    expect(asks()).toBe(false);
+  });
+
+  it("Sign out with something typed asks first, and signs out only after Discard changes", async () => {
+    const page = await openAccount({ "POST /studio/auth/sign-out": { ok: true, logoutUrl: null } });
+    page.type(page.field("Name"), "Mine");
+    const signOut = () => {
+      page.one("button", "Account: robin").click();
+      page.one("[role=menuitem]", "Sign out").click();
+    };
+    signOut();
+    await settle();
+    page.one("dialog[open] button", "Keep editing").click();
+    await settle();
+    expect([page.sent("POST /studio/auth/sign-out").length, page.visited, page.field("Name").value]).toEqual([
+      0,
+      [],
+      "Mine",
+    ]);
+    signOut();
+    await settle();
+    page.one("dialog[open] button", "Discard changes").click();
+    await vi.waitFor(() => expect(page.visited).toEqual(["/studio/auth/sign-in?signedOut=1"]));
+    expect(page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }))).toBe(true);
+    const plain = await openAccount({ "POST /studio/auth/sign-out": { ok: true, logoutUrl: null } });
+    plain.one("button", "Account: robin").click();
+    plain.one("[role=menuitem]", "Sign out").click();
+    await vi.waitFor(() => expect(plain.visited).toEqual(["/studio/auth/sign-in?signedOut=1"]));
+    expect(plain.has("dialog[open]")).toBe(false);
   });
 
   it("leaving Administration asks while a kept setting isn't saved, also from another section", async () => {
@@ -1098,6 +1283,67 @@ describe("Administration", () => {
     ]);
   });
 
+  it("Activity names a deleted person by the name stored with the entry, about them and by them", async () => {
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/audit": {
+        events: [
+          {
+            type: "user-deleted",
+            userId: "ana",
+            username: "ana",
+            by: "boss",
+            byUsername: "boss",
+            at: "2026-01-01T00:00:02Z",
+          },
+          {
+            type: "user-updated",
+            userId: "ana",
+            username: "ana",
+            by: "sam",
+            byUsername: "old-sam",
+            at: "2026-01-01T00:00:01Z",
+          },
+          { type: "user-invited", userId: "old", by: "gone", at: "2026-01-01T00:00:00Z" },
+        ],
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(page.all(".mono-detail").map((node) => node.textContent)).toEqual([
+      "ana · by boss",
+      "ana · by sam",
+      "Removed person · by Removed person",
+    ]);
+  });
+
+  it("Activity lists backup restores and trusted certificate removals; a restore from the command line says Studio itself", async () => {
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/overview": admins({ users: [person("sam")] }),
+      "GET /studio/auth/admin/audit": {
+        events: [
+          {
+            type: "backup-restored",
+            name: "studio-backup-1.json.gz",
+            by: "sam",
+            ip: "192.0.2.1",
+            at: "2026-01-01T00:00:02Z",
+          },
+          { type: "backup-restored", name: "studio-backup-2.json.gz", at: "2026-01-01T00:00:01Z" },
+          { type: "certificate-removed", name: "Example CA", by: "sam", ip: "192.0.2.1", at: "2026-01-01T00:00:00Z" },
+        ],
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(
+      page
+        .all(".item-row")
+        .map((row) => [row.querySelector(".nav-title").textContent, row.querySelector(".mono-detail").textContent]),
+    ).toEqual([
+      ["Backup restored", "studio-backup-1.json.gz · by sam · 192.0.2.1"],
+      ["Backup restored", "studio-backup-2.json.gz · Studio itself"],
+      ["Certificate removed", "Example CA · by sam · 192.0.2.1"],
+    ]);
+  });
+
   it("only events Studio or the provider record by themselves say Studio itself", async () => {
     const at = (second) => `2026-01-01T00:00:0${second}Z`;
     const page = await openAdmin("#activity", {
@@ -1296,6 +1542,25 @@ describe("the default dashboard for others, on the Dashboards page", () => {
   const sent = (page) =>
     page.requests.filter((item) => item.method === "POST").map((item) => [item.path.split("/").at(-1), item.body]);
   const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
+
+  it("Esc, Cancel and leaving the page ask first in New dashboard, Rename, Duplicate and Set as default for others", async () => {
+    const page = await openDashboards(board, server().answers);
+    const fromMenu = (name) => () => {
+      page.one("[role=menuitem]", name).click();
+    };
+    const seen = [];
+    for (const [opener, change] of [
+      [() => page.one("button", "New dashboard").click(), (dialog) => page.type(page.field("Name", dialog), "Garden")],
+      [fromMenu("Rename or change address"), (dialog) => page.type(page.field("Name", dialog), "Garden")],
+      [fromMenu("Duplicate"), (dialog) => page.type(page.field("Name", dialog), "Garden")],
+      [fromMenu(ENTRY), (dialog) => page.one("button[role=switch]", null, dialog).click()],
+    ]) {
+      opener();
+      await vi.waitFor(() => expect(page.dialog().querySelector("input, button[role=switch]")).not.toBeNull());
+      seen.push(await asksBeforeDropping(page, page.dialog().getAttribute("aria-label"), change));
+    }
+    expect(seen).toEqual(["New dashboard", "Rename One", "Duplicate One", "One"].map(askedEverywhere));
+  });
 
   it("an administrator finds it after Make my default, with every person and group, shared with or not", async () => {
     const page = await openDashboards(board, server().answers);

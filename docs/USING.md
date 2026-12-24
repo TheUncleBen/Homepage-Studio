@@ -85,7 +85,10 @@ Every page, dashboards and administration alike, has the same bar:
   (Google unless you choose another in **My account → Search**). A result
   opens in this tab unless you choose **New tab** under **My account →
   Search**. It replaces Homepage's Quick Launch.
-- Your account menu: **My account** and **Sign out**.
+- Your account menu: **My account** and **Sign out**. With changes that
+  aren't saved yet, **Sign out** first asks *Discard unsaved changes?*; so do
+  Esc, **Cancel** and leaving the page in a Studio page's dialog with
+  something typed in it.
 
 The deployment's name is `STUDIO_DEPLOYMENT_NAME` (default *Homepage
 Studio*); an administrator can change it in **Administration → Sign-in
@@ -478,8 +481,8 @@ instead of **Enter here**). Changing a saved connection changes every widget
 that uses it. Keys are never shown again once saved; leave the key empty to
 keep it. Saved connections are listed in **Dashboard settings → Saved
 connections**, and a connection saved *Just me* follows you to any dashboard
-you edit; removing one of your own asks first. Only administrators can see or change them, and adding, changing or
-removing one asks you to
+you edit; removing one of your own asks first. Only administrators can see or change them, and adding, changing,
+removing or using one asks you to
 [confirm it's you](AUTHENTICATION.md#signing-in) if you signed in a while ago.
 
 **Test connection**, under the connection, sends the widget's first request

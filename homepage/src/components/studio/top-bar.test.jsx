@@ -195,6 +195,51 @@ describe("the bar Studio's own pages draw", () => {
       delete document.body.dataset.deploymentName;
     }
   });
+  it("drops a failed load's note once the dashboards load, in both bars", async () => {
+    let failing = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        failing
+          ? { ok: false, status: 500, json: async () => ({ error: "No" }) }
+          : { ok: true, status: 200, json: async () => structuredClone(answer) },
+      ),
+    );
+    const notes = async (bar) => {
+      const switcher = bar.querySelector('button[aria-haspopup="menu"]');
+      const menu = () => bar.querySelector('[role="menu"]');
+      failing = true;
+      fireEvent.click(switcher);
+      await waitFor(() => expect(menu().textContent).toContain("Couldn’t load your dashboards."));
+      fireEvent.click(switcher);
+      failing = false;
+      fireEvent.click(switcher);
+      await waitFor(() => expect(menu().textContent).toContain("Kitchen"));
+      return [...menu().querySelectorAll("p")].map((note) => note.textContent);
+    };
+    const dashboard = render(
+      <StudioTopBar title="Studio" access={{ authEnabled: true, level: "admin", user: answer.user }} />,
+    );
+    expect(await notes(dashboard.container.querySelector("header"))).toEqual([]);
+    dashboard.unmount();
+    document.body.dataset.page = "dashboards";
+    document.body.dataset.deploymentName = "Studio";
+    document.body.innerHTML = '<main id="app"></main>';
+    try {
+      new Function(readFileSync("../server/auth/ui/app.js", "utf8"))();
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      const bar = await waitFor(() => {
+        const found = document.querySelector("header.top-bar");
+        expect(found).not.toBeNull();
+        return found;
+      });
+      expect(await notes(bar)).toEqual([]);
+    } finally {
+      document.body.innerHTML = "";
+      delete document.body.dataset.page;
+      delete document.body.dataset.deploymentName;
+    }
+  });
 });
 
 describe("leaving the dashboard from the bar", () => {

@@ -86,7 +86,7 @@ export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
       await reload();
       onChange(withConnection(value, connection, keys));
     } catch (failure) {
-      setError(failure.message);
+      setError(failure);
     } finally {
       setBusy(false);
     }
@@ -139,10 +139,15 @@ export function ConnectionChooser({ value, keys, saved, onSaved, onChange }) {
           This widget uses a saved connection that was removed. Choose another one, or enter the address here.
         </p>
       )}
-      {(error || (saved && loadError)) && (
-        <p className="studio-field-error" role="alert">
-          {error || loadError.message}
-        </p>
+      {error ? (
+        <ChangeError error={error} />
+      ) : (
+        saved &&
+        loadError && (
+          <p className="studio-field-error" role="alert">
+            {loadError.message}
+          </p>
+        )
       )}
     </>
   );

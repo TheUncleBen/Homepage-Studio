@@ -302,6 +302,22 @@ describe("Native board save and draft safety", () => {
     expect(document.querySelector(".studio-edit-mode")).toBeNull();
   });
 
+  it.each([
+    ["live", false],
+    ["edit", true],
+  ])("an ended session on the %s page speaks of kept changes only where there can be some", async (mode, kept) => {
+    const { fetch, pollBoard } = await mountBoard({ mode });
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async (path, options) =>
+      path === "/studio/api/board"
+        ? { ok: false, status: 401, json: async () => ({ error: "Sign in first.", code: "AUTH_REQUIRED" }) }
+        : answer(path, options),
+    );
+    await act(async () => pollBoard());
+    expect(await screen.findByText("Your session has ended")).toBeInTheDocument();
+    expect(screen.queryByText(/Your changes stay here/) !== null).toBe(kept);
+  });
+
   it("the editor page starts in editing, and Done saves and goes back to the Dashboards page", async () => {
     const { onLeave, writer } = await mountBoard();
     expect(document.querySelector(".studio-edit-mode")).not.toBeNull();
@@ -385,13 +401,39 @@ describe("Native board save and draft safety", () => {
     });
     const { href, pathname, search, hash } = window.location;
     vi.stubGlobal("location", { href, pathname, search, hash, assign: (next) => steps.push([next, asks()]) });
-    fireEvent.click(await screen.findByRole("button", { name: "Account: Sam" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    const signOut = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Account: Sam" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    };
+    await signOut();
+    const question = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
+    fireEvent.click(within(question).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard unsaved changes?" })).toBeNull());
+    expect(steps).toEqual([]);
+    expect(asks()).toBe(true);
+    await signOut();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(steps).toHaveLength(2));
     expect(steps).toEqual([
       ["sign-out", true],
       ["/studio/auth/sign-in?signedOut=1", !confirmed],
     ]);
+  });
+  it("Sign out with nothing unsaved asks nothing", async () => {
+    await mountBoard({ access: { authEnabled: true, level: "admin", user: { displayName: "Sam", role: "admin" } } });
+    const steps = [];
+    const others = globalThis.fetch;
+    vi.stubGlobal("fetch", (path, options) => {
+      if (path !== "/studio/auth/sign-out") return others(path, options);
+      steps.push("sign-out");
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+    });
+    const { href, pathname, search, hash } = window.location;
+    vi.stubGlobal("location", { href, pathname, search, hash, assign: (next) => steps.push(next) });
+    fireEvent.click(await screen.findByRole("button", { name: "Account: Sam" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(steps).toEqual(["sign-out", "/studio/auth/sign-in?signedOut=1"]));
+    expect(screen.queryByRole("dialog", { name: "Discard unsaved changes?" })).toBeNull();
   });
   it("protects departure during snapshot restoration even though no editor draft is dirty", async () => {
     const gate = deferred();

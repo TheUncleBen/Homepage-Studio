@@ -378,6 +378,12 @@ describe("Studio main-page composition", () => {
     expect(globalMutate).toHaveBeenCalledWith("/api/widgets", state.data.widgets, { revalidate: false });
     expect(document.querySelector('link[rel="stylesheet"][href*="custom.css"]').href).toContain("custom.css?v=1");
   });
+  it.each([401, 404])("leaves the renderer notice out when the data request answers %s", async (status) => {
+    state.error = Object.assign(new Error("That dashboard is unavailable."), { status });
+    await mount({ title: "Private workspace" });
+    expect(screen.queryByText(/Native widget data is temporarily unavailable/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("studio-board")).toBeInTheDocument();
+  });
   it("reports native refresh errors, applies identity/locale and leaves customJS loading native", async () => {
     state.error = new Error("native temporarily offline");
     const setters = await mount({

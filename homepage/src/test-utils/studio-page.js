@@ -262,3 +262,30 @@ export function deferred() {
   return { promise, resolve };
 }
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+export async function asksBeforeDropping(page, label, change) {
+  const asks = () => !page.window.dispatchEvent(new page.window.Event("beforeunload", { cancelable: true }));
+  const question = () => page.all("dialog[open]").find((node) => node.textContent.includes("Discard unsaved changes?"));
+  const dialog = page.dialog();
+  const seen = { untouched: asks() };
+  change(dialog);
+  await settle();
+  seen.typed = asks();
+  const escape = new page.window.Event("cancel", { cancelable: true });
+  dialog.dispatchEvent(escape);
+  seen.escapeKept = escape.defaultPrevented && Boolean(question());
+  page.one("button", "Keep editing", question()).click();
+  await settle();
+  seen.keptEditing = dialog.isConnected && !question() && asks();
+  page.one("button", "Cancel", dialog).click();
+  await settle();
+  seen.cancelAsked = dialog.isConnected && Boolean(question());
+  page.one("button", "Discard changes", question()).click();
+  await settle();
+  seen.discarded = !dialog.isConnected && !asks();
+  return [label, seen];
+}
+export const askedEverywhere = (label) => [
+  label,
+  { untouched: false, typed: true, escapeKept: true, keptEditing: true, cancelAsked: true, discarded: true },
+];

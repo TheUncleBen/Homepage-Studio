@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createConfigStore } from './config.mjs';
-import { createBackupStore, applyPendingRestore, parseBackup, run, RESTORE_MARKER, MAX_BACKUP_BYTES } from './backups.mjs';
+import { createBackupStore, applyPendingRestore, parseBackup, restoreBackupFiles, run, RESTORE_MARKER, MAX_BACKUP_BYTES } from './backups.mjs';
 
 async function deployment(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-backups-'));
@@ -177,6 +177,33 @@ test('a staged restore replaces both volumes at the next start, keeps what was t
   const before = await parseBackup(await store.read(result.before));
   assert.equal(Buffer.from(before.files.find(file => file.path === 'services.yaml').data, 'base64').toString(), 'changed\n');
   assert.equal(await applyPendingRestore({ configRoot, stateRoot, log: quiet }), null, 'a restore applies once');
+});
+
+test('a restore keeps Activity as it is, names who asked for it, and brings the backup\'s Activity only to a volume without one', async t => {
+  const { configRoot, stateRoot } = await deployment(t);
+  const store = createBackupStore({ configRoot, stateRoot });
+  const lines = count => Array.from({ length: count }, (_, index) => `{"type":"line-${index}"}\n`).join('');
+  const activity = path.join(stateRoot, 'auth/audit.jsonl'), rotated = path.join(stateRoot, 'auth/audit.1.jsonl');
+  await fs.writeFile(rotated, 'older\n');
+  await fs.writeFile(activity, lines(3));
+  const made = await store.create();
+  await fs.writeFile(activity, lines(5));
+  const by = { id: 'u-ben', username: 'ben', ip: '192.0.2.10' };
+  await store.stageRestore(made.name, by);
+  const result = await applyPendingRestore({ configRoot, stateRoot, log: quiet });
+  assert.deepEqual([result.restored, result.by], [made.name, by]);
+  assert.equal(await fs.readFile(activity, 'utf8'), lines(5));
+  assert.equal(await fs.readFile(rotated, 'utf8'), 'older\n');
+  await assert.rejects(fs.access(path.join(stateRoot, 'auth/sessions.json')));
+  assert.equal(await fs.readFile(path.join(stateRoot, 'auth/auth.json'), 'utf8'), '{"users":[]}');
+  await fs.writeFile(activity, lines(6));
+  await restoreBackupFiles({ configRoot, stateRoot, name: result.before });
+  assert.equal(await fs.readFile(activity, 'utf8'), lines(6), 'putting back the state before the restore keeps Activity too');
+  await fs.rm(path.join(stateRoot, 'auth'), { recursive: true });
+  await store.stageRestore(made.name);
+  assert.equal((await applyPendingRestore({ configRoot, stateRoot, log: quiet })).by, null);
+  assert.equal(await fs.readFile(activity, 'utf8'), lines(3));
+  assert.equal(await fs.readFile(rotated, 'utf8'), 'older\n');
 });
 
 test('a staged restore of a missing or damaged backup changes nothing', async t => {

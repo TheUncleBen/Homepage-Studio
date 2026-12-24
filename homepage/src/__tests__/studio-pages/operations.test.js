@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { openStudioPage, overview, settle } from "../../test-utils/studio-page";
+import { askedEverywhere, asksBeforeDropping, openStudioPage, overview, settle } from "../../test-utils/studio-page";
 
 const MARKUP = '<img src="x" onerror="alert(1)">';
 const HOUR = 3600e3;
@@ -425,6 +425,34 @@ describe("archived dashboards", () => {
     const group = admin.all(".group").find((node) => node.textContent.startsWith("Send logs to Studio"));
     admin.one(".nav-title > span", "App", group).closest("button").click();
     kept(admin);
+  });
+});
+
+describe("dialogs with something typed", () => {
+  it("ask first on Esc, Cancel and leaving the page, for monitors, windows, channels, alerts and sources", async () => {
+    const name = (page) => (dialog) => page.type(page.field("Name", dialog), "Typed");
+    const seen = [];
+    const monitors = await open("#monitors", { "GET /studio/api/ops/config": configuration() });
+    monitors.one("button", "New monitor").click();
+    await settle();
+    seen.push(await asksBeforeDropping(monitors, "New monitor", name(monitors)));
+    monitors.one("button", "Maintenance").click();
+    await settle();
+    monitors.one("dialog button", "New window").click();
+    await settle();
+    seen.push(await asksBeforeDropping(monitors, "New maintenance window", name(monitors)));
+    for (const title of ["Notification channels", "Log alerts", "Send logs to Studio"]) {
+      const page = await openAdmin();
+      const group = page.all(".group").find((node) => node.textContent.startsWith(title));
+      page.one("button", "Add", group).click();
+      await settle();
+      seen.push(await asksBeforeDropping(page, title, name(page)));
+    }
+    expect(seen).toEqual(
+      ["New monitor", "New maintenance window", "Notification channels", "Log alerts", "Send logs to Studio"].map(
+        askedEverywhere,
+      ),
+    );
   });
 });
 

@@ -134,10 +134,10 @@ export function createBackupStore({ configRoot, stateRoot, buildRevision = 'unre
       try { await fs.unlink(fileOf(name)); }
       catch (error) { if (error.code === 'ENOENT') throw new BackupError('There is no backup with that name.', 'BACKUP_NOT_FOUND', 404); throw error; }
     },
-    async stageRestore(name) {
+    async stageRestore(name, by) {
       checkDataVersion(await parseBackup(await this.read(name)));
       const temporary = join(stateRoot, `${RESTORE_MARKER}.${process.pid}.tmp`);
-      await fs.writeFile(temporary, JSON.stringify({ name, requestedAt: new Date().toISOString() }), { mode: 0o600 });
+      await fs.writeFile(temporary, JSON.stringify({ name, requestedAt: new Date().toISOString(), ...(by ? { by } : {}) }), { mode: 0o600 });
       await fs.rename(temporary, join(stateRoot, RESTORE_MARKER));
       return { name };
     },
@@ -187,14 +187,18 @@ async function writeFiles(roots, files) {
 }
 
 const REPLACING = 'replacing.json';
+const ACTIVITY = ['audit.jsonl', 'audit.1.jsonl'];
 async function replaceVolumes({ configRoot, stateRoot }, name, backup) {
   const directory = join(stateRoot, BACKUP_DIR);
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const note = join(directory, REPLACING);
   await fs.writeFile(`${note}.${process.pid}.tmp`, JSON.stringify({ name }), { mode: 0o600 });
   await fs.rename(`${note}.${process.pid}.tmp`, note);
-  await clear(configRoot, SKIPPED_CONFIG); await clear(stateRoot, new Set([BACKUP_DIR, 'observability', ICON_CACHE_DIR]));
-  await writeFiles({ config: configRoot, state: stateRoot }, backup.files);
+  const auth = join(stateRoot, 'auth');
+  const activity = (await Promise.all(ACTIVITY.map(file => fs.lstat(join(auth, file)).then(stat => stat.isFile(), () => false)))).some(Boolean);
+  await clear(configRoot, SKIPPED_CONFIG); await clear(stateRoot, new Set([BACKUP_DIR, 'observability', ICON_CACHE_DIR, ...(activity ? ['auth'] : [])]));
+  if (activity) await clear(auth, new Set(ACTIVITY));
+  await writeFiles({ config: configRoot, state: stateRoot }, activity ? backup.files.filter(file => file.volume !== 'state' || !ACTIVITY.some(entry => file.path === 'auth/' + entry)) : backup.files);
   await fs.rm(note, { force: true });
 }
 
@@ -235,7 +239,7 @@ export async function applyPendingRestore({ configRoot, stateRoot, buildRevision
     return { restored: null, before: before.name };
   }
   log.log(`Studio restore: restored ${request.name}. What was there before is kept as ${before.name}.`);
-  return { restored: request.name, before: before.name };
+  return { restored: request.name, before: before.name, by: request.by ?? null };
 }
 
 export function studioRoots(env = process.env) {

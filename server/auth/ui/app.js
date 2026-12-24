@@ -126,6 +126,13 @@
     return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   }
 
+  const CODE_HINTS = { totp: 'Enter the 6-digit code from your authenticator app.', backup: 'Enter one of your saved backup codes. Each works once.', email: 'Enter the code we emailed you.' };
+  function codeInput(kind, extra = {}) {
+    return h('input', kind === 'backup'
+      ? { type: 'text', class: 'code-input', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: 20, ...extra }
+      : { type: 'text', class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]*', maxlength: 8, required: true, ...extra });
+  }
+
   let lastBusy = null;
   async function busy(button, label, work) {
     lastBusy = button;
@@ -152,7 +159,20 @@
   const edited = fields => JSON.stringify(fields.read()) !== JSON.stringify(fields.built);
   const unsavedTyped = fields => fields?.save.isConnected && edited(fields);
   let signedOut = false;
-  const askBeforeLeaving = unsaved => window.addEventListener('beforeunload', event => { if (!signedOut && unsaved()) event.preventDefault(); });
+  const leaveChecks = new Set();
+  const unsavedHere = () => [...leaveChecks].some(unsaved => unsaved());
+  window.addEventListener('beforeunload', event => { if (!signedOut && unsavedHere()) event.preventDefault(); });
+  const askBeforeLeaving = unsaved => leaveChecks.add(unsaved);
+  const askDiscard = discard => confirmDialog('Discard unsaved changes?', 'This editor has changes that have not been applied. Keep editing to preserve them, or discard them to continue.', 'Discard changes', discard, { cancelLabel: 'Keep editing' });
+  const CONTROLS = 'input, select, textarea, [aria-checked], [aria-pressed]';
+  const controlValue = node => node.hasAttribute('aria-checked') ? node.getAttribute('aria-checked') : node.hasAttribute('aria-pressed') ? node.getAttribute('aria-pressed') : ['checkbox', 'radio'].includes(node.type) ? node.checked : node.value;
+  function typingIn(dialog) {
+    const seen = new Map();
+    const note = root => { for (const node of [root, ...root.querySelectorAll(CONTROLS)]) if (node.matches(CONTROLS) && !seen.has(node)) seen.set(node, controlValue(node)); };
+    note(dialog);
+    new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) note(node); }).observe(dialog, { childList: true, subtree: true });
+    return () => dialog.isConnected && [...seen].some(([node, value]) => node.isConnected && controlValue(node) !== value);
+  }
   async function saveFields(fields, send) {
     const values = fields.read();
     const changed = Object.keys(values).filter(key => JSON.stringify(values[key]) !== JSON.stringify(fields.built[key]));
@@ -324,18 +344,15 @@
       go(next);
     }
     function codeForm(kind) {
-      const input = h('input', kind === 'backup'
-        ? { type: 'text', class: 'code-input', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, 'data-autofocus': true, maxlength: 20 }
-        : { type: 'text', class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]*', maxlength: 8, required: true, 'data-autofocus': true });
+      const input = codeInput(kind, { 'data-autofocus': true });
       const submit = h('button', { class: 'primary block', type: 'submit', text: 'Verify' });
-      const hints = { totp: 'Enter the 6-digit code from your authenticator app.', backup: 'Enter one of your saved backup codes. Each works once.', email: 'Enter the code we emailed you.' };
       return h('form', { class: 'stack', onsubmit: async event => {
         event.preventDefault(); say(message, '');
         await busy(submit, 'Checking…', async () => {
           try { await finish({ method: kind, code: input.value.replace(/\s+/g, '') }); }
           catch (error) { say(message, error.code === 'FLOW_EXPIRED' ? 'This step expired. Start again.' : error.message); input.value = ''; refocus(input); if (error.code === 'FLOW_EXPIRED') setTimeout(() => location.reload(), 1500); }
         });
-      } }, field(labels[kind], input, hints[kind]), submit);
+      } }, field(labels[kind], input, CODE_HINTS[kind]), submit);
     }
     function show() {
       put(body);
@@ -614,11 +631,12 @@
     if (!methods.length) return render(card(false, brand(), h('h1', { text: 'Ask an administrator' }), h('p', { class: 'lede', text: 'This account has no authenticator app, passkey or backup codes left, so it cannot be reset by email. An administrator can reset your sign-in.' })));
     let method = methods[0];
     const choice = h('div', { class: 'stack' });
-    const code = h('input', { type: 'text', class: 'code-input', autocomplete: 'one-time-code', maxlength: 20 });
+    let code;
     function drawChoice() {
+      code = codeInput(method);
       put(choice, 
         h('fieldset', {}, h('legend', { text: 'Confirm with' }), methods.map(item => check(labels[item], h('input', { type: 'radio', name: 'method', value: item, checked: item === method, onchange: () => { method = item; drawChoice(); } })))),
-        method === 'passkey' ? h('p', { class: 'small muted', text: 'Your passkey prompt appears when you select Reset password.' }) : field(labels[method], code));
+        method === 'passkey' ? h('p', { class: 'small muted', text: 'Your passkey prompt appears when you select Reset password.' }) : field(labels[method], code, CODE_HINTS[method]));
     }
     drawChoice();
     const submit = h('button', { class: 'primary block', type: 'submit', text: 'Reset password' });
@@ -634,7 +652,7 @@
             else payload.code = code.value.replace(/\s+/g, '');
             await api('recover/finish', payload);
             go('/');
-          } catch (error) { say(message, method === 'passkey' ? passkeyError(error) : error.message); }
+          } catch (error) { say(message, method === 'passkey' ? passkeyError(error) : error.message); if (error.code === 'SIGN_IN_FAILED' && method !== 'passkey') { code.value = ''; refocus(code); } }
         });
       } },
         h('input', { type: 'text', autocomplete: 'username', value: details.username, hidden: true, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }),
@@ -656,6 +674,10 @@
   }
 
   async function signOut(button) {
+    if (unsavedHere()) return askDiscard(() => signingOut(button));
+    return signingOut(button);
+  }
+  async function signingOut(button) {
     await busy(button, 'Signing out…', async () => {
       try { const result = await api('sign-out', {}); signedOut = true; go(result.logoutUrl || '/studio/auth/sign-in?signedOut=1'); }
       catch { go('/studio/auth/sign-in?signedOut=1'); }
@@ -729,6 +751,7 @@
       if (opening) list.querySelector('[role=menuitem]').focus();
       if (!opening || loaded) return;
       loaded = true;
+      list.querySelector('.switcher-note')?.remove();
       const note = h('p', { class: 'switcher-note', text: 'Loading…' });
       list.append(note);
       try {
@@ -921,9 +944,17 @@
   function openDialog(title, build) {
     const dialog = h('dialog', { 'aria-label': title });
     const opener = document.activeElement === document.body ? lastBusy : document.activeElement;
-    const close = event => { dialogOpener = event ? null : opener; dialog.close(); dialog.remove(); };
+    const shut = event => { dialogOpener = event ? null : opener; dialog.close(); dialog.remove(); };
+    const close = (event, after) => {
+      if (event && !event.currentTarget?.classList?.contains('primary') && typed()) return askDiscard(() => { shut(); after?.(); });
+      shut(event);
+      after?.();
+    };
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
-    dialog.addEventListener('close', () => { dialog.remove(); refocus(opener); });
+    const typed = typingIn(dialog);
+    leaveChecks.add(typed);
+    dialog.addEventListener('cancel', event => { if (event.defaultPrevented || !typed()) return; event.preventDefault(); askDiscard(() => shut()); });
+    dialog.addEventListener('close', () => { leaveChecks.delete(typed); dialog.remove(); refocus(opener); });
     document.body.append(dialog);
     const touch = matchMedia('(pointer: coarse)').matches;
     if (touch) dialog.tabIndex = -1;
@@ -1118,7 +1149,7 @@
         const dialog = openDialog('New backup codes', close => backupCodesView(backupCodes, { onDone: close, doneLabel: 'Done' }));
         const hold = event => { if ((event.type === 'cancel' || event.key === 'Escape') && dialog.querySelector('button.primary').disabled) event.preventDefault(); };
         dialog.addEventListener('keydown', hold);
-        dialog.addEventListener('cancel', hold);
+        dialog.addEventListener('cancel', hold, { capture: true });
         dialog.addEventListener('close', async () => { view = await api('account'); draw(); });
       }, { danger: false }) });
       return [group({ title: 'Sign-in methods', info: 'Keep at least a passkey, or a password with an authenticator app.' },
@@ -1233,7 +1264,7 @@
       }
       const box = notice();
       const action = user.linked
-        ? actionRow(`Unlink ${name} account`, { danger: true, onClick: () => confirmDialog(`Unlink your ${name} account?`, `You will no longer be able to sign in to Studio with ${name}. Your passkeys, password and authenticator app ${view.localSignIn ? 'keep working' : 'don’t work while local sign-in is off'}.`, 'Unlink', async () => { view = await api('account/unlink', {}); draw(); say(message, `Your ${name} account is unlinked.`, 'ok'); }) })
+        ? actionRow(`Unlink ${name} account`, { danger: true, onClick: () => confirmDialog(`Unlink your ${name} account?`, `You will no longer be able to sign in to Studio with ${name}. Your passkeys, password and authenticator app ${view.localSignIn ? 'keep working' : 'don’t work while local sign-in is off'}.`, 'Unlink', async () => { const viaProvider = view.method === 'oidc'; view = await api('account/unlink', {}); if (viaProvider) return go('/studio/auth/sign-in?signedOut=1'); draw(); say(message, `Your ${name} account is unlinked.`, 'ok'); }) })
         : actionRow(`Link ${name} account`, { iconName: 'plus' });
       if (!user.linked) action.addEventListener('click', () => busy(action, 'Opening…', async () => {
         try { go((await api('oidc/begin', { intent: 'link', next: '/studio/account' })).url); } catch (error) { failure(box, error); }
@@ -1312,6 +1343,7 @@
   async function platformAppearance() {
     let platform = await call('/studio/api/platform');
     const holder = h('div', { class: 'stack' });
+    askBeforeLeaving(() => holder.unsaved());
     function draw(success) {
       const box = notice();
       if (success) say(box, success, 'ok');
@@ -1414,7 +1446,7 @@
         return;
       }
       const status = h('p', { class: 'muted', text: 'Studio is restarting to restore it. This page continues when it’s back.' });
-      openDialog('Restoring', () => h('div', { class: 'stack center' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), status)).addEventListener('cancel', event => event.preventDefault());
+      openDialog('Restoring', () => h('div', { class: 'stack center' }, h('div', { class: 'spinner', 'aria-hidden': 'true' }), status)).addEventListener('cancel', event => event.preventDefault(), { capture: true });
       let wentDown = false;
       let late = false;
       const started = Date.now();
@@ -1685,7 +1717,7 @@
       const people = view.users.slice().sort((a, b) => (a.displayName || a.username).localeCompare(b.displayName || b.username));
       const rows = people.map(user => {
         const name = user.displayName || user.username;
-        const status = user.disabled ? badge('Disabled', 'danger') : user.status === 'invited' ? badge(user.invitePending ? 'Invited' : 'Invite expired', 'warn') : null;
+        const status = user.disabled ? badge('Disabled', 'danger') : user.status === 'invited' ? badge(user.invitePending ? (user.signInReset ? 'Sign-in reset' : 'Invited') : 'Invite expired', 'warn') : null;
         const detail = [name !== user.username ? user.username : null, user.role === 'admin' ? 'Administrator' : 'Member', signInKind(user), user.lastSeenAt ? 'active ' + ago(user.lastSeenAt) : null].filter(Boolean).join(' · ');
         return navRow({ leading: avatar(name), title: name, badges: [user.id === view.currentUserId ? badge('You', 'accent') : null, status], detail, onClick: () => userDialog(user) });
       });
@@ -1763,7 +1795,7 @@
         const accountActions = [];
         if (user.source === 'local') {
           const invited = user.status === 'invited';
-          if (!self) accountActions.push(actionRow(invited ? 'New invitation link' : 'Reset sign-in', { iconName: 'key', onClick: () => {
+          if (!self) accountActions.push(actionRow(invited ? (user.signInReset ? 'New reset link' : 'New invitation link') : 'Reset sign-in', { iconName: 'key', onClick: () => {
             close();
             confirmDialog(invited ? 'Create a new invitation link?' : `Reset sign-in for ${name}?`, invited ? 'The previous link stops working.' : 'Their password, authenticator app, passkeys and backup codes are removed and they are signed out. They set up new ones with a one-time link.', invited ? 'Create link' : 'Reset sign-in', async () => {
               const result = await api('admin/reset', { id: user.id, sendEmail: view.email && Boolean(user.email) });
@@ -2108,13 +2140,14 @@
       return holder;
     }
 
-    const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout']);
+    const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout', 'backup-restored']);
     async function loadActivity(holder) {
       try {
         const { events } = await api('admin/audit');
         const describe = event => {
-          const who = event.userId ? userName(event.userId) : event.username ? event.username : '';
-          const by = event.by && event.by !== event.userId ? `by ${userName(event.by)}` : '';
+          const person = (id, stored) => typeof stored === 'string' && !view.users.some(item => item.id === id) ? stored : userName(id);
+          const who = event.userId ? person(event.userId, event.username) : event.username ? event.username : '';
+          const by = event.by && event.by !== event.userId ? `by ${person(event.by, event.byUsername)}` : '';
           const from = event.ip || (SYSTEM_EVENTS.has(event.type) || event.by === 'deployment' ? 'Studio itself' : '');
           return [who, event.name, by, event.method, event.step, event.reason, from].filter(Boolean).join(' · ');
         };
@@ -2452,7 +2485,7 @@
         });
         return form;
       });
-      dialog.addEventListener('cancel', event => event.preventDefault());
+      dialog.addEventListener('cancel', event => event.preventDefault(), { capture: true });
       dialog.addEventListener('close', () => { if (!saved) setTimeout(askMainAddress); });
     }
     function draw() {

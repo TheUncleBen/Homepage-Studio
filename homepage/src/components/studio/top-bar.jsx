@@ -71,6 +71,7 @@ function DashboardSwitcher({ name, currentId, isAdmin }) {
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("unavailable"))))
       .then((view) => {
         setOperations(Boolean(view.operations));
+        setFailed(false);
         setList(view.dashboards.filter((entry) => !entry.archived && entry.path));
       })
       .catch(() => setFailed(true));
@@ -133,6 +134,7 @@ export default function StudioTopBar({
   access,
   onSearch,
   onSignedOut,
+  confirmSignOut = (proceed) => proceed(),
   searchDisabled = false,
   children,
 }) {
@@ -198,7 +200,7 @@ export default function StudioTopBar({
                 <a role="menuitem" href={ACCOUNT_PAGE}>
                   My account
                 </a>
-                <button type="button" role="menuitem" onClick={() => signOut(onSignedOut)}>
+                <button type="button" role="menuitem" onClick={() => confirmSignOut(() => signOut(onSignedOut))}>
                   Sign out
                 </button>
               </div>

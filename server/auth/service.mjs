@@ -76,6 +76,7 @@ function createThrottle(now) {
       const time = now();
       for (const key of keys) {
         const entry = entries.get(key) ?? { count: 0, until: 0 };
+        if (entry.seen !== undefined && time - entry.seen >= MAX_DELAY) entry.count = 0;
         entry.count++;
         if (entry.count >= FREE) entry.until = time + delay(entry.count);
         entry.seen = time;
@@ -115,7 +116,7 @@ export function publicUser(user, data) {
     id: user.id, username: user.username, displayName: user.displayName, email: user.email ?? null,
     role: effectiveRole(data, user, user.source === 'oidc' ? 'oidc' : 'local'), manualRole: user.role, providerAdmin: Boolean(user.providerAdmin && user.oidc),
     disabled: Boolean(user.disabled), source: user.source, createdAt: user.createdAt,
-    status: user.status, groupIds: user.groupIds ?? [], oidcGroups: user.oidcGroups ?? [], policyId: user.policyId ?? null, defaultDashboardId: user.defaultDashboardId ?? null,
+    status: user.status, signInReset: Boolean(user.signInReset), groupIds: user.groupIds ?? [], oidcGroups: user.oidcGroups ?? [], policyId: user.policyId ?? null, defaultDashboardId: user.defaultDashboardId ?? null,
     linked: Boolean(user.oidc), emailFromProvider: Boolean(user.emailFromProvider && user.oidc), displayNameFromProvider: Boolean(user.displayNameFromProvider && user.oidc),
     factors: {
       password: Boolean(user.password), totp: Boolean(user.totp),
@@ -222,6 +223,9 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
   async function notifyEmailChange(user, oldEmail, title, event) {
     await notify(user, title, event);
     if (oldEmail && oldEmail.toLowerCase() !== (user.email ?? '').toLowerCase()) await notify(user, title, event, oldEmail);
+  }
+  async function notifyNewEmail(user, oldEmail) {
+    if ((user.email ?? null) !== (oldEmail ?? null)) await notifyEmailChange(user, oldEmail, 'Your email address was changed', `The email address of your Studio account was changed${user.email ? ` to ${user.email}` : ' and is now empty'}.`);
   }
 
   let untrustedProxy = null;
@@ -385,7 +389,10 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
 
   async function audit(type, fields = {}, source) {
     const ip = source?.socket ? clientIp(source) : source?.ip;
-    const event = { type, ...fields, ...(ip ? { ip } : {}) };
+    const known = id => findUser(store.read(), id)?.username;
+    const about = fields.userId && !fields.username ? known(fields.userId) : undefined;
+    const byName = fields.by && fields.by !== fields.userId ? known(fields.by) : undefined;
+    const event = { type, ...fields, ...(about ? { username: about } : {}), ...(byName ? { byUsername: byName } : {}), ...(ip ? { ip } : {}) };
     await store.audit(event);
     try { onAudit(event, findUser(store.read(), fields.userId ?? fields.by)); } catch {}
   }
@@ -783,6 +790,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const invite = inviteFor(data, body?.token, 'recover');
     const user = findUser(data, invite.userId);
     if (!user) fail('This link has expired or was already used.', 'INVITE_INVALID', 410);
+    requireLocalSignIn(data);
     const methods = secondFactorMethods(data, user).filter(method => method !== 'email');
     let options = null;
     if (methods.includes('passkey')) {
@@ -797,6 +805,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
     const invite = inviteFor(data, body?.token, 'recover');
     const user = findUser(data, invite.userId);
     if (!user || user.disabled) fail('This link has expired or was already used.', 'INVITE_INVALID', 410);
+    requireLocalSignIn(data);
     const keys = ['ip:' + clientIp(req), 'user:' + user.username];
     throttle.check(keys);
     const problem = passwordProblem(body?.password);
@@ -916,16 +925,18 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       if (changing && current.user.emailFromProvider && current.user.oidc) fail(`Your email follows your ${oidc?.name ?? 'single sign-on'} account. Change it there.`, 'EMAIL_FROM_PROVIDER', 409);
       if (changing || username !== current.user.username) requireFresh(current);
       if (!changing && username === current.user.username && displayName === current.user.displayName) return { ...accountView(current), changedElsewhere: [...changedElsewhere] };
-      let before;
+      let before, oldEmail;
       await store.mutate(data => {
         const user = findUser(data, current.user.id);
         for (const key of keepTheirs(mine, loaded, user)) changedElsewhere.add(key);
         before = user.username;
+        oldEmail = user.email ?? null;
         if (mine.username !== undefined && mine.username !== before && data.users.some(item => item.username === mine.username && item.id !== user.id)) fail('That username is taken.', 'USERNAME_TAKEN', 409);
         Object.assign(user, mine);
       });
       const renaming = mine.username !== undefined && mine.username !== before;
       await audit('profile-changed', { userId: current.user.id, ...(renaming ? { username: { from: before, to: username } } : {}) }, current);
+      await notifyNewEmail(findUser(store.read(), current.user.id), oldEmail);
       if (renaming) await notify({ ...current.user, username }, 'Your username was changed', `Your Studio username was changed from "${before}" to "${username}". Use the new one to sign in.`);
       return { ...accountView(await refreshed(current)), changedElsewhere: [...changedElsewhere] };
     },
@@ -1125,7 +1136,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       const { id, loaded, ...sent } = body ?? {};
       const mine = { ...sent, ...identityFields(sent) };
       if (mine.defaultDashboardId !== undefined) await checkDefaultDashboard(mine.defaultDashboardId);
-      let renamed = null, changedElsewhere = [];
+      let renamed = null, changedElsewhere = [], oldEmail;
       await store.mutate(data => {
         const user = findUser(data, id);
         if (!user) fail('That user no longer exists.', 'NOT_FOUND', 404);
@@ -1143,6 +1154,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
         }
         if (mine.email !== undefined) {
           const { email } = mine;
+          oldEmail = user.email ?? null;
           if (email !== (user.email ?? null) && user.emailFromProvider && user.oidc) fail(`This account's email follows ${oidc?.name ?? 'the identity provider'}.`, 'EMAIL_FROM_PROVIDER', 409);
           user.email = email;
         }
@@ -1168,7 +1180,8 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       const fields = Object.keys(mine);
       if (fields.length || !changedElsewhere.length) await audit('user-updated', { userId: id, by: current.user.id, fields }, current);
       for (let index = 0; index < ended; index++) await audit('session-ended', { userId: id, by: current.user.id, reason: 'disabled' }, current);
-      if (renamed) await notify(renamed.user, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
+      if (oldEmail !== undefined) await notifyNewEmail(findUser(store.read(), id), oldEmail);
+      if (renamed) await notifyEmailChange(renamed.user, oldEmail, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
       return { ...await admin.overview(current), changedElsewhere };
     },
     async reset(current, body) {
@@ -1223,7 +1236,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
       });
       await store.sessions.remove(item => item.userId === body.id);
       await onUserRemoved(body.id, { names });
-      await audit('user-deleted', { userId: body.id, by: current.user.id }, current);
+      await audit('user-deleted', { userId: body.id, username: removed.username, by: current.user.id }, current);
       return admin.overview(current);
     },
     async revokeUserSessions(current, body) {
@@ -1264,6 +1277,7 @@ export function createAuthService({ config, stateRoot, now = () => Date.now(), l
           if (mine.name !== undefined) {
             if (group.kind === 'idp') fail('Provider groups are named by the identity provider.', 'GROUP_READ_ONLY', 409);
             mine.name = cleanText(mine.name, 60, 'a group name');
+            if (data.groups.some(item => item.id !== group.id && item.kind === 'local' && item.name.toLowerCase() === mine.name.toLowerCase())) fail('A group with that name exists.', 'GROUP_EXISTS', 409);
           }
           changedElsewhere = dropTheirs(mine, loaded, group, ['name', 'policyId', 'defaultDashboardId']);
           if (mine.name !== undefined) group.name = mine.name;

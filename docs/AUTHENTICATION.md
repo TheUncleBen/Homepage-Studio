@@ -151,7 +151,8 @@ A local account signs in with either:
 
 A password alone never signs anyone in. Failed attempts slow down sign-in
 from that address and for that account (after five failures, waits double
-up to 15 minutes); they never lock the real owner out for good.
+up to 15 minutes) and are forgotten after 15 minutes without a new failure;
+they never lock the real owner out for good.
 
 Everyone can manage their own sign-in under **My account**
 (`/studio/account`): change their name, email and username (a username change
@@ -167,7 +168,7 @@ the provider.
 
 Changing sign-in methods, the email address, people, sharing or settings, and
 administrator actions such as raw file saves, imports, exports, restores and
-changes to saved connections
+changes to saved connections, and using a saved connection in a widget,
 ask you to **confirm it's you** if you signed in more than a short while ago
 (15 minutes by default). In the dashboard editor, the confirmation opens in a
 new tab so unsaved changes stay put; confirm there, come back and save again.
@@ -459,8 +460,10 @@ Studio itself signs a device out, the entry says why: `expired`, `disabled`,
 more sign-in than **Devices at once**, or than the 5,000 devices Studio keeps,
 allows). Expired devices are removed within the hour, also when their browser
 never returns. It also lists
-backups created, downloaded, uploaded and deleted, and certificates trusted,
-with who did it and the name of the backup or certificate. Each event is
+backups created, downloaded, uploaded, deleted and restored, and certificates
+trusted and removed, with who did it and the name of the backup or
+certificate. A restore leaves Activity as it is. Entries keep the names of
+the people they are about, also after those people are deleted. Each event is
 also written to the container log as a line starting with `studio-auth`, so
 tools such as fail2ban or CrowdSec can act on repeated failures. The log
 never contains passwords, codes, tokens or secrets.

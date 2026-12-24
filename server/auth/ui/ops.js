@@ -809,7 +809,7 @@
           } catch (error) { failure(box, error); }
         };
         const remove = existing ? group({}, actionRow('Delete this window', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its monitors are no longer paused for it.', 'Delete', async () => { await ops('config', { kind: 'maintenance', action: 'delete', id: existing.id }); close(); onDone(); }) })) : null;
-        const cancel = h('button', { type: 'button', text: 'Cancel', onclick: () => { close(); onDone(); } });
+        const cancel = h('button', { type: 'button', text: 'Cancel', onclick: event => close(event, onDone) });
         return saveForm(save, work, group({}, name.row, scope.row, row('When', when), whenHolder), group({ title: 'Covers' }, monitorsHolder, coverTags.row), remove, box, dialogActions(cancel, save));
       });
     }

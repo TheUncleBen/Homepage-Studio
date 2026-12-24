@@ -569,3 +569,85 @@ test('a second link before a reset person finishes still says their sign-in was 
   for (const id of ['id-ann', 'id-ann', 'id-ann', 'id-old', 'id-old']) await service.admin.reset(current, { id, sendEmail: true });
   assert.deepEqual(mail.map(message => message.subject), [...Array(3).fill('Reset Your Homepage Studio Sign-In'), ...Array(2).fill('You’re Invited to Homepage Studio')]);
 });
+
+test('an email address changed by its owner or an administrator is announced to the old and the new address', async t => {
+  const mail = [];
+  const { service, open } = await setup(t, {
+    users: [person('admin', { role: 'admin' }), person('ann', { email: 'ann@example.test' }), person('bob', { email: 'bob@example.test' })],
+    config: mailTo(mail),
+  });
+  const { current: ann } = await open('ann');
+  await service.account.profile(ann, { email: 'intruder@example.net', loaded: { email: 'ann@example.test' } });
+  const { current: admin } = await open('admin');
+  await service.admin.update(admin, { id: 'id-bob', email: 'bob@example.org', loaded: { email: 'bob@example.test' } });
+  await service.admin.update(admin, { id: 'id-bob', displayName: 'Bob', loaded: { displayName: 'bob' } });
+  await service.settled();
+  assert.deepEqual(mail.map(message => [message.to, message.subject]).sort(), [
+    ['ann@example.test', 'Security Alert: Your Email Address Was Changed'],
+    ['bob@example.org', 'Security Alert: Your Email Address Was Changed'],
+    ['bob@example.test', 'Security Alert: Your Email Address Was Changed'],
+    ['intruder@example.net', 'Security Alert: Your Email Address Was Changed'],
+  ]);
+});
+
+test('a username and email changed together by an administrator: the username alert reaches the old address too', async t => {
+  const mail = [];
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('bob', { email: 'bob@example.test' })], config: mailTo(mail) });
+  const { current: admin } = await open('admin');
+  await service.admin.update(admin, { id: 'id-bob', username: 'robert', email: 'robert@example.org', loaded: { username: 'bob', email: 'bob@example.test' } });
+  await service.admin.update(admin, { id: 'id-bob', username: 'rob', loaded: { username: 'robert' } });
+  await service.settled();
+  const renames = mail.filter(message => /Username/.test(message.subject)).map(message => message.to);
+  assert.deepEqual(renames, ['robert@example.org', 'bob@example.test', 'robert@example.org']);
+});
+
+test('a password reset link is refused once local sign-in is off, and the sessions stay', async t => {
+  const mail = [];
+  const { service, clock, open } = await setup(t, { users: [person('ann', { email: 'ann@example.test', oidc: { subject: 'ann' } })], config: mailTo(mail) });
+  await service.requestRecovery(request(), { identifier: 'ann' });
+  await service.settled();
+  const token = /#([\w-]+)/.exec(mail[0].text)[1];
+  await open('ann', { method: 'oidc' });
+  await service.store.mutate(data => { data.settings.localSignIn = false; });
+  await assert.rejects(service.recoveryDetails({ token }), { code: 'LOCAL_SIGN_IN_DISABLED', status: 403 });
+  const code = hotp(Buffer.alloc(20, 7), totpStep(clock.time));
+  await assert.rejects(service.finishRecovery(request(), response(), { token, password: 'a brand new password', method: 'totp', code }), { code: 'LOCAL_SIGN_IN_DISABLED', status: 403 });
+  assert.equal(service.store.sessions.all().filter(item => item.userId === 'id-ann').length, 1);
+  assert.equal(mail.length, 1);
+});
+
+test('a group cannot be renamed to the name of another group, as it cannot be created with one', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' })] });
+  const { current } = await open('admin');
+  await service.admin.group(current, { action: 'create', name: 'Family' });
+  const { groups } = await service.admin.group(current, { action: 'create', name: 'Kids' });
+  const [family, kids] = groups;
+  await assert.rejects(service.admin.group(current, { action: 'create', name: 'family' }), { code: 'GROUP_EXISTS', status: 409 });
+  await assert.rejects(service.admin.group(current, { action: 'update', id: kids.id, name: 'family', loaded: { name: 'Kids' } }), { code: 'GROUP_EXISTS', status: 409, message: 'A group with that name exists.' });
+  await service.admin.group(current, { action: 'update', id: family.id, name: 'FAMILY', loaded: { name: 'Family' } });
+  assert.deepEqual(service.store.read().groups.map(group => group.name), ['FAMILY', 'Kids']);
+});
+
+test('Activity keeps the name of a person after they are deleted, for entries about them and entries by them', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('boss', { role: 'admin' })] });
+  const { current: admin } = await open('admin');
+  const { current: boss } = await open('boss');
+  const { user } = await service.admin.invite(boss, { username: 'ana' });
+  await service.admin.update(boss, { id: user.id, displayName: 'Ana', loaded: { displayName: 'ana' } });
+  await service.admin.remove(boss, { id: user.id });
+  await service.admin.remove(admin, { id: 'id-boss' });
+  const { events } = await service.admin.audit(admin);
+  const aboutAna = events.filter(event => event.userId === user.id).reverse();
+  assert.deepEqual(aboutAna.map(event => [event.type, event.username, event.byUsername]), [['user-invited', 'ana', 'boss'], ['user-updated', 'ana', 'boss'], ['user-deleted', 'ana', 'boss']]);
+  assert.deepEqual(events.filter(event => event.userId === 'id-boss').map(event => [event.type, event.username, event.byUsername]), [['user-deleted', 'boss', 'admin']]);
+});
+
+test('the people list says which invited people had their sign-in reset', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('ann')] });
+  const { current } = await open('admin');
+  await service.admin.reset(current, { id: 'id-ann' });
+  const { user } = await service.admin.invite(current, { username: 'mia' });
+  const { users } = await service.admin.overview(current);
+  assert.deepEqual(users.filter(item => item.status === 'invited').map(item => [item.username, item.signInReset]).sort(), [['ann', true], ['mia', false]]);
+  assert.equal(user.signInReset, false);
+});
