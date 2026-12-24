@@ -115,7 +115,7 @@ export function workerEvent(dashboardId, stream, line) {
   return { source_type: 'renderer', source_id: dashboardId, scope: SCOPE.test(dashboardId) && !parsed.startup ? dashboardId : STUDIO_SCOPE, category: /proxy|widget|service/i.test(parsed.label ?? '') ? 'integration' : 'application', severity: parsed.severity, ts: parsed.ts, resource: parsed.label ?? undefined, ...(errorClass ? { error_class: errorClass } : {}), event_type: parsed.label ? `renderer.${parsed.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}` : 'renderer.log', message: parsed.message };
 }
 
-export function createObservability({ stateRoot, configRoot, signIn, authConfig = null, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, trusted = null, listDashboards, connectionsOf = async () => [], personalConnections = async () => [], now = () => Date.now() }) {
+export function createObservability({ stateRoot, configRoot, signIn, authConfig = null, smtp = null, siteName = () => 'Homepage Studio', mailAccent = async () => null, publicOrigin = null, trusted = null, listDashboards, connectionsOf = async () => [], personalConnections = async () => [], now = () => Date.now() }) {
   const dir = join(stateRoot, OBSERVABILITY_DIR);
   const definitions = createDefinitions({ stateRoot });
   const engineLog = event => console.error(`Monitoring and logs: ${event.message}`);
@@ -136,7 +136,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       const server = configDir ? await dockerServer(configDir, monitor.docker.server) : null;
       if (server) docker[monitor.id] = server;
     }
-    await engine.set('definitions', { definitions: defs, dashboards, docker, siteName: siteName() });
+    await engine.set('definitions', { definitions: defs, dashboards, docker, siteName: siteName(), accent: await mailAccent().catch(() => null) });
     if (dashboards) for (const id of cardTargets.keys()) if (!dashboards.some(entry => entry.id === id)) { cardTargets.delete(id); engine.forget('bound:' + id); }
   }
   async function pushSecrets() {

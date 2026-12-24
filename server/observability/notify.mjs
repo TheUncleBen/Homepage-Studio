@@ -55,8 +55,8 @@ export function requestFor(channel, message) {
   }
 }
 
-export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, ca = () => undefined, onEvent = () => {}, now = () => Date.now(), sendRequest = send, mailer: injectedMailer, mask = text => text }) {
-  const mailer = injectedMailer ?? (smtp ? createMailer(smtp, siteName) : null);
+export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Studio', accent, publicOrigin = null, ca = () => undefined, onEvent = () => {}, now = () => Date.now(), sendRequest = send, mailer: injectedMailer, mask = text => text }) {
+  const mailer = injectedMailer ?? (smtp ? createMailer(smtp, siteName, accent) : null);
   const streaks = new Map();
   const latest = new Map();
   const link = path => (publicOrigin ? new URL(path, publicOrigin).href : null);

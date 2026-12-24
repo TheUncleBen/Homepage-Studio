@@ -909,7 +909,7 @@ export function createStudioServer(options = {}) {
   const privateCookies = auth ? [authConfig.cookieName, authConfig.flowCookieName, authConfig.setupCookieName] : [];
   if (options.observability !== false) {
     observability = createObservability({
-      stateRoot, configRoot, signIn: Boolean(auth), authConfig, smtp: authConfig.smtp ?? null, siteName, trusted,
+      stateRoot, configRoot, signIn: Boolean(auth), authConfig, smtp: authConfig.smtp ?? null, siteName, mailAccent: async () => (await platform.read()).accent, trusted,
       publicOrigin: authConfig.origin ? String(authConfig.origin) : (options.publicOrigin || process.env.STUDIO_PUBLIC_ORIGIN || null),
       listDashboards: async () => (await registryForAuth()).dashboards,
       personalConnections: () => personal.allConnections(),
@@ -1362,7 +1362,9 @@ export function createStudioServer(options = {}) {
         if (req.method === 'GET') return json(res, 200, { ...(await platform.read()), backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
         if (req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST for the platform appearance.' });
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
-        return json(res, 200, { ...(await platform.update(await readBody(req))), backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
+        const saved = await platform.update(await readBody(req));
+        void observability?.refresh();
+        return json(res, 200, { ...saved, backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
       }
       if (path === '/studio/api/trusted-certificates') {
         if (!isAdmin) return forbidden(res, 'Only administrators can manage trusted certificates.');

@@ -576,21 +576,24 @@ test('a refused email is reported to the administrator and recorded in Activity 
   assert.doesNotMatch(JSON.stringify(failure), /password/i);
 });
 
-test('monitoring is given the name chosen in Sign-in settings, at once and after a restart', async t => {
+test('monitoring is given the name chosen in Sign-in settings and the platform accent, at once and after a restart', async t => {
   const names = [];
   const post = Worker.prototype.postMessage;
-  t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { if (message?.call === 'definitions') names.push(message.params.siteName); return post.call(this, message, ...rest); });
+  t.mock.method(Worker.prototype, 'postMessage', function (message, ...rest) { if (message?.call === 'definitions') names.push(`${message.params.siteName} ${message.params.accent}`); return post.call(this, message, ...rest); });
   const until = async fn => { for (let i = 0; i < 100 && !fn(); i++) await new Promise(resolve => setTimeout(resolve, 100)); return fn(); };
   const context = await setup(t, { deploymentName: 'Family Hub' });
   const admin = await createAdmin(context);
   assert.equal((await context.post('/studio/auth/admin/settings', { deploymentName: 'The Smiths' }, { cookie: admin.cookie })).status, 200);
-  assert.ok(await until(() => names.at(-1) === 'The Smiths'), names.join(', '));
+  assert.ok(await until(() => names.at(-1) === 'The Smiths #b299be'), names.join(', '));
+  const accent = await context.post('/studio/api/platform', { ...(await context.request('/studio/api/platform', { cookie: admin.cookie })).json, backgroundChoices: undefined, baseChoices: undefined, accent: '#2a6f4e' }, { cookie: admin.cookie });
+  assert.equal(accent.status, 200, accent.text);
+  assert.ok(await until(() => names.at(-1) === 'The Smiths #2a6f4e'), names.join(', '));
   await context.app.shutdown({ graceMs: 0 });
   names.length = 0;
   const again = createStudioServer({ configDir: context.configDir, stateDir: context.stateDir, upstream: `http://127.0.0.1:${context.upstreamPort}`, allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN, deploymentName: 'Family Hub' });
   t.after(() => again.shutdown({ graceMs: 0 }).catch(() => {}));
   assert.ok(await until(() => names.length > 0));
-  assert.deepEqual([...new Set(names)], ['The Smiths']);
+  assert.deepEqual([...new Set(names)], ['The Smiths #2a6f4e']);
 });
 
 test('the deployment name comes from the environment, an administrator can change it, and the logo is public', async t => {

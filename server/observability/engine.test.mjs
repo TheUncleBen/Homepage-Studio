@@ -948,23 +948,27 @@ test('a monitor reported down that recovers in a maintenance window is reported 
   });
 });
 
-test('monitoring emails carry the name the definitions bring, not the one the engine started with', async t => {
+test('monitoring emails carry the name and accent the definitions bring, not the name the engine started with', async t => {
   const root = temporary(t), dir = join(root, 'observability');
   const sent = join(root, 'sent.jsonl');
   const entry = join(root, 'mail.mjs');
   writeFileSync(entry, `import { appendFileSync } from 'node:fs'; import nodemailer from ${JSON.stringify(import.meta.resolve('nodemailer'))}; nodemailer.createTransport = () => ({ sendMail: async mail => { appendFileSync(${JSON.stringify(sent)}, JSON.stringify(mail) + '\\n'); } }); await import(${enginePath});`);
   const smtp = { host: '127.0.0.1', port: 1, secure: true, from: { name: null, address: 'studio@example.test' } };
-  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root, smtp, siteName: 'Family Hub' } });
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root, smtp, siteName: 'Family Hub', publicOrigin: 'https://studio.example.test' } });
   t.after(() => host.stop());
   host.start();
   const channel = { id: 'm', name: 'Mail', type: 'email', to: 'ops@example.test' };
-  const from = [];
-  for (const siteName of ['The Smiths', 'Garden Hub']) {
-    await host.set('definitions', { definitions: { monitors: [], channels: [channel] }, dashboards: home, docker: {}, siteName });
-    await host.call('testChannel', { channel });
-    from.push(JSON.parse(readFileSync(sent, 'utf8').trim().split('\n').at(-1)).from.name);
+  const monitor = { ...pushMonitor, notify: { channels: ['m'] } };
+  const mails = () => (existsSync(sent) ? readFileSync(sent, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []);
+  const seen = [];
+  for (const [siteName, accent, signal] of [['The Smiths', undefined, 'down'], ['Garden Hub', '#2a6f4e', 'up']]) {
+    await host.set('definitions', { definitions: { monitors: [monitor], channels: [channel] }, dashboards: home, docker: {}, siteName, accent });
+    await host.call('push', { tokenHash: monitor.push.tokenHash, signal });
+    assert.ok(await until(() => mails().length > seen.length));
+    const mail = mails().at(-1);
+    seen.push([mail.from.name, mail.subject, mail.html.match(/border-radius:10px;background:(#[0-9a-f]{6})/)?.[1]]);
   }
-  assert.deepEqual(from, ['The Smiths', 'Garden Hub']);
+  assert.deepEqual(seen, [['The Smiths', 'Router Is Down', '#b299be'], ['Garden Hub', 'Router Is Up Again', '#2a6f4e']]);
 });
 
 test('Overview says that the disk is full while nothing can be saved, and stops once it can', async t => {

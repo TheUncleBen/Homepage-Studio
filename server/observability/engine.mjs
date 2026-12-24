@@ -16,6 +16,7 @@ import { canonicalAddress, createSyslogServer } from './syslog.mjs';
 import { createQueryRunner } from './query.mjs';
 import { cleanSettings, DEFAULT_SETTINGS } from './definitions.mjs';
 import { STUDIO_SCOPE, plural, serverTimeZone } from './model.mjs';
+import { DEFAULT_PLATFORM } from '../platform.mjs';
 
 const config = workerData ?? {};
 const dir = config.dir;
@@ -75,7 +76,7 @@ const newQueries = () => createQueryRunner({ dir, onDamaged: setFileAside });
 let queries = storage ? newQueries() : null;
 
 let metrics = createMetrics({ db, onEvent: log });
-const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
+const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', accent: async () => config.accent ?? DEFAULT_PLATFORM.accent, publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
 
 const effective = monitor => {
   const override = defs.overrides?.[monitor.id];
@@ -428,8 +429,9 @@ function targetText(monitor) {
 const visible = (scopes, scope) => !Array.isArray(scopes) || scopes.includes(scope);
 
 const handlers = {
-  definitions({ definitions, dashboards: list, docker: servers, siteName }) {
+  definitions({ definitions, dashboards: list, docker: servers, siteName, accent }) {
     if (siteName) config.siteName = siteName;
+    if (accent) config.accent = accent;
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
     definitionsLoaded = true;
     ingest?.setBatch(batchMs());
