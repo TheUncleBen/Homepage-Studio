@@ -136,3 +136,51 @@ describe("My account", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 });
+
+describe("the code step of a password reset", () => {
+  const describeCode = () => {
+    const input = document.querySelector(".code-input");
+    const attributes = Object.fromEntries(
+      [...input.attributes]
+        .filter(({ name }) => !["id", "aria-describedby", "data-autofocus"].includes(name))
+        .map(({ name, value }) => [name, value]),
+    );
+    return { attributes, hint: document.getElementById(input.getAttribute("aria-describedby"))?.textContent ?? null };
+  };
+  const methods = ["totp", "backup"];
+
+  async function atSignIn() {
+    await openPage("sign-in", {
+      "/studio/auth/state": { localSignIn: true, signedIn: false },
+      "/studio/auth/password": { next: "second-factor", token: "t", methods },
+    });
+    const form = await waitFor(() => {
+      const found = document.querySelector("form");
+      expect(found).not.toBeNull();
+      return found;
+    });
+    fireEvent.submit(form);
+    await waitFor(() => expect(document.querySelector(".code-input")).not.toBeNull());
+    const seen = [describeCode()];
+    fireEvent.click([...document.querySelectorAll("button")].find((button) => button.textContent === "Backup code"));
+    seen.push(describeCode());
+    return seen;
+  }
+
+  async function atReset() {
+    await openPage("recover", { "/studio/auth/recover/details": { username: "ann", methods, passkeyOptions: null } }, { hash: "#" + "a".repeat(32) });
+    await waitFor(() => expect(document.querySelector(".code-input")).not.toBeNull());
+    const seen = [describeCode()];
+    fireEvent.click(document.querySelector('input[value="backup"]'));
+    seen.push(describeCode());
+    return seen;
+  }
+
+  it("asks for the code the way the second sign-in step does", async () => {
+    const signIn = await atSignIn();
+    document.body.innerHTML = "";
+    const reset = await atReset();
+    expect(signIn[0].attributes.inputmode).toBe("numeric");
+    expect(reset).toEqual(signIn);
+  });
+});

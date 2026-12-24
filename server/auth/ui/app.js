@@ -126,6 +126,13 @@
     return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   }
 
+  const CODE_HINTS = { totp: 'Enter the 6-digit code from your authenticator app.', backup: 'Enter one of your saved backup codes. Each works once.', email: 'Enter the code we emailed you.' };
+  function codeInput(kind, extra = {}) {
+    return h('input', kind === 'backup'
+      ? { type: 'text', class: 'code-input', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: 20, ...extra }
+      : { type: 'text', class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]*', maxlength: 8, required: true, ...extra });
+  }
+
   let lastBusy = null;
   async function busy(button, label, work) {
     lastBusy = button;
@@ -324,18 +331,15 @@
       go(next);
     }
     function codeForm(kind) {
-      const input = h('input', kind === 'backup'
-        ? { type: 'text', class: 'code-input', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, 'data-autofocus': true, maxlength: 20 }
-        : { type: 'text', class: 'code-input', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]*', maxlength: 8, required: true, 'data-autofocus': true });
+      const input = codeInput(kind, { 'data-autofocus': true });
       const submit = h('button', { class: 'primary block', type: 'submit', text: 'Verify' });
-      const hints = { totp: 'Enter the 6-digit code from your authenticator app.', backup: 'Enter one of your saved backup codes. Each works once.', email: 'Enter the code we emailed you.' };
       return h('form', { class: 'stack', onsubmit: async event => {
         event.preventDefault(); say(message, '');
         await busy(submit, 'Checking…', async () => {
           try { await finish({ method: kind, code: input.value.replace(/\s+/g, '') }); }
           catch (error) { say(message, error.code === 'FLOW_EXPIRED' ? 'This step expired. Start again.' : error.message); input.value = ''; refocus(input); if (error.code === 'FLOW_EXPIRED') setTimeout(() => location.reload(), 1500); }
         });
-      } }, field(labels[kind], input, hints[kind]), submit);
+      } }, field(labels[kind], input, CODE_HINTS[kind]), submit);
     }
     function show() {
       put(body);
@@ -614,11 +618,12 @@
     if (!methods.length) return render(card(false, brand(), h('h1', { text: 'Ask an administrator' }), h('p', { class: 'lede', text: 'This account has no authenticator app, passkey or backup codes left, so it cannot be reset by email. An administrator can reset your sign-in.' })));
     let method = methods[0];
     const choice = h('div', { class: 'stack' });
-    const code = h('input', { type: 'text', class: 'code-input', autocomplete: 'one-time-code', maxlength: 20 });
+    let code;
     function drawChoice() {
+      code = codeInput(method);
       put(choice, 
         h('fieldset', {}, h('legend', { text: 'Confirm with' }), methods.map(item => check(labels[item], h('input', { type: 'radio', name: 'method', value: item, checked: item === method, onchange: () => { method = item; drawChoice(); } })))),
-        method === 'passkey' ? h('p', { class: 'small muted', text: 'Your passkey prompt appears when you select Reset password.' }) : field(labels[method], code));
+        method === 'passkey' ? h('p', { class: 'small muted', text: 'Your passkey prompt appears when you select Reset password.' }) : field(labels[method], code, CODE_HINTS[method]));
     }
     drawChoice();
     const submit = h('button', { class: 'primary block', type: 'submit', text: 'Reset password' });
@@ -634,7 +639,7 @@
             else payload.code = code.value.replace(/\s+/g, '');
             await api('recover/finish', payload);
             go('/');
-          } catch (error) { say(message, method === 'passkey' ? passkeyError(error) : error.message); }
+          } catch (error) { say(message, method === 'passkey' ? passkeyError(error) : error.message); if (error.code === 'SIGN_IN_FAILED' && method !== 'passkey') { code.value = ''; refocus(code); } }
         });
       } },
         h('input', { type: 'text', autocomplete: 'username', value: details.username, hidden: true, readonly: true, tabindex: '-1', 'aria-hidden': 'true' }),
