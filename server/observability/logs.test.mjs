@@ -797,3 +797,16 @@ test('a start or a write that fails leaves no database open, however often it is
     assert.equal(open(), before);
   });
 });
+
+test('the guide says what happens to a time far from arrival, and how long each log file covers', async t => {
+  const now = Date.parse('2026-10-15T12:00:00');
+  for (const ts of [now - 5 * 86400e3, now + 2 * 86400e3]) assert.equal(normalizeEvent({ message: 'm', ts }, { redact: text => text, now }).ts, now);
+  assert.equal(normalizeEvent({ message: 'm', ts: now - 3600e3 }, { redact: text => text, now }).ts, now - 3600e3);
+  const { storage } = await setup(t);
+  const write = (stream, day) => storage.streams[stream].write([{ ...normalizeEvent({ message: day }, { redact: text => text, now: Date.parse(`${day}T12:00:00`) }), sensitivity: stream === 'audit' ? 'restricted' : 'normal' }]).seq;
+  assert.deepEqual(['2026-10-01', '2026-10-20', '2026-11-02'].map(day => write('audit', day)), [1, 1, 2]);
+  assert.deepEqual(['2026-10-01', '2026-10-02'].map(day => write('logs', day)), [1, 2]);
+  const guide = readFileSync(new URL('../../docs/LOGS.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(guide, /A time more than a day away from when the event arrives is replaced by the time it arrived\./);
+  assert.match(guide, /in SQLite files of about a day each for logs and a month each for sign-in and audit events\./);
+});

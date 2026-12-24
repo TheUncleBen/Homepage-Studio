@@ -104,7 +104,8 @@ To send several events in one request, put them in a list:
 Each event needs `message`; it may have `level` (`error`, `warning`, `info`,
 `debug`, …) or `severity` (0 to 7), `ts` (milliseconds) or `time`
 (ISO 8601), `resource`, `event_type`, `category` and `fields` (an object).
-Send up to 1000 events at once and about 60 requests a minute from one
+A time more than a day away from when the event arrives is replaced by the
+time it arrived. Send up to 1000 events at once and about 60 requests a minute from one
 address. Each source may send about 200 events a second, with bursts of
 1000; past that the least important are left out. Overview › Studio counts
 them under **Not kept**, together with lines beyond the 1000 held while
@@ -146,7 +147,8 @@ that a spreadsheet would treat as a formula are prefixed so they stay text.
 ## Storage
 
 Logs live in `/app/state/observability/` on the state volume (`logs/` and,
-for sign-in and audit events, `audit/`), in SQLite files of about a day each. Defaults: logs 30 days, sign-in and audit events 365
+for sign-in and audit events, `audit/`), in SQLite files of about a day each
+for logs and a month each for sign-in and audit events. Defaults: logs 30 days, sign-in and audit events 365
 days, a 2 GB budget across monitoring and logs, oldest files removed first.
 Change them in Administration › Monitoring and logs › Storage. Logs are not
 part of Studio backups.
