@@ -165,8 +165,11 @@ the request to back to that endpoint. Limits: a route handed to a function is
 followed only when that function names its parameter `path` or `route` in a
 file that handles requests; every such hand-over is on the list, and its reason
 says where it goes. A value returned by a function (such as `pathOf(req)`) is
-not followed, nor is `req` given another name, nor a value reached through
-`Object.values` or a spread copy. A `/` right after `++` or `--` is read as the
+not followed, nor is `req` given another name, nor `req?.url`, nor a bracket
+form after `?.` or after anything but a plain name (`x?.['action']`,
+`x[0]['action']`), nor a destructuring that is an assignment, has a computed
+key, or whose right side is more than the bare `req`, nor a value reached
+through `Object.values` or a spread copy. A `/` right after `++` or `--` is read as the
 start of a regular expression.
 
 Each route and action either has an entry that saves a change, reads it back
