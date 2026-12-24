@@ -276,6 +276,22 @@ export function layout(card, look, blocks, counts, width, height, floor = floorO
   return pick ? { ...pick, scale: high > floorOf(look) ? low : grow(pick, low, false) } : null;
 }
 
+function smallerNames(card, { look, blocks }, counts, width, height, from) {
+  const all = candidates(look, blocks, counts, width, height);
+  const larger = () =>
+    [...card.querySelectorAll(NAMES)].some(
+      (node) => Number.parseFloat(getComputedStyle(node).fontSize) > SMALLEST_NAME,
+    );
+  for (let scale = from - 0.05; scale >= LAST_RESORT - 0.001 && larger(); scale -= 0.05) {
+    const pick = all.find((one) => {
+      apply(card, blocks, one, scale);
+      return fits(card, true);
+    });
+    if (pick) return { pick, scale };
+  }
+  return null;
+}
+
 export function fitCard(card, look, blocks, counts) {
   const width = card.clientWidth;
   const height = card.clientHeight;
@@ -306,8 +322,16 @@ export function fitCard(card, look, blocks, counts) {
     apply(card, used.blocks, first, LAST_RESORT);
     return { pick: first, scale: LAST_RESORT, squeezed: true, relaxed: true, fits: false, width, height };
   }
-  const scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
+  let scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
   apply(card, used.blocks, best, scale);
+  if (!namesFit(card, true)) {
+    const whole = smallerNames(card, used, counts, width, height, scale);
+    if (whole) {
+      best = { ...whole.pick, scale: whole.scale };
+      scale = whole.scale;
+    }
+    apply(card, used.blocks, best, scale);
+  }
   for (const node of card.querySelectorAll(".studio-chart-round")) {
     node.toggleAttribute("data-tiny", drawnSize(node) < 110 || Boolean(node.closest("[data-under]")));
     if (nameInHole(node) && !fits(card)) node.setAttribute("data-tiny", "");

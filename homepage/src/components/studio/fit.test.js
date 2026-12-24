@@ -375,6 +375,33 @@ describe("fitting a card", () => {
     expect(broken.dir()).toBe("row");
   });
 
+  it("draws value names smaller, down to 10 px and under the owner's smallest text, before it breaks a word in one", () => {
+    const named = (wordAt) => {
+      const { root, dir } = wide({ row: 1.6, col: 1.6 });
+      const name = sized(document.createElement("span"), { ch: 26 });
+      name.className = "studio-value-label";
+      const size = () => Math.max(10, 11.5 * scaleOf(root));
+      Object.defineProperty(name, "scrollWidth", {
+        get: () => (name.style.overflowWrap === "normal" && size() > wordAt ? 140 : 100),
+      });
+      root.querySelector(".studio-block").append(name);
+      const real = window.getComputedStyle;
+      vi.spyOn(window, "getComputedStyle").mockImplementation((node) =>
+        node === name ? { fontSize: `${size()}px`, lineHeight: "13px" } : real(node),
+      );
+      const result = fitCard(root, {}, blocks, counts);
+      vi.mocked(window.getComputedStyle).mockRestore();
+      return { result, size: size(), dir: dir() };
+    };
+    const smaller = named(10.2);
+    expect(smaller.result).toMatchObject({ fits: true, squeezed: false });
+    expect(smaller.result.scale).toBeLessThan(0.9);
+    expect(smaller.size).toBeLessThanOrEqual(10.2);
+    const smallest = named(9);
+    expect(smallest.result).toMatchObject({ fits: true, squeezed: false, scale: 0.9 });
+    expect(smallest.size).toBeCloseTo(10.35);
+  });
+
   it("tries a way of drawing with attributes and styles only, never by drawing the card again", () => {
     const { root } = wide({ row: 0.5, col: 0.5 });
     const seen = new MutationObserver(() => {});
