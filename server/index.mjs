@@ -893,7 +893,7 @@ export function createStudioServer(options = {}) {
   let registryForAuth;
   const personal = createPersonalStore({ stateRoot });
   const sharedLibrary = createLibrary({ dir: stateRoot, file: SHARED_LIBRARY_FILE, looks: false });
-  const auth = authConfig.enabled && !authConfig.blocked ? createAuthService({ config: authConfig, stateRoot, listDashboards: async () => (await registryForAuth()).dashboards, mailAccent: async () => (await platform.read()).accent, onUserRemoved: async (userId, removed = {}) => { await personal.removeUser(userId); await observability?.forgetUser(userId, removed.names ?? []); }, onAudit: (event, user) => observability?.auditEvent(event, user) }) : null;
+  const auth = authConfig.enabled && !authConfig.blocked ? createAuthService({ config: authConfig, stateRoot, listDashboards: async () => (await registryForAuth()).dashboards, mailAccent: async () => (await platform.read()).accent, onUserRemoved: async (userId, removed = {}) => { await personal.removeUser(userId); await observability?.forgetUser(userId, removed.names ?? []); }, onAudit: (event, user) => { observability?.auditEvent(event, user); if (event.type === 'settings-changed') void observability?.refresh(); } }) : null;
   const siteName = () => (auth?.ready ? auth.siteName() : deploymentName);
   const platform = createPlatformStore({ configRoot });
   const backups = createBackupStore({ configRoot, stateRoot, buildRevision: options.buildRevision ?? process.env.STUDIO_BUILD_REVISION });
@@ -909,7 +909,7 @@ export function createStudioServer(options = {}) {
   const privateCookies = auth ? [authConfig.cookieName, authConfig.flowCookieName, authConfig.setupCookieName] : [];
   if (options.observability !== false) {
     observability = createObservability({
-      stateRoot, configRoot, signIn: Boolean(auth), authConfig, smtp: authConfig.smtp ?? null, siteName, trusted,
+      stateRoot, configRoot, signIn: Boolean(auth), authConfig, smtp: authConfig.smtp ?? null, siteName, mailAccent: async () => (await platform.read()).accent, trusted,
       publicOrigin: authConfig.origin ? String(authConfig.origin) : (options.publicOrigin || process.env.STUDIO_PUBLIC_ORIGIN || null),
       listDashboards: async () => (await registryForAuth()).dashboards,
       personalConnections: () => personal.allConnections(),
@@ -1362,7 +1362,9 @@ export function createStudioServer(options = {}) {
         if (req.method === 'GET') return json(res, 200, { ...(await platform.read()), backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
         if (req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST for the platform appearance.' });
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
-        return json(res, 200, { ...(await platform.update(await readBody(req))), backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
+        const saved = await platform.update(await readBody(req));
+        void observability?.refresh();
+        return json(res, 200, { ...saved, backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
       }
       if (path === '/studio/api/trusted-certificates') {
         if (!isAdmin) return forbidden(res, 'Only administrators can manage trusted certificates.');
@@ -1591,7 +1593,7 @@ export function createStudioServer(options = {}) {
   collector?.unref();
   const firstCollect = collectMs > 0 && observability ? setTimeout(collect, Math.min(collectMs, 5000)) : null;
   firstCollect?.unref?.();
-  if (observability) void observability.start().catch(error => console.error('Monitoring and logs could not start:', error.code || error.message));
+  if (observability) void authInitialization.then(() => observability.start()).catch(error => console.error('Monitoring and logs could not start:', error.code || error.message));
   const expireArchives = async () => {
     if (applicationClosing) return;
     if (auth?.ready) await auth.expireSessions().catch(error => console.error('Expired session clean-up failed:', error.code || error.name));

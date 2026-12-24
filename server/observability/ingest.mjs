@@ -45,7 +45,7 @@ export function createIngest({ storage, redactor, batchMs = 2000, batchMax = 500
     const event = normalizeEvent(input, { redact, now: now() });
     if (!event) return null;
     const sourceKey = `${event.source_type}:${event.source_id}`;
-    if (event.sensitivity !== 'restricted' && !allow(sourceKey)) { dropped++; return null; }
+    if (event.sensitivity !== 'restricted' && event.severity > 4 && !allow(sourceKey)) { dropped++; return null; }
     if (event.sensitivity === 'restricted') {
       const personal = {};
       for (const key of PERSONAL_KEYS) if (key in event.fields) { personal[key] = event.fields[key]; delete event.fields[key]; }

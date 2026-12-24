@@ -756,6 +756,44 @@ test('a syslog sender added while the listener runs is heard at once', async t =
   assert.ok(await until(async () => (await count()) > before));
 });
 
+test('a syslog message too large to keep is counted under Not kept', async t => {
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, resolve));
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const root = temporary(t);
+  const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root, signIn: true });
+  const client = dgram.createSocket('udp4');
+  t.after(async () => { client.close(); await host.stop(); });
+  host.start();
+  await host.set('definitions', { definitions: { settings: { batchSeconds: 1, logDays: 14, auditDays: 90, budgetMB: 1024, metricDays: 30, syslog: { enabled: true, port, udp: true, tcp: false } }, monitors: [], sources: [{ id: 's1', name: 'Router', kind: 'syslog', scope: 'default', address: '127.0.0.1' }] }, dashboards: home, docker: {} });
+  const send = text => new Promise(resolve => client.send(text, port, '127.0.0.1', resolve));
+  const count = async () => { const { queued, written } = (await host.call('storage')).ingest; return queued + written; };
+  assert.ok(await until(async () => { await send('<11>1 - host app - - - hello'); return (await count()) > 0; }));
+  await send(`<11>1 - host app - - - ${'x'.repeat(20000)}`);
+  assert.ok(await until(async () => (await host.call('health')).dropped === 1));
+});
+
+test('"Syslog can\'t listen" leaves Overview once syslog is switched off or has no sender left', async t => {
+  const busy = dgram.createSocket('udp4');
+  await new Promise(resolve => busy.bind(0, '0.0.0.0', resolve));
+  const { port } = busy.address();
+  t.after(() => busy.close());
+  for (const [name, off] of [['switched off', { enabled: false, sources: true }], ['no sender left', { enabled: true, sources: false }]]) await t.test(name, async t => {
+    const root = temporary(t);
+    const host = createEngineHost({ dir: join(root, 'observability'), stateRoot: root, signIn: true });
+    t.after(() => host.stop());
+    host.start();
+    const define = ({ enabled, sources }) => host.set('definitions', { definitions: { settings: { batchSeconds: 1, logDays: 14, auditDays: 90, budgetMB: 1024, metricDays: 30, syslog: { enabled, port, udp: true, tcp: false } }, monitors: [], sources: sources ? [{ id: 's1', name: 'Router', kind: 'syslog', scope: 'default', address: '127.0.0.1' }] : [] }, dashboards: home, docker: {} });
+    const syslogNotes = async () => (await host.call('overview', { scopes: null, admin: true })).attention.filter(item => item.kind === 'syslog');
+    await define({ enabled: true, sources: true });
+    assert.ok(await until(async () => (await syslogNotes()).length));
+    await define(off);
+    assert.deepEqual(await syslogNotes(), []);
+    assert.equal((await host.call('health')).status, 'ok');
+  });
+});
+
 test('the address and name of a sign-in are deleted after 30 days', async t => {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   mkdirSync(join(root, 'observability'));
@@ -871,6 +909,43 @@ for (const [name, alerts, run, real] of [
   }
 });
 
+test('a log alert finds a dashboard by its name as well as by its id', async t => {
+  const root = temporary(t);
+  const host = engineWith(root, 'const real = setInterval; globalThis.setInterval = (fn, ms) => real(fn, ms === 60000 ? 100 : ms);');
+  const { received, close, channel } = await hook();
+  t.after(async () => { await host.stop(); close(); });
+  host.start();
+  const lab = '11111111-1111-4111-8111-111111111111';
+  const alert = (id, query) => ({ id, name: id, query, threshold: 1, minutes: 5, quietMinutes: 30, channels: ['c1'] });
+  await host.set('definitions', { definitions: { alerts: [alert('By name', 'refused dashboard:lab'), alert('Quoted', 'refused dashboard:"Lab"'), alert('By id', `refused dashboard:${lab}`), alert('Other', 'refused dashboard:Home')], channels: [channel] }, dashboards: [...home, { id: lab, name: 'Lab' }], docker: {} });
+  host.cast('log', { source_type: 'renderer', scope: lab, severity: 3, message: 'Plex: connection refused' });
+  await until(() => received.length >= 3);
+  await wait(500);
+  assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: By id', 'Log alert: By name', 'Log alert: Quoted']);
+});
+
+test('the incident timeline names a channel the notice could not be sent to, once its tries are over', async t => {
+  const root = temporary(t);
+  const host = engineWith(root, 'const real = setTimeout; globalThis.setTimeout = (fn, ms, ...args) => real(fn, [5000, 30000, 120000].includes(ms) ? 20 : ms, ...args);');
+  const { received, close, channel } = await hook();
+  const closed = net.createServer();
+  await new Promise(resolve => closed.listen(0, '127.0.0.1', resolve));
+  const dead = { id: 'c2', name: 'Dead hook', type: 'webhook', url: `http://127.0.0.1:${closed.address().port}/` };
+  await new Promise(resolve => closed.close(resolve));
+  t.after(async () => { await host.stop(); close(); });
+  host.start();
+  await host.set('definitions', { definitions: { monitors: [{ ...pushMonitor, notify: { channels: ['c1', 'c2'] } }], channels: [channel, dead] }, dashboards: home, docker: {} });
+  await host.call('push', { tokenHash: pushMonitor.push.tokenHash, signal: 'down' });
+  const timeline = async () => {
+    const { incidents } = await host.call('incidents', { scopes: null });
+    return incidents.length ? (await host.call('incident', { id: incidents[0].id, scopes: null })).timeline.map(item => item.text) : [];
+  };
+  assert.ok(await until(async () => (await timeline()).length >= 3), String(await timeline()));
+  await wait(300);
+  assert.equal(received.length, 1);
+  assert.deepEqual((await timeline()).filter(text => /notice/.test(text)).sort(), ['Down notice could not be sent to Dead hook', 'Down notice sent to Hook']);
+});
+
 const refuseIncidents = db => db.exec("CREATE TRIGGER full BEFORE INSERT ON incident BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
 
 test('an outage that can\'t be saved is reminded about, and its recovery reaches the timeline once it is saved', async t => {
@@ -945,6 +1020,53 @@ test('a monitor reported down that recovers in a maintenance window is reported 
     assert.ok(await state('up'));
     await wait(300);
     assert.equal(received.length, 2, 'a later window sends nothing about it');
+  });
+});
+
+test('monitoring emails carry the name and accent the definitions bring, not the name the engine started with', async t => {
+  const root = temporary(t), dir = join(root, 'observability');
+  const sent = join(root, 'sent.jsonl');
+  const entry = join(root, 'mail.mjs');
+  writeFileSync(entry, `import { appendFileSync } from 'node:fs'; import nodemailer from ${JSON.stringify(import.meta.resolve('nodemailer'))}; nodemailer.createTransport = () => ({ sendMail: async mail => { appendFileSync(${JSON.stringify(sent)}, JSON.stringify(mail) + '\\n'); } }); await import(${enginePath});`);
+  const smtp = { host: '127.0.0.1', port: 1, secure: true, from: { name: null, address: 'studio@example.test' } };
+  const host = createWorkerHost({ entry: pathToFileURL(entry), name: 'monitoring engine', workerData: { dir, stateRoot: root, smtp, siteName: 'Family Hub', publicOrigin: 'https://studio.example.test' } });
+  t.after(() => host.stop());
+  host.start();
+  const channel = { id: 'm', name: 'Mail', type: 'email', to: 'ops@example.test' };
+  const monitor = { ...pushMonitor, notify: { channels: ['m'] } };
+  const mails = () => (existsSync(sent) ? readFileSync(sent, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []);
+  const seen = [];
+  for (const [siteName, accent, signal] of [['The Smiths', undefined, 'down'], ['Garden Hub', '#2a6f4e', 'up']]) {
+    await host.set('definitions', { definitions: { monitors: [monitor], channels: [channel] }, dashboards: home, docker: {}, siteName, accent });
+    await host.call('push', { tokenHash: monitor.push.tokenHash, signal });
+    assert.ok(await until(() => mails().length > seen.length));
+    const mail = mails().at(-1);
+    seen.push([mail.from.name, mail.subject, mail.html.match(/border-radius:10px;background:(#[0-9a-f]{6})/)?.[1]]);
+  }
+  assert.deepEqual(seen, [['The Smiths', 'Router Is Down', '#b299be'], ['Garden Hub', 'Router Is Up Again', '#2a6f4e']]);
+});
+
+test('Overview names what was set aside: the history database, a log file, or both in one folder, each once', async t => {
+  const event = message => ({ ...normalizeEvent({ message }, { redact: text => text }), sensitivity: 'normal' });
+  const session = dir => { const storage = createStorage({ dir }); storage.streams.logs.write([event('line')]); storage.close(); };
+  const history = 'The history database was damaged. Studio kept it in observability/FOLDER and started a new one. Delete that folder to clear this notice.';
+  const logFile = 'A damaged log file was moved to observability/FOLDER, and a new one was started. To clear this notice, delete that folder.';
+  for (const [name, damage, wanted] of [
+    ['history database', ['main.db'], [history]],
+    ['log file', ['logs/000001.db'], [logFile]],
+    ['both', ['main.db', 'logs/000001.db'], [history, logFile]],
+  ]) await t.test(name, async t => {
+    const root = temporary(t), dir = join(root, 'observability');
+    mkdirSync(dir);
+    session(dir);
+    for (const file of damage) { writeFileSync(join(dir, file), 'damaged '.repeat(1000)); session(dir); }
+    const folders = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
+    assert.equal(folders.length, 1);
+    const host = createEngineHost({ dir, stateRoot: root });
+    t.after(() => host.stop());
+    host.start();
+    const { attention } = await host.call('overview', { scopes: null, admin: true });
+    assert.deepEqual(attention.filter(item => item.kind === 'storage').map(item => item.text), wanted.map(text => text.replace('FOLDER', folders[0])));
   });
 });
 
@@ -1033,7 +1155,7 @@ test('a damaged log file of today or this month is set aside at the next event, 
   const aside = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
   assert.equal(aside.length, 1);
   for (const stream of ['logs', 'audit']) assert.match(readFileSync(join(dir, aside[0], stream, '000001.db'), 'latin1'), /^not a database at all/);
-  assert.deepEqual((await view()).attention, [{ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${aside[0]} and started a new one. Delete that folder to clear this notice.` }]);
+  assert.deepEqual((await view()).attention, [{ kind: 'storage', name: 'Studio', text: `A damaged log file was moved to observability/${aside[0]}, and a new one was started. To clear this notice, delete that folder.` }]);
   rmSync(join(dir, aside[0]), { recursive: true });
   assert.deepEqual((await view()).attention, []);
 });
@@ -1042,7 +1164,7 @@ test('every set-aside folder has its notice, also when the history database is d
   const root = temporary(t), dir = join(root, 'observability');
   const start = async () => { const host = createEngineHost({ dir, stateRoot: root }); host.start(); await host.call('health'); return host; };
   const folders = () => readdirSync(dir).filter(item => item.startsWith('set-aside-')).sort();
-  const notices = names => names.map(name => ({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in observability/${name} and started a new one. Delete that folder to clear this notice.` }));
+  const notices = names => names.map(name => ({ kind: 'storage', name: 'Studio', text: existsSync(join(dir, name, 'main.db')) ? `The history database was damaged. Studio kept it in observability/${name} and started a new one. Delete that folder to clear this notice.` : `A damaged log file was moved to observability/${name}, and a new one was started. To clear this notice, delete that folder.` }));
   const shown = async () => (await host.call('overview', { scopes: null, admin: true })).attention;
   let host = await start();
   t.after(() => host.stop());
@@ -1064,6 +1186,7 @@ test('every set-aside folder has its notice, also when the history database is d
   host = await start();
   const both = folders().filter(name => name !== untouched);
   assert.equal(both.length, 2);
+  assert.deepEqual(both.map(name => existsSync(join(dir, name, 'main.db'))), [false, true]);
   assert.deepEqual(await shown(), notices(both));
   rmSync(join(dir, first[0]), { recursive: true });
   assert.deepEqual(await shown(), notices(both.filter(name => name !== first[0])));
@@ -1089,7 +1212,7 @@ test('removing a person clears the name from every healthy log file and the sign
   const view = await host.call('overview', { scopes: null, admin: true });
   const [aside] = readdirSync(dir).filter(item => item.startsWith('set-aside-'));
   assert.ok(existsSync(join(dir, aside, 'logs', '000001.db')));
-  assert.deepEqual(view.attention.map(item => item.text), [`The history database was damaged. Studio kept it in observability/${aside} and started a new one. Delete that folder to clear this notice.`]);
+  assert.deepEqual(view.attention.map(item => item.text), [`A damaged log file was moved to observability/${aside}, and a new one was started. To clear this notice, delete that folder.`]);
   for (const [healthy, message] of [['logs/000002.db', 'removed person did a thing'], ['audit/000001.db', 'removed person signed in']]) {
     const db = openDatabase(join(dir, healthy), { readOnly: true });
     try { assert.deepEqual(db.all('SELECT actor, message FROM event WHERE actor IS NOT NULL').map(row => ({ ...row })), [{ actor: 'removed person', message }]); } finally { db.close(); }

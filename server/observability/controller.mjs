@@ -10,6 +10,7 @@ import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/
 import { resolveEnvironmentVariables } from '../../homepage/src/utils/config/environment.mjs';
 import { loadYaml } from '../../homepage/src/utils/config/yaml-parser.mjs';
 import { dashboardConfigDir } from '../dashboard-paths.mjs';
+import { withDashboardIds } from './query.mjs';
 
 export const OBSERVABILITY_DIR = 'observability';
 const RANGES = { '15m': 15 * 60e3, '1h': 3600e3, '6h': 6 * 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '14d': 14 * 86400e3, '30d': 30 * 86400e3 };
@@ -115,7 +116,7 @@ export function workerEvent(dashboardId, stream, line) {
   return { source_type: 'renderer', source_id: dashboardId, scope: SCOPE.test(dashboardId) && !parsed.startup ? dashboardId : STUDIO_SCOPE, category: /proxy|widget|service/i.test(parsed.label ?? '') ? 'integration' : 'application', severity: parsed.severity, ts: parsed.ts, resource: parsed.label ?? undefined, ...(errorClass ? { error_class: errorClass } : {}), event_type: parsed.label ? `renderer.${parsed.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}` : 'renderer.log', message: parsed.message };
 }
 
-export function createObservability({ stateRoot, configRoot, signIn, authConfig = null, smtp = null, siteName = () => 'Homepage Studio', publicOrigin = null, trusted = null, listDashboards, connectionsOf = async () => [], personalConnections = async () => [], now = () => Date.now() }) {
+export function createObservability({ stateRoot, configRoot, signIn, authConfig = null, smtp = null, siteName = () => 'Homepage Studio', mailAccent = async () => null, publicOrigin = null, trusted = null, listDashboards, connectionsOf = async () => [], personalConnections = async () => [], now = () => Date.now() }) {
   const dir = join(stateRoot, OBSERVABILITY_DIR);
   const definitions = createDefinitions({ stateRoot });
   const engineLog = event => console.error(`Monitoring and logs: ${event.message}`);
@@ -136,7 +137,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       const server = configDir ? await dockerServer(configDir, monitor.docker.server) : null;
       if (server) docker[monitor.id] = server;
     }
-    await engine.set('definitions', { definitions: defs, dashboards, docker });
+    await engine.set('definitions', { definitions: defs, dashboards, docker, siteName: siteName(), accent: await mailAccent().catch(() => null) });
     if (dashboards) for (const id of cardTargets.keys()) if (!dashboards.some(entry => entry.id === id)) { cardTargets.delete(id); engine.forget('bound:' + id); }
   }
   async function pushSecrets() {
@@ -197,8 +198,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     if (!(from < to) || to - from > 400 * 86400e3) throw new OpsError('Choose a time range.', 'INVALID_RANGE');
     return { from, to };
   }
-  function logParams(query, scopes, admin) {
-    const q = String(query.get('q') ?? '').slice(0, 1000);
+  function logParams(query, scopes, admin, dashboards) {
+    const q = withDashboardIds(String(query.get('q') ?? '').slice(0, 1000), dashboards);
     return { query: q, ...rangeOf(query), scopes: narrowed(scopes, query.get('dashboard')), restricted: admin };
   }
 
@@ -288,9 +289,9 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         const kind = route.slice(5);
         if (kind === 'export') {
           needAdmin({ fresh: true });
-          return await exportLogs(res, logParams(query, null, true), query.get('format') === 'csv' ? 'csv' : 'ndjson');
+          return await exportLogs(res, logParams(query, null, true, access.dashboards), query.get('format') === 'csv' ? 'csv' : 'ndjson');
         }
-        const params = logParams(query, access.logs, admin);
+        const params = logParams(query, access.logs, admin, access.dashboards);
         if (kind === 'search') {
           const before = /^(\d{1,15}):([0-9a-z]{8,40})$/.exec(String(query.get('before') ?? ''));
           const result = await queries.call('search', { ...params, limit: Math.max(1, Math.min(500, Math.floor(Number(query.get('limit'))) || 200)), before: before ? { ts: Number(before[1]), id: before[2] } : null, budgetMs: 8000 }, 15000);
@@ -601,7 +602,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     async refreshSecrets() { await pushSecrets().catch(error => console.error('Monitoring and logs could not update its secret list:', error.code || error.message)); },
     workerOutput,
     auditEvent,
-    async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} await pushDefinitions().catch(() => {}); },
+    async forgetDashboard(id) { cardTargets.delete(id); engine.forget('bound:' + id); try { await engine.call('dropDashboard', { id }); } catch {} await definitions.mutate(draft => { for (const monitor of draft.monitors) if (monitor.scope === id) monitor.paused = true; }).catch(() => {}); await pushDefinitions().catch(() => {}); },
     async forgetUser(userId, names = []) { try { await engine.call('forgetUser', { userId, names }, 60000); } catch (error) { console.error('Monitoring and logs could not remove a person from the logs:', error.code || error.message); } },
     async health() { try { return await engine.call('health', null, 2000); } catch { return { status: 'unavailable' }; } },
     async stop() {

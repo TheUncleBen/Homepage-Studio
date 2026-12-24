@@ -213,6 +213,24 @@ describe("Logs", () => {
     expect(page.sent("GET /studio/api/ops/logs/search").at(-1).query.has("q")).toBe(false);
   });
 
+  it("a search past a damaged log file says results are missing; only a search that stopped early says so", async () => {
+    const said = async (answer, facetAnswer = {}) => {
+      const page = await open("#logs", {
+        "GET /studio/api/ops/logs/search": { next: null, events: [event()], ...answer },
+        "GET /studio/api/ops/logs/facets": { facets: {}, total: 1, ...facetAnswer },
+      });
+      return page.one(".ops-status").textContent;
+    };
+    expect(await said({ partial: true, damaged: true }, { partial: true, damaged: true })).toBe(
+      "1 event. Some results are missing because a damaged log file was skipped.",
+    );
+    expect(await said({}, { partial: true, damaged: true })).toBe(
+      "1 event. Some results are missing because a damaged log file was skipped.",
+    );
+    expect(await said({ partial: true, damaged: false })).toBe("1 event (search stopped early; narrow it to see everything)");
+    expect(await said({})).toBe("1 event");
+  });
+
   it("a row with a chip chosen still lists the other choices", async () => {
     const answer = ({ query }) =>
       facets({
@@ -376,6 +394,37 @@ describe("archived dashboards", () => {
     page.one(".nav-title > span", "App", group).closest("button").click();
     expect(choices(page)).toEqual(["One", "Old", "Studio only"]);
     expect(page.field("Dashboard", page.dialog()).value).toBe("old");
+  });
+
+  it("a monitor, window or source of a removed dashboard keeps it in its dialog", async () => {
+    const gone = "22222222-2222-4222-8222-222222222222";
+    const kept = (page) => {
+      expect(choices(page)).toEqual(["One", "Removed dashboard", "Studio only"]);
+      expect(page.field("Dashboard", page.dialog()).value).toBe(gone);
+    };
+    const definition = monitor({ scope: gone });
+    const answers = {
+      "GET /studio/api/ops/config": configuration({
+        monitors: [definition],
+        maintenance: [{ id: "w", name: "Update", scope: gone, kind: "now", start: Date.now(), end: Date.now() + HOUR, monitors: [], tags: [] }],
+      }),
+      "GET /studio/api/ops/monitors": { monitors: [definition] },
+      "GET /studio/api/ops/monitors/m": { ...detail({ scope: gone }), definition },
+    };
+    const page = await open("#monitor/m", answers);
+    page.one("button", "Edit").click();
+    await settle();
+    kept(page);
+    const list = await open("#monitors", answers);
+    list.one("button", "Maintenance").click();
+    await settle();
+    list.one("dialog .nav-title > span", "Update").closest("button").click();
+    await settle();
+    kept(list);
+    const admin = await openAdmin({ sources: [{ id: "s", name: "App", kind: "https", scope: gone }] });
+    const group = admin.all(".group").find((node) => node.textContent.startsWith("Send logs to Studio"));
+    admin.one(".nav-title > span", "App", group).closest("button").click();
+    kept(admin);
   });
 });
 

@@ -13,9 +13,10 @@ import { createNotifier } from './notify.mjs';
 import { createDockerClient, checkContainer, statsSummary } from './docker.mjs';
 import { createMetrics, createHostSampler } from './metrics.mjs';
 import { canonicalAddress, createSyslogServer } from './syslog.mjs';
-import { createQueryRunner } from './query.mjs';
+import { createQueryRunner, withDashboardIds } from './query.mjs';
 import { cleanSettings, DEFAULT_SETTINGS } from './definitions.mjs';
 import { STUDIO_SCOPE, plural, serverTimeZone } from './model.mjs';
+import { DEFAULT_PLATFORM } from '../platform.mjs';
 
 const config = workerData ?? {};
 const dir = config.dir;
@@ -24,6 +25,7 @@ let defs = { settings: structuredClone(DEFAULT_SETTINGS), monitors: [], maintena
 let definitionsLoaded = false;
 let dashboards = new Map();
 let dockerServers = {};
+const removedScope = scope => dashboards.size > 0 && scope !== STUDIO_SCOPE && !dashboards.has(scope);
 const boundRaw = new Map();
 let ca;
 
@@ -75,7 +77,7 @@ const newQueries = () => createQueryRunner({ dir, onDamaged: setFileAside });
 let queries = storage ? newQueries() : null;
 
 let metrics = createMetrics({ db, onEvent: log });
-const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
+const notifier = createNotifier({ db, smtp: config.smtp ?? null, siteName: () => config.siteName ?? 'Homepage Studio', accent: async () => config.accent ?? DEFAULT_PLATFORM.accent, publicOrigin: config.publicOrigin ?? null, ca: () => ca, onEvent: log, mask: text => clean(text) });
 
 const effective = monitor => {
   const override = defs.overrides?.[monitor.id];
@@ -142,6 +144,7 @@ function message(monitor, kind, result, opened = null) {
   lines.push(`At ${timeText(Date.now())}`);
   return { title: titles[kind], text: lines.join('\n'), urgent: kind === 'down' || kind === 'reminder', scope: monitor.scope, topic: kind === 'certificate' ? null : monitor.id, path: `/studio/operations#monitor/${encodeURIComponent(monitor.id)}`, data: { monitor: monitor.name, state: kind === 'certificate' ? 'warning' : kind === 'up' ? 'up' : 'down', dashboard: dashboardName(monitor.scope), at: new Date().toISOString() } };
 }
+const noticeFailed = (notice, names) => `${notice} notice could not be sent to ${names}`;
 function channelsFor(monitor) { return (monitor.notify?.channels ?? []).map(id => defs.channels.find(channel => channel.id === id)).filter(Boolean); }
 const recovering = new Map();
 function recovered({ monitor, previous, since, state, incident }) {
@@ -165,14 +168,25 @@ function notifyTransition(change) {
   if (recovery && monitor.notify.up !== false) kind = 'up';
   if (!kind) return;
   const body = message(monitor, kind, result, recovery?.opened);
-  for (const channel of channels) notifier.deliver(channel, body);
+  const failed = new Set();
   const incident = recovery?.id ?? change.incident?.id;
+  const ts = Date.now();
+  const notice = kind === 'down' ? 'Down' : 'Recovery';
+  const lines = () => {
+    const names = sent => channels.filter(channel => failed.has(channel) !== sent).map(channel => channel.name).join(', ');
+    for (const text of [names(true) && `${notice} notice sent to ${names(true)}`, names(false) && noticeFailed(notice, names(false))].filter(Boolean)) monitoring.incidentEvent(incident, 'notified', text, null, ts);
+  };
+  const settled = channel => sent => {
+    if (sent || !incident) return;
+    failed.add(channel);
+    try { db.transaction(() => { if (db.run("DELETE FROM incident_event WHERE incident_id = ? AND ts = ? AND kind = 'notified'", incident, ts).changes) lines(); }); } catch {}
+  };
+  for (const channel of channels) notifier.deliver(channel, body, { settled: settled(channel) });
   if (incident) {
-    const ts = Date.now();
     if (kind === 'down') reminded.set(incident, ts);
     keep(() => {
       db.run('UPDATE incident SET notified = ? WHERE id = ?', ts, incident);
-      monitoring.incidentEvent(incident, 'notified', `${kind === 'down' ? 'Down' : 'Recovery'} notice sent to ${channels.map(channel => channel.name).join(', ')}`, null, ts);
+      lines();
     });
   }
 }
@@ -292,10 +306,10 @@ async function syncSyslog() {
   if (key === syslogConfig) return;
   if (syslog) { await syslog.close().catch(() => {}); syslog = null; }
   syslogConfig = key;
-  if (!wanted) return;
+  if (!wanted) { health.syslog = null; return; }
   try {
-    const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && canonicalAddress(item.address) === address);
-    syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
+    const senderOf = address => defs.sources.find(item => item.kind === 'syslog' && !removedScope(item.scope) && canonicalAddress(item.address) === address);
+    syslog = createSyslogServer({ port: wanted.port, udp: wanted.udp, tcp: wanted.tcp, allow: address => Boolean(senderOf(address)), onRefused: () => { unknownSenders++; }, onTooLarge: () => handlers.notKept({ count: 1 }), onError: error => { health.syslog = `Syslog can't listen on port ${wanted.port}: ${error.code ?? error.message}`; log({ source_type: 'syslog', source_id: 'listener', category: 'application', severity: 3, event_type: 'syslog.listen-failed', message: health.syslog }); }, onMessage: (parsed, address) => {
       const source = senderOf(address);
       if (!source) { unknownSenders++; return; }
       log({ source_type: 'syslog', source_id: source.id, scope: source.scope, resource: source.resource || source.name, category: 'infrastructure', severity: parsed.severity, ts: parsed.ts, event_type: 'syslog.message', message: parsed.message, fields: { host: parsed.host, app: parsed.app, facility: parsed.facility } });
@@ -315,7 +329,7 @@ function evaluateAlerts() {
     const before = evaluated.get(rule.id);
     evaluated.delete(rule.id);
     if (Date.now() - last < rule.quietMinutes * 60e3) continue;
-    const to = Date.now(), span = rule.minutes * 60e3, search = { query: rule.query, to, scopes: null, restricted: true };
+    const to = Date.now(), span = rule.minutes * 60e3, search = { query: withDashboardIds(rule.query, [...dashboards.values()]), to, scopes: null, restricted: true };
     let count = 0;
     try {
       count = queries.count({ ...search, from: to - span });
@@ -428,7 +442,9 @@ function targetText(monitor) {
 const visible = (scopes, scope) => !Array.isArray(scopes) || scopes.includes(scope);
 
 const handlers = {
-  definitions({ definitions, dashboards: list, docker: servers }) {
+  definitions({ definitions, dashboards: list, docker: servers, siteName, accent }) {
+    if (siteName) config.siteName = siteName;
+    if (accent) config.accent = accent;
     defs = { ...defs, ...definitions, overrides: definitions.overrides ?? {} };
     definitionsLoaded = true;
     ingest?.setBatch(batchMs());
@@ -483,7 +499,12 @@ const handlers = {
       for (const id of notifier.failing()) { const channel = defs.channels.find(item => item.id === id); if (channel) attention.push({ kind: 'channel', name: channel.name, text: 'Notifications are failing to send' }); }
       const { storage: saving, reason } = studioHealth();
       if (saving !== 'ok' || reason) attention.push({ kind: 'storage', name: 'Studio', text: reason });
-      if (storage && existsSync(dir)) for (const damaged of readdirSync(dir).filter(name => /^set-aside-\d+$/.test(name)).sort()) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
+      const loggedAside = storage && db.get("SELECT value FROM meta WHERE key = 'damaged-log'")?.value;
+      if (storage && existsSync(dir)) for (const damaged of readdirSync(dir).filter(name => /^set-aside-\d+$/.test(name)).sort()) {
+        const history = existsSync(join(dir, damaged, 'main.db'));
+        if (history) attention.push({ kind: 'storage', name: 'Studio', text: `The history database was damaged. Studio kept it in ${basename(dir)}/${damaged} and started a new one. Delete that folder to clear this notice.` });
+        if (!history || damaged === loggedAside) attention.push({ kind: 'storage', name: 'Studio', text: `A damaged log file was moved to ${basename(dir)}/${damaged}, and a new one was started. To clear this notice, delete that folder.` });
+      }
       if (health.syslog) attention.push({ kind: 'syslog', name: 'Syslog', text: health.syslog });
     }
     return { counts, total: list.length, incidents: open.map(incident => ({ ...cleanIncident(incident), monitorState: monitoring.state(incident.monitor_id)?.state ?? null })), attention: attention.slice(0, 20), health: admin ? studioHealth() : undefined };
@@ -522,7 +543,7 @@ const handlers = {
     return monitoring.push(effective(monitor), signal, body ? redactor.text(body, 10240).slice(0, 1000) : null);
   },
   intake({ tokenHash, records, address }) {
-    const source = defs.sources.find(item => item.kind === 'https' && item.tokenHash === tokenHash);
+    const source = defs.sources.find(item => item.kind === 'https' && !removedScope(item.scope) && item.tokenHash === tokenHash);
     if (!source) return null;
     let accepted = 0;
     for (const record of records) {

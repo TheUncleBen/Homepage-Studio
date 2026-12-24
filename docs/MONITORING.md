@@ -80,9 +80,10 @@ curl -fsS "https://homepage.example.test/studio/push/<address-token>?status=down
 
 A failed check first shows as **Failing** and is tried again sooner (Check
 again after a failure). After **Failed checks before down** failures in a row
-it is **Down** and an incident opens. One good check closes it. **Can’t
-check** means Studio itself could not run the check (for example DNS inside
-the container failed), not that the service is down.
+it is **Down** and an incident opens. One good check closes it. A failed DNS
+lookup is a failed check like any other. **Can’t check** means the monitor
+this one depends on (its parent) is down, so Studio can't tell whether this
+service is down too.
 
 Status always shows as a shape and a word as well as a colour: a circle for
 up, a triangle for down, a diamond for failing or can't check, a square for
@@ -165,8 +166,10 @@ moved, with the log files, to a `set-aside-…` folder inside the history folder
 history starts fresh and Overview says so until you delete that folder. When only
 a log file is damaged, that file alone is moved there as soon as Studio meets
 the damage: when it writes, searches or cleans up the logs, or removes a person's
-name from them. Later searches cover the other files, and when the file
-was the one being written, the next event starts a new one. An export that meets
+name from them. A search that skips it says that some results are missing.
+Later searches cover the other files, and when the file was the one being
+written, the next event starts a new one. Overview says so until you delete
+that folder. An export that meets
 the damage is cut off; the next one covers the other files.
 
 Checks run in their own worker thread, so a slow check never slows a

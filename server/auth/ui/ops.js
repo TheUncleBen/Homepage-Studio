@@ -457,8 +457,10 @@
           if (mine !== searchNumber) return;
           drawHistogram(hist);
           drawFacets(facetData, Object.fromEntries(own.map((field, index) => [field, others[index]])));
-          if (grouped) { drawGroups(list.groups); status.textContent = `${plural(list.groups.length, 'kind of event', 'kinds of event')}${list.partial ? ' (search stopped early; narrow it to see everything)' : ''}`; }
-          else { next = list.next; drawEvents(list.events, false); status.textContent = `${plural(facetData.total, 'event', 'events')}${list.partial || facetData.partial ? ' (search stopped early; narrow it to see everything)' : ''}`; }
+          const missing = list.damaged || facetData.damaged ? '. Some results are missing because a damaged log file was skipped.' : '';
+          const early = (list.partial || (!grouped && facetData.partial)) && !missing ? ' (search stopped early; narrow it to see everything)' : '';
+          if (grouped) { drawGroups(list.groups); status.textContent = `${plural(list.groups.length, 'kind of event', 'kinds of event')}${early}${missing}`; }
+          else { next = list.next; drawEvents(list.events, false); status.textContent = `${plural(facetData.total, 'event', 'events')}${early}${missing}`; }
         } catch (error) { if (mine !== searchNumber) return; status.textContent = ''; put(results, h('div', { class: 'notice error', role: 'alert', text: error.message })); }
       }
       function drawHistogram(data) {
@@ -820,7 +822,7 @@
   }
 
   const TYPE_LABELS = { http: 'Web address', tcp: 'Port', ping: 'Ping', dns: 'DNS record', tls: 'Certificate', push: 'Push (heartbeat)', docker: 'Docker container', group: 'Group' };
-  const dashboardChoices = (dashboards, scope) => [...dashboards.filter(entry => !entry.archived || entry.id === scope).map(entry => [entry.id, entry.name]), ['studio', 'Studio only']];
+  const dashboardChoices = (dashboards, scope) => [...dashboards.filter(entry => !entry.archived || entry.id === scope).map(entry => [entry.id, entry.name]), ...(scope && scope !== 'studio' && !dashboards.some(entry => entry.id === scope) ? [[scope, 'Removed dashboard']] : []), ['studio', 'Studio only']];
   const typeLabel = type => TYPE_LABELS[type] ?? type;
   const CHANNEL_LABELS = { email: 'Email', webhook: 'Webhook', ntfy: 'ntfy', gotify: 'Gotify', discord: 'Discord', slack: 'Slack', teams: 'Microsoft Teams', telegram: 'Telegram', pushover: 'Pushover', matrix: 'Matrix', homeassistant: 'Home Assistant', apprise: 'Apprise' };
   function windowText(item) {

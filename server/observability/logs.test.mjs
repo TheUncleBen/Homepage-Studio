@@ -458,6 +458,27 @@ test('a search returns the newest events overall, also when an older file holds 
   assert.deepEqual([newest(1), newest(2), newest(3)], [['last'], ['last', 'third'], ['last', 'third', 'second']]);
 });
 
+test('a page that ends exactly at the end of a log file still says older events follow', async t => {
+  const env = await setup(t, { now: Date.parse('2026-10-01T12:00:00') });
+  for (let i = 0; i < 7; i++) env.ingest.add({ message: `older ${String.fromCharCode(97 + i)}`, ts: env.now + i });
+  env.ingest.flush();
+  env.tick(86400e3);
+  for (let i = 0; i < 5; i++) env.ingest.add({ message: `newer ${String.fromCharCode(97 + i)}`, ts: env.now + i });
+  env.ingest.flush();
+  assert.equal(env.storage.main.get("SELECT COUNT(*) AS n FROM segment WHERE stream = 'logs'").n, 2);
+  const all = { query: '', from: env.now - 5 * 86400e3, to: env.now + 1000, scopes: null };
+  for (const limit of [4, 5, 6, 7, 12]) {
+    const seen = [];
+    let before = null;
+    do {
+      const page = env.query.search({ ...all, limit, before });
+      seen.push(...page.events.map(event => event.message));
+      before = page.next;
+    } while (before && seen.length < 100);
+    assert.equal(new Set(seen).size, 12, `pages of ${limit}`);
+  }
+});
+
 test('a log file that retention removed is let go by the next search', { skip: !existsSync('/proc/self/fd') }, async t => {
   const env = await threeDays(t);
   assert.deepEqual(env.messages(), ['day 2', 'day 1', 'day 0']);
@@ -775,4 +796,28 @@ test('a start or a write that fails leaves no database open, however often it is
     for (let i = 0; i < 5; i++) assert.throws(attempt);
     assert.equal(open(), before);
   });
+});
+
+test('the guide says what happens to a time far from arrival, and how long each log file covers', async t => {
+  const now = Date.parse('2026-10-15T12:00:00');
+  for (const ts of [now - 5 * 86400e3, now + 2 * 86400e3]) assert.equal(normalizeEvent({ message: 'm', ts }, { redact: text => text, now }).ts, now);
+  assert.equal(normalizeEvent({ message: 'm', ts: now - 3600e3 }, { redact: text => text, now }).ts, now - 3600e3);
+  const { storage } = await setup(t);
+  const write = (stream, day) => storage.streams[stream].write([{ ...normalizeEvent({ message: day }, { redact: text => text, now: Date.parse(`${day}T12:00:00`) }), sensitivity: stream === 'audit' ? 'restricted' : 'normal' }]).seq;
+  assert.deepEqual(['2026-10-01', '2026-10-20', '2026-11-02'].map(day => write('audit', day)), [1, 1, 2]);
+  assert.deepEqual(['2026-10-01', '2026-10-02'].map(day => write('logs', day)), [1, 2]);
+  const guide = readFileSync(new URL('../../docs/LOGS.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(guide, /A time more than a day away from when the event arrives is replaced by the time it arrived\./);
+  assert.match(guide, /in SQLite files of about a day each for logs and a month each for sign-in and audit events\./);
+});
+
+test('past the allowance, warnings and worse are still kept, and less important events are left out and counted', async t => {
+  const env = await setup(t);
+  for (let i = 0; i < 1000; i++) env.ingest.add({ message: `debug line ${i}`, severity: 'debug', source_id: 'app' });
+  assert.equal(env.ingest.stats().dropped, 0);
+  for (const severity of ['critical', 'error', 'warning', 'notice', 'info', 'debug']) env.ingest.add({ message: `past the limit ${severity}`, severity, source_id: 'app' });
+  env.ingest.flush();
+  const kept = env.query.search({ query: '"past the limit"', ...range(env.now), scopes: null }).events.map(event => event.message).sort();
+  assert.deepEqual(kept, ['past the limit critical', 'past the limit error', 'past the limit warning']);
+  assert.equal(env.ingest.stats().dropped, 3);
 });

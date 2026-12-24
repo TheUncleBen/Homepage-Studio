@@ -297,6 +297,45 @@ test('a push monitor whose job stopped during maintenance goes down once the win
   assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n, 1);
 });
 
+test('a push monitor leaves maintenance when its window ends, from its last check-in, without waiting for the next one', async t => {
+  for (const [signal, wanted] of [['up', 'up'], ['down', 'down']]) await t.test(signal, async t => {
+    const m = monitor({ type: 'push', push: { period: 86400, grace: 600 } });
+    const env = await setup(t, { monitors: [m] });
+    env.engine.push(m, 'down');
+    assert.equal(env.engine.state('m1').state, 'down');
+    env.definitions.maintenance.push({ id: 'w', name: 'Patch', scope: DASH, kind: 'now', start: env.now, end: env.now + 3600e3, monitors: ['m1'], tags: [] });
+    env.tick(1000);
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, 'maintenance');
+    env.tick(600e3);
+    env.engine.push(m, signal);
+    const checked = env.engine.state('m1').last_check;
+    env.tick(3600e3);
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, wanted);
+    assert.equal(env.engine.state('m1').last_check, checked);
+    assert.deepEqual(env.transitions.slice(-1).map(change => [change.previous, change.state]), [['maintenance', wanted]]);
+    env.tick(60e3);
+    env.engine.tick();
+    assert.equal(env.transitions.length, 3);
+  });
+});
+
+test('the guide says what Can\'t check means: a failed DNS lookup is Down, and only a down parent gives Can\'t check', async t => {
+  const parent = monitor({ id: 'p', name: 'Router', failures: 1 });
+  const child = monitor({ id: 'c', name: 'NAS', parent: 'p', failures: 1 });
+  const env = await setup(t, { monitors: [parent, child] });
+  env.engine.apply(parent, { ok: false, cls: 'dns', message: 'DNS lookup failed' });
+  assert.equal(env.engine.state('p').state, 'down');
+  env.engine.apply(child, { ok: false, cls: 'dns', message: 'DNS lookup failed' });
+  assert.equal(env.engine.state('c').state, 'unreachable');
+  const guide = readFileSync(new URL('../../docs/MONITORING.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const meaning = guide.slice(guide.indexOf('**Can’t check** means')).split('.')[0];
+  assert.match(meaning, /parent\) is down/);
+  assert.doesNotMatch(meaning, /DNS|could not run/);
+  assert.match(guide, /A failed DNS lookup is a failed check/);
+});
+
 test('down, unreachable and down again is one incident, closed by the recovery', async t => {
   const parent = monitor({ id: 'p', name: 'Router', failures: 1 });
   const child = monitor({ id: 'c', name: 'NAS', parent: 'p', failures: 1 });
