@@ -167,10 +167,9 @@ describe("Pages on a dashboard", () => {
     theirs = true;
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await screen.findByText(sentence);
-    expect(writes.filter((write) => write.path.endsWith("/studio/api/undo")).map((write) => write.body.revision)).toEqual([
-      "r2",
-      "their-save",
-    ]);
+    expect(
+      writes.filter((write) => write.path.endsWith("/studio/api/undo")).map((write) => write.body.revision),
+    ).toEqual(["r2", "their-save"]);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/unsaved arrangement/)).toBeNull();
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
