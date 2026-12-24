@@ -214,6 +214,11 @@ const edgesReadOn = (background, accents = PRESETS) => {
 
 test('fields, pills, the main button and switched-on switches have an edge at 3:1 on Studio pages', () => edgesReadOn('surface'));
 
+test('in light mode the main button, switched-on switches and the accent pill under the pointer draw no edge of their own', () => {
+  for (const selector of ['.switch[aria-checked="true"]', '.check input[type="checkbox"]:checked', '.pill.accent:hover:not(:disabled)']) assert.equal(style(selector)['box-shadow'], 'inset 0 0 0 1px light-dark(transparent, var(--line-strong))', selector);
+  assert.equal(style('.primary')['border-color'], 'light-dark(var(--accent-solid), var(--line-strong))');
+});
+
 test('the same edges read at 3:1 with a typed accent colour', { todo: 'a white or yellow accent in light mode leaves the main button and switches at 2.48 to 2.70 to 1; with Ben' }, () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
 
 test('the same edges read at 3:1 inside dialogs', { todo: 'the Slate base in light mode measures 2.98 to 1 for fields and pills; with Ben' }, () => edgesReadOn('raised'));
