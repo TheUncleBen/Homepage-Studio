@@ -49,6 +49,40 @@ describe("standsUp", () => {
   });
 });
 
+describe("a name whose letters reach below the line", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const cut = (text, { inkBelow, past, clipInside = false, edge = clipInside ? 190 : 200 }) => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      measureText: () => ({ actualBoundingBoxDescent: inkBelow, fontBoundingBoxDescent: 24 }),
+    });
+    const root = card([{}]);
+    const block = root.querySelector(".studio-block");
+    const holder = document.createElement("div");
+    if (clipInside) holder.style.overflow = "hidden";
+    holder.getBoundingClientRect = () => ({ bottom: clipInside ? 190 : 200, height: 90 });
+    const name = document.createElement("span");
+    name.className = "studio-value-label";
+    name.style.fontSize = "10px";
+    name.textContent = text;
+    holder.append(name);
+    block.append(holder);
+    block.getBoundingClientRect = () => ({ bottom: 200, height: 100 });
+    vi.spyOn(document, "createRange").mockReturnValue({
+      selectNodeContents() {},
+      getClientRects: () => [{ bottom: edge + past }],
+    });
+    return !standsUp(root);
+  };
+  it("may pass the edge only by the space the font leaves under its lowest ink", () => {
+    expect(cut("Pages by group", { inkBelow: 22, past: 0.2 })).toBe(false);
+    expect(cut("Pages by group ", { inkBelow: 22, past: 0.3 })).toBe(true);
+  });
+  it("without such letters keeps the old room under the line", () => {
+    expect(cut("Uptime", { inkBelow: 0, past: 1.5 })).toBe(false);
+    expect(cut("Uptime ", { inkBelow: 0, past: 1.6 })).toBe(true);
+  });
+});
+
 describe("a value's name", () => {
   const named = (className, { lines = 1, size = 12, width = 100, whole = false, broken = false, scale = 1 } = {}) => {
     const root = card([{}]);

@@ -63,13 +63,33 @@ function holeHolds(round) {
   });
 }
 
+const tails = new Map();
+function roomUnder(name, style) {
+  const key = `${style.fontStyle} ${style.fontWeight} 100px ${style.fontFamily}|${style.textTransform}|${name.textContent}`;
+  if (!tails.has(key)) {
+    let room = SPACE_UNDER_LETTERS;
+    try {
+      const pen = document.createElement("canvas").getContext("2d");
+      pen.font = key.slice(0, key.indexOf("|"));
+      const text = style.textTransform === "uppercase" ? name.textContent.toUpperCase() : name.textContent;
+      const { actualBoundingBoxDescent: ink, fontBoundingBoxDescent: all } = pen.measureText(text);
+      if (Number.isFinite(ink) && Number.isFinite(all)) room = Math.min(room, Math.max(0, (all - ink) / 100));
+    } catch {
+      room = SPACE_UNDER_LETTERS;
+    }
+    tails.set(key, room);
+  }
+  return tails.get(key);
+}
+
 const nameCut = (block) => {
   const { bottom, height } = block.getBoundingClientRect();
   if (!height) return false;
   const range = document.createRange();
   return [...block.querySelectorAll(NAMES)].some((name) => {
     range.selectNodeContents(name);
-    const room = Number.parseFloat(getComputedStyle(name).fontSize) * SPACE_UNDER_LETTERS;
+    const style = getComputedStyle(name);
+    const room = Number.parseFloat(style.fontSize) * roomUnder(name, style);
     return [...(range.getClientRects?.() ?? [])].some((line) => line.bottom > bottom + room);
   });
 };

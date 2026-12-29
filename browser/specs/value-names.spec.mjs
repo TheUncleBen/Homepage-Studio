@@ -34,14 +34,20 @@ function cutNames(panel, selector = '.studio-value-label, .studio-bar-label, .st
     const range = document.createRange();
     range.selectNodeContents(name);
     const lines = [...range.getClientRects()];
-    const size = Number.parseFloat(getComputedStyle(name).fontSize);
+    const style = getComputedStyle(name);
+    const size = Number.parseFloat(style.fontSize);
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${style.fontStyle} ${style.fontWeight} 100px ${style.fontFamily}`;
+    const ink = pen.measureText(style.textTransform === 'uppercase' ? name.textContent.toUpperCase() : name.textContent);
+    const above = ((ink.fontBoundingBoxDescent - ink.actualBoundingBoxDescent) * size) / 100;
     const problems = size < 10 ? [`${name.textContent}: under 10 px`] : [];
     if (!lines.length) problems.push(`${name.textContent}: not drawn`);
     for (let node = name; node && node !== panel.parentElement; node = node.parentElement) {
       if (node !== panel && getComputedStyle(node).overflow === 'visible') continue;
       const box = node.getBoundingClientRect();
-      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2 || line.bottom > box.bottom + Math.min(2, size * 0.16)))
-        problems.push(`${name.textContent}: cut by ${node.className}`);
+      const under = Math.max(...lines.map(line => line.bottom - above - box.bottom));
+      if (lines.some(line => line.left < box.left - 1 || line.right > box.right + 1 || line.top < box.top - 2) || under > 0.5)
+        problems.push(`${name.textContent}: cut by ${node.className}${under > 0.5 ? ` (${under.toFixed(2)} px of ink)` : ''}`);
     }
     return problems;
   })];
@@ -220,11 +226,13 @@ test('a card that grows for a long name is never shown at the smallest text size
     board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'list' }] };
   });
   await page.setViewportSize({ width: 1440, height: 844 });
-  await page.goto('/dashboard');
-  await expect(page.locator('.studio-panel').first().getByText('1,440', { exact: true })).toBeVisible();
-  await page.waitForTimeout(1500);
-  const smallest = await page.evaluate(() => Math.min(...window.__scales));
-  expect(smallest).toBeGreaterThan(0.6);
+  for (const address of ['/dashboard', '/dashboard/studio/edit']) {
+    await page.goto(address);
+    await expect(page.locator('.studio-panel').first().getByText('1,440', { exact: true })).toBeVisible();
+    await page.waitForTimeout(1500);
+    const smallest = await page.evaluate(() => Math.min(...window.__scales));
+    expect(smallest, address).toBeGreaterThan(0.6);
+  }
 });
 
 const OWN = '.studio-card-name strong, .studio-card-name small, .studio-card-note, .studio-filler-heading .studio-filler-text';
