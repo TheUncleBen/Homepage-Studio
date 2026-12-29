@@ -101,6 +101,11 @@ build is identified by its source commit and image digest
 
 **Editor and dashboards**
 
+- A card that grows to show a long value name is drawn at its readable size
+  from the start in the editor too, not first at the smallest size. Only the
+  widget you are resizing keeps its current height while you drag.
+- The lowest line of a value name no longer loses the tails of g, p, y and
+  similar letters at the card's edge.
 - **What someone else saved first stays.** When a change of yours no longer fits,
   it is left out, and a message above the board names each widget, stack or page
   to check. It stays until you close it. Before, some changes were dropped
