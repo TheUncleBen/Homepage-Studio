@@ -93,14 +93,16 @@ project, not necessarily each icon: the icons are the marks of their respective
 owners. See simple-icons-DISCLAIMER.md.
 
 selfh.st icons:
-Icons named sh-... are the WebP files of selfh.st/icons by selfh.st
-(https://selfh.st/icons, source https://github.com/selfhst/icons), licensed
-under the Creative Commons Attribution 4.0 International License
-(https://creativecommons.org/licenses/by/4.0/); see CC-BY-4.0-LICENSE. Studio
-does not include them: its server downloads one when a dashboard uses it, keeps
-it and shows it unchanged. The logos are the marks of their respective owners.
+homepage/public/studio-icons/sh/ holds the unchanged WebP files of
+selfh.st/icons by selfh.st (https://selfh.st/icons, source
+https://github.com/selfhst/icons) at
+commit c459e84eec19880f87eb382a8c60a1594633702c, licensed under the Creative
+Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/); see CC-BY-4.0-LICENSE. The logos
+are the marks of their respective owners.
 
 scripts/icons/build-icon-sets.mjs makes the included icon folders from the
-pinned packages; homepage/public/studio-icons/sets.json lists their versions,
-sizes and hashes. An icon with no included copy is downloaded by the Studio
+pinned packages and the pinned commit; homepage/public/studio-icons/sets.json
+lists their versions, sizes and hashes. An icon with no included copy is
+downloaded by the Studio
 server from the same projects and keeps their licences.

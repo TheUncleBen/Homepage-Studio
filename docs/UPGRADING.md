@@ -106,10 +106,11 @@ in `/tmp` counts towards it.
 ### Icons
 
 The browser no longer loads named icons from `cdn.jsdelivr.net`. Studio includes
-most of them, and its server downloads any other once
+most of them, and its server downloads any other once, `sh-` icons from
+`raw.githubusercontent.com` and all others from `cdn.jsdelivr.net`
 ([OPERATIONS.md](OPERATIONS.md#downloaded-icons)). Nothing stored changes. If your
-server may not reach that address, `sh-` icons and logos newer than Studio show no
-picture, also when the viewers' browsers could reach it. The download does not use
+server may not reach these addresses, icons newer than Studio show no picture, also
+when the viewers' browsers could reach them. The download does not use
 a proxy unless the Studio process itself is started with Node's own proxy switch
 (`NODE_USE_ENV_PROXY`), which the stack templates do not set.
 

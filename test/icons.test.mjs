@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIGHT_VARIANTS } from '../homepage/src/components/studio/icon-variants.mjs';
-import { describeFolder, downloadSelfhst } from '../scripts/icons/build-icon-sets.mjs';
+import { buildSets, describeFolder, downloadSelfhst } from '../scripts/icons/build-icon-sets.mjs';
 import { ICON_SETS, isSafeSvg, isWebp, validIconName } from '../server/icon-files.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -40,7 +40,7 @@ test('every included icon set is whole, as its manifest lists it, and holds plai
   const { sets } = JSON.parse(await readFile(path.join(folder, 'sets.json'), 'utf8'));
   const folders = (await readdir(folder, { withFileTypes: true })).filter(entry => entry.isDirectory() && entry.name !== 'webp').map(entry => entry.name);
   assert.deepEqual(Object.keys(sets).sort(), folders.sort());
-  for (const set of ['mdi', 'si']) assert.ok(sets[set]?.files > 3000, set);
+  for (const set of ['mdi', 'si', 'sh']) assert.ok(sets[set]?.files > 3000, set);
   for (const [set, { files, bytes, sha256 }] of Object.entries(sets)) {
     assert.deepEqual(await describeFolder(path.join(folder, set)), { files, bytes, sha256 }, set);
     const { extension, limit } = ICON_SETS[set];
@@ -110,23 +110,47 @@ test('a selfh.st file over the size the server accepts, or one the source does n
 test('any other failure of the selfh.st source stops the whole download, and the next run goes on where it stopped', async t => {
   const names = Array.from({ length: 40 }, (_, index) => `icon${index}`);
   const broken = () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('cut off')); } }));
-  for (const [failing, message] of [[() => new Response('', { status: 403 }), /icon2\.webp answered 403\. Run this again to go on; finished files are kept in /], [() => { throw new Error('fetch failed'); }, /icon2\.webp answered fetch failed\./], [broken, /icon2\.webp answered cut off\./]]) {
+  for (const [failing, message, tries] of [[() => new Response('', { status: 403 }), /icon2\.webp answered 403\. Run this again to go on; finished files are kept in /, 1], [() => { throw new Error('fetch failed'); }, /icon2\.webp answered fetch failed\./, 3], [broken, /icon2\.webp answered cut off\./, 3]]) {
     let working = false;
     const f = await selfhst(t, names, name => (name === 'icon2.webp' && !working ? failing() : new Response('RIFF0000WEBPxx')));
     await assert.rejects(f.run(), message);
     const before = f.asked();
-    assert.equal(before.filter(name => name === 'icon2.webp').length, 3);
+    assert.equal(before.filter(name => name === 'icon2.webp').length, tries);
     assert.ok(before.length < 30, `${before.length} requests`);
     working = true;
     assert.deepEqual(await f.run(), []);
     assert.equal((await f.kept()).length, 40);
-    for (const name of await readdir(f.cache)) assert.equal(f.asked().filter(asked => asked === name).length, name === 'icon2.webp' ? 4 : 1, name);
+    for (const name of await readdir(f.cache)) assert.equal(f.asked().filter(asked => asked === name).length, name === 'icon2.webp' ? tries + 1 : 1, name);
   }
 });
 
 test('a selfh.st source without its list stops the download with a plain reason', async t => {
   const f = await selfhst(t, null, () => new Response('', { status: 404 }));
   await assert.rejects(f.run(), /index\.json answered 404\./);
+});
+
+test('the selfh.st set comes from one exact commit, which its manifest names, and never takes files kept from another one', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'studio-selfhst-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cache = path.join(root, 'cache'), set = path.join(root, 'icons');
+  await mkdir(cache);
+  await mkdir(set);
+  await writeFile(path.join(cache, 'one.webp'), 'RIFF0000WEBPother');
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    asked.push(String(url));
+    return String(url).endsWith('/index.json') ? Response.json([{ Reference: 'one', WebP: 'Yes', Dark: 'Yes' }]) : new Response('RIFF0000WEBPxx');
+  });
+  t.mock.method(console, 'log', () => {});
+  await buildSets({ sets: ['sh'], folder: set, cache });
+  const { sets: { sh } } = JSON.parse(await readFile(path.join(set, 'sets.json'), 'utf8'));
+  assert.match(sh.version, /^[a-f0-9]{40}$/);
+  assert.equal(sh.source, `https://raw.githubusercontent.com/selfhst/icons/${sh.version}/`);
+  assert.equal(sh.licence, 'CC-BY-4.0');
+  assert.deepEqual(asked.sort(), ['index.json', 'webp/one-dark.webp', 'webp/one.webp'].map(file => sh.source + file));
+  assert.equal(await readFile(path.join(set, 'sh/one.webp'), 'utf8'), 'RIFF0000WEBPxx');
+  const { sets } = JSON.parse(await readFile(path.join(folder, 'sets.json'), 'utf8'));
+  assert.deepEqual([sets.sh.source, sets.sh.version], [sh.source, sh.version]);
 });
 
 const OUTSIDE_HOSTS = [
@@ -146,8 +170,11 @@ test('only the module that downloads icons holds an address of a public file or 
       const file = path.join(entry.parentPath, entry.name);
       if (!entry.isFile() || /\.test\.\w+$/.test(entry.name)) continue;
       const content = await readFile(file, 'utf8');
-      if (content.includes('jsdelivr') || outsideAddress.test(content)) found.push(path.relative(root, file));
+      if (/jsdelivr|githubusercontent/.test(content) || outsideAddress.test(content)) found.push(path.relative(root, file));
     }
   }
   assert.deepEqual(found, ['server/icon-files.mjs']);
+  assert.deepEqual(Object.fromEntries(Object.entries(ICON_SETS).map(([set, { source }]) => [set, new URL(source).origin])), {
+    webp: 'https://cdn.jsdelivr.net', mdi: 'https://cdn.jsdelivr.net', si: 'https://cdn.jsdelivr.net', sh: 'https://raw.githubusercontent.com',
+  });
 });

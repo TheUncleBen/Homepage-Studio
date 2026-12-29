@@ -223,7 +223,7 @@ TypeScript parser and stylesheets, also inside `<style>`, with patterns. Where
 the tests that need either parser are skipped. What it
 leaves out is listed in `outOfScope` in the script and pinned by a test:
 documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses and notices,
-`third-party/`, the included icon sets (`homepage/public/studio-icons/mdi/` and
+`third-party/`, the included SVG icon sets (`homepage/public/studio-icons/mdi/` and
 `si/`), lock files, `CODEOWNERS`, version files, images, fonts, PDF, audio, video,
 archive and WebAssembly files, keys and certificates, and the
 Portainer templates and example environment file, whose comments are

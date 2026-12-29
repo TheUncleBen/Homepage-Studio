@@ -97,10 +97,10 @@ build is identified by its source commit and image digest
   without a word ([docs/USING.md](docs/USING.md#saving-undo-and-redo)).
 - **Edit**, **Size** and **Stack** pressed while something is being saved open
   once the save is in; they used to do nothing.
-- **Icons come from Studio itself.** The Material Design (`mdi-`) and Simple Icons
-  (`si-`) sets now ship with Studio, beside the built-in logos. Any other icon
-  name, such as a selfh.st one (`sh-`) or a logo newer than Studio, is downloaded
-  once by the Studio server, kept and shown from there. Before, each viewer's
+- **Icons come from Studio itself.** The Material Design (`mdi-`), Simple Icons
+  (`si-`) and selfh.st (`sh-`) sets now ship with Studio, beside the built-in
+  logos. Any other icon name, such as an icon newer than Studio, is downloaded once
+  by the Studio server, kept and shown from there. Before, each viewer's
   browser fetched these from an outside address. `sh-` names ending in `.svg` or
   `.png` show the WebP picture ([docs/USING.md](docs/USING.md#icons)).
 - A new page over the 20-page limit, and the widgets on it, stay in your tab until
@@ -210,8 +210,9 @@ build is identified by its source commit and image digest
 **Running Studio**
 
 - **Read-only container.** Studio writes only to its two volumes and to `/tmp`.
-- **Icon downloads.** The Studio server, not the viewers, may contact
-  `cdn.jsdelivr.net` for an icon it has no copy of; a request from another site
+- **Icon downloads.** For an icon it has no copy of, the Studio server, not the
+  viewers, may contact `raw.githubusercontent.com` (`sh-` icons) or
+  `cdn.jsdelivr.net` (logos, `mdi-` and `si-` icons); a request from another site
   starts no download. Kept icons live in `icon-cache/` in the state volume, up to
   64 MiB, where the ones shown least recently make room for new ones, and are not
   in backups. A downloaded SVG may hold only plain filled shapes; any other is

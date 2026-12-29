@@ -17,7 +17,8 @@ const PACKAGES = {
     integrity: 'sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ==',
   },
 };
-const SH = { source: ICON_SETS.sh.source.replace(/webp\/$/, ''), licence: 'CC-BY-4.0' };
+const SH_COMMIT = 'c459e84eec19880f87eb382a8c60a1594633702c';
+const SH = { source: `https://raw.githubusercontent.com/selfhst/icons/${SH_COMMIT}/`, version: SH_COMMIT, licence: 'CC-BY-4.0' };
 const PARALLEL = 4;
 const TRIES = 3;
 const BETWEEN_MS = 100;
@@ -66,7 +67,7 @@ export async function downloadSelfhst({ cache, target, fetch: download = fetch, 
       if (answer.status === 200) return answer.bytes;
       if (answer.status === 404) return null;
       if (answer.status === 429) throw new Error(`The source limits downloads (429). Run this again after ${answer.headers.get('retry-after') ?? 'some'} seconds; finished files are kept in ${cache}.`);
-      if (attempt === TRIES) throw new Error(`${SH.source}${file} answered ${answer.status || answer.error.message}. Run this again to go on; finished files are kept in ${cache}.`);
+      if (answer.status === 403 || attempt === TRIES) throw new Error(`${SH.source}${file} answered ${answer.status || answer.error.message}. Run this again to go on; finished files are kept in ${cache}.`);
       await pause(1000 * 2 ** attempt);
     }
   }
@@ -108,9 +109,9 @@ export async function buildSets({ sets = ['mdi', 'si', 'sh'], folder = path.join
     try {
       let origin;
       if (set === 'sh') {
-        const skipped = await downloadSelfhst({ cache, target });
+        const skipped = await downloadSelfhst({ cache: path.join(cache, SH.version), target });
         console.log(`sh: ${skipped.length} skipped${skipped.length ? `: ${skipped.join(', ')}` : ''}`);
-        origin = { source: SH.source, version: `main at ${new Date().toISOString().slice(0, 10)}`, licence: SH.licence };
+        origin = SH;
       } else {
         const { source, version, licence, integrity } = PACKAGES[set];
         await buildPackage(PACKAGES[set], set, target);

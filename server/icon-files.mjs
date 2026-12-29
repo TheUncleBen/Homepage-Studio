@@ -13,7 +13,7 @@ export const ICON_SETS = Object.freeze({
   webp: { extension: 'webp', type: 'image/webp', limit: 256 * KIB, source: `${CDN}/gh/homarr-labs/dashboard-icons/webp/` },
   mdi: { extension: 'svg', type: 'image/svg+xml', limit: 64 * KIB, source: `${CDN}/npm/@mdi/svg@latest/svg/` },
   si: { extension: 'svg', type: 'image/svg+xml', limit: 64 * KIB, source: `${CDN}/npm/simple-icons@latest/icons/` },
-  sh: { extension: 'webp', type: 'image/webp', limit: 256 * KIB, source: `${CDN}/gh/selfhst/icons@main/webp/` },
+  sh: { extension: 'webp', type: 'image/webp', limit: 256 * KIB, source: 'https://raw.githubusercontent.com/selfhst/icons/main/webp/' },
 });
 export const ICON_LIMITS = Object.freeze({
   timeoutMs: 10000,
