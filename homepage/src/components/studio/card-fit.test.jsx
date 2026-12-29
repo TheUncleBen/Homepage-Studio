@@ -114,7 +114,9 @@ describe("how tall a card needs to be", () => {
     expect(cardFits.get("w").scale).toBeGreaterThanOrEqual(0.9);
     expect(container.querySelector(".studio-panel").style.height).toBe("");
     unmount();
-    show({ baseHeight: 100, editing: true });
+    show({ baseHeight: 100, editing: true }).unmount();
+    expect(cardFits.get("w")).toMatchObject({ fits: true, squeezed: false });
+    show({ baseHeight: 100, editing: true, resizing: true });
     expect(cardFits.get("w").squeezed).toBe(true);
   });
 

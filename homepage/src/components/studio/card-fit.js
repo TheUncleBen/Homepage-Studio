@@ -126,13 +126,13 @@ export function useBlockFit(card) {
   useIsoLayoutEffect(() => {
     const node = ref.current;
     if (!node || !box.w) return;
-    const key = JSON.stringify([box, signature, drawn, card.baseHeight, card.editing]);
+    const key = JSON.stringify([box, signature, drawn, card.baseHeight, card.resizing]);
     const text = node.textContent.replace(/\d/g, "0");
     if (key === last.current.key && last.current.clean && fits(node, last.current.split !== text)) return;
     const counts = Object.fromEntries(drawn || []);
     const shown = drawn ? blocks.filter((block) => Object.hasOwn(counts, block.id)) : [];
     const need = card.baseHeight ? neededHeight(node, card.baseHeight, effective, shown, counts) : 0;
-    const result = fitAsTallAs(card.editing ? 0 : need, node, effective, shown, counts);
+    const result = fitAsTallAs(card.resizing ? 0 : need, node, effective, shown, counts);
     last.current = {
       key,
       clean: Boolean(result?.fits && !result.squeezed && !result.relaxed && !need),
@@ -147,7 +147,7 @@ export function useBlockFit(card) {
         look: effective,
         need,
       });
-  }, [box, signature, drawn, tick, card.baseHeight, card.editing]);
+  }, [box, signature, drawn, tick, card.baseHeight, card.resizing]);
   useEffect(() => {
     const node = ref.current;
     if (!node || typeof MutationObserver === "undefined") return undefined;

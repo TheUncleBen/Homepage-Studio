@@ -169,6 +169,7 @@ export function PanelLayer({
   offLayout = null,
   liveDraft = null,
   baseHeights = null,
+  resizingId = null,
 }) {
   const stackByPanel = new Map(board.stacks.flatMap((stack) => stack.panelIds.map((id) => [id, stack])));
   const panels = board.panels;
@@ -192,6 +193,7 @@ export function PanelLayer({
             data={data}
             rect={geometry.get(unitId) || { display: "none" }}
             baseHeight={baseHeights?.get(unitId)}
+            resizing={unitId === resizingId}
             stack={stack}
             active={isVisible}
             selected={selection.includes(panel.id)}
@@ -2693,6 +2695,7 @@ export default function StudioBoard({
         </div>
         <PanelLayer
           baseHeights={baseHeights}
+          resizingId={resizing}
           offLayout={offLayout}
           liveDraft={docked ? liveDraft : null}
           board={board}

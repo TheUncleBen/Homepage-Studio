@@ -152,6 +152,7 @@ export default function PanelHost({
   offLayout = false,
   override = null,
   baseHeight,
+  resizing = false,
 }) {
   const investigable = Boolean(onInvestigate) && !editing;
   const nativeContent = useRef(null);
@@ -161,9 +162,14 @@ export default function PanelHost({
   const card = useMemo(
     () =>
       baseHeight || editing
-        ? { ...presentation.card, ...(baseHeight ? { baseHeight } : {}), ...(editing ? { editing: true } : {}) }
+        ? {
+            ...presentation.card,
+            ...(baseHeight ? { baseHeight } : {}),
+            ...(editing ? { editing: true } : {}),
+            ...(resizing ? { resizing: true } : {}),
+          }
         : presentation.card,
-    [presentation.card, baseHeight, editing],
+    [presentation.card, baseHeight, editing, resizing],
   );
   const previousPresentation = useRef(null);
   const slideAnimation = useRef(null);
