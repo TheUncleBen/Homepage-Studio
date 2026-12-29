@@ -212,7 +212,8 @@ downloaded once by the Studio server, kept and shown from there, so an icon
 added to a set later shows without a Studio update. With sign-in on, only
 someone who is signed in starts a download. An icon that doesn't exist, or that
 can't be downloaded, has no picture; Studio asks again after an hour, or after a
-minute when the source couldn't be reached.
+minute when the source couldn't be reached. The included `sh-` icons are reduced
+to at most 128 px; one downloaded later keeps its author's size.
 
 An icon given as a full `https://` address is still loaded by each viewer's
 browser from that address.

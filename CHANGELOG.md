@@ -102,7 +102,9 @@ build is identified by its source commit and image digest
   logos. Any other icon name, such as an icon newer than Studio, is downloaded once
   by the Studio server, kept and shown from there. Before, each viewer's
   browser fetched these from an outside address. `sh-` names ending in `.svg` or
-  `.png` show the WebP picture ([docs/USING.md](docs/USING.md#icons)).
+  `.png` show the WebP picture. The included `sh-` icons are reduced to at most
+  128 px; one downloaded later keeps its author's size
+  ([docs/USING.md](docs/USING.md#icons)).
 - A new page over the 20-page limit, and the widgets on it, stay in your tab until
   a page is deleted; everything else is saved. A stack taken apart onto that page
   that someone else moves is named in the notice.

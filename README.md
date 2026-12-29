@@ -295,7 +295,7 @@ Homepage-derived material in `homepage/` keeps its upstream GPL terms
 ([homepage/LICENSE](homepage/LICENSE)), earlier MIT grants remain valid, and
 dependency, font and icon notices are in
 [third-party/NOTICE.txt](third-party/NOTICE.txt). The included Material Design
-Icons are under Apache-2.0, Simple Icons under CC0-1.0 and selfh.st icons under
-CC BY 4.0. Every candidate and release carries the complete corresponding source (`studio-source.tar.gz`) for the
-exact image, and the dashboard's settings dialog links to the source and
-license.
+Icons are under Apache-2.0, Simple Icons under CC0-1.0 and selfh.st icons,
+reduced to at most 128 px, under CC BY 4.0. Every candidate and release carries
+the complete corresponding source (`studio-source.tar.gz`) for the exact image,
+and the dashboard's settings dialog links to the source and license.

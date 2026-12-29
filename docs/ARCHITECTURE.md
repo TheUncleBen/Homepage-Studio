@@ -271,12 +271,15 @@ working. Redaction runs before an event reaches storage.
 Studio ships small offline copies (128 px WebP) of the
 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) logos
 (Apache-2.0, see `NOTICE`) under `/studio-icons/webp/`, about 14 MB, and the
-unchanged files of Material Design Icons (`mdi/`, SVG, 3.3 MB), Simple Icons
-(`si/`, SVG, 5.0 MB) and selfh.st icons (`sh/`, WebP, 56.5 MB), so those show
-without internet access. `scripts/icons/build-icon-sets.mjs` makes these three
+unchanged files of Material Design Icons (`mdi/`, SVG, 3.3 MB) and Simple Icons
+(`si/`, SVG, 5.0 MB). The selfh.st icons (`sh/`, WebP, 23.6 MB) are included as
+copies reduced to at most 128 px; one that the server downloads later keeps the
+author's size. All included icons show without internet access.
+`scripts/icons/build-icon-sets.mjs` makes these three
 sets, the first two from pinned packages and `sh/` from one pinned commit of the
 author's GitHub project, and writes `sets.json`, which a test compares with the
-folders.
+folders. It writes the reduced `sh/` pictures as lossless WebP with sharp, which
+Next.js brings into `homepage/node_modules`; without sharp the script stops.
 
 Every named icon has one address, `/studio-icons/<set>/<name>.<ext>`, with the
 set `webp`, `mdi`, `si` or `sh`. `server/icon-files.mjs` answers it from the

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +13,12 @@ import { ICON_SETS, isSafeSvg, isWebp, validIconName } from '../server/icon-file
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = path.join(root, 'homepage/public/studio-icons');
 const index = JSON.parse(await readFile(path.join(folder, 'index.json'), 'utf8'));
+const needsSharp = { skip: false };
+let sharp;
+try { sharp = createRequire(realpathSync(path.join(root, 'homepage/node_modules/next/package.json')))('sharp'); }
+catch { needsSharp.skip = 'homepage/node_modules is not installed'; }
+const picture = (width, height) => sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  .composite([{ input: { create: { width: width / 2, height, channels: 4, background: '#e04020' } }, left: 0, top: 0 }]).webp({ lossless: true }).toBuffer();
 
 function longSide(bytes) {
   const kind = bytes.toString('latin1', 12, 16);
@@ -47,7 +55,7 @@ test('every included icon set is whole, as its manifest lists it, and holds plai
     const bad = [];
     for (const file of await readdir(path.join(folder, set))) {
       const content = await readFile(path.join(folder, set, file));
-      if (path.extname(file) !== `.${extension}` || !validIconName(path.basename(file, `.${extension}`)) || content.length > limit || !(extension === 'svg' ? isSafeSvg : isWebp)(content)) bad.push(file);
+      if (path.extname(file) !== `.${extension}` || !validIconName(path.basename(file, `.${extension}`)) || content.length > limit || !(extension === 'svg' ? isSafeSvg : isWebp)(content) || (set === 'sh' && longSide(content) > 128)) bad.push(file);
     }
     assert.deepEqual(bad, [], set);
   }
@@ -72,7 +80,7 @@ test('the selfh.st set takes the WebP files with their light and dark versions, 
   await assert.rejects(run(), /limits downloads \(429\)\. Run this again after 90 seconds/);
   assert.equal(asked.filter(name => name === 'two.webp').length, 1);
   limited = false;
-  assert.deepEqual(await run(), ['five']);
+  assert.deepEqual(await run(), ['../four', 'five']);
   assert.deepEqual((await readdir(target)).sort(), ['one-dark.webp', 'one-light.webp', 'one.webp', 'two.webp']);
   assert.equal(asked.filter(name => name === 'one.webp').length, 1, 'a finished file is not asked for again');
 });
@@ -129,28 +137,78 @@ test('a selfh.st source without its list stops the download with a plain reason'
   await assert.rejects(f.run(), /index\.json answered 404\./);
 });
 
-test('the selfh.st set comes from one exact commit, which its manifest names, and never takes files kept from another one', async t => {
+async function shSet(t, pictures) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'studio-selfhst-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const cache = path.join(root, 'cache'), set = path.join(root, 'icons');
+  const cache = path.join(root, 'cache'), set = path.join(root, 'icons'), asked = [];
   await mkdir(cache);
   await mkdir(set);
-  await writeFile(path.join(cache, 'one.webp'), 'RIFF0000WEBPother');
-  const asked = [];
   t.mock.method(globalThis, 'fetch', async url => {
     asked.push(String(url));
-    return String(url).endsWith('/index.json') ? Response.json([{ Reference: 'one', WebP: 'Yes', Dark: 'Yes' }]) : new Response('RIFF0000WEBPxx');
+    const name = path.basename(String(url), '.webp');
+    return name === 'index.json' ? Response.json(Object.keys(pictures).map(Reference => ({ Reference, WebP: 'Yes' }))) : new Response(pictures[name]);
   });
   t.mock.method(console, 'log', () => {});
-  await buildSets({ sets: ['sh'], folder: set, cache });
-  const { sets: { sh } } = JSON.parse(await readFile(path.join(set, 'sets.json'), 'utf8'));
+  return {
+    cache, set, asked,
+    build: options => buildSets({ sets: ['sh'], folder: set, cache, ...options }),
+    file: name => readFile(path.join(set, 'sh', `${name}.webp`)),
+    manifest: async () => JSON.parse(await readFile(path.join(set, 'sets.json'), 'utf8')).sets.sh,
+  };
+}
+
+test('the selfh.st set comes from one exact commit, which its manifest names, and never takes files kept from another one', needsSharp, async t => {
+  const one = await picture(96, 96);
+  const f = await shSet(t, { one, 'one-dark': one });
+  await writeFile(path.join(f.cache, 'one.webp'), await picture(64, 64));
+  await f.build();
+  const sh = await f.manifest();
   assert.match(sh.version, /^[a-f0-9]{40}$/);
   assert.equal(sh.source, `https://raw.githubusercontent.com/selfhst/icons/${sh.version}/`);
   assert.equal(sh.licence, 'CC-BY-4.0');
-  assert.deepEqual(asked.sort(), ['index.json', 'webp/one-dark.webp', 'webp/one.webp'].map(file => sh.source + file));
-  assert.equal(await readFile(path.join(set, 'sh/one.webp'), 'utf8'), 'RIFF0000WEBPxx');
+  assert.deepEqual(f.asked.sort(), ['index.json', 'webp/one-dark.webp', 'webp/one.webp'].map(file => sh.source + file));
+  assert.deepEqual(await f.file('one'), one);
   const { sets } = JSON.parse(await readFile(path.join(folder, 'sets.json'), 'utf8'));
   assert.deepEqual([sets.sh.source, sets.sh.version], [sh.source, sh.version]);
+});
+
+test('included selfh.st pictures are reduced to 128 pixels with their shape and transparency, smaller ones stay as they are', needsSharp, async t => {
+  const pictures = { large: await picture(512, 512), wide: await picture(512, 256), tall: await picture(200, 400), small: await picture(96, 96), exact: await picture(128, 64) };
+  const f = await shSet(t, pictures);
+  await f.build();
+  for (const [name, width, height] of [['large', 128, 128], ['wide', 128, 64], ['tall', 64, 128]]) {
+    const content = await f.file(name);
+    assert.ok(isWebp(content), name);
+    const { data, info } = await sharp(content).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height], [width, height], name);
+    const row = width * Math.floor(height / 2);
+    const [red, green, blue, alpha] = data.subarray((row + width / 4) * 4);
+    assert.ok(Math.abs(red - 0xe0) < 8 && Math.abs(green - 0x40) < 8 && Math.abs(blue - 0x20) < 8 && alpha === 255, `${name}: ${[red, green, blue, alpha]}`);
+    assert.equal(data[(row + width * 3 / 4) * 4 + 3], 0, `${name} stays transparent`);
+  }
+  for (const name of ['small', 'exact']) assert.deepEqual(await f.file(name), pictures[name], name);
+  const before = await f.manifest();
+  assert.deepEqual(before.reduced, { size: 128, library: 'sharp', version: sharp.versions.sharp, quality: 'lossless' });
+  const asked = f.asked.length;
+  await f.build();
+  assert.deepEqual(await f.manifest(), before, 'a second run gives the same bytes');
+  assert.deepEqual(f.asked.slice(asked).map(url => path.basename(url)), ['index.json'], 'the originals stay in the cache');
+  const { sets } = JSON.parse(await readFile(path.join(folder, 'sets.json'), 'utf8'));
+  assert.deepEqual([sets.sh.reduced.size, sets.sh.reduced.library, sets.sh.reduced.quality], [128, 'sharp', 'lossless']);
+});
+
+test('without the picture library the selfh.st set is not built, and nothing is downloaded or written', async t => {
+  const f = await shSet(t, { one: 'RIFF0000WEBPxx' });
+  await assert.rejects(f.build({ sets: ['mdi', 'sh'], modules: path.join(f.set, 'none') }), {
+    message: 'The picture library sharp could not be loaded, so nothing was written. Install the packages of the homepage folder (pnpm install in homepage), then run this again.',
+  });
+  assert.deepEqual([f.asked, await readdir(f.set), await readdir(f.cache)], [[], [], []]);
+});
+
+test('a selfh.st picture that cannot be read stops the set, and the folder is left as it was', needsSharp, async t => {
+  const f = await shSet(t, { one: 'RIFF0000WEBPxx' });
+  await assert.rejects(f.build(), /^Error: one\.webp could not be reduced: /);
+  assert.deepEqual(await readdir(f.set), []);
 });
 
 const OUTSIDE_HOSTS = [

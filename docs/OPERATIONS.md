@@ -100,8 +100,9 @@ shows them without internet access. For any other icon name, such as an icon new
 than Studio, the Studio server (never a viewer's browser) downloads the picture
 once, keeps it in `/app/state/icon-cache/` and shows it from there. `sh-` icons
 come from `https://raw.githubusercontent.com`, logos and `mdi-` and `si-` icons
-from `https://cdn.jsdelivr.net`. If the server can't reach these addresses, only
-those icons stay empty. The download goes straight to these two hosts. It does
+from `https://cdn.jsdelivr.net`. The included `sh-` icons are reduced to at most
+128 px; a downloaded one keeps its author's size. If the server can't reach
+these addresses, only those icons stay empty. The download goes straight to these two hosts. It does
 not use a proxy unless
 the Studio process itself is started with Node's own proxy switch
 (`NODE_USE_ENV_PROXY`), which the stack templates do not set: behind a proxy-only

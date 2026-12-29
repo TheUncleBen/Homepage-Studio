@@ -390,7 +390,9 @@ the controller streams them with representation-specific validators and does
 not compress configuration or integration responses at request time. The final
 image holds the controller, the native runtime and assets, the shared
 configuration helpers, and the GPL/AGPL, font, icon (Apache-2.0, CC0-1.0 and
-CC BY 4.0) and dependency notices; it excludes controller tests and fixtures.
+CC BY 4.0) and dependency notices; it excludes controller tests and fixtures. The
+included selfh.st icons are copies reduced to at most 128 px. Where
+`homepage/node_modules` is not installed, the tests that reduce pictures are skipped.
 
 The source guard rejects modified tracked source and ignored or untracked
 inputs within every Docker-copied subtree. Docker-excluded generated
