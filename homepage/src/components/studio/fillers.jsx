@@ -31,6 +31,9 @@ function wrapHeading(box, base) {
   const text = box.firstElementChild;
   const panel = base ? box.closest(".studio-panel, .studio-card-preview") : null;
   const kept = panel?.style.height;
+  const content = box.parentElement;
+  const top = content.style.paddingTop;
+  content.style.paddingTop = getComputedStyle(content).paddingBottom;
   if (panel) panel.style.height = `${base}px`;
   box.removeAttribute("data-wrap");
   box.style.removeProperty("--studio-heading-size");
@@ -41,6 +44,7 @@ function wrapHeading(box, base) {
       box.style.setProperty("--studio-heading-size", `max(${SMALLEST_NAME}px, ${LONG_NAME_SCALE}em)`);
   }
   if (panel) panel.style.height = kept;
+  content.style.paddingTop = top;
 }
 
 function Heading({ options }) {
