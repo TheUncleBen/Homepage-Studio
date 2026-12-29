@@ -63,14 +63,18 @@ export async function confirmDataVersion(stateRoot) {
 export async function upgradeData({ configRoot, stateRoot, buildRevision, log = console, migrations = MIGRATIONS, target = DATA_VERSION }) {
   await fs.mkdir(stateRoot, { recursive: true, mode: 0o700 });
   let recorded = await readDataVersion(stateRoot);
-  if (recorded && recorded.version > target && recorded.confirmed === false && typeof recorded.backup === 'string') {
+  const unfinished = recorded?.upgrade?.build === recorded?.build && typeof recorded?.upgrade?.backup === 'string';
+  const undo = unfinished ? recorded.upgrade.backup : recorded?.version > target && recorded.confirmed === false && typeof recorded.backup === 'string' ? recorded.backup : null;
+  let reuse = null;
+  if (undo) {
     const store = createBackupStore({ configRoot, stateRoot, buildRevision });
     let version = NaN;
-    try { version = backupDataVersion(await parseBackup(await store.read(recorded.backup), { whole: false })); } catch { }
+    try { version = backupDataVersion(await parseBackup(await store.read(undo), { whole: false })); } catch { }
     if (version <= target) {
-      await restoreBackupFiles({ configRoot, stateRoot, name: recorded.backup });
-      log.log(`Studio upgrade: a newer version's upgrade was rolled back; put back ${recorded.backup}.`);
+      await restoreBackupFiles({ configRoot, stateRoot, name: undo });
+      log.log(unfinished ? `Studio upgrade: an upgrade that was cut off was undone; put back ${undo}.` : `Studio upgrade: a newer version's upgrade was rolled back; put back ${undo}.`);
       recorded = await readDataVersion(stateRoot);
+      reuse = undo;
     }
   }
   if (!recorded) {
@@ -82,27 +86,27 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
     throw new UpgradeError(`The data was written by a newer Studio (data version ${from}; this image understands up to ${target}). Deploy the newer image again; to go back to this one, stage the "before upgrade" backup first (docs/UPGRADING.md, Going back).`, 'DATA_TOO_NEW');
   }
   if (from === target) {
-    if (recorded.build !== (buildRevision ?? 'unreleased') || recorded.first) {
-      const { version, build, updatedAt, first, ...kept } = recorded;
+    if (recorded.build !== (buildRevision ?? 'unreleased') || recorded.upgrade) {
+      const { version, build, updatedAt, upgrade, ...kept } = recorded;
       await writeDataVersion(stateRoot, target, buildRevision, kept);
     }
     return { from, to: target };
   }
   const steps = migrations.filter(step => step.to > from && step.to <= target).sort((a, b) => a.to - b.to);
   const store = createBackupStore({ configRoot, stateRoot, buildRevision });
-  let backup, first;
+  let backup, upgrade;
   try {
-    backup = await store.create('before-upgrade');
-    first = recorded?.first ?? backup.name;
-    const { version, build, updatedAt, ...kept } = recorded ?? {};
-    await writeDataVersion(stateRoot, from, build ?? buildRevision, { ...kept, first });
+    backup = reuse ? { name: reuse } : await store.create('before-upgrade');
+    upgrade = { backup: backup.name, build: buildRevision ?? 'unreleased' };
+    const { version, build, updatedAt, upgrade: stale, ...kept } = recorded ?? {};
+    await writeDataVersion(stateRoot, from, buildRevision, { ...kept, upgrade });
   } catch (error) { throw new UpgradeError(`The data couldn't be saved before upgrading, so nothing was changed (${error.message}). Free space in the state volume; if Studio's files are over the backup limit, see docs/UPGRADING.md.`, 'UPGRADE_BACKUP_FAILED'); }
   log.log(`Studio upgrade: data version ${from} → ${target}. What was there before is kept as ${backup.name}.`);
   let step;
   try {
     for (step of steps) {
       await step.run({ configRoot, stateRoot, log });
-      await writeDataVersion(stateRoot, step.to, buildRevision, { confirmed: false, backup: backup.name, ...(step === steps.at(-1) ? {} : { first }) });
+      await writeDataVersion(stateRoot, step.to, buildRevision, { confirmed: false, backup: backup.name, ...(step === steps.at(-1) ? {} : { upgrade }) });
       log.log(`Studio upgrade: ${step.to}. ${step.name}: done.`);
     }
   } catch (error) {
@@ -111,15 +115,15 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
     catch (restoreError) {
       throw new UpgradeError(`The upgrade to data version ${step.to} failed, and putting back ${backup.name} failed too (${restoreError.code || restoreError.message}). The next start tries again to put it back.`, 'UPGRADE_ROLLBACK_FAILED');
     } finally {
-      await pruneUpgradeBackups(store, first).catch(() => {});
+      await pruneUpgradeBackups(store, backup.name).catch(() => {});
     }
     throw new UpgradeError(`The upgrade to data version ${step.to} failed and the data was put back as it was. Deploy the previous image, and report this log.`, 'UPGRADE_FAILED');
   }
-  await pruneUpgradeBackups(store, first).catch(() => {});
+  await pruneUpgradeBackups(store, backup.name).catch(() => {});
   return { from, to: target, backup: backup.name };
 }
 
-async function pruneUpgradeBackups(store, first) {
-  const automatic = (await store.list()).filter(item => item.kind === 'before-upgrade');
-  for (const item of automatic.slice(KEEP_UPGRADE_BACKUPS)) if (item.name !== first) await store.remove(item.name);
+async function pruneUpgradeBackups(store, inUse) {
+  const automatic = (await store.list()).filter(item => item.kind === 'before-upgrade' && item.name !== inUse);
+  for (const item of automatic.slice(KEEP_UPGRADE_BACKUPS - 1)) await store.remove(item.name);
 }

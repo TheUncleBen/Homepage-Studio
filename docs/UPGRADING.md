@@ -39,6 +39,13 @@ and stops; on Swarm the update then rolls back to the previous image, which
 finds its data as it left it. Monitoring history is kept and brought up to
 date the same way.
 
+If the upgrade is cut off part-way, for example because the container is
+stopped or the node fails, the next start puts that same backup back before
+anything else and, if it is the new image, begins the upgrade again. One
+upgrade has one backup however often it is cut off, so no version runs on
+half-converted data. (An image from before this release that starts right
+after such a cut-off doesn't know this.)
+
 The new version counts as settled once it has kept running for four minutes
 (past Swarm's 180-second update monitor). If it converts the data and then
 fails its health checks before that, Swarm rolls back to the previous image,

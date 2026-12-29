@@ -532,6 +532,10 @@ build is identified by its source commit and image digest
   while the backup was made. Try again.*
 - A backup made by a newer version of Studio is refused when you upload it, not
   only when you restore it.
+- An upgrade that is cut off part-way no longer leaves half-converted data. The
+  next start, of either image, puts the one before-upgrade backup back first,
+  and a roll-back or a failed retry later restores that same backup. At most
+  three before-upgrade backups are kept, as the guide says.
 
 **Documentation**
 
