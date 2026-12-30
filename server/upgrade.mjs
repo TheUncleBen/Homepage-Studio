@@ -52,6 +52,14 @@ export function backupDataVersion(backup) {
   return Number.isSafeInteger(version) && version >= 0 ? version : NaN;
 }
 
+export async function dropUnfinishedUpgrade(stateRoot) {
+  const recorded = await readDataVersion(stateRoot);
+  if (!recorded?.upgrade) return false;
+  const { version, build, updatedAt, upgrade, ...kept } = recorded;
+  await writeDataVersion(stateRoot, version, build, kept);
+  return true;
+}
+
 export const CONFIRM_AFTER_MS = 240 * 1000;
 export async function confirmDataVersion(stateRoot) {
   const recorded = await readDataVersion(stateRoot);

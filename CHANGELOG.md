@@ -540,8 +540,8 @@ build is identified by its source commit and image digest
 - An upgrade that is cut off part-way no longer leaves half-converted data. The
   next start, of either image, puts the one before-upgrade backup back first,
   and a roll-back or a failed retry later restores that same backup. Work
-  saved meanwhile by a candidate from before 10 November 2026 is kept as a
-  before-restore backup. At most three before-upgrade backups are kept, as the
+  saved meanwhile on data from before 10 November 2026 is kept as a
+  before-restore backup, which you can restore. At most three before-upgrade backups are kept, as the
   guide says.
 
 **Documentation**

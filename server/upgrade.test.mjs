@@ -217,6 +217,40 @@ test('work done after a cut-off under an image that does not read the version re
   }
 });
 
+test('the kept before-restore backup brings the work back when it is restored under the new image', async () => {
+  const r = await legacy();
+  await cutOffLegacy(r, 'new');
+  await fs.writeFile(join(r.configRoot, 'bookmarks.yaml'), 'work done meanwhile\n');
+  const migrations = [{ to: 1, name: 'one', run: async () => {} }];
+  await upgradeData({ ...r, buildRevision: 'new', log: quiet, migrations, target: 1 });
+  const store = createBackupStore(r);
+  const [kept] = (await store.list()).filter(item => item.kind === 'before-restore');
+  await fs.writeFile(join(r.stateRoot, RESTORE_MARKER), JSON.stringify({ name: kept.name }));
+  await applyPendingRestore({ ...r, buildRevision: 'new', log: quiet });
+  await upgradeData({ ...r, buildRevision: 'new', log: quiet, migrations, target: 1 });
+  assert.equal(await fs.readFile(join(r.configRoot, 'bookmarks.yaml'), 'utf8'), 'work done meanwhile\n');
+  const record = await readDataVersion(r.stateRoot);
+  assert.equal(record.version, 1);
+  assert.equal(record.upgrade, undefined);
+});
+
+test('a cut-off is not undone when what is there cannot be saved first', async () => {
+  const r = await legacy();
+  await cutOffLegacy(r, 'new');
+  await fs.writeFile(join(r.configRoot, 'bookmarks.yaml'), 'work done meanwhile\n');
+  const write = fs.writeFile;
+  fs.writeFile = async (path, ...rest) => {
+    if (String(path).includes('before-restore')) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    return write(path, ...rest);
+  };
+  try {
+    await assert.rejects(upgradeData({ ...r, buildRevision: 'new', log: quiet, migrations: [{ to: 1, name: 'one', run: async () => {} }], target: 1 }), e => e.code === 'UPGRADE_BACKUP_FAILED');
+  } finally { fs.writeFile = write; }
+  assert.equal(await fs.readFile(join(r.configRoot, 'services.yaml'), 'utf8'), 'half\n');
+  assert.equal(await fs.readFile(join(r.configRoot, 'bookmarks.yaml'), 'utf8'), 'work done meanwhile\n');
+  assert.ok((await readDataVersion(r.stateRoot)).upgrade);
+});
+
 test('a versioned cut-off undone by a built image makes no before-restore backup', async () => {
   const r = await walkVolume();
   await cutOffAt(r, 1);
