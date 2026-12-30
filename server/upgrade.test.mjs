@@ -248,6 +248,18 @@ test('a restored cut-off record is dropped only for steps this image runs, and r
   assert.ok((await readDataVersion(r.stateRoot)).upgrade);
 });
 
+test('a restored cut-off record whose backup cannot be read is still dropped, and says so in the log', async t => {
+  const r = await legacy();
+  const errors = [];
+  t.mock.method(console, 'error', line => errors.push(line));
+  await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: 1, build: 'new', upgrade: { backup: 'gone.tar.gz', build: 'new' } }));
+  assert.equal(await dropUnfinishedUpgrade(r), true);
+  const record = await readDataVersion(r.stateRoot);
+  assert.equal(record.version, 1);
+  assert.equal(record.upgrade, undefined);
+  assert.deepEqual(errors, ["studio-upgrade: the before-upgrade backup gone.tar.gz can't be read, so the upgrade steps start again from version 1."]);
+});
+
 test('a cut-off is not undone when what is there cannot be saved first', async () => {
   const r = await legacy();
   await cutOffLegacy(r, 'new');

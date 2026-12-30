@@ -56,7 +56,7 @@ export async function dropUnfinishedUpgrade({ configRoot, stateRoot }) {
   const recorded = await readDataVersion(stateRoot);
   if (!recorded?.upgrade || !(recorded.version < DATA_VERSION)) return false;
   let start = recorded.version;
-  try { start = Math.min(start, backupDataVersion(await parseBackup(await createBackupStore({ configRoot, stateRoot }).read(recorded.upgrade.backup), { whole: false }))); } catch { }
+  try { start = Math.min(start, backupDataVersion(await parseBackup(await createBackupStore({ configRoot, stateRoot }).read(recorded.upgrade.backup), { whole: false }))); } catch { console.error(`studio-upgrade: the before-upgrade backup ${recorded.upgrade.backup} can't be read, so the upgrade steps start again from version ${start}.`); }
   const { version, build, updatedAt, upgrade, ...kept } = recorded;
   await writeDataVersion(stateRoot, Number.isSafeInteger(start) ? start : version, build, kept);
   return true;
