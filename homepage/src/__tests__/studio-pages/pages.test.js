@@ -1072,7 +1072,7 @@ describe("Administration", () => {
           "kind: 'monitor', action: 'token', id: existing.id }); close.idle()",
           "Make a new push address: the monitor is still there, so typed text keeps the dialog open",
         ],
-        ["notify: { channels: [...chosen] } }); close.done()", "a card's notifications: saved"],
+        ["rest: changed.some(key => !theirs.includes(key)) }); close.done()", "a card's notifications: saved"],
         ["toLabel, days: 'Days' }, changedBars); close.done()", "a maintenance window: saved"],
         ["kind: 'maintenance', action: 'delete', id: existing.id }); close.done()", "Delete this window: deleted"],
         ["room: 'Room id' }, changedBars); close.done()", "a channel: saved"],
