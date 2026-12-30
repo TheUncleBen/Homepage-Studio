@@ -2,9 +2,15 @@
   'use strict';
   const UI = window.StudioUI;
   if (!UI) return;
-  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, ago, infoToggle, plain, titlePage, saveFields, sayChanged } = UI;
+  const { h, put, render, notice, say, icon, group, row, value, toggle, segmented, navRow, actionRow, pill, badge, toolbar, dialogActions, failure, openDialog, confirmDialog, copyText, pageChrome, call, busy, refocus, ago, infoToggle, plain, titlePage, saveFields, sayChanged, changedNotices } = UI;
   const OPS = '/studio/api/ops/';
   const ops = (path, body) => call(OPS + path, body);
+  async function saveItem(kind, existing, item, labels, bars) {
+    const result = await ops('config', { kind, action: 'save', id: existing?.id, ...(existing ? { loaded: existing } : {}), item });
+    const theirs = result.changedElsewhere ?? [];
+    if (theirs.length) sayChanged(bars, { names: theirs.map(key => labels[key] ?? key), rest: Object.keys(result.item).some(key => !theirs.includes(key) && JSON.stringify(result.item[key]) !== JSON.stringify(existing[key])) });
+    return result;
+  }
   const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
 
   const num = (v, digits = 0) => Number(v).toLocaleString([], { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -143,6 +149,7 @@
     const layout = h('div', { class: 'admin-layout' });
     const pageTitle = h('h1', { class: 'admin-title', text: 'Operations' });
     const message = notice();
+    const changedBars = changedNotices();
     let remembered = '';
     try { remembered = localStorage.getItem('studio-ops-dashboard') ?? ''; } catch {}
     let filter = '';
@@ -733,7 +740,7 @@
         const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
         const work = async () => {
           try {
-            const saved = await ops('config', { kind: 'monitor', action: 'save', id: existing?.id, item: build() });
+            const saved = await saveItem('monitor', existing, build(), { name: 'Name', interval: 'Check every (seconds)', timeout: 'Give up after (seconds)', failures: 'Failed checks before down', retryInterval: 'Check again after a failure (seconds)', tags: 'Tags', notify: 'Notify', [type]: typeLabel(type) }, changedBars);
             close.done();
             if (saved.token) showPushAddress(saved.token);
             onSaved?.();
@@ -787,9 +794,10 @@
         const when = segmented({ value: kind, label: 'When', options: [['now', 'Now'], ['daily', 'Every day'], ['weekly', 'Every week']], onChange: option => { kind = option; drawWhen(); } });
         const whenHolder = h('div', {});
         const remaining = existing?.end ? Math.max(5, Math.ceil((existing.end - Date.now()) / 60000)) : 60;
-        const length = inputRow(existing ? 'For (minutes from now)' : 'For (minutes)', { type: 'number', min: 5, value: remaining });
-        const from = inputRow(cfg.timeZone ? `From (${cfg.timeZone})` : 'From', { type: 'time', value: existing?.from ?? '02:00' });
-        const to = inputRow(cfg.timeZone ? `To (${cfg.timeZone})` : 'To', { type: 'time', value: existing?.to ?? '03:00' });
+        const lengthLabel = existing ? 'For (minutes from now)' : 'For (minutes)', fromLabel = cfg.timeZone ? `From (${cfg.timeZone})` : 'From', toLabel = cfg.timeZone ? `To (${cfg.timeZone})` : 'To';
+        const length = inputRow(lengthLabel, { type: 'number', min: 5, value: remaining });
+        const from = inputRow(fromLabel, { type: 'time', value: existing?.from ?? '02:00' });
+        const to = inputRow(toLabel, { type: 'time', value: existing?.to ?? '03:00' });
         const days = new Set(existing?.days ?? [0]);
         const dayRow = row('Days', h('div', { class: 'ops-days' }, Array.from({ length: 7 }, (_, index) => { const label = weekday(index); const b = h('button', { type: 'button', class: 'ops-chip', 'aria-pressed': String(days.has(index)), text: label }); b.addEventListener('click', () => { if (days.has(index)) days.delete(index); else days.add(index); b.setAttribute('aria-pressed', String(days.has(index))); }); return b; })), { stacked: true });
         function drawWhen() { put(whenHolder, kind === 'now' ? length.row : [from.row, to.row, kind === 'weekly' ? dayRow : null]); }
@@ -808,7 +816,7 @@
         const save = h('button', { type: 'button', class: 'primary', text: existing ? 'Save' : 'Add window' });
         const work = async () => {
           try {
-            await ops('config', { kind: 'maintenance', action: 'save', id: existing?.id, item: { name: name.input.value, scope: scope.select.value, kind, monitors: [...covered], tags: coverTags.input.value.split(',').map(t => t.trim()).filter(Boolean), minutes: length.input.value, from: from.input.value, to: to.input.value, days: [...days] } });
+            await saveItem('maintenance', existing, { name: name.input.value, scope: scope.select.value, kind, monitors: [...covered], tags: coverTags.input.value.split(',').map(t => t.trim()).filter(Boolean), minutes: length.input.value, from: from.input.value, to: to.input.value, days: [...days] }, { name: 'Name', scope: 'Dashboard', kind: 'When', monitors: 'Covers', tags: 'Monitors tagged', start: lengthLabel, end: lengthLabel, from: fromLabel, to: toLabel, days: 'Days' }, changedBars);
             close.done(); onDone();
           } catch (error) { failure(box, error); }
         };
@@ -818,7 +826,7 @@
       });
     }
 
-    put(layout, tabList, h('div', { class: 'admin-content' }, back, sectionTitle, message, panel));
+    put(layout, tabList, h('div', { class: 'admin-content' }, back, sectionTitle, message, changedBars, panel));
     render(...pageChrome('/studio/operations', me, pageTitle, layout));
     drawTabs();
     route();
@@ -936,7 +944,7 @@
           const result = h('div', {});
           const test = existing ? h('button', { type: 'button', text: 'Send a test' }) : null;
           test?.addEventListener('click', () => busy(test, 'Sending…', async () => { try { const r = await ops('channels/test', { id: existing.id }); put(result, h('div', { class: 'notice ' + (r.ok ? 'ok' : 'error'), role: 'status', text: r.ok ? 'Sent. Check that it arrived.' : `Not sent: ${r.error}` })); } catch (error) { failure(box, error); } }));
-          const work = async () => { try { await ops('config', { kind: 'channel', action: 'save', id: existing?.id, item: { name: name.input.value, type, ...read() } }); close.done(); load(); } catch (error) { failure(box, error); } };
+          const work = async () => { try { await saveItem('channel', existing, { name: name.input.value, type, ...read() }, { name: 'Name', to: 'Send to', chat: 'Chat id', user: 'User key', room: 'Room id' }, changedBars); close.done(); load(); } catch (error) { failure(box, error); } };
           const remove = existing ? group({}, actionRow('Delete this channel', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Monitors and alerts stop sending to it.', 'Delete', async () => { await ops('config', { kind: 'channel', action: 'delete', id: existing.id }); close.done(); load(); }) })) : null;
           return saveForm(save, work, group({}, name.row, kind.row), fields, result, box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save));
         });
@@ -952,7 +960,7 @@
           const chosen = new Set(existing?.channels ?? []);
           const rows = cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } })));
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-          const work = async () => { try { await ops('config', { kind: 'alert', action: 'save', id: existing?.id, item: { name: name.input.value, query: query.input.value, threshold: threshold.input.value, minutes: within.input.value, quietMinutes: quiet.input.value, channels: [...chosen] } }); close.done(); load(); } catch (error) { failure(box, error); } };
+          const work = async () => { try { await saveItem('alert', existing, { name: name.input.value, query: query.input.value, threshold: threshold.input.value, minutes: within.input.value, quietMinutes: quiet.input.value, channels: [...chosen] }, { name: 'Name', query: 'Search', threshold: 'At least (events)', minutes: 'Within (minutes)', quietMinutes: 'Then stay quiet for (minutes)', channels: 'Notify' }, changedBars); close.done(); load(); } catch (error) { failure(box, error); } };
           const remove = existing ? group({}, actionRow('Delete this alert', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'It stops sending.', 'Delete', async () => { await ops('config', { kind: 'alert', action: 'delete', id: existing.id }); close.done(); load(); }) })) : null;
           return saveForm(save, work, group({}, name.row, query.row, threshold.row, within.row, quiet.row), group({ title: 'Notify' }, rows), box, remove, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });
@@ -967,7 +975,7 @@
           const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
           const work = async () => {
             try {
-              const r = await ops('config', { kind: 'source', action: 'save', id: existing?.id, item: { kind, name: name.input.value, scope: scope.select.value, resource: resource.input.value, ...(address ? { address: address.input.value } : {}) } });
+              const r = await saveItem('source', existing, { kind, name: name.input.value, scope: scope.select.value, resource: resource.input.value, ...(address ? { address: address.input.value } : {}) }, { name: 'Name', scope: 'Dashboard', address: 'Sender address', resource: 'Shown as' }, changedBars);
               close.done(); load();
               if (r.token) showToken(r.token);
             } catch (error) { failure(box, error); }

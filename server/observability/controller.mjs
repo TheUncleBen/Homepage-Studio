@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createEngineHost, createQueryHost } from './host.mjs';
 import { unknownDashboard } from './query.mjs';
 import { createDefinitions, cleanMonitor, cleanMaintenance, cleanChannel, cleanView, cleanSource, cleanAlert, cleanSettings, publicChannel, publicMonitor, hashToken, newToken, DefinitionError } from './definitions.mjs';
-import { keepTheirs } from '../auth/store.mjs';
+import { keepTheirs, sameValue } from '../auth/store.mjs';
 import { STUDIO_SCOPE, SCOPE, SECRET_FIELD, serverTimeZone, severityLabel } from './model.mjs';
 import { createHash } from 'node:crypto';
 import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/error-classes.mjs';
@@ -403,7 +403,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     const spec = KINDS[kind];
     if (!spec) throw new OpsError('Choose what to change.');
     if (spec.fresh && !current.fresh()) throw new OpsError('Confirm it’s you to continue.', 'REAUTH_REQUIRED', 401);
-    let token = null;
+    let token = null, saved = true;
     const dashboards = await dashboardsList();
     const known = new Set([STUDIO_SCOPE, ...(dashboards ?? []).map(entry => entry.id)]);
     const result = await definitions.mutate(draft => {
@@ -449,10 +449,22 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
         token = newToken();
         if (kind === 'monitor') item.push.tokenHash = hashToken(token); else item.tokenHash = hashToken(token);
       }
+      const changedElsewhere = [];
+      if (existing) {
+        const mine = spec.publish(item), stored = spec.publish(existing), keys = [...new Set([...Object.keys(mine), ...Object.keys(stored)])];
+        const loaded = body.loaded && typeof body.loaded === 'object' ? Object.fromEntries(keys.map(key => [key, body.loaded[key] ?? null])) : undefined;
+        const sent = { ...mine }, theirs = keepTheirs(mine, loaded, stored, keys);
+        for (const key of theirs) {
+          if (key in existing) item[key] = existing[key]; else delete item[key];
+          if (!sameValue(sent[key], loaded[key])) changedElsewhere.push(key);
+        }
+        saved = !theirs.length || keys.some(key => !sameValue(sent[key], stored[key]) && !theirs.includes(key));
+        if (!saved) return { item: stored, changedElsewhere };
+      }
       if (existing) list[index] = item; else list.push(item);
-      return { item: spec.publish(item) };
+      return { item: spec.publish(item), ...(existing ? { changedElsewhere } : {}) };
     });
-    await audit(current, kind, action, result.item?.name ?? body.item?.name ?? result.removed);
+    if (saved) await audit(current, kind, action, result.item?.name ?? body.item?.name ?? result.removed);
     await refresh();
     return { ...result, ...(token ? { token } : {}) };
   }

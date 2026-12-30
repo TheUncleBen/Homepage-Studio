@@ -405,11 +405,11 @@ test('no answer about the settings repeats a header value or a channel secret', 
   const { api, studio } = setup(t);
   await studio.start();
   const answers = [];
-  const save = async (kind, item, id) => { const answer = await api('config', { body: { kind, action: 'save', id, item } }); assert.equal(answer.status, 200, JSON.stringify(answer.value)); answers.push(answer.value); return answer.value.item; };
+  const save = async (kind, item, id, loaded) => { const answer = await api('config', { body: { kind, action: 'save', id, loaded, item } }); assert.equal(answer.status, 200, JSON.stringify(answer.value)); answers.push(answer.value); return answer.value.item; };
   const monitor = await save('monitor', { name: 'API', scope: 'default', type: 'http', interval: 600, http: { url: 'http://127.0.0.1:1/', headers: [{ name: 'Authorization', value: 'hidden-header' }] } });
   const hook = await save('channel', { name: 'Hook', type: 'webhook', url: 'https://hook.example.com/hidden-path', secret: 'hidden-secret' });
   await save('channel', { name: 'Phone', type: 'gotify', url: 'https://push.example.com/hidden-path', token: 'hidden-token' });
-  await save('channel', { name: 'Renamed', type: 'webhook', url: '', secret: '' }, hook.id);
+  await save('channel', { name: 'Renamed', type: 'webhook', url: '', secret: '' }, hook.id, hook);
   const config = (await api('config')).value;
   answers.push(config, (await api(`monitors/${monitor.id}`)).value);
   assert.deepEqual(config.monitors[0].http.headers, [{ name: 'Authorization', valueSet: true }]);
@@ -477,6 +477,27 @@ test('two administrators with the same Storage or Syslog setting: the first save
   assert.deepEqual((await save({ logDays: '60' }, settings)).value.changedElsewhere, []);
   assert.ok(await until(async () => (await search('type:ops.settings.changed')).length >= 3));
   assert.equal((await search('type:ops.settings.changed')).length, 3);
+});
+
+test('two administrators editing the same Operations item: the first change stays, the rest of the second is saved, and an older view never un-pauses', async t => {
+  const { api, studio } = setup(t);
+  await studio.start();
+  const save = async (item, loaded) => api('config', { body: { kind: 'monitor', action: 'save', id: item.id, item, loaded } });
+  const first = (await api('config', { body: { kind: 'monitor', action: 'save', item: { name: 'API', scope: 'default', type: 'push', push: { period: 3600 } } } })).value.item;
+  assert.equal((await save({ ...first, name: 'Theirs' }, first)).status, 200);
+  assert.equal((await api('config', { body: { kind: 'monitor', action: 'pause', id: first.id } })).status, 200);
+  const mixed = await save({ ...first, name: 'Mine', interval: 900 }, first);
+  assert.equal(mixed.status, 200);
+  assert.deepEqual(mixed.value.changedElsewhere, ['name']);
+  const stored = (await api('config')).value.monitors.find(item => item.id === first.id);
+  assert.deepEqual([stored.name, stored.interval, stored.paused], ['Theirs', 900, true]);
+  assert.deepEqual(mixed.value.item, stored);
+  assert.deepEqual((await save({ ...first, name: 'Again' }, first)).value.changedElsewhere, ['name']);
+  const missing = await save({ ...first, name: 'Blind' });
+  assert.equal(missing.status, 409);
+  assert.equal(missing.value.error, 'This page is out of date. Reload it and try again.');
+  assert.deepEqual((await save({ ...stored, name: 'Later' }, stored)).value.changedElsewhere, []);
+  assert.equal((await api('config')).value.monitors.find(item => item.id === first.id).name, 'Later');
 });
 
 test('Logs name session policies and devices as the pages do, and keep the event types', async t => {

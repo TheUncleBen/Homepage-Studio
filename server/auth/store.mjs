@@ -22,12 +22,14 @@ export class AuthError extends Error {
   }
 }
 
+const valueText = value => JSON.stringify(Array.isArray(value) ? [...value].sort() : value ?? null).normalize('NFC');
+export const sameValue = (one, two) => valueText(one) === valueText(two);
+
 export function keepTheirs(mine, loaded, stored, keys = Object.keys(mine)) {
-  const text = value => JSON.stringify(Array.isArray(value) ? [...value].sort() : value ?? null).normalize('NFC');
   const theirs = keys.filter(key => {
-    if (text(mine[key]) === text(stored[key])) return false;
+    if (sameValue(mine[key], stored[key])) return false;
     if (loaded?.[key] === undefined) throw new AuthError('This page is out of date. Reload it and try again.', 'LOADED_VALUES_MISSING', 409);
-    return text(loaded[key]) !== text(stored[key]);
+    return !sameValue(loaded[key], stored[key]);
   });
   for (const key of theirs) mine[key] = stored[key];
   return theirs;

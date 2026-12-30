@@ -42,10 +42,9 @@ const dashboardEdit = (endpoint, change, extra = {}) => ({ endpoint, load: state
 const opsItem = (kind, make, edit) => ({
   endpoint: '/studio/api/ops/config', covers: `${kind}:save`, load: opsConfig, read: opsConfig,
   prepare: async f => { if (!f.ops?.[kind]) { f.ops ??= {}; f.ops[kind] = (await ok(f, '/studio/api/ops/config', { kind, action: 'save', item: await make(f) }, f.a)).item.id; } },
-  change: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, item: { ...item, name: `${kind} ${tag}` } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].name`]: `${kind} ${tag}` } }; },
-  other: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); const [field, value] = edit(item, tag); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, item: { ...item, [field]: value } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].${field}`]: value } }; },
-  fault: 'An Operations item save replaces the whole item with no revision or loaded-values check: the second editor’s save puts back the old name the first editor changed.',
-  faultAt: STEP.survives,
+  change: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, loaded: item, item: { ...item, name: `${kind} ${tag}` } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].name`]: `${kind} ${tag}` } }; },
+  other: (s, tag, f) => { const item = s[KIND_LISTS[kind]].find(entry => entry.id === f.ops[kind]); const [field, value] = edit(item, tag); return { path: '/studio/api/ops/config', body: { kind, action: 'save', id: item.id, loaded: item, item: { ...item, [field]: value } }, expect: { [`${KIND_LISTS[kind]}.[id=${item.id}].${field}`]: value } }; },
+  sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
 });
 const KIND_LISTS = { monitor: 'monitors', maintenance: 'maintenance', channel: 'channels', view: 'views', source: 'sources', alert: 'alerts' };
 
@@ -249,9 +248,7 @@ const SAVES = [
     endpoint: '/studio/api/ops/config', covers: 'monitor:pause, monitor:resume', load: opsConfig, read: opsConfig,
     prepare: async f => { f.paused ??= (await ok(f, '/studio/api/ops/config', { kind: 'monitor', action: 'save', item: { name: 'Pausable', scope: 'default', type: 'push', push: { period: 3600 } } }, f.a)).item.id; },
     change: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: item.paused ? 'resume' : 'pause', id: item.id }, expect: { [`monitors.[id=${item.id}].paused`]: !item.paused } }; },
-    other: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: 'save', id: item.id, item: { ...item, name: `Pausable ${tag}` } }, expect: { [`monitors.[id=${item.id}].name`]: `Pausable ${tag}` } }; },
-    fault: 'An Operations item save replaces the whole item with no revision or loaded-values check: a monitor saved from an older view un-pauses (or re-pauses) a monitor another administrator just paused or resumed.',
-    faultAt: STEP.survives,
+    other: (s, tag, f) => { const item = s.monitors.find(entry => entry.id === f.paused); return { path: '/studio/api/ops/config', body: { kind: 'monitor', action: 'save', id: item.id, loaded: item, item: { ...item, name: `Pausable ${tag}` } }, expect: { [`monitors.[id=${item.id}].name`]: `Pausable ${tag}` } }; },
   },
   {
     endpoint: '/studio/api/ops/config', covers: 'settings', load: opsConfig, read: opsConfig,
@@ -376,7 +373,7 @@ const EXEMPT = {
     '/studio/auth/account/link/confirm': 'Provider link ceremony.', '/studio/auth/account/link/cancel': 'Provider link ceremony.',
     '/studio/auth/admin/reset': 'One-way action on an account (new reset link), no edited field.', '/studio/auth/admin/unlink': 'One-way action on an account.', '/studio/auth/admin/delete': 'One-way action; a later edit of the deleted account answers 404.', '/studio/auth/admin/sessions/revoke': 'One-way action.',
   },
-  opsKinds: { override: 'A card monitor override needs a card monitor, which only exists once the monitoring engine has read a card with a status check; it is stored with the same whole-value replacement as the items above (see the monitor fault).' },
+  opsKinds: { override: 'A card monitor override needs a card monitor, which only exists once the monitoring engine has read a card with a status check; it is still stored as one whole value with no loaded-values check, unlike the items above.' },
   actions: {
     '/studio/api/dashboards': { expire: 'Refused by the endpoint (“Choose a supported dashboard operation”); the archive sweep runs it inside the server.' },
     '/studio/api/service': { add: 'Goes through the same revision-checked dashboard save as the covered update.', delete: 'Goes through the same revision-checked dashboard save as the covered update.' },

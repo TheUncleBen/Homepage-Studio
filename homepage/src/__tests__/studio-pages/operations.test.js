@@ -722,3 +722,46 @@ describe("numbers, dates and times follow the viewer's language", () => {
     expect(windows.one("dialog .nav-row small").textContent).toBe("One · So, Di 02:00–14:30");
   });
 });
+
+describe("someone else changed the same item while the dialog was open", () => {
+  const nothing = (name) =>
+    `Not saved. Someone else changed “${name}” while this page was open. It now shows their value. Change it again if you still want yours.`;
+  const except = (name) =>
+    `Saved, except “${name}”. Someone else changed it while this page was open. It now shows their value. Change it again if you still want yours.`;
+  const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
+
+  it("a monitor sends the item as its dialog got it, and the page names the field that kept their value", async () => {
+    const definition = { id: "m", name: "Router", scope: "one", type: "http", interval: 60, timeout: 10, failures: 2, retryInterval: 20, tags: [], notify: { channels: [], up: true, resendMinutes: 0 }, http: { url: "https://router.example.test" } };
+    const page = await open("#monitor/m", {
+      "GET /studio/api/ops/config": configuration(),
+      "GET /studio/api/ops/monitors/m": { ...detail(), definition },
+      "POST /studio/api/ops/config": { item: { ...definition, name: "Theirs" }, changedElsewhere: ["name"] },
+    });
+    page.one("button", "Edit").click();
+    await settle();
+    page.type(page.field("Name", page.dialog()), "Mine");
+    page.one("button", "Save", page.dialog()).click();
+    await settle();
+    expect(page.sent("POST /studio/api/ops/config")[0].body).toMatchObject({ kind: "monitor", action: "save", id: "m", loaded: definition, item: { name: "Mine" } });
+    expect(page.has("dialog[open]")).toBe(false);
+    expect(bars(page)).toEqual([nothing("Name")]);
+  });
+
+  it("a log alert in Administration says what was saved and which field kept their value", async () => {
+    const alert = { id: "a", name: "Errors", query: "severity:error", threshold: 5, minutes: 5, quietMinutes: 30, channels: [] };
+    const page = await open("#overview", {
+      "GET /studio/api/ops/config": configuration({ alerts: [alert] }),
+      "POST /studio/api/ops/config": { item: { ...alert, query: "severity:warn", threshold: 9 }, changedElsewhere: ["query"] },
+    });
+    const holder = page.window.StudioUI.changedNotices();
+    page.document.body.append(holder, page.window.StudioOps.adminPanel(Object.assign((name, make) => make(), { shown: null }), holder));
+    await settle();
+    page.one(".nav-title > span", "Errors").closest("button").click();
+    page.type(page.field("Search", page.dialog()), "severity:info");
+    page.type(page.field("At least (events)", page.dialog()), "9");
+    page.one("button", "Save", page.dialog()).click();
+    await settle();
+    expect(page.sent("POST /studio/api/ops/config")[0].body).toMatchObject({ kind: "alert", id: "a", loaded: alert });
+    expect(bars(page)).toEqual([except("Search")]);
+  });
+});
