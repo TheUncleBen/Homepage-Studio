@@ -197,12 +197,13 @@ const edgeColour = (value, dark, tokens) => {
   const picked = pair ? pair[dark ? 2 : 1] : value;
   const lighter = /^color-mix\(in srgb, var\(--([\w-]+)\), (#[\da-f]{6}) (\d+)%\)$/.exec(picked);
   if (lighter) return blend(lighter[2], lighter[3] / 100, tokens[lighter[1]]);
-  return picked === 'transparent' ? null : tokens[/^var\(--([\w-]+)\)$/.exec(picked)?.[1]];
+  const [, first, second] = /^var\(--([\w-]+)(?:, var\(--([\w-]+)\))?\)$/.exec(picked) ?? [];
+  return picked === 'transparent' ? null : tokens[first] ?? tokens[second];
 };
 const PRESETS = ACCENT_PRESETS.map(preset => preset.color);
 const edgesReadOn = (background, accents = PRESETS, edges = EDGES, modes = [true, false]) => {
   for (const [selector, property] of edges) {
-    const value = style(selector)[property];
+    const value = (background === 'raised' && style(`:where(dialog) ${selector}`)[property]) || style(selector)[property];
     assert.ok(value, `${selector} sets ${property}`);
     const edge = property === 'box-shadow' ? /^inset 0 0 0 1px (.+)$/.exec(value)?.[1] : value;
     assert.ok(edge, `${selector} draws a 1 px edge inside: ${value}`);
@@ -241,4 +242,4 @@ test('in light mode the main button, switched-on switches and the accent pill un
 
 test('the same edges read at 3:1 with a typed accent colour', { todo: 'a white or yellow accent in light mode leaves the main button and switches at 2.48 to 2.70 to 1; with Ben' }, () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
 
-test('the same edges read at 3:1 inside dialogs', { todo: 'the Slate base in light mode measures 2.98 to 1 for fields and pills; with Ben' }, () => edgesReadOn('raised'));
+test('the same edges read at 3:1 inside dialogs', () => edgesReadOn('raised'));

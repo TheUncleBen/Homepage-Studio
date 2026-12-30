@@ -66,6 +66,18 @@ describe("appearance settings", () => {
         }
       }
   });
+
+  it("moves the edge colour used in dialogs only where it reads under 3:1 on a dialog", () => {
+    const moved = [];
+    for (const base of Object.keys(BASES))
+      for (const mode of ["light", "dark"]) {
+        const { tokens } = appearanceTokens({ studioTheme: { mode, base } });
+        expect(contrastRatio(tokens["line-raised"], tokens.raised)).toBeGreaterThanOrEqual(3);
+        if (contrastRatio(tokens["line-strong"], tokens.raised) >= 3) expect(tokens["line-raised"]).toBe(tokens["line-strong"]);
+        else moved.push(`${base} ${mode}`);
+      }
+    expect(moved).toEqual(["slate light"]);
+  });
 });
 
 describe("platform defaults", () => {

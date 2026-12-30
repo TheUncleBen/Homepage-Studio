@@ -173,6 +173,7 @@ export function appearanceTokens(settings = {}, systemDark = true) {
     "accent-contrast": readable("#ffffff", [solid, hover]),
     "accent-soft": soft,
     "accent-line": readable(mix(base.surface, appearance.accent, 0.6), backgrounds, 3),
+    "line-raised": readable(base["line-strong"], [base.raised], 3),
     focus: readable(appearance.accent, backgrounds, 3),
   };
   return { mode: dark ? "dark" : "light", tokens };
