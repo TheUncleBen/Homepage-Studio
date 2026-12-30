@@ -1233,10 +1233,9 @@ export function createStudioServer(options = {}) {
   }
   async function handleRequest(req, res) {
     for (const [name, value] of Object.entries(responseHeaders)) res.setHeader(name, value);
-    const asked = String(req.url).split('?')[0];
+    const path = req.url.split('?')[0];
     try {
       original.checkRequest(req);
-      const path = req.url.split('?')[0];
       if (['/studio/live', '/studio/health'].includes(path)) return await original.handle(req, res);
       const brand = brandFile(path);
       if (brand) return await sendBrandFile(req, res, brand);
@@ -1547,7 +1546,7 @@ export function createStudioServer(options = {}) {
       if (error instanceof DashboardError && error.code === 'DASHBOARD_NOT_FOUND' && wantsHtmlPage(req)) return unavailablePage(req, res, Number(error.status) || 404);
       const diagnostic = /^\/(?:[^/]+\/)?studio\/api\//.test(req.url.split('?')[0]);
       const status = error instanceof ConfigError && !diagnostic ? 503 : Number(error.status || error.statusCode) || 500;
-      if (status >= 500 && wantsHtmlPage(req) && !res.headersSent) return notReadyPage(req, res, isAuthPath(asked) ? STUDIO_NOT_READY : null);
+      if (status >= 500 && wantsHtmlPage(req) && !res.headersSent) return notReadyPage(req, res, isAuthPath(path) ? STUDIO_NOT_READY : null);
       json(res, status, { error: error instanceof DashboardError || error instanceof ConfigError || error instanceof PlatformError || status < 500 ? error.message : fullDiskOr(error, 'The dashboard could not be opened. Check the application logs and persistent storage.'), code: error.code || 'DASHBOARD_ERROR' });
     }
   }

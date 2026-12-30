@@ -91,7 +91,7 @@ const blockFrom = (lines, index) => {
 export function routeText(path, { index, routes, service }) {
   const quoted = new RegExp(`'(?:(?:GET|POST) )?${path.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}'`);
   const indexLines = index.split('\n'), serviceLines = service.split('\n');
-  const admin = serviceLines.findIndex(line => /^  const admin = \{/.test(line));
+  const admin = serviceLines.findIndex(line => /^ {2}const admin = \{/.test(line));
   const blocks = indexLines.flatMap((line, at) => quoted.test(line) ? [blockFrom(indexLines, at)] : []);
   for (const line of routes.split('\n')) {
     const called = quoted.test(line) && line.match(/auth\.admin\.(\w+)\(/)?.[1];
