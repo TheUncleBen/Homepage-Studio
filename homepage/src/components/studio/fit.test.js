@@ -22,6 +22,7 @@ function card(blockSizes) {
 }
 
 describe("standsUp", () => {
+  afterEach(() => vi.restoreAllMocks());
   it("passes a card whose blocks are only too wide", () => {
     expect(standsUp(card([{ sw: 140, cw: 74 }]))).toBe(true);
   });
@@ -45,7 +46,6 @@ describe("standsUp", () => {
     };
     expect(passes(1.5)).toEqual([true, true]);
     expect(passes(1.6)).toEqual([false, false]);
-    vi.restoreAllMocks();
   });
 });
 
