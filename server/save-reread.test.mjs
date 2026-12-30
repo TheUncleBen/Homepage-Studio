@@ -161,11 +161,15 @@ const SAVES = [
   {
     endpoint: DASH + 'library', covers: 'add, rename', load: (f, cookie) => f.request(DASH + 'library', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'library', { cookie }).then(answer => answer.json),
     prepare: async f => { const s = await state(f, f.a); f.shared ??= (await ok(f, DASH + 'library', { action: 'add', kind: 'widget', scope: 'everyone', name: 'Shared widget', panelId: s.serviceWidgets[0].id }, f.a)).entry.id; },
-    change: (s, tag) => ({ path: DASH + 'library', body: { action: 'rename', kind: 'widget', scope: 'everyone', id: s.widgets.find(item => item.name.startsWith('Shared')).id, name: `Shared ${tag}` }, expect: { [`widgets.[id=${s.widgets.find(item => item.name.startsWith('Shared')).id}].name`]: `Shared ${tag}` } }),
+    change: (s, tag) => ({ path: DASH + 'library', body: { action: 'rename', kind: 'widget', scope: 'everyone', id: s.widgets.find(item => item.name.startsWith('Shared')).id, loaded: s.widgets.find(item => item.name.startsWith('Shared')), name: `Shared ${tag}` }, expect: { [`widgets.[id=${s.widgets.find(item => item.name.startsWith('Shared')).id}].name`]: `Shared ${tag}` } }),
     other: (s, tag, f) => ({ path: DASH + 'library', body: { action: 'add', kind: 'widget', scope: 'dashboard', name: `Library ${tag}`, panelId: f.panelId }, expect: { [`widgets.[name=Library ${tag}].scope`]: 'dashboard' } }),
-    sameField: true,
-    fault: 'A saved widget or look is renamed or updated with no revision check: when two editors rename the same saved widget, the second name silently replaces the first.',
-    faultAt: STEP.sameField,
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
+  },
+  {
+    endpoint: DASH + 'library', personal: true, covers: 'update', load: (f, cookie) => f.request(DASH + 'library', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'library', { cookie }).then(answer => answer.json),
+    prepare: async f => { f.look ??= (await ok(f, DASH + 'library', { action: 'add', kind: 'look', scope: 'me', name: 'Own look', look: { fill: 'tint', corners: 'round' } }, f.a)).entry.id; },
+    change: (s, tag, f) => { const entry = s.looks.find(item => item.id === f.look); const corners = ['square', 'default', 'round'][NUMBER[tag] % 3]; return { path: DASH + 'library', body: { action: 'update', kind: 'look', scope: 'me', id: entry.id, loaded: entry, look: { ...entry.look, corners } }, expect: { [`looks.[id=${entry.id}].look.corners`]: corners } }; },
+    single: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: '/studio/api/saved-items', covers: 'rename, delete', load: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json),
@@ -376,7 +380,7 @@ const EXEMPT = {
     '/studio/api/service-widget': { add: 'Goes through the same revision-checked dashboard save as the covered update.', delete: 'Goes through the same revision-checked dashboard save as the covered update.' },
     '/studio/api/info-widget': { update: 'Goes through the same revision-checked dashboard save as the covered add.', delete: 'Goes through the same revision-checked dashboard save as the covered add.' },
     '/studio/api/bookmark': { update: 'Goes through the same revision-checked dashboard save as the covered add.', delete: 'Goes through the same revision-checked dashboard save as the covered add.' },
-    '/studio/api/library': { update: 'Same handler and the same missing revision check as the covered rename (the known saved-widget fault).', delete: 'One-way removal; a later change of the removed item answers 404.' },
+    '/studio/api/library': { delete: 'One-way removal; a later change of the removed item answers 404.' },
     '/studio/api/backups': { restore: 'Restarts the application to apply the backup; covered by the backup restore tests.' },
     '/studio/auth/admin/policy': { delete: 'One-way removal; a later change of the removed policy answers 404.' },
     '/studio/api/ops/config': { delete: 'One-way removal; a later change of the removed item answers 404.', token: 'Makes a new push or log-source token; there is no edited field to merge.' },

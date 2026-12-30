@@ -1186,7 +1186,7 @@ export function createStudioServer(options = {}) {
       return json(res, 200, { revision, configurationRevision, board, discoveredSources, hiddenDiscoveredIds, warnings });
     }
     if (path !== '/studio/api/library') return json(res, 404, { error: 'This editor endpoint does not exist.' });
-    if (Object.keys(change).some((key) => !['action', 'kind', 'scope', 'id', 'name', 'look', 'panelId', 'editSession'].includes(key))) throw new LibraryError('Send a saved widget or look change.');
+    if (Object.keys(change).some((key) => !['action', 'kind', 'scope', 'id', 'name', 'look', 'panelId', 'editSession', 'loaded'].includes(key))) throw new LibraryError('Send a saved widget or look change.');
     const { action, kind } = change;
     if (kind === 'look') {
       if (change.scope !== 'me') throw new LibraryError('Looks for This dashboard are saved with its arrangement.');
@@ -1224,10 +1224,11 @@ export function createStudioServer(options = {}) {
     }
     const existing = await target.read(change.id);
     if (existing.kind !== kind) throw new LibraryError('That saved item no longer exists.', 'LIBRARY_NOT_FOUND', 404);
-    if (action === 'rename') return json(res, 200, { entry: publicEntry(await target.update(change.id, { name: change.name }), change.scope) });
+    const seen = { loaded: change.loaded };
+    if (action === 'rename') return json(res, 200, { entry: publicEntry(await target.update(change.id, { name: change.name }, seen), change.scope), changedElsewhere: seen.changedElsewhere });
     if (action === 'update') {
       const input = kind === 'look' ? { look: change.look } : { widget: await widgetOf() };
-      return json(res, 200, { entry: publicEntry(await target.update(change.id, input), change.scope) });
+      return json(res, 200, { entry: publicEntry(await target.update(change.id, input, kind === 'look' ? seen : undefined), change.scope), changedElsewhere: seen.changedElsewhere });
     }
     if (action === 'delete') { await target.remove(change.id); return json(res, 200, { removed: true }); }
     throw new LibraryError('Choose add, rename, update or delete.');

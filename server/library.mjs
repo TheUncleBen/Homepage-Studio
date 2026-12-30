@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { LookError, validateBehaviour, validateLook } from '../homepage/src/components/studio/look.mjs';
 import { PLACEHOLDER, SECRET_FIELDS } from './connections.mjs';
+import { keepTheirs, sameValue } from './auth/store.mjs';
 
 export const LIBRARY_FILE = 'studio-library.json';
 export const SHARED_LIBRARY_FILE = 'studio-shared-library.json';
@@ -150,12 +151,18 @@ export function createLibrary({ dir, file = LIBRARY_FILE, looks = true }) {
       await writeFile(dir, path, [...list, entry]);
       return entry;
     }),
-    update: (id, input) => serial(async () => {
+    update: (id, input, seen) => serial(async () => {
       const list = await readFile(path);
       const entry = find(list, id);
       const next = { ...entry };
       if (input?.name !== undefined) { next.name = validName(input.name, 'it'); nameFree(list, entry.kind, next.name, id); }
       if (input?.look !== undefined || input?.widget !== undefined) Object.assign(next, content(entry.kind, input));
+      if (seen) {
+        const sent = { ...next }, keys = ['name', 'look'].filter((key) => input?.[key] !== undefined);
+        const theirs = keepTheirs(next, seen.loaded, entry, keys);
+        seen.changedElsewhere = theirs.filter((key) => !sameValue(sent[key], seen.loaded[key]));
+        if (theirs.length && theirs.length === keys.length) return entry;
+      }
       next.updatedAt = new Date().toISOString();
       await writeFile(dir, path, list.map((item) => (item.id === id ? next : item)));
       return next;

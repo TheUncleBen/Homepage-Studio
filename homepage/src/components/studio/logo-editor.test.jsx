@@ -72,7 +72,9 @@ describe("dashboard logo", () => {
   });
 
   it("an upload over a logo someone else changed is not saved, says so, and shows theirs", async () => {
-    const fetch = vi.fn(async () => reply(200, { logo: { type: "image/png", version: "theirs" }, changedElsewhere: ["logo"] }));
+    const fetch = vi.fn(async () =>
+      reply(200, { logo: { type: "image/png", version: "theirs" }, changedElsewhere: ["logo"] }),
+    );
     vi.stubGlobal("fetch", fetch);
     const onChange = vi.fn(async () => {});
     const { container } = render(<LogoEditor logo={{ type: "image/png", version: "abc" }} onChange={onChange} />);

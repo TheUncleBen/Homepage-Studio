@@ -10,7 +10,12 @@ export function useLibrary(enabled = true) {
     shouldRetryOnError: false,
   });
   const change = async (body) => {
-    const result = await studioRequest("/studio/api/library", body);
+    const entry = ["rename", "update"].includes(body.action)
+      ? [...(data?.widgets || []), ...(data?.looks || [])].find(
+          (item) => item.id === body.id && item.scope === body.scope,
+        )
+      : null;
+    const result = await studioRequest("/studio/api/library", entry ? { ...body, loaded: entry } : body);
     await mutate();
     return result;
   };

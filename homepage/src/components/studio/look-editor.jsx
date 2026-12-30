@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { BackgroundAdjust, BackgroundGrid, FILL_FAMILIES, familyOf } from "./background-picker";
 import { PALETTE } from "./card-chart";
 import { useCardTheme } from "./card-look";
+import { changedElsewhere } from "./changed-elsewhere.mjs";
 import ColourField from "./colour-field";
 import { certificateRemedy, useStudioAdmin } from "./connections";
 import { useEditorDraft } from "./draft-guard";
@@ -61,6 +62,7 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
   const [asking, setAsking] = useState(null);
   useEditorDraft(Boolean(naming?.name) || (Boolean(renaming) && renaming.name !== renaming.from));
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const panelId = useId();
   const current = lookOnly(look);
   const mine = personal?.available ? personal.looks || [] : [];
@@ -79,8 +81,13 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
         entry.id !== except &&
         entry.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
     );
+  const theirs = (entry, result) => {
+    if (result?.changedElsewhere?.length) setNotice(changedElsewhere(entry.name, false));
+    return Boolean(result?.changedElsewhere?.length);
+  };
   const run = async (operation) => {
     setError(null);
+    setNotice(null);
     try {
       await operation();
       return true;
@@ -102,14 +109,20 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
       const name = renaming.name.trim();
       if (!name || name.length > 40 || taken(name, entry.scope, entry.id)) return;
       if (entry.scope === "dashboard") onChange(saved.map((item) => (item.id === entry.id ? { ...item, name } : item)));
-      else await personal.change({ action: "rename", kind: "look", scope: "me", id: entry.id, name });
+      else theirs(entry, await personal.change({ action: "rename", kind: "look", scope: "me", id: entry.id, name }));
       setRenaming(null);
     });
   const update = (entry) =>
     run(async () => {
       if (entry.scope === "dashboard")
         onChange(saved.map((item) => (item.id === entry.id ? { ...item, look: current } : item)));
-      else await personal.change({ action: "update", kind: "look", scope: "me", id: entry.id, look: current });
+      else if (
+        theirs(
+          entry,
+          await personal.change({ action: "update", kind: "look", scope: "me", id: entry.id, look: current }),
+        )
+      )
+        return;
       const count = usage ? usage(entry.look) : 0;
       if (count > 0 && onUpdateUsers) setAsking({ entry, from: entry.look, to: current, count });
     });
@@ -376,6 +389,11 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
       {error && (
         <p className="studio-field-error" role="alert">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p className="studio-callout studio-callout-warn" role="status">
+          {notice}
         </p>
       )}
     </Row>

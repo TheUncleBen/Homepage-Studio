@@ -4,6 +4,7 @@ import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
 import { cardFits, resolvedBehaviour, resolvedLook, useCardFit, widgetFields } from "./card-look";
+import { changedElsewhere } from "./changed-elsewhere.mjs";
 import { UnreadableColours } from "./colour-field";
 import ConfigForm, { LINK_FIELDS, SERVICE_FIELDS } from "./config-form";
 import { ErrorMessage } from "./dialog";
@@ -304,10 +305,11 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
   const [deleting, setDeleting] = useState(null);
   useEditorDraft(Boolean(renaming) && renaming.name !== renaming.from);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const names = new Map([...(catalog.service || []), ...(catalog.info || [])].map((item) => [item.type, item.name]));
   const rename = (entry) =>
     run(async () => {
-      await library.change({
+      const result = await library.change({
         action: "rename",
         kind: "widget",
         scope: entry.scope,
@@ -315,6 +317,7 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
         name: renaming.name.trim(),
       });
       setRenaming(null);
+      if (result?.changedElsewhere?.length) setNotice(changedElsewhere(entry.name, false));
     });
   const needle = query.trim().toLowerCase();
   const shown = library.widgets.filter((entry) =>
@@ -322,6 +325,7 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
   );
   const run = async (operation) => {
     setError(null);
+    setNotice(null);
     try {
       await operation();
     } catch (err) {
@@ -341,6 +345,11 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
   return (
     <>
       <ErrorMessage error={error} />
+      {notice && (
+        <p className="studio-callout studio-callout-warn" role="status">
+          {notice}
+        </p>
+      )}
       {canManage && (
         <div className="studio-saved-widgets-head">
           <button type="button" className="studio-text-button" onClick={() => setManaging((value) => !value)}>

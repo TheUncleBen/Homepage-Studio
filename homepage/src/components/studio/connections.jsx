@@ -340,9 +340,7 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
         ["name", "url"].filter((key) => form[key] !== initial[key]).length +
         Object.keys(secrets).length +
         form.clear.length;
-      await onDone(
-        theirs.map((key) => changedElsewhere(key === "url" ? "Address" : "Name", changed > theirs.length)),
-      );
+      await onDone(theirs.map((key) => changedElsewhere(key === "url" ? "Address" : "Name", changed > theirs.length)));
     } catch (failure) {
       setError(failure);
     } finally {

@@ -336,6 +336,32 @@ describe("saved looks", () => {
   });
 });
 
+describe("a saved look someone else changed", () => {
+  it("is not renamed or updated over their change, and says so", async () => {
+    const change = vi.fn(async () => ({ changedElsewhere: ["look"] }));
+    renderEditor({
+      look: { fill: "tint" },
+      savedLooks: [],
+      personalLooks: {
+        available: true,
+        looks: [{ id: "m1", name: "Mine", scope: "me", look: { corners: "round" } }],
+        change,
+      },
+      lookUsage: () => 2,
+      onUpdateLookUsers: vi.fn(),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "None picked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage saved looks" }));
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Manage saved looks" })).getByRole("button", { name: "Update" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Not saved. Someone else changed “Mine” while this page was open. It now shows their value. Change it again if you still want yours.",
+    );
+    expect(screen.queryByText(/other widgets on this dashboard use/)).toBeNull();
+  });
+});
+
 describe("updating a saved look", () => {
   it("keeps focus in its row once the look is this widget's and Update is off", async () => {
     function Editor() {

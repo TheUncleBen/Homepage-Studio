@@ -1511,9 +1511,56 @@ describe("renaming a saved widget", () => {
     fireEvent.change(field, { target: { value: "Border" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await vi.waitFor(() =>
-      expect(calls).toEqual([{ action: "rename", kind: "widget", scope: "dashboard", id: "a1", name: "Border" }]),
+      expect(calls).toEqual([
+        {
+          action: "rename",
+          kind: "widget",
+          scope: "dashboard",
+          id: "a1",
+          name: "Border",
+          loaded: { id: "a1", kind: "widget", name: "Edge", scope: "dashboard", type: "pfsense" },
+        },
+      ]),
     );
     await vi.waitFor(() => expect(screen.queryByLabelText("New name for Edge")).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it("says so when someone else renamed it first, and the list shows their name", async () => {
+    let theirs = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        if (init?.body) theirs = true;
+        const widgets = [
+          { id: "a1", kind: "widget", name: theirs ? "Their edge" : "Edge", scope: "dashboard", type: "pfsense" },
+        ];
+        const value = init?.body
+          ? { entry: widgets[0], changedElsewhere: ["name"] }
+          : { scopes: ["dashboard"], looks: [], widgets };
+        return new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <ContentPicker
+          initial={{ category: "saved" }}
+          catalog={{ info: [], service: [] }}
+          state={{ hiddenDiscoveredIds: [] }}
+          onChoose={vi.fn()}
+          onRestore={vi.fn()}
+          onPlace={vi.fn()}
+        />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Manage saved widgets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByLabelText("New name for Edge"), { target: { value: "Border" } });
+    fireEvent.keyDown(screen.getByLabelText("New name for Edge"), { key: "Enter" });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Not saved. Someone else changed “Edge” while this page was open. It now shows their value. Change it again if you still want yours.",
+    );
+    expect(await screen.findByText("Their edge")).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });
