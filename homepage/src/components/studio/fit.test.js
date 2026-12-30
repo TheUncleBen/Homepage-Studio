@@ -446,6 +446,22 @@ describe("fitting a card", () => {
     expect(broken.dir()).toBe("row");
   });
 
+  it("a chosen arrangement that splits a word at the smallest size gives way to the automatic one", () => {
+    const { root, dir } = wide({ row: 1.6, col: 1.6 });
+    const name = sized(document.createElement("span"), { ch: 26 });
+    name.className = "studio-value-label";
+    name.style.cssText = "font-size: 10px; line-height: 13px";
+    Object.defineProperty(name, "scrollWidth", {
+      get: () => (name.style.overflowWrap === "normal" && dir() === "row" ? 140 : 100),
+    });
+    root.querySelector(".studio-block").append(name);
+    expect(fitCard(root, ROW, blocks, counts)).toMatchObject({ fits: true, relaxed: true });
+    expect(dir()).toBe("col");
+    const kept = wide({ row: 1.6, col: 1.6 });
+    expect(fitCard(kept.root, ROW, blocks, counts)).toMatchObject({ fits: true, relaxed: false });
+    expect(kept.dir()).toBe("row");
+  });
+
   it("draws value names smaller, down to 10 px and under the owner's smallest text, before it breaks a word in one", () => {
     const named = (wordAt) => {
       const { root, dir } = wide({ row: 1.6, col: 1.6 });
