@@ -797,7 +797,7 @@ function createDashboardHandlers(options = {}) {
         const change = await readBody(req, 64 * 1024);
         if (!change || typeof change !== 'object' || Object.keys(change).some((key) => !CONNECTION_KEYS.includes(key))) throw new ConnectionError('Send a connection change.');
         if (change.action === 'add') { const added = await connections.add(change, { by: req.studioActor }); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-added', name: added.name }; return json(res, 200, { connection: publicConnection(added) }); }
-        if (change.action === 'update') { const seen = { loaded: change.loaded }; const updated = await connections.update(change.id, change, seen); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-changed', name: updated.name }; return json(res, 200, { connection: publicConnection(updated), changedElsewhere: seen.changedElsewhere }); }
+        if (change.action === 'update') { const seen = { loaded: change.loaded }; const updated = await connections.update(change.id, change, seen); await options.onSecretsChanged?.(); if (seen.saved) req.studioActivity = { type: 'connection-changed', name: updated.name }; return json(res, 200, { connection: publicConnection(updated), changedElsewhere: seen.changedElsewhere }); }
         if (change.action === 'delete') {
           const gone = (await connections.list()).find((entry) => entry.id === change.id);
           await connections.remove(change.id, { usedBy: (await connectionUsageOf())(change.id) });

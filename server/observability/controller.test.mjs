@@ -500,6 +500,25 @@ test('two administrators editing the same Operations item: the first change stay
   assert.equal((await api('config')).value.monitors.find(item => item.id === first.id).name, 'Later');
 });
 
+test('a save from an older view that changes only a secret stores the secret and keeps the other administrator’s name', async t => {
+  const { api, studio, root } = setup(t);
+  await studio.start();
+  const stored = () => JSON.parse(readFileSync(join(root, 'observability.json'), 'utf8'));
+  const old = (await api('config', { body: { kind: 'channel', action: 'save', item: { name: 'Chan', type: 'webhook', url: 'https://old.example.test/hook' } } })).value.item;
+  assert.equal((await api('config', { body: { kind: 'channel', action: 'save', id: old.id, item: { ...old, name: 'Chan A' }, loaded: old } })).status, 200);
+  const late = await api('config', { body: { kind: 'channel', action: 'save', id: old.id, item: { ...old, url: 'https://new.example.test/hook' }, loaded: old } });
+  assert.equal(late.status, 200);
+  assert.deepEqual(late.value.changedElsewhere, []);
+  const channel = stored().channels.find(item => item.id === old.id);
+  assert.deepEqual([channel.name, channel.url], ['Chan A', 'https://new.example.test/hook']);
+  const monitor = (await api('config', { body: { kind: 'monitor', action: 'save', item: { name: 'API', scope: 'default', type: 'http', interval: 600, http: { url: 'https://watched.example.test', headers: [{ name: 'Authorization', value: 'Bearer old' }] } } } })).value.item;
+  assert.equal((await api('config', { body: { kind: 'monitor', action: 'save', id: monitor.id, item: { ...monitor, failures: 5 }, loaded: monitor } })).status, 200);
+  const header = await api('config', { body: { kind: 'monitor', action: 'save', id: monitor.id, item: { ...monitor, http: { ...monitor.http, headers: [{ name: 'Authorization', value: 'Bearer new' }] } }, loaded: monitor } });
+  assert.equal(header.status, 200);
+  const saved = stored().monitors.find(item => item.id === monitor.id);
+  assert.deepEqual([saved.failures, saved.http.headers.map(item => item.value)], [5, ['Bearer new']]);
+});
+
 test('Logs name session policies and devices as the pages do, and keep the event types', async t => {
   const { studio, search } = setup(t);
   await studio.start();

@@ -948,6 +948,8 @@ test('Activity records a snapshot restore and each change to a dashboard’s sav
   assert.equal(added.status, 200, added.text);
   const connection = added.json.connection.id;
   assert.equal((await f.post('/home/studio/api/connections', { action: 'update', id: connection, name: 'Media 2' }, { cookie })).status, 200);
+  const stale = await f.post('/home/studio/api/connections', { action: 'update', id: connection, name: 'Media old', loaded: { name: 'Media', url: 'https://media.example.test' } }, { cookie });
+  assert.deepEqual([stale.status, stale.json.changedElsewhere], [200, ['name']]);
   assert.equal((await f.post('/home/studio/api/connections', { action: 'delete', id: connection }, { cookie })).status, 200);
   assert.equal((await f.post('/home/studio/api/connections', { action: 'delete', id: connection }, { cookie })).status, 404);
   const { events } = (await f.request('/studio/auth/admin/audit', { cookie })).json;

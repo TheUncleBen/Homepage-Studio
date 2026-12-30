@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createEngineHost, createQueryHost } from './host.mjs';
 import { unknownDashboard } from './query.mjs';
 import { createDefinitions, cleanMonitor, cleanMaintenance, cleanChannel, cleanView, cleanSource, cleanAlert, cleanSettings, publicChannel, publicMonitor, hashToken, newToken, DefinitionError } from './definitions.mjs';
-import { keepTheirs, sameValue } from '../auth/store.mjs';
+import { differs, keepTheirs, sameValue } from '../auth/store.mjs';
 import { STUDIO_SCOPE, SCOPE, SECRET_FIELD, serverTimeZone, severityLabel } from './model.mjs';
 import { createHash } from 'node:crypto';
 import { CLASS_SENTENCES, classifyError } from '../../homepage/src/utils/studio/error-classes.mjs';
@@ -458,7 +458,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
           if (key in existing) item[key] = existing[key]; else delete item[key];
           if (!sameValue(sent[key], loaded[key])) changedElsewhere.push(key);
         }
-        saved = !theirs.length || keys.some(key => !sameValue(sent[key], stored[key]) && !theirs.includes(key));
+        saved = !theirs.length || differs(item, existing);
         if (!saved) return { item: stored, changedElsewhere };
       }
       if (existing) list[index] = item; else list.push(item);

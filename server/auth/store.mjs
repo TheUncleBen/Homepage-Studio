@@ -24,6 +24,7 @@ export class AuthError extends Error {
 
 const valueText = value => JSON.stringify(Array.isArray(value) ? [...value].sort() : value ?? null).normalize('NFC');
 export const sameValue = (one, two) => valueText(one) === valueText(two);
+export const differs = (next, stored) => Object.keys({ ...next, ...stored }).some(key => !sameValue(next[key], stored[key]));
 
 export function keepTheirs(mine, loaded, stored, keys = Object.keys(mine)) {
   const theirs = keys.filter(key => {

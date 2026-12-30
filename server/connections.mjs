@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { keepTheirs, sameValue } from './auth/store.mjs';
+import { differs, keepTheirs, sameValue } from './auth/store.mjs';
 
 export const CONNECTIONS_FILE = 'studio-connections.json';
 export const MAX_CONNECTIONS = 100;
@@ -116,12 +116,15 @@ export function createConnectionStore({ dir }) {
       const next = { ...entry, secrets: { ...entry.secrets } };
       if (input?.name !== undefined) { next.name = validName(input.name); nameFree(list, next.name, id); }
       if (input?.url !== undefined) next.url = validAddress(input.url);
+      let theirs = [];
       if (seen) {
         const sent = { name: next.name, url: next.url };
-        seen.changedElsewhere = keepTheirs(next, seen.loaded && { name: seen.loaded.name, url: seen.loaded.url }, entry, ['name', 'url']).filter((key) => !sameValue(sent[key], seen.loaded[key]));
+        theirs = keepTheirs(next, seen.loaded && { name: seen.loaded.name, url: seen.loaded.url }, entry, ['name', 'url']);
+        seen.changedElsewhere = theirs.filter((key) => !sameValue(sent[key], seen.loaded[key]));
       }
       for (const field of SECRET_FIELDS) if (input?.[field]) next.secrets[field] = validSecret(input[field], field);
       for (const field of Array.isArray(input?.clear) ? input.clear : []) if (SECRET_FIELDS.includes(field)) delete next.secrets[field];
+      if (seen && !(seen.saved = !theirs.length || differs(next, entry))) return entry;
       next.updatedAt = new Date().toISOString();
       await writeFile(dir, path, list.map((item) => (item.id === id ? next : item)));
       return next;
