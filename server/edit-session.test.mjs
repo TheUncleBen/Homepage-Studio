@@ -103,6 +103,18 @@ test('undo is refused once something else changed the dashboard, and never cross
   assert.ok((await store.load()).services.some((entry) => entry.name === 'Elsewhere'));
 });
 
+test('a stale Redo says the step can no longer be redone, and a stale Undo that it can no longer be undone', async (t) => {
+  const { store } = await fixture(t);
+  const said = (direction) => ({ code: 'UNDO_UNAVAILABLE', message: `This dashboard was changed somewhere else, so this step can no longer be ${direction}.` });
+  let current = await addLink(store, await store.load(), 'Mine', 'session:redo');
+  current = await store.undo({ revision: current.revision, editSession: 'session:redo' });
+  current = await addLink(store, current, 'Elsewhere');
+  await assert.rejects(store.redo({ revision: current.revision, editSession: 'session:redo' }), said('redone'));
+  current = await addLink(store, current, 'Again', 'session:undo');
+  current = await addLink(store, current, 'Elsewhere again');
+  await assert.rejects(store.undo({ revision: current.revision, editSession: 'session:undo' }), said('undone'));
+});
+
 test('adding the same integration twice makes two independent widgets, and a widget renames and links itself', async (t) => {
   const { store } = await fixture(t);
   const add = (current) => store.mutateServiceWidget({ revision: current.revision, action: 'add', type: 'pfsense', newService: { name: 'pfSense' }, config: { url: 'https://fw.example.test' } });

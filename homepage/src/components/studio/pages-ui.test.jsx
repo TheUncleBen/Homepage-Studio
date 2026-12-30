@@ -192,7 +192,7 @@ describe("Pages on a dashboard", () => {
 
   it("Redo soon after someone else's save says the step can't be redone, not that an arrangement is unsaved", async () => {
     let theirs = false;
-    const sentence = "This dashboard was changed somewhere else, so this step can no longer be undone.";
+    const sentence = "This dashboard was changed somewhere else, so this step can no longer be redone.";
     const refuse = (path, body) => {
       if (!theirs || !path.endsWith("/studio/api/redo")) return null;
       if (body.revision !== "their-save")

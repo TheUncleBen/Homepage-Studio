@@ -769,7 +769,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const step = list.at(-1);
     if (current.revision !== step.afterRevision) {
       editSessions.delete(change.editSession);
-      fail('This dashboard was changed somewhere else, so this step can no longer be undone.', 'UNDO_UNAVAILABLE', 409);
+      fail(`This dashboard was changed somewhere else, so this step can no longer be ${direction === 'redo' ? 'redone' : 'undone'}.`, 'UNDO_UNAVAILABLE', 409);
     }
     list.pop();
     entry.bytes -= step.bytes;
