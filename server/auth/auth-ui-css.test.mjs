@@ -184,27 +184,33 @@ test('a dialog that takes focus itself shows no outline', () => {
 });
 
 const EDGED_FIELD = '.row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select)';
-const EDGES = [[EDGED_FIELD, 'box-shadow'], ['.pill', 'box-shadow'], ['.pill.accent:hover:not(:disabled)', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
+const ADDRESS = '.row-control .address-input';
+const EDGES = [[EDGED_FIELD, 'box-shadow'], [ADDRESS, 'box-shadow'], ['.pill', 'box-shadow'], ['.pill.accent:hover:not(:disabled)', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
+const served = look => Object.fromEntries([...studioThemeCss(look).matchAll(/--((?:ok|warn)-bg):(#[\da-f]{6});/g)].map(match => match.slice(1)));
 const edgeLooks = accents => {
   const own = Object.fromEntries(Object.entries(app.find(rule => rule.selector === ':root').set).map(([name, value]) => [name.slice(2), value]));
   const ownLight = { ...own, ...Object.fromEntries(Object.entries(app.filter(rule => rule.selector === ':root').at(-1).set).map(([name, value]) => [name.slice(2), value])) };
-  return [...Object.keys(BASES).flatMap(base => accents.flatMap(accent => [true, false].map(dark => [`${base} ${accent} ${dark ? 'dark' : 'light'}`, dark, appearanceTokens({ studioTheme: { mode: dark ? 'dark' : 'light', base, accent } }, dark).tokens]))), ['own dark', true, own], ['own light', false, ownLight]];
+  return [...Object.keys(BASES).flatMap(base => accents.flatMap(accent => [true, false].map(dark => [`${base} ${accent} ${dark ? 'dark' : 'light'}`, dark, { ...appearanceTokens({ studioTheme: { mode: dark ? 'dark' : 'light', base, accent } }, dark).tokens, ...served({ mode: dark ? 'dark' : 'light', base, accent }) }]))), ['own dark', true, own], ['own light', false, ownLight]];
 };
 const edgeColour = (value, dark, tokens) => {
-  const pair = /^light-dark\((.+), (.+)\)$/.exec(value);
+  const pair = /^light-dark\(((?:[^,()]|\([^()]*\))+), (.+)\)$/.exec(value);
   const picked = pair ? pair[dark ? 2 : 1] : value;
-  return picked === 'transparent' ? null : tokens[/^var\(--([\w-]+)\)$/.exec(picked)?.[1]];
+  const lighter = /^color-mix\(in srgb, var\(--([\w-]+)\), (#[\da-f]{6}) (\d+)%\)$/.exec(picked);
+  if (lighter) return blend(lighter[2], lighter[3] / 100, tokens[lighter[1]]);
+  const [, first, second] = /^var\(--([\w-]+)(?:, var\(--([\w-]+)\))?\)$/.exec(picked) ?? [];
+  const colour = picked === 'transparent' ? null : tokens[first] ?? tokens[second];
+  return colour === 'transparent' ? null : colour;
 };
 const PRESETS = ACCENT_PRESETS.map(preset => preset.color);
-const edgesReadOn = (background, accents = PRESETS) => {
-  for (const [selector, property] of EDGES) {
-    const value = style(selector)[property];
+const edgesReadOn = (background, accents = PRESETS, edges = EDGES, modes = [true, false]) => {
+  for (const [selector, property] of edges) {
+    const value = (background === 'raised' && style(`:where(dialog) ${selector}`)[property]) || style(selector)[property];
     assert.ok(value, `${selector} sets ${property}`);
     const edge = property === 'box-shadow' ? /^inset 0 0 0 1px (.+)$/.exec(value)?.[1] : value;
     assert.ok(edge, `${selector} draws a 1 px edge inside: ${value}`);
-    for (const [name, dark, tokens] of edgeLooks(accents)) {
+    for (const [name, dark, tokens] of edgeLooks(accents).filter(([, dark]) => modes.includes(dark))) {
       const behind = tokens[background];
-      const fill = selector === EDGED_FIELD ? null : edgeColour(selector === '.pill' ? 'var(--raised)' : 'var(--accent-solid)', dark, tokens);
+      const fill = [EDGED_FIELD, ADDRESS, '.notice .pill'].includes(selector) ? null : edgeColour(selector === '.pill' ? 'var(--raised)' : 'var(--accent-solid)', dark, tokens);
       const drawn = edgeColour(edge, dark, tokens);
       const ratio = Math.max(drawn ? contrastRatio(drawn, behind) : 0, fill ? contrastRatio(fill, behind) : 0);
       assert.ok(ratio >= 3, `${selector} on ${behind} (${name}): ${ratio.toFixed(2)}`);
@@ -212,13 +218,31 @@ const edgesReadOn = (background, accents = PRESETS) => {
   }
 };
 
-test('fields, pills, the main button and switched-on switches have an edge at 3:1 on Studio pages', () => edgesReadOn('surface'));
-
-test('in light mode the main button, switched-on switches and the accent pill under the pointer draw no edge of their own', () => {
-  for (const selector of ['.switch[aria-checked="true"]', '.check input[type="checkbox"]:checked', '.pill.accent:hover:not(:disabled)']) assert.equal(style(selector)['box-shadow'], 'inset 0 0 0 1px light-dark(transparent, var(--line-strong))', selector);
-  assert.equal(style('.primary')['border-color'], 'light-dark(var(--accent-solid), var(--line-strong))');
+test('a select in a settings row keeps its arrow and the room for it', () => {
+  assert.equal(style(EDGED_FIELD).background, undefined);
+  assert.equal(style(EDGED_FIELD)['background-color'], 'transparent');
+  assert.match(style('.row-control select')['background'], /url\(/);
+  assert.equal(style('.row-item .row-main .row-control select:not([multiple])')['padding-right'], '22px');
 });
 
-test('the same edges read at 3:1 with a typed accent colour', { todo: 'a white or yellow accent in light mode leaves the main button and switches at 2.48 to 2.70 to 1; with Ben' }, () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
+test('a dashboard address draws one box round its prefix and its field', () => {
+  has(ADDRESS, { 'border-radius': '8px', 'box-shadow': style(EDGED_FIELD)['box-shadow'] });
+  has('.row-item .row-main .row-control .address-input input', { 'box-shadow': 'none' });
+});
 
-test('the same edges read at 3:1 inside dialogs', { todo: 'the Slate base in light mode measures 2.98 to 1 for fields and pills; with Ben' }, () => edgesReadOn('raised'));
+test('fields, pills, the main button and switched-on switches have an edge at 3:1 on Studio pages', () => edgesReadOn('surface'));
+
+test('pills in coloured notices have an edge at 3:1 in dark mode', () => {
+  for (const background of ['warn-bg', 'ok-bg', 'danger-bg']) edgesReadOn(background, PRESETS, [['.notice .pill', 'box-shadow']], [true]);
+});
+
+test('in light mode the main button, switched-on switches and the accent pill under the pointer draw no edge of their own with a preset accent', () => {
+  for (const selector of ['.switch[aria-checked="true"]', '.check input[type="checkbox"]:checked', '.pill.accent:hover:not(:disabled)']) assert.equal(style(selector)['box-shadow'], 'inset 0 0 0 1px light-dark(var(--accent-edge), var(--line-strong))', selector);
+  assert.equal(style('.primary')['border-color'], 'light-dark(var(--accent-edge), var(--line-strong))');
+  assert.equal(app.find(rule => rule.selector === ':root').set['--accent-edge'], 'transparent');
+  for (const base of Object.keys(BASES)) for (const accent of PRESETS) assert.equal(appearanceTokens({ studioTheme: { mode: 'light', base, accent } }, false).tokens['accent-edge'], 'transparent', `${base} ${accent}`);
+});
+
+test('the same edges read at 3:1 with a typed accent colour', () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
+
+test('the same edges read at 3:1 inside dialogs', () => edgesReadOn('raised'));

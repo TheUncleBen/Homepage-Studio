@@ -1960,3 +1960,42 @@ for (const [kind, name, pages] of [['short', 'Home', ['Home', 'TV', 'Net']], ['o
       }
     }
   });
+
+test('a select in a settings row shows its arrow and keeps room for it', async ({ page }) => {
+  const selects = [];
+  for (const [path, name, row] of [['/studio/account', 'account'], ['/studio/admin#people', 'admin', 'sam']]) {
+    await open(page, path, name, {});
+    if (row) await page.locator('.nav-row', { hasText: row }).click();
+    await expect(page.locator('.row-control select').first()).toBeVisible();
+    selects.push(...await page.locator('.row-control select').evaluateAll(found => found.map(select => ({ name: select.getAttribute('aria-label') || select.id, image: getComputedStyle(select).backgroundImage, right: parseFloat(getComputedStyle(select).paddingRight) }))));
+  }
+  expect(selects.length).toBeGreaterThan(1);
+  for (const select of selects) {
+    expect(select.image, select.name).not.toBe('none');
+    expect(select.right, select.name).toBeGreaterThanOrEqual(22);
+  }
+});
+
+test('one box holds both parts of a dashboard address', async ({ page }) => {
+  await open(page, '/studio/dashboards', 'dashboards', { 'GET /studio/api/overview': () => overview({ mainNeedsAddress: true, dashboards: [dashboard('default', { name: 'Main', slug: null, path: null })] }) });
+  const address = page.getByRole('dialog').locator('.address-input');
+  await expect(address).toBeVisible();
+  const look = await address.evaluate(box => {
+    const rect = element => element.getBoundingClientRect(), outer = rect(box), prefix = rect(box.querySelector('.address-prefix'));
+    return { inside: prefix.left > outer.left && prefix.right < outer.right && prefix.top >= outer.top && prefix.bottom <= outer.bottom, ring: getComputedStyle(box).boxShadow, own: getComputedStyle(box.querySelector('input')).boxShadow };
+  });
+  expect(look.inside).toBe(true);
+  expect(look.ring).toMatch(/inset/);
+  expect(look.own).toBe('none');
+});
+
+test('the field for adding a group keeps its own box beside the chips', async ({ page }) => {
+  const view = { ...admins(), oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 1, lastSignIn: { refreshToken: false } } };
+  view.settings.oidc.adminGroups = ['family'];
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': view });
+  const fields = page.locator('.chips input');
+  await expect(fields.first()).toBeVisible();
+  const edges = await fields.evaluateAll(found => found.map(field => getComputedStyle(field).boxShadow));
+  expect(edges.length).toBeGreaterThan(1);
+  for (const edge of edges) expect(edge).toMatch(/^rgb\([^)]+\) 0px 0px 0px 1px inset$/);
+});

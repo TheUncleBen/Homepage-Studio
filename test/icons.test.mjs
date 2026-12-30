@@ -211,6 +211,23 @@ test('a selfh.st picture that cannot be read stops the set, and the folder is le
   assert.deepEqual(await readdir(f.set), []);
 });
 
+test('the selfh.st set is not rebuilt with another sharp version than the one its manifest records', needsSharp, async t => {
+  const f = await shSet(t, { one: await picture(512, 512) });
+  await writeFile(path.join(f.set, 'sets.json'), JSON.stringify({ sets: { sh: { reduced: { size: 128, library: 'sharp', version: '0.0.1', quality: 'lossless' } } } }));
+  await assert.rejects(f.build(), { message: `The sh pictures were reduced with sharp 0.0.1 (sets.json), but sharp ${sharp.versions.sharp} is installed, and another version can give other bytes. Nothing was written. Install sharp 0.0.1, then run this again.` });
+  assert.deepEqual([f.asked, await readdir(f.set)], [[], ['sets.json']]);
+  const { sets } = JSON.parse(await readFile(path.join(folder, 'sets.json'), 'utf8'));
+  assert.equal(sets.sh.reduced.version, sharp.versions.sharp, 'the included set was reduced with the installed sharp');
+});
+
+test('an animated selfh.st picture stops the set instead of being flattened', needsSharp, async t => {
+  const frame = background => sharp({ create: { width: 32, height: 32, channels: 4, background } }).png().toBuffer();
+  const moving = await sharp([await frame('#e04020'), await frame('#2040e0')], { join: { animated: true } }).webp({ lossless: true }).toBuffer();
+  const f = await shSet(t, { one: await picture(96, 96), moving });
+  await assert.rejects(f.build(), { message: 'moving.webp could not be reduced: it has 2 frames, and only still pictures are included.' });
+  assert.deepEqual(await readdir(f.set), []);
+});
+
 const OUTSIDE_HOSTS = [
   'jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'esm.sh', 'esm.run', 'skypack.dev', 'jspm.io', 'jspm.dev', 'bootstrapcdn.com', 'staticfile.org', 'bootcdn.net',
   'githubusercontent.com', 'github.io', 'githack.com', 'gitcdn.link', 'statically.io',

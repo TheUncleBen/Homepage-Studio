@@ -536,7 +536,21 @@ test('a source that limits downloads is left alone for every name, for as long a
     assert.equal((await f.get('/studio-icons/sh/kept.webp')).status, 200);
     f.clock.now += 1;
     for (const name of ['one', 'two']) assert.equal((await f.get(`/studio-icons/sh/${name}.webp`)).status, 200, `${status} ${name}`);
-    assert.deepEqual(f.warnings.slice(before), [`Icon downloads paused for ${seconds} seconds: the source limits downloads (${status}).`]);
+    assert.deepEqual(f.warnings.slice(before), [`Icon downloads from raw.githubusercontent.com paused for ${seconds} seconds: the source limits downloads (${status}).`]);
+  }
+});
+
+test('a source that limits downloads pauses only its own host', async t => {
+  for (const [limited, other, otherFile] of [['sh', 'mdi', 'away.svg'], ['mdi', 'sh', 'away.webp']]) {
+    const f = await fixture(t, { answer: (req, res) => {
+      if (req.url.includes(limited === 'sh' ? '/selfhst/' : '/@mdi/')) return sending('', 429, { 'retry-after': '3600' })(req, res);
+      sending(other === 'mdi' ? SVG : webp())(req, res);
+    } });
+    const limitedFile = limited === 'sh' ? 'first.webp' : 'first.svg';
+    assert.equal((await f.get(`/studio-icons/${limited}/${limitedFile}`)).status, 404, limited);
+    assert.equal((await f.get(`/studio-icons/${other}/${otherFile}`)).status, 200, `${other} after ${limited} was limited`);
+    assert.equal((await f.get(`/studio-icons/${limited}/${limitedFile.replace('first', 'second')}`)).status, 404, `${limited} stays paused`);
+    assert.equal(f.asked.length, 2, `${limited} then ${other}`);
   }
 });
 
@@ -551,7 +565,7 @@ test('downloads that are limited together log one line, and a source that cannot
     req.socket.destroy();
   } });
   await Promise.all(['one', 'two', 'broken'].map(name => f.get(`/studio-icons/sh/${name}.webp`)));
-  assert.deepEqual(f.warnings, ['Icon downloads paused for 3600 seconds: the source limits downloads (429).', 'Icon download failed (unreachable): sh/broken']);
+  assert.deepEqual(f.warnings, ['Icon downloads from raw.githubusercontent.com paused for 3600 seconds: the source limits downloads (429).', 'Icon download failed (unreachable): sh/broken']);
   f.clock.now += 3_599_999;
   await f.get('/studio-icons/sh/later.webp');
   assert.equal(f.asked.length, 3);
