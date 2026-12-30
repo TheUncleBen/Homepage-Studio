@@ -212,6 +212,27 @@ test('a name is not split inside a word when the values arrive long after the pa
   }
 });
 
+test('a Row card too small to keep its value names whole uses the automatic arrangement', async ({ page, request }) => {
+  const labels = ['Up', 'Latency', 'Checks'];
+  await page.route('**/api/services/proxy?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' }));
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Small: [{ Small: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: labels.map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } }] }]),
+  }, board => {
+    board.panels[0].rect = { x: 0, y: 0, w: 3, h: 3 };
+    board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'row', values: labels }] };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/dashboard');
+  const panel = page.locator('.studio-panel').first();
+  await expect(panel.getByText('1,440', { exact: true })).toBeVisible();
+  expect(Math.abs((await panel.boundingBox()).width - 160), 'the card is about 160 px wide').toBeLessThanOrEqual(8);
+  await page.waitForTimeout(1000);
+  expect(await panel.evaluate(splitNames)).toEqual([]);
+});
+
 test('a card that grows for a long name is never shown at the smallest text size first', async ({ page, request }) => {
   await answerWith(page, { Up: 99, [LONG]: 182, Checks: 1440 });
   await page.addInitScript(() => {
