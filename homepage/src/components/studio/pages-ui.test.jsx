@@ -29,7 +29,16 @@ const twoPages = {
   stacks: [],
 };
 
-async function mount({ board = twoPages, mode = "live", undoGate, refuse, library, hidden = {} } = {}) {
+async function mount({
+  board = twoPages,
+  mode = "live",
+  undoGate,
+  refuse,
+  library,
+  hidden = {},
+  catalog,
+  answer,
+} = {}) {
   let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board), ...hidden };
   const writes = [];
   const past = [];
@@ -51,10 +60,11 @@ async function mount({ board = twoPages, mode = "live", undoGate, refuse, librar
         past.push(state);
         future.length = 0;
         state = { ...state, revision: `r${writes.length + 1}`, ...(body.board ? { board: body.board } : {}) };
-        value = state;
+        value = { ...state, ...answer?.(path, body) };
       }
     } else if (path === "/studio/api/access") value = { authEnabled: false, level: "admin", user: null };
     else if (library && path === "/studio/api/library") value = library;
+    else if (catalog && path === "/studio/catalog.json") value = catalog;
     else value = state;
     return { ok: true, status: 200, json: async () => value };
   });
@@ -505,5 +515,25 @@ describe("One-click changes soon after someone else's save", () => {
     const sent = await run(name, changes[what]);
     await screen.findByText("The dashboard changed since it was loaded.");
     expect(sent()).toEqual(["r1"]);
+  });
+});
+
+describe("A new widget whose name is taken", () => {
+  it("says once which name it was saved under", async () => {
+    await mount({
+      mode: "edit",
+      catalog: {
+        service: [{ kind: "serviceWidget", type: "customapi", name: "Plex", defaults: {}, fields: [] }],
+        info: [],
+      },
+      answer: (path, body) => (path === "/studio/api/service-widget" ? { savedAs: `${body.newService.name} 2` } : {}),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Widgets", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: /^PlexLive numbers/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to dashboard" }));
+    const sentence = "“Plex” is already in use. This widget was saved as “Plex 2”.";
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
   });
 });

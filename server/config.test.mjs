@@ -743,3 +743,13 @@ test('listing the snapshot history reads one snapshot at a time', async (t) => {
   assert.equal(reads, 3);
   assert.equal(most, 1);
 });
+
+test('a new widget whose name is taken says which name it got', async (t) => {
+  const { store } = await fixture(t);
+  const add = async (revision) => store.mutateServiceWidget({ revision, action: 'add', newService: { name: 'Plex', group: ['Media'] }, type: 'plex', config: { url: 'http://plex.example.test', key: 'k' } });
+  const first = await add((await store.load()).revision);
+  assert.equal(first.savedAs, undefined);
+  const second = await add(first.revision);
+  assert.equal(second.savedAs, 'Plex 2');
+  assert.ok(second.board.panels.some((panel) => panel.title === 'Plex 2'));
+});

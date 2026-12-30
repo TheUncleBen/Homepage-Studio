@@ -256,6 +256,11 @@ describe("what rebaseBoard leaves out", () => {
       "Saved, except the new page “Garden 2”. This dashboard already has 20 pages, the most allowed. Delete a page, then save again.",
     ]);
   });
+  it("names a new widget saved under another name because its name was taken", () => {
+    expect(leftOutNotices([{ kind: "widget-renamed", name: "Plex", to: "Plex 2" }])).toEqual([
+      "“Plex” is already in use. This widget was saved as “Plex 2”.",
+    ]);
+  });
   it("a size that would push a widget theirs moved, and no size that still fits", () => {
     const roomy = board([at("a", 0, 0), at("b", 8, 10), at("c", 16, 10)]);
     const mine = size(roomy, "a", 12, 4);

@@ -1092,7 +1092,7 @@ export default function ContentEditor({
         if (Object.keys(patch).length) body.service = patch;
       }
       const result = await studioRequest(`/studio/api/${ENDPOINT[kind]}`, body);
-      await onSaved(result);
+      await onSaved(result, result?.savedAs ? { savedAs: { name: body.newService.name, to: result.savedAs } } : {});
     } catch (err) {
       setError(err);
     } finally {

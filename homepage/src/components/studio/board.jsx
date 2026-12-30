@@ -1051,6 +1051,8 @@ export default function StudioBoard({
   };
   const savedContent = async (state, details = {}) => {
     if (!details.stepped) changeSaved();
+    if (details.savedAs)
+      setLeftOut((current) => addLeftOut([...current], [{ kind: "widget-renamed", ...details.savedAs }]));
     nativeRefreshLock.current = true;
     returnFocus(details.from || document.activeElement);
     setNativeSnapshot({

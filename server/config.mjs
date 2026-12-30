@@ -955,12 +955,14 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     let service = current.services.find((entry) => entry.id === (existing?.serviceId ?? change.serviceId));
     const parsed = current.parsed.servicesYaml, { doc } = parsed;
     const byService = new Map(current.services.map((entry) => [entry.id, current.serviceWidgets.filter((widget) => widget.serviceId === entry.id).map(({ id }) => ({ id }))]));
+    let savedAs;
     if (change.action === 'add' && !service && object(change.newService)) {
       const groupPath = resolveGroup(change.newService.group, current.groups, ['Services']);
       const taken = new Set(current.services.filter((entry) => stable(entry.groupPath) === stable(groupPath)).map((entry) => entry.name));
       const wanted = named(change.newService.name, 'Widget name');
       let name = wanted;
       for (let index = 2; taken.has(name); index++) name = `${wanted} ${index}`;
+      if (name !== wanted) savedAs = name;
       const id = `studio-widget-parent-${randomUUID()}`;
       ensureGroup(doc, groupPath).add(doc.createNode({ [name]: { id } }));
       service = serviceEntries(yamlDocument(parsed.text(), 'services.yaml').data).services.find((entry) => entry.id === id);
@@ -1024,7 +1026,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const text = parsed.text();
     const newServices = serviceEntries(yamlDocument(text, 'services.yaml').data).services;
     const forcedIdentities = newServices.flatMap((entry) => byService.get(entry.id) ?? []);
-    return saveCurrent(current, { ...withBoard(change), revision: change.revision, pageId: change.pageId, servicesYaml: text }, `service-widget-${CONTENT_ACTIONS[change.action]}`, { serviceWidgets: forcedIdentities, placed: internal.placed });
+    const saved = await saveCurrent(current, { ...withBoard(change), revision: change.revision, pageId: change.pageId, servicesYaml: text }, `service-widget-${CONTENT_ACTIONS[change.action]}`, { serviceWidgets: forcedIdentities, placed: internal.placed });
+    return savedAs ? { ...saved, savedAs } : saved;
   }
 
 
