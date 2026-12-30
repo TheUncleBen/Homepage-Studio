@@ -22,6 +22,7 @@ function card(blockSizes) {
 }
 
 describe("standsUp", () => {
+  afterEach(() => vi.restoreAllMocks());
   it("passes a card whose blocks are only too wide", () => {
     expect(standsUp(card([{ sw: 140, cw: 74 }]))).toBe(true);
   });
@@ -45,7 +46,6 @@ describe("standsUp", () => {
     };
     expect(passes(1.5)).toEqual([true, true]);
     expect(passes(1.6)).toEqual([false, false]);
-    vi.restoreAllMocks();
   });
 });
 
@@ -444,6 +444,22 @@ describe("fitting a card", () => {
     const broken = word({});
     expect(fitCard(broken.root, {}, blocks, counts)).toMatchObject({ fits: true, squeezed: false, scale: 0.9 });
     expect(broken.dir()).toBe("row");
+  });
+
+  it("a chosen arrangement that splits a word at the smallest size gives way to the automatic one", () => {
+    const { root, dir } = wide({ row: 1.6, col: 1.6 });
+    const name = sized(document.createElement("span"), { ch: 26 });
+    name.className = "studio-value-label";
+    name.style.cssText = "font-size: 10px; line-height: 13px";
+    Object.defineProperty(name, "scrollWidth", {
+      get: () => (name.style.overflowWrap === "normal" && dir() === "row" ? 140 : 100),
+    });
+    root.querySelector(".studio-block").append(name);
+    expect(fitCard(root, ROW, blocks, counts)).toMatchObject({ fits: true, relaxed: true });
+    expect(dir()).toBe("col");
+    const kept = wide({ row: 1.6, col: 1.6 });
+    expect(fitCard(kept.root, ROW, blocks, counts)).toMatchObject({ fits: true, relaxed: false });
+    expect(kept.dir()).toBe("row");
   });
 
   it("draws value names smaller, down to 10 px and under the owner's smallest text, before it breaks a word in one", () => {

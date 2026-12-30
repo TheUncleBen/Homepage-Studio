@@ -145,7 +145,6 @@ describe("names a person gave", () => {
     ".studio-select-list > li",
     ".studio-find-text strong",
     ".studio-find-text small",
-    ".studio-size-preview-unit",
   ])("wrap in %s, also inside a narrow card", (selector) => {
     for (const { selectors, values } of rules.filter((entry) =>
       entry.selectors.some((each) => each === selector || each.endsWith(` ${selector}`)),

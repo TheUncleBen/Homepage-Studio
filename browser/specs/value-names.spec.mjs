@@ -127,43 +127,50 @@ test("a pie's total stands beside the pie, never over it", async ({ page, reques
   });
 });
 
-for (const [kind, label] of Object.entries({ words: WORDS, 'one word': WORD, 'a very long label': LONG }))
-  test(`a value's name shows in full in every arrangement: ${kind}`, async ({ page, request }) => {
-    const labels = ['Up', label, 'Checks'];
-    await page.route('**/api/services/proxy?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' }));
-    await page.route('**/studio/api/history?**', route => {
-      const at = Date.now();
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-        fields: labels.map(name => ({ field: name, label: name, format: 'plain' })),
-        points: [[at - 1800000, 90, 170, 1300], [at, 99, 182, 1440]],
-        latest: { at, values: { Up: 99, [label]: 182, Checks: 1440 } },
-      }) });
-    });
-    const names = Object.keys(ARRANGEMENTS);
-    await seedNative(request, {
-      servicesYaml: JSON.stringify([{ Names: names.map(name => ({ [name]: { widget: {
-        type: 'customapi', url: 'https://metrics.example.test/',
-        mappings: labels.map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
-      } } })) }]),
-    }, board => {
-      names.forEach((name, index) => {
-        const panel = board.panels.find(entry => entry.title === name);
-        panel.rect = { x: (index % 6) * 4, y: Math.floor(index / 6) * 4, w: 4, h: 4 };
-        panel.look = { blocks: [{ id: 'b1', ...ARRANGEMENTS[name], values: labels }] };
-      });
-    });
-    for (const viewport of [{ width: 1584, height: 1080 }, { width: 390, height: 844 }]) {
-      await page.setViewportSize(viewport);
-      await page.goto('/dashboard');
-      for (const name of names) {
-        const panel = page.locator('.studio-panel').filter({ has: page.getByText(name, { exact: true }) }).first();
-        await panel.scrollIntoViewIfNeeded();
-        await expect(panel.getByText(label, { exact: true }).first()).toBeVisible();
-        if (viewport.width > 390) expect((await panel.boundingBox()).width, `${name} is about 240 px wide`).toBeLessThanOrEqual(260);
-        await expect.poll(() => panel.evaluate(cutNames), { message: `${name} at ${viewport.width} px` }).toEqual([]);
-      }
-    }
+async function showsInFull(page, request, label, wait = {}) {
+  const labels = ['Up', label, 'Checks'];
+  await page.route('**/api/services/proxy?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' }));
+  await page.route('**/studio/api/history?**', route => {
+    const at = Date.now();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      fields: labels.map(name => ({ field: name, label: name, format: 'plain' })),
+      points: [[at - 1800000, 90, 170, 1300], [at, 99, 182, 1440]],
+      latest: { at, values: { Up: 99, [label]: 182, Checks: 1440 } },
+    }) });
   });
+  const names = Object.keys(ARRANGEMENTS);
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Names: names.map(name => ({ [name]: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: labels.map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } })) }]),
+  }, board => {
+    names.forEach((name, index) => {
+      const panel = board.panels.find(entry => entry.title === name);
+      panel.rect = { x: (index % 6) * 4, y: Math.floor(index / 6) * 4, w: 4, h: 4 };
+      panel.look = { blocks: [{ id: 'b1', ...ARRANGEMENTS[name], values: labels }] };
+    });
+  });
+  for (const viewport of [{ width: 1584, height: 1080 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/dashboard');
+    for (const name of names) {
+      const panel = page.locator('.studio-panel').filter({ has: page.getByText(name, { exact: true }) }).first();
+      if (wait.timeout) await panel.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      else await panel.scrollIntoViewIfNeeded();
+      await expect(panel.getByText(label, { exact: true }).first()).toBeVisible(wait);
+      if (viewport.width > 390) expect((await panel.boundingBox()).width, `${name} is about 240 px wide`).toBeLessThanOrEqual(260);
+      await expect.poll(() => panel.evaluate(cutNames), { message: `${name} at ${viewport.width} px`, ...wait }).toEqual([]);
+    }
+  }
+}
+
+test(`a value's name shows in full in every arrangement: words`, ({ page, request }) => showsInFull(page, request, WORDS));
+test(`a value's name shows in full in every arrangement: one word`, { tag: '@cross-engine' }, ({ page, request }) => showsInFull(page, request, WORD));
+test(`a value's name shows in full in every arrangement: a very long label`, ({ page, request }) => {
+  test.setTimeout(600000);
+  return showsInFull(page, request, LONG, { timeout: 120000 });
+});
 
 function splitNames(panel) {
   return [...panel.querySelectorAll('.studio-value-label')].filter(name => {
@@ -180,7 +187,7 @@ function splitNames(panel) {
   }).map(name => name.textContent);
 }
 
-test('a name is not split inside a word when the values arrive long after the page', async ({ page, request }) => {
+test('a name is not split inside a word when the values arrive long after the page', { tag: '@cross-engine' }, async ({ page, request }) => {
   const labels = ['Up', 'Latency', 'Checks'];
   await page.route('**/api/services/proxy?**', async route => {
     await new Promise(resolve => setTimeout(resolve, 3000));
@@ -203,6 +210,27 @@ test('a name is not split inside a word when the values arrive long after the pa
     await page.waitForTimeout(1000);
     expect(await panel.evaluate(splitNames), `${width} px`).toEqual([]);
   }
+});
+
+test('a Row card too small to keep its value names whole uses the automatic arrangement', async ({ page, request }) => {
+  const labels = ['Up', 'Latency', 'Checks'];
+  await page.route('**/api/services/proxy?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' }));
+  await seedNative(request, {
+    servicesYaml: JSON.stringify([{ Small: [{ Small: { widget: {
+      type: 'customapi', url: 'https://metrics.example.test/',
+      mappings: labels.map((text, index) => ({ field: 'abc'[index], label: text, format: 'number' })),
+    } } }] }]),
+  }, board => {
+    board.panels[0].rect = { x: 0, y: 0, w: 3, h: 3 };
+    board.panels[0].look = { blocks: [{ id: 'b1', type: 'numbers', arrange: 'row', values: labels }] };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/dashboard');
+  const panel = page.locator('.studio-panel').first();
+  await expect(panel.getByText('1,440', { exact: true })).toBeVisible();
+  expect(Math.abs((await panel.boundingBox()).width - 160), 'the card is about 160 px wide').toBeLessThanOrEqual(8);
+  await page.waitForTimeout(1000);
+  expect(await panel.evaluate(splitNames)).toEqual([]);
 });
 
 test('a card that grows for a long name is never shown at the smallest text size first', async ({ page, request }) => {

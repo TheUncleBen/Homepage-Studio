@@ -301,7 +301,7 @@ test('saves keep a private exact backup and a restore creates a new reversible r
   assert.equal((await store.listBackups()).length, 2);
 });
 
-test('a damaged snapshot is left out of the list and kept on disk while the others stay listed', async (t) => {
+test('a damaged snapshot is listed as unreadable and kept on disk while the others stay listed', async (t) => {
   const { store, stateDir } = await fixture(t);
   let current = await store.load();
   current = await store.save({ revision: current.revision, servicesYaml: '- First: []\n' });
@@ -312,7 +312,13 @@ test('a damaged snapshot is left out of the list and kept on disk while the othe
   const incompletePath = path.join(stateDir, 'backups', `${incomplete.id}.json`);
   await fs.writeFile(garbledPath, '{{');
   await fs.writeFile(incompletePath, JSON.stringify({ version: 1 }));
-  assert.deepEqual((await store.listBackups()).map((backup) => backup.id), [healthy.id]);
+  const listed = await store.listBackups();
+  assert.deepEqual(listed.slice(0, 2), [{ id: garbled.id, unreadable: true }, { id: incomplete.id, unreadable: true }]);
+  assert.deepEqual(listed.slice(2), [healthy]);
+  for (const id of [garbled.id, incomplete.id]) {
+    await assert.rejects(store.exportBackup(id), { code: 'INVALID_BACKUP' });
+    await assert.rejects(store.restoreBackup({ revision: current.revision, backupId: id }), { code: 'INVALID_BACKUP' });
+  }
   assert.equal(await fs.readFile(garbledPath, 'utf8'), '{{');
   assert.equal(await fs.readFile(incompletePath, 'utf8'), JSON.stringify({ version: 1 }));
   const restored = await store.restoreBackup({ revision: current.revision, backupId: healthy.id });
@@ -742,4 +748,14 @@ test('listing the snapshot history reads one snapshot at a time', async (t) => {
   assert.equal((await store.listBackups()).length, 3);
   assert.equal(reads, 3);
   assert.equal(most, 1);
+});
+
+test('a new widget whose name is taken says which name it got', async (t) => {
+  const { store } = await fixture(t);
+  const add = async (revision) => store.mutateServiceWidget({ revision, action: 'add', newService: { name: 'Plex', group: ['Media'] }, type: 'plex', config: { url: 'http://plex.example.test', key: 'k' } });
+  const first = await add((await store.load()).revision);
+  assert.equal(first.savedAs, undefined);
+  const second = await add(first.revision);
+  assert.equal(second.savedAs, 'Plex 2');
+  assert.ok(second.board.panels.some((panel) => panel.title === 'Plex 2'));
 });

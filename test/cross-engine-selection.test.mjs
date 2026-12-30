@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const browser = path.join(root, 'browser');
 const specs = path.join(browser, 'specs');
 const TAG = '@cross-engine';
-const EXPECTED_CROSS_ENGINE_TESTS = 8;
+const EXPECTED_CROSS_ENGINE_TESTS = 10;
 const ENGINES = ['firefox', 'webkit'];
 const declaration = /\btest(?:\.(?:only|fixme|skip|fail|slow))?\(\s*(['"`])((?:\\.|(?!\1).)*)\1\s*,\s*\{[^{}]*\btag:\s*(?:(['"])@cross-engine\3|\[[^\]]*(['"])@cross-engine\4[^\]]*\])[^{}]*\}\s*,/g;
 
@@ -55,4 +55,17 @@ test('Playwright itself lists every cross-engine scenario once per desktop engin
   for (const engine of ENGINES) {
     assert.deepEqual(listed.filter(match => match[1] === engine).map(match => `${match[2]} › ${match[3]}`).sort(), tagged.map(item => `${item.file} › ${item.title}`).sort());
   }
+});
+
+test('the sign-in suite’s WebKit project still selects exactly one test that is not skipped', async () => {
+  const config = await fs.readFile(path.join(browser, 'sign-in.config.mjs'), 'utf8');
+  const pattern = config.match(/name: 'webkit', grep: \/((?:\\.|[^/\\])+)\//);
+  assert.ok(pattern, 'the WebKit project selects by a pattern');
+  const selected = [];
+  for (const file of (await fs.readdir(path.join(browser, 'sign-in'))).filter(name => name.endsWith('.spec.mjs')).sort()) {
+    const text = await fs.readFile(path.join(browser, 'sign-in', file), 'utf8');
+    for (const [, kind, , title] of text.matchAll(/\btest(\.\w+)?\(\s*(['"`])((?:\\.|(?!\2).)*)\2/g)) if (new RegExp(pattern[1]).test(title)) selected.push(`${file}: test${kind ?? ''}: ${title}`);
+  }
+  assert.equal(selected.length, 1, `expected one test, found:\n${selected.join('\n')}`);
+  assert.match(selected[0], /: test: /);
 });

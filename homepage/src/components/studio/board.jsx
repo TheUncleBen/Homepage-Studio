@@ -608,14 +608,6 @@ export default function StudioBoard({
     [projection],
   );
   useBoardFocusOrder(canvas, readingOrder);
-  const unitTitles = useMemo(
-    () =>
-      new Map([
-        ...board.panels.map((panel) => [panel.id, panel.title]),
-        ...board.stacks.map((stack) => [stack.id, "Stack"]),
-      ]),
-    [board],
-  );
   const visibleIds = null;
 
   useEffect(() => {
@@ -1059,6 +1051,8 @@ export default function StudioBoard({
   };
   const savedContent = async (state, details = {}) => {
     if (!details.stepped) changeSaved();
+    if (details.savedAs)
+      setLeftOut((current) => addLeftOut([...current], [{ kind: "widget-renamed", ...details.savedAs }]));
     nativeRefreshLock.current = true;
     returnFocus(details.from || document.activeElement);
     setNativeSnapshot({
@@ -2504,7 +2498,6 @@ export default function StudioBoard({
                 key={size}
                 view={pageBoard(wholeBoard, currentPage)}
                 size={size}
-                titles={unitTitles}
                 onChoose={() => setEditSize(size === "desktop" ? null : size)}
               />
             ))}
@@ -2992,12 +2985,14 @@ export default function StudioBoard({
                   onRestore={async (id) => {
                     try {
                       await savedContent(
-                        await studioRequest("/studio/api/discovery-visibility", {
-                          revision: editorData.state.revision,
-                          id,
-                          hidden: false,
-                          pageId: currentPage,
-                        }),
+                        await onNewest((revision) =>
+                          studioRequest("/studio/api/discovery-visibility", {
+                            revision,
+                            id,
+                            hidden: false,
+                            pageId: currentPage,
+                          }),
+                        ),
                       );
                     } catch (err) {
                       setEditorError(err);

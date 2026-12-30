@@ -364,7 +364,19 @@ export function fitCard(card, look, blocks, counts) {
   let scale = Math.max(LAST_RESORT, best.scale - (best.scale > floor ? 0.02 : 0));
   apply(card, used.blocks, best, scale);
   if (!namesFit(card, true)) {
-    const whole = smallerNames(card, used, counts, width, height, scale);
+    let whole = smallerNames(card, used, counts, width, height, scale);
+    if (!whole && !relax) {
+      const auto = relaxed(look, blocks);
+      const pick = candidates(auto.look, auto.blocks, counts, width, height).find((one) => {
+        apply(card, auto.blocks, one, scale);
+        return fits(card, true);
+      });
+      whole = pick ? { pick, scale } : smallerNames(card, auto, counts, width, height, scale);
+      if (whole) {
+        used = auto;
+        relax = true;
+      }
+    }
     if (whole) {
       best = { ...whole.pick, scale: whole.scale };
       scale = whole.scale;

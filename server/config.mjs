@@ -769,7 +769,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const step = list.at(-1);
     if (current.revision !== step.afterRevision) {
       editSessions.delete(change.editSession);
-      fail('This dashboard was changed somewhere else, so this step can no longer be undone.', 'UNDO_UNAVAILABLE', 409);
+      fail(`This dashboard was changed somewhere else, so this step can no longer be ${direction === 'redo' ? 'redone' : 'undone'}.`, 'UNDO_UNAVAILABLE', 409);
     }
     list.pop();
     entry.bytes -= step.bytes;
@@ -955,12 +955,14 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     let service = current.services.find((entry) => entry.id === (existing?.serviceId ?? change.serviceId));
     const parsed = current.parsed.servicesYaml, { doc } = parsed;
     const byService = new Map(current.services.map((entry) => [entry.id, current.serviceWidgets.filter((widget) => widget.serviceId === entry.id).map(({ id }) => ({ id }))]));
+    let savedAs;
     if (change.action === 'add' && !service && object(change.newService)) {
       const groupPath = resolveGroup(change.newService.group, current.groups, ['Services']);
       const taken = new Set(current.services.filter((entry) => stable(entry.groupPath) === stable(groupPath)).map((entry) => entry.name));
       const wanted = named(change.newService.name, 'Widget name');
       let name = wanted;
       for (let index = 2; taken.has(name); index++) name = `${wanted} ${index}`;
+      if (name !== wanted) savedAs = name;
       const id = `studio-widget-parent-${randomUUID()}`;
       ensureGroup(doc, groupPath).add(doc.createNode({ [name]: { id } }));
       service = serviceEntries(yamlDocument(parsed.text(), 'services.yaml').data).services.find((entry) => entry.id === id);
@@ -1024,7 +1026,8 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
     const text = parsed.text();
     const newServices = serviceEntries(yamlDocument(text, 'services.yaml').data).services;
     const forcedIdentities = newServices.flatMap((entry) => byService.get(entry.id) ?? []);
-    return saveCurrent(current, { ...withBoard(change), revision: change.revision, pageId: change.pageId, servicesYaml: text }, `service-widget-${CONTENT_ACTIONS[change.action]}`, { serviceWidgets: forcedIdentities, placed: internal.placed });
+    const saved = await saveCurrent(current, { ...withBoard(change), revision: change.revision, pageId: change.pageId, servicesYaml: text }, `service-widget-${CONTENT_ACTIONS[change.action]}`, { serviceWidgets: forcedIdentities, placed: internal.placed });
+    return savedAs ? { ...saved, savedAs } : saved;
   }
 
 
@@ -1386,7 +1389,7 @@ export function createConfigStore({ configDir, stateDir, backupRetention = DEFAU
         const id = name.slice(0, -5);
         let backup;
         try { backup = await readBackup(id); }
-        catch (error) { if (error.code === 'INVALID_BACKUP') continue; throw error; }
+        catch (error) { if (error.code === 'INVALID_BACKUP') { metadata.push({ id, unreadable: true }); continue; } throw error; }
         metadata.push({ id, createdAt: backup.createdAt, revision: backup.revision, changedFiles: backup.changedFiles, action: backup.action });
       }
       return metadata;

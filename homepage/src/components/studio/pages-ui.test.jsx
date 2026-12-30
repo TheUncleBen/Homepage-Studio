@@ -29,8 +29,17 @@ const twoPages = {
   stacks: [],
 };
 
-async function mount({ board = twoPages, mode = "live", undoGate, refuse, library } = {}) {
-  let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board) };
+async function mount({
+  board = twoPages,
+  mode = "live",
+  undoGate,
+  refuse,
+  library,
+  hidden = {},
+  catalog,
+  answer,
+} = {}) {
+  let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board), ...hidden };
   const writes = [];
   const past = [];
   const future = [];
@@ -51,10 +60,11 @@ async function mount({ board = twoPages, mode = "live", undoGate, refuse, librar
         past.push(state);
         future.length = 0;
         state = { ...state, revision: `r${writes.length + 1}`, ...(body.board ? { board: body.board } : {}) };
-        value = state;
+        value = { ...state, ...answer?.(path, body) };
       }
     } else if (path === "/studio/api/access") value = { authEnabled: false, level: "admin", user: null };
     else if (library && path === "/studio/api/library") value = library;
+    else if (catalog && path === "/studio/catalog.json") value = catalog;
     else value = state;
     return { ok: true, status: 200, json: async () => value };
   });
@@ -182,7 +192,7 @@ describe("Pages on a dashboard", () => {
 
   it("Redo soon after someone else's save says the step can't be redone, not that an arrangement is unsaved", async () => {
     let theirs = false;
-    const sentence = "This dashboard was changed somewhere else, so this step can no longer be undone.";
+    const sentence = "This dashboard was changed somewhere else, so this step can no longer be redone.";
     const refuse = (path, body) => {
       if (!theirs || !path.endsWith("/studio/api/redo")) return null;
       if (body.revision !== "their-save")
@@ -441,9 +451,25 @@ describe("One-click changes soon after someone else's save", () => {
         await screen.findByRole("button", { name: /^Saved clock/ });
       },
     ],
+    "Restore a hidden widget": [
+      "discovery-visibility",
+      async () => fireEvent.click(await screen.findByRole("button", { name: /^Hidden clock/ })),
+      async () => {
+        press("Widgets");
+        fireEvent.click(await screen.findByText("Hidden discovered widgets (1)"));
+      },
+    ],
   };
   const run = async (name, change) => {
-    const { writes, theirSave } = await mount({ mode: "edit", refuse: stale, library });
+    const { writes, theirSave } = await mount({
+      mode: "edit",
+      refuse: stale,
+      library,
+      hidden: {
+        hiddenDiscoveredIds: ["found"],
+        discoveredSources: [{ id: "found", title: "Hidden clock", group: "Home" }],
+      },
+    });
     const [path, choose, open] = actions[name];
     await open?.();
     theirSave(change);
@@ -489,5 +515,25 @@ describe("One-click changes soon after someone else's save", () => {
     const sent = await run(name, changes[what]);
     await screen.findByText("The dashboard changed since it was loaded.");
     expect(sent()).toEqual(["r1"]);
+  });
+});
+
+describe("A new widget whose name is taken", () => {
+  it("says once which name it was saved under", async () => {
+    await mount({
+      mode: "edit",
+      catalog: {
+        service: [{ kind: "serviceWidget", type: "customapi", name: "Plex", defaults: {}, fields: [] }],
+        info: [],
+      },
+      answer: (path, body) => (path === "/studio/api/service-widget" ? { savedAs: `${body.newService.name} 2` } : {}),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Widgets", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: /^PlexLive numbers/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to dashboard" }));
+    const sentence = "“Plex” is already in use. This widget was saved as “Plex 2”.";
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
   });
 });

@@ -44,6 +44,7 @@ export const SNAPSHOT_ACTION_LABELS = {
   "bookmark-deleted": "Bookmark deleted",
 };
 export const UNKNOWN_SNAPSHOT_ACTION_LABEL = "Saved change";
+export const UNREADABLE_SNAPSHOT_LABEL = "Unreadable snapshot";
 
 export function snapshotActionLabel(action) {
   return (
@@ -567,7 +568,7 @@ export function SnapshotEditor({ state, backups, onSaved, onClose, onReload }) {
             const created = new Date(backup.createdAt);
             const exact = Number.isFinite(created.getTime()) ? created.toLocaleString() : "";
             const age = snapshotAge(backup.createdAt, now);
-            const label = snapshotActionLabel(backup.action);
+            const label = backup.unreadable ? UNREADABLE_SNAPSHOT_LABEL : snapshotActionLabel(backup.action);
             const files = backup.changedFiles?.join(", ") || backup.id;
             return (
               <button
@@ -576,7 +577,7 @@ export function SnapshotEditor({ state, backups, onSaved, onClose, onReload }) {
                 key={backup.id}
                 aria-pressed={chosen === backup.id}
                 aria-label={[age ? `${label}, ${age}` : label, exact, files].filter(Boolean).join(". ")}
-                disabled={busy}
+                disabled={busy || backup.unreadable}
                 onClick={() => {
                   setChosen(backup.id);
                   setArchive(null);

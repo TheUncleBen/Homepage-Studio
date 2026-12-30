@@ -39,6 +39,9 @@ export function leftOutNotices(list) {
     ...list
       .filter((item) => item.kind === "renamed" && !held.has(item.id))
       .map((item) => `“${item.name}” is already in use. This page was saved as “${item.to}”.`),
+    ...list
+      .filter((item) => item.kind === "widget-renamed")
+      .map((item) => `“${item.name}” is already in use. This widget was saved as “${item.to}”.`),
     ...named("size").map(
       (name) =>
         `Saved, except the new size of ${name}. It no longer fits beside a widget someone else moved. Resize it again.`,
