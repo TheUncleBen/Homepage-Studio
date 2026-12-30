@@ -22,6 +22,7 @@ async function loadAssets() {
     return new Map([
       ['/studio/auth/assets/app.js', { body: await readFile(join(here, 'ui', 'app.js')), type: 'text/javascript; charset=utf-8' }],
       ['/studio/auth/assets/app.css', { body: await readFile(join(here, 'ui', 'app.css')), type: 'text/css; charset=utf-8' }],
+      ['/studio/auth/assets/studio-ui.css', { body: await readFile(join(here, '..', '..', 'homepage', 'src', 'styles', 'studio-ui.css')), type: 'text/css; charset=utf-8' }],
       ['/studio/auth/assets/ops.js', { body: await readFile(join(here, 'ui', 'ops.js')), type: 'text/javascript; charset=utf-8' }],
       ['/studio/auth/assets/webauthn.js', { body: webauthn, type: 'text/javascript; charset=utf-8' }],
     ]);
@@ -43,6 +44,7 @@ function shell(page, name) {
 <link rel="icon" href="/studio/brand/logo.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/studio/brand/apple-touch-icon.png">
+<link rel="stylesheet" href="/studio/auth/assets/studio-ui.css">
 <link rel="stylesheet" href="/studio/auth/assets/app.css">
 <link rel="stylesheet" href="/studio/theme.css" id="studio-theme">
 <script src="/studio/auth/assets/webauthn.js" defer></script>

@@ -19,7 +19,7 @@ export function studioThemeCss({ mode, accent, base } = DEFAULT_PLATFORM) {
   const settings = { studioTheme: { mode, accent, base } };
   const block = dark => {
     const { mode: scheme, tokens } = appearanceTokens(settings, dark);
-    return `:root{color-scheme:${scheme};${Object.entries({ ...tokens, ...STATUS_TOKENS[scheme] }).map(([name, value]) => `--${name}:${value};`).join('')}}`;
+    return `:root{color-scheme:${scheme};${Object.entries({ ...tokens, ...STATUS_TOKENS[scheme] }).map(([name, value]) => `--${name}:${value};--studio-${name}:${value};`).join('')}}`;
   };
   return mode === 'system' ? `${block(true)}\n@media (prefers-color-scheme: light){${block(false)}}\n` : `${block(true)}\n`;
 }

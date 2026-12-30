@@ -30,6 +30,8 @@ test('the Studio page theme follows the platform mode and accent, and Auto follo
   assert.match(dark, /^:root\{color-scheme:dark;--bg:#121314;/);
   assert.match(dark, new RegExp(`--accent:${DEFAULT_PLATFORM.accent};`));
   assert.match(dark, /--ok-text:#b8e0c6;/);
+  assert.match(dark, new RegExp(`--studio-accent:${DEFAULT_PLATFORM.accent};`));
+  assert.match(dark, /--studio-ok-text:#b8e0c6;/);
   assert.doesNotMatch(dark, /@media/);
   const light = studioThemeCss({ mode: 'light', accent: '#81a8c8' });
   assert.match(light, /^:root\{color-scheme:light;/);

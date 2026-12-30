@@ -1359,6 +1359,17 @@ test('with sign-in off, the Dashboards page and its files are still served', asy
   }
 });
 
+test('Studio pages load the shared control styles before their own', async t => {
+  const { request } = await setup(t, { auth: 'off' });
+  const page = await request('/studio/dashboards', { headers: html });
+  const links = [...page.text.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(links.slice(0, 2), ['/studio/auth/assets/studio-ui.css', '/studio/auth/assets/app.css']);
+  const shared = await request('/studio/auth/assets/studio-ui.css');
+  assert.equal(shared.status, 200);
+  assert.equal(shared.headers['content-type'], 'text/css; charset=utf-8');
+  assert.equal(shared.text, await fs.readFile(new URL('../../homepage/src/styles/studio-ui.css', import.meta.url), 'utf8'));
+});
+
 test('adding, changing, deleting and using saved connections need a recent sign-in, on a dashboard and in My account', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const context = await setup(t);

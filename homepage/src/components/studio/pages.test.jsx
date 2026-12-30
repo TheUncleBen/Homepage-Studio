@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 
 import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EditorDraftContext } from "./draft-guard";
 import PageTabs, { DeletePageDialog, MoveHereDialog, PageIconEditor } from "./pages";
+
+import { studioCss } from "test-utils/studio-css.mjs";
 
 vi.mock("components/resolvedicon", () => ({ default: ({ icon }) => <i data-icon={icon} /> }));
 
@@ -37,7 +38,7 @@ describe("page tabs while viewing", () => {
     expect(container.querySelector(".studio-topbar").style.getPropertyValue("--studio-start-need")).toBe(
       `${150 - 10 + 3 * 104}px`,
     );
-    const css = readFileSync("src/styles/studio.css", "utf8");
+    const css = studioCss();
     const bar = css.slice(css.indexOf("\n.studio-search-bar {")).split("}")[0];
     expect(bar).toMatch(/flex: 0 1 clamp\(240px, calc\(100% - 2 \* var\(--studio-start-need, 0px\) - 24px\)/);
   });

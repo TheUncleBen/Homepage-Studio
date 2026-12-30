@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
 import { startTransition, Suspense, use, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -11,6 +10,8 @@ import { FILES } from "./api.mjs";
 import StudioBoard from "./board";
 import { cardFits, publishFit } from "./card-look";
 import { intersects, rowStep, stackBoard, unitsForBoard } from "./geometry.mjs";
+
+import { studioCss } from "test-utils/studio-css.mjs";
 
 vi.mock("./native-panel", async () => {
   const { resolveNativePanel } = await import("./native-adapter.mjs");
@@ -2483,7 +2484,7 @@ describe("Rules the board keeps while it is arranged", () => {
     ...(body.board ? { board: body.board } : {}),
     canUndo: true,
   });
-  const css = () => readFileSync("src/styles/studio.css", "utf8");
+  const css = studioCss;
   function wideWindow(innerWidth = 1440) {
     vi.stubGlobal("innerWidth", innerWidth);
     vi.stubGlobal("matchMedia", (query) => ({

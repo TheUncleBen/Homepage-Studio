@@ -50,6 +50,7 @@ COPY homepage/src/components/studio/layouts.mjs ./homepage/src/components/studio
 COPY homepage/src/components/studio/backgrounds.mjs ./homepage/src/components/studio/backgrounds.mjs
 COPY homepage/src/components/studio/languages.mjs ./homepage/src/components/studio/languages.mjs
 COPY homepage/src/components/studio/playback.mjs ./homepage/src/components/studio/playback.mjs
+COPY homepage/src/styles/studio-ui.css ./homepage/src/styles/studio-ui.css
 COPY --from=controller-source /src/server ./server
 COPY public ./public
 COPY third-party ./third-party

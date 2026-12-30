@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 
 import { cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
@@ -13,6 +12,7 @@ import { ServiceCard } from "./studio-card";
 
 import Block from "components/services/widget/block";
 import Container from "components/services/widget/container";
+import { studioCss } from "test-utils/studio-css.mjs";
 import { SettingsContext } from "utils/contexts/settings";
 import { getDefaultHighlightLevels } from "utils/highlights";
 
@@ -21,7 +21,7 @@ vi.mock("./native-panel", () => ({ default: () => null }));
 vi.mock("components/services/widget", () => ({ default: () => null }));
 vi.mock("components/resolvedicon", () => ({ default: () => null }));
 
-const css = readFileSync("src/styles/studio.css", "utf8");
+const css = studioCss();
 const channels = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
 
 const hex = (rgb) => `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;

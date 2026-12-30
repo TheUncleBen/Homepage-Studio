@@ -1,0 +1,20 @@
+:root {
+  --studio-text-11: 11px;
+  --studio-text-12: 12px;
+  --studio-text-13: 13px;
+  --studio-text-14: 14px;
+  --studio-text-15: 15px;
+  --studio-text-18: 18px;
+  --studio-text-22: 22px;
+  --studio-text-floor: 10px;
+  --studio-text-touch: 16px;
+  --studio-row-height: 48px;
+  --studio-row-field: 46px;
+  --studio-nav-row: 52px;
+  --studio-corner-menu: 10px;
+  --studio-corner-menu-item: 6px;
+  --studio-corner-group: 14px;
+  --studio-corner-pill: 999px;
+  --studio-corner-round: 50%;
+  --studio-corner-card: 23px;
+}

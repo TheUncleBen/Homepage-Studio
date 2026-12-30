@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ACCENT_PRESETS, appearanceTokens, BASES, contrastRatio } from '../../homepage/src/components/studio/appearance.mjs';
 import { studioThemeCss } from '../platform.mjs';
+import { studioCss } from '../../homepage/src/test-utils/studio-css.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const PHONE = '(max-width: 560px)';
@@ -24,7 +25,7 @@ function rules(css) {
   return found;
 }
 const app = rules(read('./ui/app.css'));
-const dashboards = rules(read('../../homepage/src/styles/studio.css'));
+const dashboards = rules(studioCss().replace(/\/\*[\s\S]*?\*\//g, ''));
 const listed = (rule, selector) => rule.selector === selector || rule.selector.split(/, (?![^(]*\))/).includes(selector);
 const style = (selector, media = null, sheet = app) => Object.assign({}, ...sheet.filter(rule => rule.media === media && listed(rule, selector)).map(rule => rule.set));
 const has = (selector, expected, media = null) => {

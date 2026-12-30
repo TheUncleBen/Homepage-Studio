@@ -55,6 +55,7 @@
   },
   "browser": {
     "server/auth/**": ["browser/sign-in/*.spec.mjs", "browser/specs/*.spec.mjs"],
+    "homepage/src/styles/studio-ui.css": ["browser/specs/*.spec.mjs", "browser/sign-in/*.spec.mjs"],
     "server/**": ["browser/specs/*.spec.mjs"],
     "homepage/src/**": ["browser/specs/*.spec.mjs"],
     "homepage/public/**": ["browser/specs/*.spec.mjs"],

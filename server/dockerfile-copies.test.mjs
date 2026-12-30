@@ -28,3 +28,21 @@ test('the image copies every homepage module the server imports', async () => {
   assert.ok(needed.size > 0);
   for (const path of needed) assert.ok(copied.has(path), `Dockerfile must COPY ${path}`);
 });
+
+test('the image copies every homepage file the server reads', async () => {
+  const dockerfile = await readFile(join(root, 'Dockerfile'), 'utf8');
+  const copied = new Set([...dockerfile.matchAll(/^COPY (homepage\/\S+) \.\/(\S+)$/gm)].filter(match => match[1] === match[2]).map(match => match[1]));
+  const needed = new Set();
+  for (const name of await readdir(join(root, 'server'), { recursive: true })) {
+    if (!name.endsWith('.mjs') || name.endsWith('.test.mjs') || name.startsWith('fixtures/')) continue;
+    const file = join(root, 'server', name);
+    const source = await readFile(file, 'utf8');
+    if (!/const here = dirname\(fileURLToPath\(import\.meta\.url\)\)/.test(source)) continue;
+    for (const [, parts] of source.matchAll(/join\(here((?:, '[^']+')+)\)/g)) {
+      const path = relative(root, resolve(dirname(file), ...[...parts.matchAll(/'([^']+)'/g)].map(part => part[1])));
+      if (path.startsWith('homepage/')) needed.add(path);
+    }
+  }
+  assert.ok(needed.has('homepage/src/styles/studio-ui.css'));
+  for (const path of needed) assert.ok(copied.has(path), `Dockerfile must COPY ${path}`);
+});

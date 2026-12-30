@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 
 import { appearanceTokens, BASES, contrastRatio } from "./appearance.mjs";
 
-const css = readFileSync(new URL("../../styles/studio.css", import.meta.url), "utf8");
+import { studioCss } from "test-utils/studio-css.mjs";
+
+const css = studioCss();
 const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
 
 const tidy = (text) => text.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")");
@@ -171,6 +173,13 @@ describe("widget dialog", () => {
 describe("one look on the dashboard and on Studio's own pages", () => {
   const pages = rulesOf(readFileSync(new URL("../../../../server/auth/ui/app.css", import.meta.url), "utf8"));
   const pick = (values, names) => names.map((name) => values[name]);
+
+  it("loads the shared control styles before the editor's own", () => {
+    const app = readFileSync(new URL("../../pages/_app.jsx", import.meta.url), "utf8");
+    const shared = app.indexOf('import "styles/studio-ui.css";\n');
+    expect(shared).toBeGreaterThan(-1);
+    expect(shared).toBeLessThan(app.indexOf('import "styles/studio.css";\n'));
+  });
 
   it("draws the top bar with the same height, padding and font, across the whole window", () => {
     const bar = declared(".studio-topbar");
