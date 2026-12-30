@@ -9,6 +9,7 @@ export async function withLoadedValues(request, target, value, cookie) {
     return { ...value, loaded: { ...user, role: user?.manualRole } };
   }
   if (target === '/studio/auth/admin/group' && value.action === 'update') return { ...value, loaded: { policyId: null, defaultDashboardId: null, ...await entry('groups') } };
+  if (target === '/studio/auth/admin/group' && ['move', 'reorder'].includes(value.action)) return { ...value, loaded: (await read('/studio/auth/admin/overview')).groups?.map(item => item.id) };
   if (target === '/studio/auth/admin/policy' && value.action === 'update') return { ...value, loaded: await entry('policies') };
   if (target === '/studio/auth/account/profile') return { ...value, loaded: (await read('/studio/auth/account')).user };
   return value;

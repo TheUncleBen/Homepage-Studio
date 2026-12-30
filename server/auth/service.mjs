@@ -1273,7 +1273,8 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
         if (body?.action === 'reorder') {
           const ids = body.ids;
           if (!Array.isArray(ids) || ids.length !== data.groups.length || new Set(ids).size !== ids.length || ids.some(id => !data.groups.some(group => group.id === id))) fail('The group list changed. Reload it and try again.', 'GROUPS_CHANGED', 409);
-          data.groups = ids.map(id => data.groups.find(group => group.id === id));
+          changedElsewhere = keepTheirs({ groups: ids.join() }, { groups: loaded?.join?.() }, { groups: data.groups.map(group => group.id).join() });
+          if (!changedElsewhere.length) data.groups = ids.map(id => data.groups.find(group => group.id === id));
           return;
         }
         const group = data.groups.find(item => item.id === body?.id);
@@ -1296,7 +1297,11 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
         } else if (body.action === 'move') {
           if (!['up', 'down'].includes(body.direction)) fail('Move the group up or down.', 'INVALID_ACTION');
           const index = data.groups.indexOf(group), target = index + (body.direction === 'up' ? -1 : 1);
-          if (target >= 0 && target < data.groups.length) [data.groups[index], data.groups[target]] = [data.groups[target], data.groups[index]];
+          if (target < 0 || target >= data.groups.length) return;
+          const order = data.groups.map(item => item.id), moved = [...order];
+          [moved[index], moved[target]] = [moved[target], moved[index]];
+          changedElsewhere = keepTheirs({ groups: moved.join() }, { groups: loaded?.join?.() }, { groups: order.join() });
+          if (!changedElsewhere.length) [data.groups[index], data.groups[target]] = [data.groups[target], data.groups[index]];
         } else if (body.action === 'delete') {
           data.groups = data.groups.filter(item => item.id !== group.id);
           for (const user of data.users) user.groupIds = (user.groupIds ?? []).filter(id => id !== group.id);
@@ -1304,7 +1309,7 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
         } else fail('Choose a group action.', 'INVALID_ACTION');
       });
       const ordering = action === 'move' || action === 'reorder';
-      if (Object.keys(mine).length || !changedElsewhere.length) await audit('group-changed', { action, groupId: id, by: current.user.id, ...(ordering ? {} : { name }), ...(action === 'update' ? { fields: Object.keys(mine).filter(key => GROUP_FIELDS.includes(key)) } : {}) }, current);
+      if ((Object.keys(mine).length && !ordering) || !changedElsewhere.length) await audit('group-changed', { action, groupId: id, by: current.user.id, ...(ordering ? {} : { name }), ...(action === 'update' ? { fields: Object.keys(mine).filter(key => GROUP_FIELDS.includes(key)) } : {}) }, current);
       return { ...await admin.overview(current), changedElsewhere };
     },
     async policy(current, body) {

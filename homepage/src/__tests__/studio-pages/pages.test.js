@@ -2497,6 +2497,20 @@ describe("someone else changed the same setting while the page was open", () => 
     expect(page.field("Name").value).toBe("Theirs");
   });
 
+  it("a group order from an older list is not saved, the list shows theirs, and both ways send the order shown", async () => {
+    const group = (id) => ({ id, name: id, kind: "local", memberCount: 0 });
+    const theirs = admins({ groups: ["c", "a", "b"].map(group) });
+    const page = await openAdmin("#groups", {
+      "GET /studio/auth/admin/overview": admins({ groups: ["a", "b", "c"].map(group) }),
+      "POST /studio/auth/admin/group": { ...theirs, changedElsewhere: ["groups"] },
+    });
+    page.one("button", "Move down: a").click();
+    await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Groups")]));
+    expect(page.sent("POST /studio/auth/admin/group")[0].body).toEqual({ action: "move", id: "a", direction: "down", loaded: ["a", "b", "c"] });
+    expect(page.all(".reorder-list > li").map((item) => item.dataset.groupId)).toEqual(["c", "a", "b"]);
+    expect(page.has(".notice", "Group order saved.")).toBe(false);
+  });
+
   it("dashboard access shows the other administrator's list, with people added since", async () => {
     const view = admins({ dashboards: [dashboard("one", { name: "Home" }), dashboard("two", { name: "Lab" })] });
     const later = { ...view, users: [...view.users, person("kim", { displayName: "Kim" })] };

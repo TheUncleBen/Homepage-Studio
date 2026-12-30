@@ -1899,6 +1899,10 @@
           box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
     }
+    async function orderGroups(change) {
+      const result = await api('admin/group', { ...change, loaded: view.groups.map(item => item.id) });
+      return result.changedElsewhere?.length ? { ...result, theirs: { names: ['Groups'] } } : result;
+    }
     function groupsTab() {
       const box = notice();
       const items = view.groups.map((item, index) => {
@@ -1907,7 +1911,7 @@
         const move = (direction, label) => {
           const button = h('button', { type: 'button', class: 'icon-button', 'aria-label': `${label}: ${item.name}`, title: label, disabled: direction === 'up' ? index === 0 : index === view.groups.length - 1 }, icon(direction === 'up' ? 'up' : 'down', 16));
           button.addEventListener('click', async () => {
-            await busy(button, null, () => act(() => api('admin/group', { action: 'move', id: item.id, direction }), box, 'Group order saved.'));
+            await busy(button, null, () => act(() => orderGroups({ action: 'move', id: item.id, direction }), box, 'Group order saved.'));
             if (![document.body, dialogOpener].includes(document.activeElement)) return;
             const [up, down] = panel.querySelectorAll(`[data-group-id="${CSS.escape(item.id)}"] .reorder-buttons button`);
             const same = direction === 'up' ? up : down;
@@ -1925,7 +1929,7 @@
       const info = `Share dashboards and set a session policy for several people at once, and a default dashboard on the Dashboards page. Someone in several groups gets the default dashboard of the first one listed that has one, unless they choose their own; drag to change the order.${view.oidc ? ` ${view.oidc.name} groups appear here when someone in them signs in, and groups listed in Sign-in settings are added for you.` : ''}`;
       return [toolbar(pill('New group', { primary: true, iconName: 'plus', onclick: newGroupDialog })), box,
         items.length
-          ? group({ title: 'Groups', aside: String(items.length), info, body: dragOrder(h('ul', { class: 'reorder-list' }), ids => act(() => api('admin/group', { action: 'reorder', ids }), box, 'Group order saved.')) }, items)
+          ? group({ title: 'Groups', aside: String(items.length), info, body: dragOrder(h('ul', { class: 'reorder-list' }), ids => act(() => orderGroups({ action: 'reorder', ids }), box, 'Group order saved.')) }, items)
           : group({ title: 'Groups', info }, h('p', { class: 'empty-row', text: 'No groups yet.' }))];
     }
     function dragOrder(list, onOrder) {

@@ -292,18 +292,13 @@ const SAVES = [
   {
     endpoint: '/studio/auth/admin/group', covers: 'reorder', load: overview, read: overview,
     prepare: async f => { const have = (await overview(f, f.a)).groups; for (const name of ['Order a', 'Order b', 'Order c']) if (!have.some(group => group.name === name)) await ok(f, '/studio/auth/admin/group', { action: 'create', name }, f.a); },
-    change: (s, tag) => { const ids = s.groups.map(group => group.id); const turned = [...ids.slice(NUMBER[tag] % ids.length), ...ids.slice(0, NUMBER[tag] % ids.length)]; return { path: '/studio/auth/admin/group', body: { action: 'reorder', ids: turned }, expect: { 'groups.0.id': turned[0], 'groups.-1.id': turned.at(-1) } }; },
-    single: true,
-    fault: 'The group order is replaced with no loaded-order check: an administrator who never saw the other administrator’s new order silently replaces it.',
-    faultAt: STEP.single,
+    change: (s, tag) => { const ids = s.groups.map(group => group.id); const turned = [...ids.slice(NUMBER[tag] % ids.length), ...ids.slice(0, NUMBER[tag] % ids.length)]; return { path: '/studio/auth/admin/group', body: { action: 'reorder', ids: turned, loaded: ids }, expect: { 'groups.0.id': turned[0], 'groups.-1.id': turned.at(-1) } }; },
+    single: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: '/studio/auth/admin/group', covers: 'move', load: overview, read: overview,
-    change: s => { const group = s.groups.at(-1), above = s.groups.at(-2); return { path: '/studio/auth/admin/group', body: { action: 'move', id: group.id, direction: 'up' }, expect: { 'groups.-1.id': above.id, 'groups.-2.id': group.id } }; },
-    first: s => { const group = s.groups.at(-1), above = s.groups.at(-2); return { path: '/studio/auth/admin/group', body: { action: 'move', id: group.id, direction: 'up' }, expect: { 'groups.-1.id': above.id, 'groups.-2.id': group.id } }; },
-    other: s => ({ path: '/studio/auth/admin/group', body: { action: 'move', id: s.groups.at(-1).id, direction: 'up' }, expect: {} }),
-    fault: 'A group is moved one place from wherever it is now, with no loaded-order check: two administrators who both move the same group up from the same list move it two places.',
-    faultAt: STEP.survives,
+    change: s => { const group = s.groups.at(-1), above = s.groups.at(-2); return { path: '/studio/auth/admin/group', body: { action: 'move', id: group.id, direction: 'up', loaded: s.groups.map(item => item.id) }, expect: { 'groups.-1.id': above.id, 'groups.-2.id': group.id } }; },
+    single: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: '/studio/auth/admin/policy', covers: 'create, update', load: overview, read: overview,
