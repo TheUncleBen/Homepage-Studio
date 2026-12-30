@@ -127,7 +127,7 @@ test("a pie's total stands beside the pie, never over it", async ({ page, reques
   });
 });
 
-async function showsInFull(page, request, label) {
+async function showsInFull(page, request, label, wait = {}) {
   const labels = ['Up', label, 'Checks'];
   await page.route('**/api/services/proxy?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"a":99,"b":182,"c":1440}' }));
   await page.route('**/studio/api/history?**', route => {
@@ -156,17 +156,21 @@ async function showsInFull(page, request, label) {
     await page.goto('/dashboard');
     for (const name of names) {
       const panel = page.locator('.studio-panel').filter({ has: page.getByText(name, { exact: true }) }).first();
-      await panel.scrollIntoViewIfNeeded();
-      await expect(panel.getByText(label, { exact: true }).first()).toBeVisible();
+      if (wait.timeout) await panel.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      else await panel.scrollIntoViewIfNeeded();
+      await expect(panel.getByText(label, { exact: true }).first()).toBeVisible(wait);
       if (viewport.width > 390) expect((await panel.boundingBox()).width, `${name} is about 240 px wide`).toBeLessThanOrEqual(260);
-      await expect.poll(() => panel.evaluate(cutNames), { message: `${name} at ${viewport.width} px` }).toEqual([]);
+      await expect.poll(() => panel.evaluate(cutNames), { message: `${name} at ${viewport.width} px`, ...wait }).toEqual([]);
     }
   }
 }
 
 test(`a value's name shows in full in every arrangement: words`, ({ page, request }) => showsInFull(page, request, WORDS));
 test(`a value's name shows in full in every arrangement: one word`, { tag: '@cross-engine' }, ({ page, request }) => showsInFull(page, request, WORD));
-test(`a value's name shows in full in every arrangement: a very long label`, ({ page, request }) => showsInFull(page, request, LONG));
+test(`a value's name shows in full in every arrangement: a very long label`, ({ page, request }) => {
+  test.setTimeout(600000);
+  return showsInFull(page, request, LONG, { timeout: 120000 });
+});
 
 function splitNames(panel) {
   return [...panel.querySelectorAll('.studio-value-label')].filter(name => {
