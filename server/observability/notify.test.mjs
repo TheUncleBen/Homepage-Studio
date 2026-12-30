@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { isBuiltin, registerHooks } from 'node:module';
 import { createNotifier, requestFor, send } from './notify.mjs';
 
@@ -99,12 +99,13 @@ test('test notices and Discord messages use the deployment\'s name, and no other
   assert.equal(sent[0].content, 'Test from Lab\nIf you can read this, this channel works.');
   assert.equal(sent[2].title, 'Test from Lab');
   const defaults = { 'controller.mjs': "siteName = () => 'Homepage Studio'", 'engine.mjs': "config.siteName ?? 'Homepage Studio'", 'host.mjs': "siteName = 'Homepage Studio'", 'notify.mjs': "siteName = () => 'Homepage Studio'" };
-  const folder = new URL('./', import.meta.url);
-  const found = [];
-  for (const name of readdirSync(folder).filter(file => file.endsWith('.mjs') && !file.endsWith('.test.mjs'))) {
-    let source = readFileSync(new URL(name, folder), 'utf8');
+  const read = ['controller.mjs'], found = [];
+  for (const name of read) {
+    let source = readFileSync(new URL(name, import.meta.url), 'utf8');
+    for (const [, next] of source.matchAll(/(?:from |new URL\()'\.\/([\w-]+\.mjs)'/g)) if (!read.includes(next)) read.push(next);
     if (defaults[name]) { assert.ok(source.includes(defaults[name]), `${name} keeps its default`); source = source.replace(defaults[name], ''); }
     for (const line of source.split('\n')) if (/(['"`])[^'"`\n]*Homepage Studio/.test(line)) found.push(`${name}: ${line.trim()}`);
   }
+  assert.ok(['notify.mjs', 'engine.mjs', 'host.mjs', 'query-worker.mjs', 'monitors.mjs'].every(name => read.includes(name)), read.join(', '));
   assert.deepEqual(found, []);
 });
