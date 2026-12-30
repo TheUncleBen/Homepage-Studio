@@ -1622,6 +1622,10 @@ describe("Administration", () => {
       { type: "group-changed", action: "update", name: "Family", fields: ["constructor", "toString", "name"] },
       { type: "dashboard-deleted", name: "Garden", ip: undefined },
       { type: "backup-restored", name: "studio-backup-20261224-051500.json.gz", ip: undefined },
+      { type: "snapshot-restored", name: "Garden" },
+      { type: "connection-added", name: "Plex", dashboard: "Garden" },
+      { type: "connection-changed", name: "Plex", dashboard: "Garden" },
+      { type: "connection-deleted", name: "Plex", dashboard: "Garden" },
     ];
     const page = await openAdmin("#activity", {
       "GET /studio/auth/admin/audit": {
@@ -1670,6 +1674,10 @@ describe("Administration", () => {
       ["Group changed", "Family · constructor, toString, Name · by sam · 192.0.2.1"],
       ["Dashboard deleted", "Garden · by sam"],
       ["Backup restored", "studio-backup-20261224-051500.json.gz · by sam"],
+      ["Snapshot restored", "Garden · by sam · 192.0.2.1"],
+      ["Connection added", "Garden · Plex · by sam · 192.0.2.1"],
+      ["Connection changed", "Garden · Plex · by sam · 192.0.2.1"],
+      ["Connection deleted", "Garden · Plex · by sam · 192.0.2.1"],
     ]);
   });
 

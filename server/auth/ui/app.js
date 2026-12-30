@@ -2147,7 +2147,7 @@
 
     const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout', 'backup-restored', 'dashboard-deleted']);
     const ACTIVITY_WORDS = {
-      titles: { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out', 'retention-changed': 'archive retention changed', 'platform-css-changed': 'platform CSS changed' },
+      titles: { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out', 'retention-changed': 'archive retention changed', 'platform-css-changed': 'platform CSS changed', 'snapshot-restored': 'snapshot restored', 'connection-added': 'connection added', 'connection-changed': 'connection changed', 'connection-deleted': 'connection deleted' },
       actions: {
         'group-changed': { create: 'Group created', delete: 'Group deleted', update: 'Group changed', move: 'Group order changed', reorder: 'Group order changed' },
         'policy-changed': { create: 'Session policy created', delete: 'Session policy deleted', update: 'Session policy changed' },
@@ -2171,7 +2171,7 @@
           const from = event.ip || ((SYSTEM_EVENTS.has(event.type) && !event.by) || event.by === 'deployment' ? 'Studio itself' : '');
           const name = event.type === 'retention-changed' ? ACTIVITY_WORDS.retention(event.days) : event.name;
           const fields = Array.isArray(event.fields) && event.fields.length ? [...new Set(event.fields.map(field => word(ACTIVITY_WORDS.fields, field) ?? field))].join(', ') : '';
-          return [who, name, fields, by, event.method, event.step, word(ACTIVITY_WORDS.reasons, event.reason) ?? event.reason, from].filter(Boolean).join(' · ');
+          return [who, event.dashboard, name, fields, by, event.method, event.step, word(ACTIVITY_WORDS.reasons, event.reason) ?? event.reason, from].filter(Boolean).join(' · ');
         };
         const title = event => { const text = word(word(ACTIVITY_WORDS.actions, event.type), event.action) ?? word(ACTIVITY_WORDS.titles, event.type) ?? event.type.replace(/-/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
         const sorted = events.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));

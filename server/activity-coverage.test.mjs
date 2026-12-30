@@ -17,6 +17,8 @@ const WRITES_ACTIVITY = {
   '/studio/api/save': ['dashboard-files-changed'],
   '/studio/api/import': ['dashboard-imported'],
   '/studio/api/export': ['dashboard-exported'],
+  '/studio/api/restore': ['snapshot-restored'],
+  '/studio/api/connections': ['connection-added', 'connection-changed', 'connection-deleted'],
   '/studio/auth/admin/invite': ['user-invited'],
   '/studio/auth/admin/update': ['user-updated'],
   '/studio/auth/admin/reset': ['user-reset'],
@@ -30,8 +32,6 @@ const WRITES_ACTIVITY = {
 };
 
 const EXEMPT = {
-  '/studio/api/restore': 'restores one of the dashboard’s own snapshots in the editor; not part of question 9, reported for Ben',
-  '/studio/api/connections': 'a dashboard’s saved connections; left out by the question, reported for Ben',
   '/studio/api/connection-test': 'tries a connection and changes nothing',
   '/studio/api/ops/': 'Operations changes keep their own audit (observability/controller.mjs)',
   '/studio/api/settings': 'editing a dashboard in the editor, which keeps its own undo history',

@@ -794,10 +794,12 @@ function createDashboardHandlers(options = {}) {
       if (path === '/studio/api/connections' && req.method === 'POST') {
         const change = await readBody(req, 64 * 1024);
         if (!change || typeof change !== 'object' || Object.keys(change).some((key) => !CONNECTION_KEYS.includes(key))) throw new ConnectionError('Send a connection change.');
-        if (change.action === 'add') { const added = await connections.add(change, { by: req.studioActor }); await options.onSecretsChanged?.(); return json(res, 200, { connection: publicConnection(added) }); }
-        if (change.action === 'update') { const updated = await connections.update(change.id, change); await options.onSecretsChanged?.(); return json(res, 200, { connection: publicConnection(updated) }); }
+        if (change.action === 'add') { const added = await connections.add(change, { by: req.studioActor }); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-added', name: added.name }; return json(res, 200, { connection: publicConnection(added) }); }
+        if (change.action === 'update') { const updated = await connections.update(change.id, change); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-changed', name: updated.name }; return json(res, 200, { connection: publicConnection(updated) }); }
         if (change.action === 'delete') {
+          const gone = (await connections.list()).find((entry) => entry.id === change.id);
           await connections.remove(change.id, { usedBy: (await connectionUsageOf())(change.id) });
+          req.studioActivity = { type: 'connection-deleted', name: gone?.name };
           return json(res, 200, { removed: true });
         }
         throw new ConnectionError('Choose add, update or delete.');
@@ -1534,9 +1536,10 @@ export function createStudioServer(options = {}) {
         if (language) req.studioLanguage = language;
       }
       if (auth && current?.user) req.studioActor = current.user.username;
-      const filesEntry = { 'POST /studio/api/save': 'dashboard-files-changed', 'POST /studio/api/import': 'dashboard-imported', 'GET /studio/api/export': 'dashboard-exported' }[`${req.method} ${local}`];
+      const filesEntry = { 'POST /studio/api/save': 'dashboard-files-changed', 'POST /studio/api/import': 'dashboard-imported', 'GET /studio/api/export': 'dashboard-exported', 'POST /studio/api/restore': 'snapshot-restored' }[`${req.method} ${local}`];
       const handled = await forDashboard(route.dashboard).handle(req, res, route.dashboard);
       if (filesEntry && res.statusCode === 200) await record(filesEntry, route.dashboard.name);
+      if (local === '/studio/api/connections' && req.studioActivity && res.statusCode === 200) await record(req.studioActivity.type, req.studioActivity.name, { dashboard: route.dashboard.name });
       return handled;
     } catch (error) {
       if (error instanceof DashboardError && error.code === 'DASHBOARD_NOT_FOUND' && wantsHtmlPage(req)) return unavailablePage(req, res, Number(error.status) || 404);

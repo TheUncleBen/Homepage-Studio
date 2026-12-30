@@ -931,6 +931,36 @@ test('Activity records each dashboard, default look, platform CSS, dashboard fil
   assert.deepEqual(dashboardLines, ['dashboard.create', 'dashboard.create', 'dashboard.update', 'dashboard.update', 'dashboard.archive', 'dashboard.restore', 'dashboard.archive', 'dashboard.delete', 'dashboard.retention', 'dashboard.retention']);
 });
 
+test('Activity records a snapshot restore and each change to a dashboard’s saved connections, with the dashboard, the connection and the administrator', async t => {
+  const f = await setup(t, { signIn: true });
+  const cookie = await administrator(f);
+  const { id } = (await f.request('/studio/auth/admin/overview', { cookie })).json.users[0];
+  const before = (await f.request('/studio/auth/admin/audit', { cookie })).json.events.length;
+  const main = (await f.request('/studio/api/dashboards', { cookie })).json.dashboards.find(entry => entry.id === 'default').name;
+  const { revision } = (await f.request('/home/studio/api/state', { cookie })).json;
+  const saved = await f.post('/home/studio/api/save', { revision, settingsYaml: 'title: Changed\n' }, { cookie });
+  assert.equal(saved.status, 200, saved.text);
+  const [snapshot] = (await f.request('/home/studio/api/backups', { cookie })).json;
+  assert.ok(snapshot?.id, 'a snapshot to restore');
+  const restored = await f.post('/home/studio/api/restore', { revision: saved.json.revision, backupId: snapshot.id }, { cookie });
+  assert.equal(restored.status, 200, restored.text);
+  const added = await f.post('/home/studio/api/connections', { action: 'add', name: 'Media', url: 'https://media.example.test' }, { cookie });
+  assert.equal(added.status, 200, added.text);
+  const connection = added.json.connection.id;
+  assert.equal((await f.post('/home/studio/api/connections', { action: 'update', id: connection, name: 'Media 2' }, { cookie })).status, 200);
+  assert.equal((await f.post('/home/studio/api/connections', { action: 'delete', id: connection }, { cookie })).status, 200);
+  assert.equal((await f.post('/home/studio/api/connections', { action: 'delete', id: connection }, { cookie })).status, 404);
+  const { events } = (await f.request('/studio/auth/admin/audit', { cookie })).json;
+  const recorded = events.slice(0, events.length - before).filter(event => /^(?:snapshot-|connection-)/.test(event.type)).reverse();
+  assert.deepEqual(recorded.map(event => [event.type, event.name, event.dashboard]), [
+    ['snapshot-restored', main, undefined],
+    ['connection-added', 'Media', main],
+    ['connection-changed', 'Media 2', main],
+    ['connection-deleted', 'Media 2', main],
+  ]);
+  for (const event of recorded) assert.deepEqual([event.by, event.byUsername, event.ip], [id, 'admin', '127.0.0.1'], event.type);
+});
+
 test('an archived dashboard deleted after its time leaves an Activity entry naming it, by Studio itself', async t => {
   t.mock.method(console, 'log', () => {});
   const past = new Date(Date.now() - 40 * 86400000).toISOString();
