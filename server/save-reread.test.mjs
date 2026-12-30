@@ -148,11 +148,9 @@ const SAVES = [
   },
   {
     endpoint: DASH + 'connections', covers: 'update', load: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json),
-    change: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Link one') || item.name.startsWith('Renamed')); return { path: DASH + 'connections', body: { action: 'update', id: entry.id, name: `Renamed ${tag}` }, expect: { [`connections.[id=${entry.id}].name`]: `Renamed ${tag}` } }; },
-    other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Link one') || item.name.startsWith('Renamed')); return { path: DASH + 'connections', body: { action: 'update', id: entry.id, url: `https://moved-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://moved-${tag}.example.test` } }; },
-    sameField: true,
-    fault: 'A saved connection is updated with no revision or loaded-values check: when two editors rename the same connection, the second name silently replaces the first.',
-    faultAt: STEP.sameField,
+    change: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Link one') || item.name.startsWith('Renamed')); return { path: DASH + 'connections', body: { action: 'update', id: entry.id, loaded: entry, name: `Renamed ${tag}` }, expect: { [`connections.[id=${entry.id}].name`]: `Renamed ${tag}` } }; },
+    other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Link one') || item.name.startsWith('Renamed')); return { path: DASH + 'connections', body: { action: 'update', id: entry.id, loaded: entry, url: `https://moved-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://moved-${tag}.example.test` } }; },
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: DASH + 'connections', covers: 'delete', load: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'connections', { cookie }).then(answer => answer.json),

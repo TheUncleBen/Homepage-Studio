@@ -2,6 +2,7 @@ export async function withLoadedValues(request, target, value, cookie) {
   if (!value || 'loaded' in value) return value;
   const read = async path => (await request(path, { cookie })).json ?? {};
   if (/\/studio\/api\/logo$/.test(target)) return { ...value, loaded: (await read(target.replace(/logo$/, 'access'))).dashboard?.logo?.version ?? null };
+  if (/\/studio\/api\/connections$/.test(target) && value.action === 'update') return { ...value, loaded: (await read(target)).connections?.find(item => item.id === value.id) };
   if (target === '/studio/auth/admin/settings') return { ...value, loaded: (await read('/studio/auth/admin/overview')).settings };
   if (target === '/studio/auth/admin/grants') return { ...value, loaded: (await read('/studio/auth/admin/overview')).grants?.[value.dashboardId] ?? [] };
   const entry = async list => (await read('/studio/auth/admin/overview'))[list]?.find(item => item.id === value.id);

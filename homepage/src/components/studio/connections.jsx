@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { studioRequest } from "./api.mjs";
+import { changedElsewhere } from "./changed-elsewhere.mjs";
 import { ErrorMessage } from "./dialog";
 import { EditorLeaveContext, editorDraftChanged, useEditorDraft } from "./draft-guard";
 import { Group, Row, Segmented, Select, revealForm } from "./ui";
@@ -320,7 +321,7 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
       const secrets = Object.fromEntries(
         SECRET_FIELDS.filter((field) => form[field]).map((field) => [field, form[field]]),
       );
-      await studioRequest(
+      const result = await studioRequest(
         path,
         entry
           ? {
@@ -330,10 +331,18 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
               url: form.url,
               ...secrets,
               ...(form.clear.length ? { clear: form.clear } : {}),
+              ...(entry.place === "personal" ? {} : { loaded: { name: entry.name, url: entry.url } }),
             }
           : { action: "add", name: form.name, url: form.url, ...secrets },
       );
-      await onDone();
+      const theirs = result?.changedElsewhere ?? [];
+      const changed =
+        ["name", "url"].filter((key) => form[key] !== initial[key]).length +
+        Object.keys(secrets).length +
+        form.clear.length;
+      await onDone(
+        theirs.map((key) => changedElsewhere(key === "url" ? "Address" : "Name", changed > theirs.length)),
+      );
     } catch (failure) {
       setError(failure);
     } finally {
@@ -504,14 +513,20 @@ export function ConnectionsEditor({ onClose }) {
   const leave = useContext(EditorLeaveContext);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState(null);
+  const [notices, setNotices] = useState([]);
   const [busy, setBusy] = useState(false);
-  const edit = (id) => (id ? leave(() => setEditing(id)) : setEditing(null));
-  const done = async () => {
+  const edit = (id) => {
+    setNotices([]);
+    return id ? leave(() => setEditing(id)) : setEditing(null);
+  };
+  const done = async (said = []) => {
     await reload();
     setEditing(null);
+    setNotices(said);
   };
   const remove = async (entry, place) => {
     setError(null);
+    setNotices([]);
     setBusy(true);
     try {
       await studioRequest(place === "personal" ? "/studio/api/my-connections" : "/studio/api/connections", {
@@ -547,6 +562,11 @@ export function ConnectionsEditor({ onClose }) {
             {error || loadError.message}
           </p>
         )}
+        {notices.map((text) => (
+          <p key={text} className="studio-callout studio-callout-warn" role="status">
+            {text}
+          </p>
+        ))}
         {loading && <p className="studio-muted">Loading…</p>}
         {empty && editing !== "new" && <p className="studio-empty-note">No saved connections yet.</p>}
         <ConnectionList

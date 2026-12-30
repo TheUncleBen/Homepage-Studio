@@ -26,7 +26,7 @@ import { readDeploymentName, brandFile, sendBrandFile } from './branding.mjs';
 import { createLogoStore } from './dashboard-logo.mjs';
 import { createImageLibrary, ImageError, imageUsage, MAX_IMAGES, validImageId } from './image-library.mjs';
 import { ConnectionError, createConnectionStore, MAX_CONNECTIONS, placeholder, publicConnection, SECRET_FIELDS } from './connections.mjs';
-const CONNECTION_KEYS = ['action', 'id', 'name', 'url', 'key', 'username', 'password', 'clear'];
+const CONNECTION_KEYS = ['action', 'id', 'name', 'url', 'key', 'username', 'password', 'clear', 'loaded'];
 import { createPersonalStore } from './personal.mjs';
 import { connectionIdsOf, createLibrary, LibraryError, MAX_SAVED_WIDGETS, publicEntry, SCOPES, SHARED_LIBRARY_FILE } from './library.mjs';
 import { viewerLanguage } from '../homepage/src/components/studio/languages.mjs';
@@ -797,7 +797,7 @@ function createDashboardHandlers(options = {}) {
         const change = await readBody(req, 64 * 1024);
         if (!change || typeof change !== 'object' || Object.keys(change).some((key) => !CONNECTION_KEYS.includes(key))) throw new ConnectionError('Send a connection change.');
         if (change.action === 'add') { const added = await connections.add(change, { by: req.studioActor }); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-added', name: added.name }; return json(res, 200, { connection: publicConnection(added) }); }
-        if (change.action === 'update') { const updated = await connections.update(change.id, change); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-changed', name: updated.name }; return json(res, 200, { connection: publicConnection(updated) }); }
+        if (change.action === 'update') { const seen = { loaded: change.loaded }; const updated = await connections.update(change.id, change, seen); await options.onSecretsChanged?.(); req.studioActivity = { type: 'connection-changed', name: updated.name }; return json(res, 200, { connection: publicConnection(updated), changedElsewhere: seen.changedElsewhere }); }
         if (change.action === 'delete') {
           const gone = (await connections.list()).find((entry) => entry.id === change.id);
           await connections.remove(change.id, { usedBy: (await connectionUsageOf())(change.id) });

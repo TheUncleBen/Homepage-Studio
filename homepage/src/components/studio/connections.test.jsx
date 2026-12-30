@@ -328,6 +328,31 @@ describe("saved connections in dashboard settings", () => {
       id: ID,
       name: "Main router",
       url: "https://router.example.org",
+      loaded: { name: "Router", url: "https://router.example.org" },
+    });
+  });
+
+  it("says which field someone else changed while the form was open", async () => {
+    const theirs = { ...router, name: "Their router", url: "https://new.example.org" };
+    const calls = stub({
+      fail: { path: "/studio/api/connections", status: 200, value: { connection: theirs, changedElsewhere: ["name"] } },
+    });
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConnectionsEditor onClose={() => {}} />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Router" }));
+    const form = screen.getByRole("form", { name: "Change Router" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Main router" } });
+    fireEvent.change(within(form).getByLabelText("Address"), { target: { value: "https://main.example.org" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Saved, except “Name”. Someone else changed it while this page was open. It now shows their value. Change it again if you still want yours.",
+    );
+    expect(calls.find((call) => call.body?.action === "update").body.loaded).toEqual({
+      name: "Router",
+      url: "https://router.example.org",
     });
   });
 });
