@@ -663,6 +663,30 @@ describe("Administration", () => {
     expect(seen).toEqual({ ana: [["Sign-in reset"], "New reset link"], mia: [["Invited"], "New invitation link"] });
   });
 
+  it("a reset person whose link expired reads Reset link expired, and a new reset link asks New reset link?", async () => {
+    const users = [
+      person("robin", { role: "admin", manualRole: "admin" }),
+      person("ana", { status: "invited", invitePending: false, signInReset: true }),
+      person("mia", { status: "invited", invitePending: false }),
+    ];
+    const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": admins({ users }) });
+    const seen = {};
+    for (const name of ["ana", "mia"]) {
+      const row = page.one(".nav-title > span", name).closest("button");
+      const badge = page.all(".badge", row).map((node) => node.textContent);
+      row.click();
+      page.one("dialog button.action-row", name === "ana" ? "New reset link" : "New invitation link").click();
+      await settle();
+      const question = page.all("dialog").at(-1);
+      seen[name] = [badge, question.getAttribute("aria-label") ?? question.querySelector("h2")?.textContent];
+      page.one("dialog button", "Cancel", question).click();
+      await settle();
+      page.one("dialog button", "Cancel").click();
+      await settle();
+    }
+    expect(seen).toEqual({ ana: [["Reset link expired"], "New reset link?"], mia: [["Invite expired"], "Create a new invitation link?"] });
+  });
+
   const dialogDefault = (page) => {
     const row = defaultRow(page, "Default dashboard");
     return {
