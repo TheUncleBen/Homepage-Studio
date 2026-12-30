@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const browser = path.join(root, 'browser');
 const specs = path.join(browser, 'specs');
 const TAG = '@cross-engine';
-const EXPECTED_CROSS_ENGINE_TESTS = 8;
+const EXPECTED_CROSS_ENGINE_TESTS = 10;
 const ENGINES = ['firefox', 'webkit'];
 const declaration = /\btest(?:\.(?:only|fixme|skip|fail|slow))?\(\s*(['"`])((?:\\.|(?!\1).)*)\1\s*,\s*\{[^{}]*\btag:\s*(?:(['"])@cross-engine\3|\[[^\]]*(['"])@cross-engine\4[^\]]*\])[^{}]*\}\s*,/g;
 
