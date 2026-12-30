@@ -37,7 +37,7 @@ export function SizeStatus({ size, follows, onFollow, disabled }) {
   );
 }
 
-export function SizePreview({ view, size, titles, onChoose, width = 180 }) {
+export function SizePreview({ view, size, onChoose, width = 180 }) {
   const projection = sizeProjection(view, size);
   const column = width / projection.columns;
   const row = column * 0.9;
@@ -61,9 +61,7 @@ export function SizePreview({ view, size, titles, onChoose, width = 180 }) {
               width: Math.max(2, unit.rect.w * column - 2),
               height: Math.max(2, unit.rect.h * row - 2),
             }}
-          >
-            {unit.rect.w * column > 40 && titles.get(unit.id)}
-          </span>
+          />
         ))}
       </span>
     </button>

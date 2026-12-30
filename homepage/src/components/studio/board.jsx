@@ -608,14 +608,6 @@ export default function StudioBoard({
     [projection],
   );
   useBoardFocusOrder(canvas, readingOrder);
-  const unitTitles = useMemo(
-    () =>
-      new Map([
-        ...board.panels.map((panel) => [panel.id, panel.title]),
-        ...board.stacks.map((stack) => [stack.id, "Stack"]),
-      ]),
-    [board],
-  );
   const visibleIds = null;
 
   useEffect(() => {
@@ -2504,7 +2496,6 @@ export default function StudioBoard({
                 key={size}
                 view={pageBoard(wholeBoard, currentPage)}
                 size={size}
-                titles={unitTitles}
                 onChoose={() => setEditSize(size === "desktop" ? null : size)}
               />
             ))}
