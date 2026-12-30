@@ -1288,7 +1288,8 @@ export function createStudioServer(options = {}) {
         }
       }
       const isAdmin = !auth || current.user.role === 'admin';
-      const record = (type, name) => auth?.audit(type, { by: current.user.id, name }, current);
+      const record = (type, name, extra = {}) => auth?.audit(type, { by: current.user.id, name, ...extra }, current);
+      const quietly = (type, fields) => auth?.store.audit({ type, by: current.user.id, byUsername: current.user.username, ...fields, ...(current.ip ? { ip: current.ip } : {}) });
       if (path.startsWith('/studio/api/ops/')) {
         if (!observability || !auth) return json(res, 404, { error: 'Operations needs Studio sign-in.', code: 'OPERATIONS_UNAVAILABLE' });
         return await observability.handleApi(req, res, path, { current, json, readBody, manifest });
@@ -1308,9 +1309,19 @@ export function createStudioServer(options = {}) {
         const result = await registry.mutate(change);
         const changedName = result.dashboard?.name ?? manifest.dashboards.find(entry => entry.id === change.id)?.name;
         observability?.log({ source_type: 'audit', source_id: 'dashboards', category: 'audit', severity: 5, event_type: `dashboard.${String(change.action).slice(0, 32)}`, actor: current?.user?.username ?? null, resource: changedName, message: `${current?.user?.username ?? 'An administrator'}: dashboard ${String(change.action)}${changedName ? ` · ${changedName}` : ''}` });
+        const previousEntry = manifest.dashboards.find(entry => entry.id === change.id);
+        if (change.action === 'retention') await quietly('retention-changed', { days: change.days === 'never' ? null : change.days });
+        else if (change.action === 'create') await quietly(change.sourceId ? 'dashboard-duplicated' : 'dashboard-created', { name: changedName });
+        else if (change.action === 'update') {
+          if (previousEntry?.name !== result.dashboard.name) await quietly('dashboard-renamed', { name: changedName });
+          if (previousEntry?.slug !== result.dashboard.slug) await quietly('dashboard-address-changed', { name: changedName });
+        } else if (['archive', 'restore', 'delete'].includes(change.action)) await quietly({ archive: 'dashboard-archived', restore: 'dashboard-restored', delete: 'dashboard-deleted' }[change.action], { name: changedName });
         if (change.action === 'retention') return json(res, 200, result);
         if (change.action === 'delete') return json(res, 200, { registry: result.registry, deleted: { id: result.dashboard.id, name: result.dashboard.name }, ...(result.cleanupPending ? { cleanupPending: true } : {}) });
-        if (auth && copyAccess && change.action === 'create' && change.sourceId) await auth.copyGrants(change.sourceId, result.dashboard.id);
+        if (auth && copyAccess && change.action === 'create' && change.sourceId) {
+          await auth.copyGrants(change.sourceId, result.dashboard.id);
+          await record('access-changed', changedName, { dashboardId: result.dashboard.id });
+        }
         unpublished.delete(result.dashboard.id);
         forDashboard(result.dashboard);
         void observability?.refresh();
@@ -1368,8 +1379,12 @@ export function createStudioServer(options = {}) {
         if (req.method === 'GET') return json(res, 200, { ...(await platform.read()), backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
         if (req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST for the platform appearance.' });
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
+        const lookOf = value => JSON.stringify({ ...value, revision: null, css: null }, (key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
+        const before = await platform.read();
         const saved = await platform.update(await readBody(req));
         void observability?.refresh();
+        if (lookOf(before) !== lookOf(saved)) await record('default-look-changed');
+        if (before.css !== saved.css) await record('platform-css-changed');
         return json(res, 200, { ...saved, backgroundChoices: BACKGROUND_CHOICES, baseChoices: BASE_CHOICES });
       }
       if (path === '/studio/api/trusted-certificates') {
@@ -1405,7 +1420,12 @@ export function createStudioServer(options = {}) {
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
         const change = await readBody(req, 8 * 1024);
         if (!change || typeof change !== 'object' || Object.keys(change).some(key => !['action', 'place', 'kind', 'id', 'name'].includes(key))) throw new SavedItemsError('Send a saved item change.');
-        return json(res, 200, await savedItems.changeAny(change));
+        const sameItem = item => item.kind === change.kind && item.id === change.id && item.place?.type === change.place?.type && (item.place?.id ?? null) === (change.place?.id ?? null);
+        const before = (await savedItems.all()).items.find(sameItem);
+        const after = await savedItems.changeAny(change);
+        const owner = change.place?.type === 'person' ? { userId: change.place.id } : {};
+        if (['rename', 'delete'].includes(change.action)) await record(change.action === 'rename' ? 'saved-item-renamed' : 'saved-item-deleted', (change.action === 'rename' ? after.items.find(sameItem)?.name : null) ?? before?.name, owner);
+        return json(res, 200, after);
       }
       if (path === '/studio/api/backups' || path.startsWith('/studio/api/backups/')) {
         if (!isAdmin) return forbidden(res, 'Only administrators can manage backups.');
@@ -1514,7 +1534,10 @@ export function createStudioServer(options = {}) {
         if (language) req.studioLanguage = language;
       }
       if (auth && current?.user) req.studioActor = current.user.username;
-      return await forDashboard(route.dashboard).handle(req, res, route.dashboard);
+      const filesEntry = { 'POST /studio/api/save': 'dashboard-files-changed', 'POST /studio/api/import': 'dashboard-imported', 'GET /studio/api/export': 'dashboard-exported' }[`${req.method} ${local}`];
+      const handled = await forDashboard(route.dashboard).handle(req, res, route.dashboard);
+      if (filesEntry && res.statusCode === 200) await record(filesEntry, route.dashboard.name);
+      return handled;
     } catch (error) {
       if (error instanceof DashboardError && error.code === 'DASHBOARD_NOT_FOUND' && wantsHtmlPage(req)) return unavailablePage(req, res, Number(error.status) || 404);
       const diagnostic = /^\/(?:[^/]+\/)?studio\/api\//.test(req.url.split('?')[0]);
@@ -1612,7 +1635,10 @@ export function createStudioServer(options = {}) {
     try {
       const manifest = await prepareRegistry();
       const result = await registry.mutate({ revision: manifest.revision, action: 'expire' });
-      for (const gone of result.removed) console.log('Deleted archived dashboard after its time:', gone.id);
+      for (const gone of result.removed) {
+        console.log('Deleted archived dashboard after its time:', gone.id);
+        await auth?.audit('dashboard-deleted', { name: gone.name, reason: 'archive-time-passed' });
+      }
     } catch (error) {
       if (error.code !== 'DASHBOARDS_NOT_READY' && error.code !== 'DASHBOARD_REVISION_CONFLICT') console.error('Archived dashboard clean-up failed:', error.code || error.name);
     }

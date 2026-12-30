@@ -857,3 +857,99 @@ test('Activity records who made, downloaded, uploaded or deleted a backup and wh
   assert.deepEqual(recorded.map(event => [event.type, event.name]), [['backup-created', made], ['backup-downloaded', made], ['backup-uploaded', sent.name], ['backup-deleted', made], ['certificate-trusted', certificate.name], ['certificate-removed', certificate.name]]);
   for (const event of recorded) assert.deepEqual([event.by, event.ip, Number.isFinite(Date.parse(event.at)), Object.keys(event).sort().join()], [id, '127.0.0.1', true, 'at,by,byUsername,ip,name,type']);
 });
+
+test('Activity records each dashboard, default look, platform CSS, dashboard file and saved item change once, with its name and administrator', async t => {
+  const f = await setup(t, { signIn: true });
+  const cookie = await administrator(f);
+  const { id } = (await f.request('/studio/auth/admin/overview', { cookie })).json.users[0];
+  const before = (await f.request('/studio/auth/admin/audit', { cookie })).json.events.length;
+  const operations = [];
+  t.mock.method(f.app.observability, 'log', event => operations.push(event.event_type));
+  t.mock.method(f.app.observability, 'auditEvent', event => operations.push('auth.' + event.type));
+  let { revision, dashboards } = (await f.request('/studio/api/dashboards', { cookie })).json;
+  const main = dashboards.find(entry => entry.id === 'default').name;
+  const change = async body => {
+    const answer = await f.post('/studio/api/dashboards', { revision, ...body }, { cookie });
+    assert.equal(answer.status, 200, answer.text);
+    revision = answer.json.registry.revision;
+    return answer.json.dashboard;
+  };
+  const garden = await change({ action: 'create', name: 'Garden', slug: 'garden' });
+  const copy = await change({ action: 'create', name: 'Garden copy', slug: 'garden-copy', sourceId: garden.id, copyAccess: true });
+  await change({ action: 'update', id: garden.id, name: 'Yard', slug: 'garden' });
+  await change({ action: 'update', id: garden.id, name: 'Yard', slug: 'yard' });
+  await change({ action: 'archive', id: copy.id, confirmed: true });
+  await change({ action: 'restore', id: copy.id });
+  await change({ action: 'archive', id: copy.id, confirmed: true });
+  await change({ action: 'delete', id: copy.id, confirmName: 'Garden copy' });
+  await change({ action: 'retention', days: 90 });
+  await change({ action: 'retention', days: 'never' });
+  const look = (await f.request('/studio/api/platform', { cookie })).json;
+  const { backgroundChoices, baseChoices, ...stored } = look;
+  assert.ok(backgroundChoices && baseChoices);
+  const cssOnly = await f.post('/studio/api/platform', { ...stored, css: '.studio { color: red; }' }, { cookie });
+  assert.equal(cssOnly.status, 200, cssOnly.text);
+  const { backgroundChoices: _choices, baseChoices: _bases, ...afterCss } = cssOnly.json;
+  assert.equal((await f.post('/studio/api/platform', { ...afterCss, accent: '#336699' }, { cookie })).status, 200);
+  const { revision: state } = (await f.request('/home/studio/api/state', { cookie })).json;
+  assert.equal((await f.post('/home/studio/api/save', { revision: state, settingsYaml: 'title: Changed\n' }, { cookie })).status, 200);
+  const exported = await f.request('/home/studio/api/export', { cookie });
+  assert.equal(exported.status, 200);
+  const { revision: again } = (await f.request('/home/studio/api/state', { cookie })).json;
+  assert.equal((await f.post('/home/studio/api/import', { revision: again, archive: exported.json }, { cookie })).status, 200);
+  const saved = await f.post('/home/studio/api/my-connections', { action: 'add', name: 'Media', url: 'https://media.example.test' }, { cookie });
+  assert.equal(saved.status, 200, saved.text);
+  const item = (await f.request('/studio/api/saved-items', { cookie })).json.items.find(entry => entry.name === 'Media');
+  assert.equal((await f.post('/studio/api/saved-items', { action: 'rename', place: item.place, kind: item.kind, id: item.id, name: 'Media look' }, { cookie })).status, 200);
+  assert.equal((await f.post('/studio/api/saved-items', { action: 'delete', place: item.place, kind: item.kind, id: item.id }, { cookie })).status, 200);
+  const { events } = (await f.request('/studio/auth/admin/audit', { cookie })).json;
+  const NEW = /^(?:dashboard-|retention-changed|default-look-changed|platform-css-changed|saved-item-|access-changed)/;
+  const recorded = events.slice(0, events.length - before).filter(event => NEW.test(event.type)).reverse();
+  assert.deepEqual(recorded.map(event => [event.type, event.name ?? event.days ?? null]), [
+    ['dashboard-created', 'Garden'],
+    ['dashboard-duplicated', 'Garden copy'],
+    ['access-changed', 'Garden copy'],
+    ['dashboard-renamed', 'Yard'],
+    ['dashboard-address-changed', 'Yard'],
+    ['dashboard-archived', 'Garden copy'],
+    ['dashboard-restored', 'Garden copy'],
+    ['dashboard-archived', 'Garden copy'],
+    ['dashboard-deleted', 'Garden copy'],
+    ['retention-changed', 90],
+    ['retention-changed', null],
+    ['platform-css-changed', null],
+    ['default-look-changed', null],
+    ['dashboard-files-changed', main],
+    ['dashboard-exported', main],
+    ['dashboard-imported', main],
+    ['saved-item-renamed', 'Media look'],
+    ['saved-item-deleted', 'Media look'],
+  ]);
+  for (const event of recorded) assert.deepEqual([event.by, event.byUsername ?? event.username, event.ip], [id, 'admin', '127.0.0.1'], event.type);
+  assert.deepEqual(recorded.filter(event => event.type.startsWith('saved-item-')).map(event => event.userId), [id, id]);
+  const dashboardLines = operations.filter(type => /dashboard/.test(type) && !/files|exported|imported/.test(type));
+  assert.deepEqual(dashboardLines, ['dashboard.create', 'dashboard.create', 'dashboard.update', 'dashboard.update', 'dashboard.archive', 'dashboard.restore', 'dashboard.archive', 'dashboard.delete', 'dashboard.retention', 'dashboard.retention']);
+});
+
+test('an archived dashboard deleted after its time leaves an Activity entry naming it, by Studio itself', async t => {
+  t.mock.method(console, 'log', () => {});
+  const past = new Date(Date.now() - 40 * 86400000).toISOString();
+  const gone = randomUUID();
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const f = await setup(t, { signIn: true, observability: false, address: true, archiveSweepMs: undefined, beforeStart: async ({ configDir }) => {
+    await seedMainAddress(configDir);
+    const file = path.join(configDir, 'studio-dashboards.json');
+    const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+    manifest.dashboards.push({ id: gone, slug: 'old', name: 'Old garden', archived: true, archivedAt: past });
+    await fs.writeFile(file, JSON.stringify(manifest));
+    await fs.mkdir(dashboardConfigDir(configDir, gone), { recursive: true });
+  } });
+  const cookie = await administrator(f);
+  t.mock.timers.tick(60 * 1000);
+  await until(async () => !(await f.app.registry.read()).dashboards.some(item => item.id === gone), 'the sweep');
+  await until(async () => !(await f.app.registry.read()).pendingRemoval, 'the sweep to finish');
+  const deletedEntries = async () => (await f.request('/studio/auth/admin/audit', { cookie })).json.events.filter(event => event.type === 'dashboard-deleted');
+  await until(async () => (await deletedEntries()).length > 0, 'the Activity entry');
+  const deleted = await deletedEntries();
+  assert.deepEqual(deleted.map(({ type, name, reason, by, ip }) => ({ type, name, reason, by, ip })), [{ type: 'dashboard-deleted', name: 'Old garden', reason: 'archive-time-passed', by: undefined, ip: undefined }]);
+});

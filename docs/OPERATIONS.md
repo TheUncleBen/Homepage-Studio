@@ -314,6 +314,10 @@ container, started on first request and stopped when idle.
   titled **This dashboard can't load right now**. Workers that are merely
   idle are stopped to make room; one that's serving a request isn't.
 - Renaming, moving or archiving a dashboard stops its old worker.
+- With sign-in on, every change to the dashboard list, including the hourly
+  deletion of archives past their time, is listed once in **Administration →
+  Activity** (see [AUTHENTICATION.md](AUTHENTICATION.md#activity-log)) and once
+  in the Operations log.
 - Each worker is a full Homepage server process. If you set memory limits on
   the container, leave room for the number of workers you allow.
 - A deployment holds up to **64 dashboards**, archived ones included. This is

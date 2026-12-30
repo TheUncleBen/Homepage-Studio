@@ -474,7 +474,16 @@ allows). Expired devices are removed within the hour, also when their browser
 never returns. It also lists
 backups created, downloaded, uploaded, deleted and restored, and certificates
 trusted and removed, with who did it and the name of the backup or
-certificate. A restore leaves Activity as it is. Entries keep the names of
+certificate; dashboards created, duplicated, renamed, given a new address,
+archived, restored and deleted (also when Studio deletes one after its archive
+time), the archive retention, the default look and the platform CSS, a
+dashboard's raw files, custom CSS or JavaScript saved, imports and exports, and
+an administrator renaming or deleting someone's saved item. Changes to groups,
+session policies and access name the group, policy or dashboard, and changes
+to people, groups, session policies and settings say which fields changed.
+Editing a dashboard's widgets and pages in the editor, restoring one of its
+snapshots, a dashboard's saved connections and Operations changes are not
+listed; Operations keeps its own record. A restore leaves Activity as it is. Entries keep the names of
 the people they are about, also after those people are deleted. Each event is
 also written to the container log as a line starting with `studio-auth`, so
 tools such as fail2ban or CrowdSec can act on repeated failures. The log

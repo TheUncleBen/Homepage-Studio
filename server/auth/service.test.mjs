@@ -651,3 +651,45 @@ test('the people list says which invited people had their sign-in reset', async 
   assert.deepEqual(users.filter(item => item.status === 'invited').map(item => [item.username, item.signInReset]).sort(), [['ann', true], ['mia', false]]);
   assert.equal(user.signInReset, false);
 });
+
+test('Activity names the group, session policy and dashboard that changed, and which fields', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' })], listDashboards: async () => [{ id: 'default', name: 'Garden' }] });
+  const { current } = await open('admin');
+  await service.admin.group(current, { action: 'create', name: 'Family' });
+  const group = service.store.read().groups.find(item => item.name === 'Family');
+  await service.admin.group(current, { action: 'update', id: group.id, name: 'Kin', loaded: { name: 'Family' } });
+  await service.admin.group(current, { action: 'delete', id: group.id });
+  await service.admin.policy(current, { action: 'create', name: 'Strict', idleMinutes: null, absoluteMinutes: null, persistent: true, stepUpMinutes: 15, maxSessions: null });
+  const policy = service.store.read().policies.find(item => item.name === 'Strict');
+  await service.admin.policy(current, { action: 'update', id: policy.id, maxSessions: 2, loaded: { maxSessions: null } });
+  await service.admin.policy(current, { action: 'delete', id: policy.id });
+  await service.admin.grants(current, { dashboardId: 'default', grants: [], loaded: [] });
+  const { events } = await service.admin.audit(current);
+  const changes = events.filter(event => ['group-changed', 'policy-changed', 'access-changed'].includes(event.type)).reverse();
+  assert.deepEqual(changes.map(event => [event.type, event.action, event.name, event.fields]), [
+    ['group-changed', 'create', 'Family', undefined],
+    ['group-changed', 'update', 'Kin', ['name']],
+    ['group-changed', 'delete', 'Kin', undefined],
+    ['policy-changed', 'create', 'Strict', undefined],
+    ['policy-changed', 'update', 'Strict', ['maxSessions']],
+    ['policy-changed', 'delete', 'Strict', undefined],
+    ['access-changed', undefined, 'Garden', undefined],
+  ]);
+});
+
+test('an unknown or inherited key in the request is not stored as a changed field', async t => {
+  const { service, open } = await setup(t, { users: [person('admin', { role: 'admin' }), person('sam')], listDashboards: async () => [{ id: 'default', name: 'Garden' }] });
+  const { current } = await open('admin');
+  const sam = service.store.read().users.find(item => item.username === 'sam');
+  const odd = JSON.parse('{"constructor":"x","toString":"y","__proto__":{"a":1},"extra":true}');
+  await service.admin.group(current, { action: 'create', name: 'Family' });
+  const group = service.store.read().groups.find(item => item.name === 'Family');
+  await service.admin.group(current, { ...odd, action: 'update', id: group.id, name: 'Kin', loaded: { name: 'Family' } });
+  await service.admin.policy(current, { action: 'create', name: 'Strict', idleMinutes: null, absoluteMinutes: null, persistent: true, stepUpMinutes: 15, maxSessions: null });
+  const policy = service.store.read().policies.find(item => item.name === 'Strict');
+  await service.admin.policy(current, { ...odd, action: 'update', id: policy.id, maxSessions: 2, loaded: { maxSessions: null } });
+  await service.admin.update(current, { ...odd, id: sam.id, displayName: 'Samuel', loaded: { displayName: sam.displayName } });
+  const { events } = await service.admin.audit(current);
+  const updates = events.filter(event => ['group-changed', 'policy-changed', 'user-updated'].includes(event.type) && (event.action ?? 'update') === 'update').reverse();
+  assert.deepEqual(updates.map(event => [event.type, event.fields]), [['group-changed', ['name']], ['policy-changed', ['maxSessions']], ['user-updated', ['displayName']]]);
+});

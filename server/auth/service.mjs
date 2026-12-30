@@ -131,6 +131,9 @@ function hasCompleteLocalFactors(user) {
   return (user.passkeys?.length ?? 0) > 0 || (Boolean(user.password) && Boolean(user.totp));
 }
 
+const USER_FIELDS = ['displayName', 'username', 'email', 'role', 'policyId', 'defaultDashboardId', 'groupIds'];
+const GROUP_FIELDS = ['name', 'policyId', 'defaultDashboardId'];
+
 function activeAdmins(data) {
   const method = user => (user.source === 'oidc' || !data.settings.localSignIn ? 'oidc' : 'local');
   return data.users.filter(user => !user.disabled && user.status === 'active' && (method(user) === 'local' || user.oidc) && effectiveRole(data, user, method(user)) === 'admin');
@@ -1140,7 +1143,7 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
       await store.mutate(data => {
         const user = findUser(data, id);
         if (!user) fail('That user no longer exists.', 'NOT_FOUND', 404);
-        changedElsewhere = dropTheirs(mine, loaded, { ...user, groupIds: user.groupIds ?? [] }, ['displayName', 'username', 'email', 'role', 'policyId', 'defaultDashboardId', 'groupIds']);
+        changedElsewhere = dropTheirs(mine, loaded, { ...user, groupIds: user.groupIds ?? [] }, USER_FIELDS);
         if (mine.displayName !== undefined) {
           const { displayName } = mine;
           if (displayName !== user.displayName && user.displayNameFromProvider && user.oidc) fail(`This account's name follows ${oidc?.name ?? 'the identity provider'}.`, 'NAME_FROM_PROVIDER', 409);
@@ -1177,8 +1180,8 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
         guardAdmins(data);
       });
       const ended = mine.disabled === true ? await store.sessions.remove(item => item.userId === id) : 0;
-      const fields = Object.keys(mine);
-      if (fields.length || !changedElsewhere.length) await audit('user-updated', { userId: id, by: current.user.id, fields }, current);
+      const fields = Object.keys(mine).filter(key => USER_FIELDS.includes(key) || key === 'disabled');
+      if (Object.keys(mine).length || !changedElsewhere.length) await audit('user-updated', { userId: id, by: current.user.id, fields }, current);
       for (let index = 0; index < ended; index++) await audit('session-ended', { userId: id, by: current.user.id, reason: 'disabled' }, current);
       if (oldEmail !== undefined) await notifyNewEmail(findUser(store.read(), id), oldEmail);
       if (renamed) await notifyEmailChange(renamed.user, oldEmail, 'Your username was changed', `An administrator changed your Studio username from "${renamed.from}" to "${renamed.user.username}". Use the new one to sign in.`);
@@ -1250,18 +1253,19 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
       requireAdmin(current);
       const { action, id, loaded, ...mine } = body ?? {};
       if (action === 'update' && mine.defaultDashboardId !== undefined) await checkDefaultDashboard(mine.defaultDashboardId);
-      let changedElsewhere = [];
+      let changedElsewhere = [], name;
       await store.mutate(data => {
         if (body?.action === 'create') {
           if (data.groups.length >= MAX_GROUPS) fail(`Studio holds up to ${MAX_GROUPS} groups.`, 'GROUP_LIMIT', 409);
           if (body.kind === 'idp') {
             if (!oidc) fail('Single sign-on is not configured.', 'OIDC_NOT_CONFIGURED', 409);
-            const name = cleanText(body.name, 200, 'the group name exactly as the provider sends it');
-            if (data.groups.some(group => group.kind === 'idp' && group.name === name)) fail('That provider group is already listed.', 'GROUP_EXISTS', 409);
-            data.groups.push({ id: randomUUID(), kind: 'idp', name, policyId: null });
+            const idpName = cleanText(body.name, 200, 'the group name exactly as the provider sends it');
+            if (data.groups.some(group => group.kind === 'idp' && group.name === idpName)) fail('That provider group is already listed.', 'GROUP_EXISTS', 409);
+            data.groups.push({ id: randomUUID(), kind: 'idp', name: idpName, policyId: null });
+            name = idpName;
             return;
           }
-          const name = cleanText(body.name, 60, 'a group name');
+          name = cleanText(body.name, 60, 'a group name');
           if (data.groups.some(group => group.kind === 'local' && group.name.toLowerCase() === name.toLowerCase())) fail('A group with that name exists.', 'GROUP_EXISTS', 409);
           data.groups.push({ id: randomUUID(), kind: 'local', name, policyId: null });
           return;
@@ -1274,19 +1278,21 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
         }
         const group = data.groups.find(item => item.id === body?.id);
         if (!group) fail('That group no longer exists.', 'NOT_FOUND', 404);
+        name = group.name;
         if (body.action === 'update') {
           if (mine.name !== undefined) {
             if (group.kind === 'idp') fail('Provider groups are named by the identity provider.', 'GROUP_READ_ONLY', 409);
             mine.name = cleanText(mine.name, 60, 'a group name');
             if (data.groups.some(item => item.id !== group.id && item.kind === 'local' && item.name.toLowerCase() === mine.name.toLowerCase())) fail('A group with that name exists.', 'GROUP_EXISTS', 409);
           }
-          changedElsewhere = dropTheirs(mine, loaded, group, ['name', 'policyId', 'defaultDashboardId']);
+          changedElsewhere = dropTheirs(mine, loaded, group, GROUP_FIELDS);
           if (mine.name !== undefined) group.name = mine.name;
           if (mine.policyId !== undefined) {
             if (mine.policyId !== null && !data.policies.some(policy => policy.id === mine.policyId)) fail('Choose an existing session policy.', 'INVALID_POLICY');
             group.policyId = mine.policyId;
           }
           if (mine.defaultDashboardId !== undefined) group.defaultDashboardId = mine.defaultDashboardId;
+          name = group.name;
         } else if (body.action === 'move') {
           if (!['up', 'down'].includes(body.direction)) fail('Move the group up or down.', 'INVALID_ACTION');
           const index = data.groups.indexOf(group), target = index + (body.direction === 'up' ? -1 : 1);
@@ -1297,22 +1303,26 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
           for (const id of Object.keys(data.grants)) data.grants[id] = data.grants[id].filter(grant => grant.subject !== 'group:' + group.id);
         } else fail('Choose a group action.', 'INVALID_ACTION');
       });
-      if (Object.keys(mine).length || !changedElsewhere.length) await audit('group-changed', { action, groupId: id, by: current.user.id }, current);
+      const ordering = action === 'move' || action === 'reorder';
+      if (Object.keys(mine).length || !changedElsewhere.length) await audit('group-changed', { action, groupId: id, by: current.user.id, ...(ordering ? {} : { name }), ...(action === 'update' ? { fields: Object.keys(mine).filter(key => GROUP_FIELDS.includes(key)) } : {}) }, current);
       return { ...await admin.overview(current), changedElsewhere };
     },
     async policy(current, body) {
       requireAdmin(current);
       const { action, id, loaded, ...mine } = body ?? {};
-      let changedElsewhere = [];
+      let changedElsewhere = [], name, known = [];
       await store.mutate(data => {
-        if (body?.action === 'create') { data.policies.push({ id: randomUUID(), ...policyFields(body) }); return; }
+        if (body?.action === 'create') { const made = { id: randomUUID(), ...policyFields(body) }; data.policies.push(made); name = made.name; return; }
         const policy = data.policies.find(item => item.id === body?.id);
         if (!policy) fail('That session policy no longer exists.', 'NOT_FOUND', 404);
+        name = policy.name;
         if (body.action === 'update') {
           const next = policyFields({ maxSessions: null, ...policy, ...mine });
+          known = Object.keys(next);
           changedElsewhere = dropTheirs(next, loaded, policy, Object.keys(next));
           for (const key of changedElsewhere) delete mine[key];
           Object.assign(policy, next);
+          name = policy.name;
         }
         else if (body.action === 'delete') {
           if (policy.id === 'default') fail('The default session policy cannot be deleted.', 'DEFAULT_POLICY', 409);
@@ -1321,7 +1331,7 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
           for (const group of data.groups) if (group.policyId === policy.id) group.policyId = null;
         } else fail('Choose a session policy action.', 'INVALID_ACTION');
       });
-      if (Object.keys(mine).length || !changedElsewhere.length) await audit('policy-changed', { action, policyId: id, by: current.user.id }, current);
+      if (Object.keys(mine).length || !changedElsewhere.length) await audit('policy-changed', { action, policyId: id, by: current.user.id, name, ...(action === 'update' ? { fields: Object.keys(mine).filter(key => known.includes(key)) } : {}) }, current);
       return { ...await admin.overview(current), changedElsewhere };
     },
     async settings(current, body) {
@@ -1390,7 +1400,7 @@ export function createAuthService({ config, stateRoot, setUpBefore = false, now 
         if (!validGrantList(body.grants, data)) fail(`Share with existing users or groups, at ${GRANT_LEVELS.join(' or ')} level, once each.`, 'INVALID_GRANTS');
         data.grants[body.dashboardId] = body.grants.map(grant => ({ subject: grant.subject, level: grant.level, ...(grant.monitoring ? { monitoring: true } : {}), ...(grant.logs ? { logs: true } : {}) }));
       });
-      if (!changedElsewhere.length) await audit('access-changed', { dashboardId: body.dashboardId, by: current.user.id, count: body.grants.length }, current);
+      if (!changedElsewhere.length) await audit('access-changed', { dashboardId: body.dashboardId, name: dashboards.find(entry => entry.id === body.dashboardId).name, by: current.user.id, count: body.grants.length }, current);
       return { grants: store.read().grants[body.dashboardId] ?? [], changedElsewhere };
     },
     async audit(current) { requireAdmin(current, { fresh: false }); return { events: await store.readAudit(500) }; },

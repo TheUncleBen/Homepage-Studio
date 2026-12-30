@@ -738,7 +738,9 @@ automatically on 2 Dec*) or that it's kept until you delete it. Studio checks
 once an hour. If a shorter time makes archives due at once, Studio names them
 and asks first. Deleting for good and changing the time ask you to confirm it's
 you if you signed in a while ago. If some of a deleted dashboard's files
-can't be removed right away, Studio says so and tries again every hour.
+can't be removed right away, Studio says so and tries again every hour. With
+sign-in on, each of these changes and each automatic deletion is listed in
+**Administration → Activity**.
 
 - An address is one path segment of 1 to 64 lowercase letters, numbers and
   inner hyphens: `https://homepage.example.test/family`. A few names used by

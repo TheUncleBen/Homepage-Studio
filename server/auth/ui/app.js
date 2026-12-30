@@ -2145,22 +2145,38 @@
       return holder;
     }
 
-    const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout', 'backup-restored']);
+    const SYSTEM_EVENTS = new Set(['admin-seeded', 'email-failed', 'provider-logout', 'backup-restored', 'dashboard-deleted']);
+    const ACTIVITY_WORDS = {
+      titles: { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out', 'retention-changed': 'archive retention changed', 'platform-css-changed': 'platform CSS changed' },
+      actions: {
+        'group-changed': { create: 'Group created', delete: 'Group deleted', update: 'Group changed', move: 'Group order changed', reorder: 'Group order changed' },
+        'policy-changed': { create: 'Session policy created', delete: 'Session policy deleted', update: 'Session policy changed' },
+      },
+      fields: {
+        displayName: 'Name', username: 'Username', email: 'Email', role: 'Role', disabled: 'Sign-in allowed', groupIds: 'Groups', policyId: 'Session policy', defaultDashboardId: 'Default dashboard',
+        name: 'Name', localSignIn: 'Local sign-in', emailCode: 'Emailed codes as a second step', deploymentName: 'Name', oidc: 'Single sign-on groups',
+        idleMinutes: 'Signed out when idle for', absoluteMinutes: 'Sign in again every', persistent: 'After closing the browser', stepUpMinutes: 'Confirm it’s you after', maxSessions: 'Devices at once',
+      },
+      reasons: { 'archive-time-passed': 'archive time passed' },
+      retention: days => days ? `${days} days` : 'Never',
+    };
     async function loadActivity(holder) {
       try {
         const { events } = await api('admin/audit');
+        const word = (table, key) => table && Object.hasOwn(table, key) ? table[key] : undefined;
         const describe = event => {
           const person = (id, stored) => typeof (stored?.to ?? stored) === 'string' && !view.users.some(item => item.id === id) ? stored?.to ?? stored : userName(id);
           const who = event.userId ? person(event.userId, event.username) : event.username ? event.username : '';
           const by = event.by && event.by !== event.userId ? `by ${person(event.by, event.byUsername)}` : '';
-          const from = event.ip || (SYSTEM_EVENTS.has(event.type) || event.by === 'deployment' ? 'Studio itself' : '');
-          return [who, event.name, by, event.method, event.step, event.reason, from].filter(Boolean).join(' · ');
+          const from = event.ip || ((SYSTEM_EVENTS.has(event.type) && !event.by) || event.by === 'deployment' ? 'Studio itself' : '');
+          const name = event.type === 'retention-changed' ? ACTIVITY_WORDS.retention(event.days) : event.name;
+          const fields = Array.isArray(event.fields) && event.fields.length ? [...new Set(event.fields.map(field => word(ACTIVITY_WORDS.fields, field) ?? field))].join(', ') : '';
+          return [who, name, fields, by, event.method, event.step, word(ACTIVITY_WORDS.reasons, event.reason) ?? event.reason, from].filter(Boolean).join(' · ');
         };
-        const NAMES = { 'policy-changed': 'session policy changed', 'session-ended': 'device signed out', 'sessions-revoked': 'devices signed out' };
-        const title = type => { const text = NAMES[type] ?? type.replace(/-/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
+        const title = event => { const text = word(word(ACTIVITY_WORDS.actions, event.type), event.action) ?? word(ACTIVITY_WORDS.titles, event.type) ?? event.type.replace(/-/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
         const sorted = events.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)));
         put(holder, sorted.length ? sorted.map(event => h('div', { class: 'item-row' },
-          h('span', { class: 'nav-text' }, h('span', { class: 'nav-title' }, h('span', { text: title(event.type) }), event.type.includes('failed') ? badge('Failed', 'danger') : null), h('small', { class: 'mono-detail', text: describe(event) })),
+          h('span', { class: 'nav-text' }, h('span', { class: 'nav-title' }, h('span', { text: title(event) }), event.type.includes('failed') ? badge('Failed', 'danger') : null), h('small', { class: 'mono-detail', text: describe(event) })),
           h('time', { class: 'row-value small', datetime: event.at, title: when(Date.parse(event.at)), text: ago(Date.parse(event.at)) }))) : h('p', { class: 'empty-row', text: 'No activity yet.' }));
       } catch (error) { put(holder, h('div', { class: 'notice error', text: error.message })); }
     }

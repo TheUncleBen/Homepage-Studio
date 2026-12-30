@@ -1589,6 +1589,90 @@ describe("Administration", () => {
     ]);
   });
 
+  it("Activity says which group, session policy, dashboard or saved item changed, and what in it, in the draft words", async () => {
+    const entries = [
+      { type: "dashboard-created", name: "Garden" },
+      { type: "dashboard-duplicated", name: "Garden copy" },
+      { type: "dashboard-renamed", name: "Garden" },
+      { type: "dashboard-address-changed", name: "Garden" },
+      { type: "dashboard-archived", name: "Garden" },
+      { type: "dashboard-restored", name: "Garden" },
+      { type: "dashboard-deleted", name: "Garden" },
+      { type: "dashboard-deleted", name: "Old garden", reason: "archive-time-passed", by: undefined, ip: undefined },
+      { type: "retention-changed", days: 30 },
+      { type: "retention-changed", days: null },
+      { type: "default-look-changed" },
+      { type: "platform-css-changed" },
+      { type: "dashboard-files-changed", name: "Garden" },
+      { type: "dashboard-imported", name: "Garden" },
+      { type: "dashboard-exported", name: "Garden" },
+      { type: "saved-item-renamed", userId: "ana", username: "ana", name: "Media look" },
+      { type: "saved-item-deleted", userId: "ana", username: "ana", name: "Media look" },
+      { type: "group-changed", action: "create", name: "Family" },
+      { type: "group-changed", action: "delete", name: "Family" },
+      { type: "group-changed", action: "update", name: "Family", fields: ["name", "policyId"] },
+      { type: "group-changed", action: "move" },
+      { type: "group-changed", action: "reorder" },
+      { type: "policy-changed", action: "create", name: "Strict" },
+      { type: "policy-changed", action: "delete", name: "Strict" },
+      { type: "policy-changed", action: "update", name: "Strict", fields: ["maxSessions"] },
+      { type: "access-changed", name: "Garden" },
+      { type: "settings-changed", fields: ["localSignIn", "deploymentName"] },
+      { type: "user-updated", userId: "ana", username: "ana", fields: ["role", "groupIds"] },
+      { type: "group-changed", action: "update", name: "Family", fields: ["constructor", "toString", "name"] },
+      { type: "dashboard-deleted", name: "Garden", ip: undefined },
+      { type: "backup-restored", name: "studio-backup-20261224-051500.json.gz", ip: undefined },
+    ];
+    const page = await openAdmin("#activity", {
+      "GET /studio/auth/admin/audit": {
+        events: entries.map((entry, index) => ({
+          by: "sam",
+          ip: "192.0.2.1",
+          ...entry,
+          at: new Date(Date.UTC(2026, 0, 1, 0, 0, 60 - index)).toISOString(),
+        })),
+      },
+    });
+    await vi.waitFor(() => page.one(".mono-detail"));
+    expect(
+      page
+        .all(".item-row")
+        .map((row) => [row.querySelector(".nav-title").textContent, row.querySelector(".mono-detail").textContent]),
+    ).toEqual([
+      ["Dashboard created", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard duplicated", "Garden copy · by sam · 192.0.2.1"],
+      ["Dashboard renamed", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard address changed", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard archived", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard restored", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard deleted", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard deleted", "Old garden · archive time passed · Studio itself"],
+      ["Archive retention changed", "30 days · by sam · 192.0.2.1"],
+      ["Archive retention changed", "Never · by sam · 192.0.2.1"],
+      ["Default look changed", "by sam · 192.0.2.1"],
+      ["Platform CSS changed", "by sam · 192.0.2.1"],
+      ["Dashboard files changed", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard imported", "Garden · by sam · 192.0.2.1"],
+      ["Dashboard exported", "Garden · by sam · 192.0.2.1"],
+      ["Saved item renamed", "ana · Media look · by sam · 192.0.2.1"],
+      ["Saved item deleted", "ana · Media look · by sam · 192.0.2.1"],
+      ["Group created", "Family · by sam · 192.0.2.1"],
+      ["Group deleted", "Family · by sam · 192.0.2.1"],
+      ["Group changed", "Family · Name, Session policy · by sam · 192.0.2.1"],
+      ["Group order changed", "by sam · 192.0.2.1"],
+      ["Group order changed", "by sam · 192.0.2.1"],
+      ["Session policy created", "Strict · by sam · 192.0.2.1"],
+      ["Session policy deleted", "Strict · by sam · 192.0.2.1"],
+      ["Session policy changed", "Strict · Devices at once · by sam · 192.0.2.1"],
+      ["Access changed", "Garden · by sam · 192.0.2.1"],
+      ["Settings changed", "Local sign-in, Name · by sam · 192.0.2.1"],
+      ["User updated", "ana · Role, Groups · by sam · 192.0.2.1"],
+      ["Group changed", "Family · constructor, toString, Name · by sam · 192.0.2.1"],
+      ["Dashboard deleted", "Garden · by sam"],
+      ["Backup restored", "studio-backup-20261224-051500.json.gz · by sam"],
+    ]);
+  });
+
   it("only events Studio or the provider record by themselves say Studio itself", async () => {
     const at = (second) => `2026-01-01T00:00:0${second}Z`;
     const page = await openAdmin("#activity", {
