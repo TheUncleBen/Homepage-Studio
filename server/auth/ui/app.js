@@ -955,6 +955,7 @@
       after?.();
     };
     close.done = () => shut();
+    close.idle = () => typed() || shut();
     dialog.append(h('div', { class: 'dialog-body' }, h('h2', { text: title }), build(close)));
     const typed = typingIn(dialog);
     leaveChecks.add(typed);
@@ -1806,16 +1807,16 @@
               const result = await api('admin/reset', { id: user.id, sendEmail: view.email && Boolean(user.email) });
               view = await api('admin/overview'); redraw();
               openDialog('Share the link', done => linkResult(result, done, `Send this link to ${name}.`));
-            }, { danger: !invited, after: close.done });
+            }, { danger: !invited, after: close.idle });
           } }));
-          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', async box => { const viaProvider = self && view.method === 'oidc'; const done = await act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'); if (done && viaProvider) go('/studio/auth/sign-in?signedOut=1'); return done; }, { danger: true, after: close.done }) }));
+          if (user.linked) accountActions.push(actionRow(`Unlink ${provider()}`, { onClick: () => confirmDialog(`Unlink ${provider()} from ${name}?`, `That provider account can no longer sign in as them, and its sign-ins are ended. ${view.settings.localSignIn ? 'They keep their local sign-in methods' : 'Their passkeys, password and authenticator app don’t work while local sign-in is off'}.`, 'Unlink', async box => { const viaProvider = self && view.method === 'oidc'; const done = await act(() => api('admin/unlink', { id: user.id }), box, 'Unlinked.'); if (done && viaProvider) go('/studio/auth/sign-in?signedOut=1'); return done; }, { danger: true, after: close.idle }) }));
         }
         const sessionCount = user.sessionCount - (self ? 1 : 0);
         const sessions = actionRow(`Sign out everywhere (${sessionCount})`, { iconName: 'signOut' });
-        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other devices.' : 'Signed out everywhere.')) close.done(); }));
+        sessions.addEventListener('click', () => busy(sessions, 'Signing out…', async () => { if (await act(() => api('admin/sessions/revoke', { userId: user.id }), box, self ? 'Signed out of other devices.' : 'Signed out everywhere.')) close.idle(); }));
         if (sessionCount > 0) accountActions.push(sessions);
         const toggleAccount = actionRow(user.disabled ? 'Enable account' : 'Disable account', { danger: !user.disabled });
-        toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close.done(); }));
+        toggleAccount.addEventListener('click', () => busy(toggleAccount, 'Saving…', async () => { if (await act(() => api('admin/update', { id: user.id, disabled: !user.disabled }), box, user.disabled ? 'Account enabled.' : 'Account disabled and signed out.')) close.idle(); }));
         const remove = actionRow('Delete', { danger: true, iconName: 'trash', onClick: () => confirmDialog(`Delete ${name}?`, 'Their account, signed-in devices and dashboard access are removed. This cannot be undone.', 'Delete', box => act(() => api('admin/delete', { id: user.id }), box, 'Person deleted.'), { after: close.done }) });
         const methods = user.source === 'local' ? [user.factors.password && 'Password', user.factors.totp && 'Authenticator app', user.factors.passkeys.length && `${user.factors.passkeys.length} passkey${user.factors.passkeys.length === 1 ? '' : 's'}`].filter(Boolean).join(', ') || 'None yet' : null;
         const roleInfo = roleFromProvider ? `Set by ${provider()} groups.` : [self ? 'Studio always keeps at least one active administrator.' : '', user.source === 'local' && user.providerAdmin && view.settings.oidc.adminGroups.length ? `Their ${provider()} groups also make them an administrator while they sign in with it.` : ''].filter(Boolean).join(' ') || null;

@@ -399,8 +399,8 @@ const configuration = (more = {}) => ({
   storage: {},
   ...more,
 });
-const openAdmin = async (more) => {
-  const page = await open("#overview", { "GET /studio/api/ops/config": configuration(more) });
+const openAdmin = async (more, answers = {}) => {
+  const page = await open("#overview", { "GET /studio/api/ops/config": configuration(more), ...answers });
   let shown;
   const kept = {};
   const keep = Object.assign((name, make) => (kept[name] ??= make()), {
@@ -422,6 +422,36 @@ const enter = (page, name) => {
   if (save.type === "submit" && save.form && save.form === input.form) save.form.dispatchEvent(event);
   return event;
 };
+
+describe("Make a new token", () => {
+  it("keeps the source's dialog open with the typed name, and closes it when nothing is typed", async () => {
+    const seen = [];
+    for (const typed of ["Renamed", null]) {
+      const page = await openAdmin({ sources: [{ id: "s", name: "App", kind: "https", scope: "one" }] }, { "POST /studio/api/ops/config": { token: "new-token" } });
+      const group = page.all(".group").find((node) => node.textContent.startsWith("Send logs to Studio"));
+      page.one(".nav-title > span", "App", group).closest("button").click();
+      await settle();
+      const dialog = page.dialog();
+      if (typed) page.type(page.field("Name", dialog), typed);
+      page.one("button", "Make a new token", dialog).click();
+      await settle();
+      page.one("button", "Make new", page.dialog()).click();
+      await settle();
+      await settle();
+      seen.push([
+        page.sent("POST /studio/api/ops/config").length,
+        dialog.isConnected && dialog.open,
+        dialog.isConnected ? page.field("Name", dialog).value : null,
+        page.has("dialog[aria-label='Source token']"),
+        page.document.body.textContent.includes("Discard unsaved changes?"),
+      ]);
+    }
+    expect(seen).toEqual([
+      [1, true, "Renamed", true, false],
+      [1, false, null, true, false],
+    ]);
+  });
+});
 
 describe("archived dashboards", () => {
   const choices = (page) => page.all("option", page.field("Dashboard", page.dialog())).map((node) => node.textContent);

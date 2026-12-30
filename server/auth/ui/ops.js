@@ -740,7 +740,7 @@
           } catch (error) { failure(box, error); }
         };
         const remove = existing ? actionRow('Delete this monitor', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Its history goes too.', 'Delete', async () => { await ops('config', { kind: 'monitor', action: 'delete', id: existing.id }); close.done(); onDeleted?.(); }) }) : null;
-        const newToken = existing?.type === 'push' ? actionRow('Make a new push address', { iconName: 'refresh', onClick: () => confirmDialog('Make a new push address?', 'The old address stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'monitor', action: 'token', id: existing.id }); close.done(); showPushAddress(r.token); }, { danger: false }) }) : null;
+        const newToken = existing?.type === 'push' ? actionRow('Make a new push address', { iconName: 'refresh', onClick: () => confirmDialog('Make a new push address?', 'The old address stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'monitor', action: 'token', id: existing.id }); close.idle(); showPushAddress(r.token); }, { danger: false }) }) : null;
         return saveForm(save, work, group({}, name.row, scope.row, typeSelect.row), settingsHolder, more, result, box, remove || newToken ? group({}, newToken, remove) : null, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), test, save));
       });
     }
@@ -973,7 +973,7 @@
             } catch (error) { failure(box, error); }
           };
           const actions = existing ? group({},
-            kind === 'https' ? actionRow('Make a new token', { iconName: 'refresh', onClick: () => confirmDialog('Make a new token?', 'The old token stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'source', action: 'token', id: existing.id }); close.done(); showToken(r.token); }, { danger: false }) }) : null,
+            kind === 'https' ? actionRow('Make a new token', { iconName: 'refresh', onClick: () => confirmDialog('Make a new token?', 'The old token stops working.', 'Make new', async () => { const r = await ops('config', { kind: 'source', action: 'token', id: existing.id }); close.idle(); showToken(r.token); }, { danger: false }) }) : null,
             actionRow('Delete', { iconName: 'trash', danger: true, onClick: () => confirmDialog(`Delete ${existing.name}?`, 'Events it sent stay until they age out.', 'Delete', async () => { await ops('config', { kind: 'source', action: 'delete', id: existing.id }); close.done(); load(); }) })) : null;
           return saveForm(save, work, group({}, name.row, scope.row, address?.row, resource.row), box, actions, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
         });

@@ -606,6 +606,34 @@ describe("Administration", () => {
       expect(page.visited).toEqual(visited);
     },
   );
+  it("Unlink keeps the person's dialog open with the typed name, and closes it when nothing is typed", async () => {
+    const users = [person("robin", { role: "admin", manualRole: "admin", linked: true }), person("sam", { linked: true })];
+    const view = admins({ oidc: { name: "Authentik" }, users });
+    const seen = [];
+    for (const typed of ["Samuel", null]) {
+      const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": view, "POST /studio/auth/admin/unlink": view });
+      page.one(".nav-title > span", "sam").closest("button").click();
+      await settle();
+      const dialog = page.dialog();
+      if (typed) page.type(page.field("Name", dialog), typed);
+      page.one("dialog button", "Unlink Authentik").click();
+      page.one("dialog button", "Unlink", page.one("dialog[aria-label^='Unlink Authentik from']")).click();
+      await settle();
+      await settle();
+      seen.push([
+        page.sent("POST /studio/auth/admin/unlink").length,
+        dialog.isConnected && dialog.open,
+        dialog.isConnected ? page.field("Name", dialog).value : null,
+        page.has("dialog[aria-label^='Unlink Authentik from']"),
+        page.document.body.textContent.includes("Discard unsaved changes?"),
+      ]);
+    }
+    expect(seen).toEqual([
+      [1, true, "Samuel", false, false],
+      [1, false, null, false, false],
+    ]);
+  });
+
   it("what needs email appears once email is set up", async () => {
     for (const email of [false, true]) {
       const answers = { "GET /studio/auth/admin/overview": admins({ email }) };
@@ -963,10 +991,11 @@ describe("Administration", () => {
     ]);
   });
 
-  it("a dialog closes without asking only through a close.done call listed here with its reason", () => {
+  it("a dialog closes without asking only through a close.done or close.idle call listed here with its reason", () => {
     const listed = {
       "app.js": [
         ["close.done = () => shut()", "the call itself"],
+        ["close.idle = () => typed() || shut()", "the call itself: closes only when nothing is typed"],
         ["confirmed = true; close.done()", "a question closes after its action worked"],
         ["password: passwords.password.value }); close.done()", "Change password: the password is saved"],
         ["token: setup.token, code }); close.done()", "authenticator app: the code is confirmed"],
@@ -978,10 +1007,10 @@ describe("Administration", () => {
         ["action: 'add', pem: text.value }); close.done()", "Add a trusted certificate: it is added"],
         ["`${item.name} is deleted.`, box), { after: close.done }", "a saved item: it is deleted"],
         ["...target(item) })).items; close.done()", "a saved item: the new name is saved"],
-        ["{ danger: !invited, after: close.done }", "Reset sign-in or a new link: the link is made and shown"],
-        ["return done; }, { danger: true, after: close.done }", "Unlink: the account is unlinked"],
-        ["'Signed out everywhere.')) close.done()", "Sign out everywhere: done"],
-        ["'Account disabled and signed out.')) close.done()", "Disable or enable the account: done"],
+        ["{ danger: !invited, after: close.idle }", "Reset sign-in or a new link: the person is still there, so typed text keeps the dialog open"],
+        ["return done; }, { danger: true, after: close.idle }", "Unlink: the person is still there, so typed text keeps the dialog open"],
+        ["'Signed out everywhere.')) close.idle()", "Sign out everywhere: the person is still there, so typed text keeps the dialog open"],
+        ["'Account disabled and signed out.')) close.idle()", "Disable or enable the account: the person is still there, so typed text keeps the dialog open"],
         ["box, 'Person deleted.'), { after: close.done }", "Delete a person: the person is deleted"],
         ["id: user.id, ...values, loaded })), box, 'Saved.')) close.done()", "a person: saved"],
         ["'Group created.')) close.done()", "New group: created"],
@@ -1000,8 +1029,8 @@ describe("Administration", () => {
         ["action: 'save', id: existing?.id, item: build() }); close.done()", "a monitor: saved"],
         ["kind: 'monitor', action: 'delete', id: existing.id }); close.done()", "Delete this monitor: deleted"],
         [
-          "kind: 'monitor', action: 'token', id: existing.id }); close.done()",
-          "Make a new push address: made and shown",
+          "kind: 'monitor', action: 'token', id: existing.id }); close.idle()",
+          "Make a new push address: the monitor is still there, so typed text keeps the dialog open",
         ],
         ["notify: { channels: [...chosen] } }); close.done()", "a card's notifications: saved"],
         ["days: [...days] } }); close.done()", "a maintenance window: saved"],
@@ -1011,7 +1040,7 @@ describe("Administration", () => {
         ["quietMinutes: quiet.input.value, channels: [...chosen] } }); close.done()", "a log alert: saved"],
         ["kind: 'alert', action: 'delete', id: existing.id }); close.done()", "Delete this alert: deleted"],
         ["{ address: address.input.value } : {}) } }); close.done()", "a log source: saved"],
-        ["kind: 'source', action: 'token', id: existing.id }); close.done()", "Make a new token: made and shown"],
+        ["kind: 'source', action: 'token', id: existing.id }); close.idle()", "Make a new token: the source is still there, so typed text keeps the dialog open"],
         ["kind: 'source', action: 'delete', id: existing.id }); close.done()", "Delete a log source: deleted"],
       ],
     };
@@ -1025,12 +1054,12 @@ describe("Administration", () => {
       for (const [snippet, reason] of listed[file]) {
         const at = [];
         for (let index = text.indexOf(snippet); index >= 0; index = text.indexOf(snippet, index + 1)) at.push(index);
-        const calls = snippet.split(".done").length - 1;
+        const calls = snippet.split(/\.(?:done|idle)\b/).length - 1;
         if (at.length !== 1 || calls !== 1 || !reason)
           wrong.push(`${file}: listed ${at.length} times, ${calls} calls: ${snippet}`);
-        for (const index of at) covered.add(index + snippet.indexOf(".done"));
+        for (const index of at) covered.add(index + snippet.search(/\.(?:done|idle)\b/));
       }
-      for (const hit of text.matchAll(/\.done\b/g))
+      for (const hit of text.matchAll(/\.(?:done|idle)\b/g))
         if (!covered.has(hit.index)) wrong.push(`${file}: not listed: …${text.slice(hit.index - 80, hit.index + 8)}`);
     }
     expect(wrong).toEqual([]);
