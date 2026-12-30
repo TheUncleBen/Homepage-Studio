@@ -1590,6 +1590,7 @@
   function savedItemsView({ title, info, load, change, admin = false, chosen = { filter: 'all' } }) {
     const holder = h('div', { class: 'stack' });
     const message = notice();
+    const bars = changedNotices();
     let items = null;
     async function refresh(work, success, box) {
       try { items = (await work()).items; draw(); if (success) say(message, success, 'ok'); return true; }
@@ -1616,7 +1617,11 @@
         form.addEventListener('submit', event => {
           event.preventDefault();
           busy(save, 'Saving…', async () => {
-            try { items = (await change({ action: 'rename', name: name.value.trim(), ...target(item) })).items; close.done(); draw(); say(message, 'Renamed.', 'ok'); }
+            try {
+              const result = await change({ action: 'rename', name: name.value.trim(), ...target(item), ...(admin ? { loaded: { name: item.name } } : {}) });
+              items = result.items; close.done(); draw();
+              if (result.changedElsewhere?.length) { say(message, ''); sayChanged(bars, { names: [item.name] }); } else say(message, 'Renamed.', 'ok');
+            }
             catch (error) { failure(box, error); }
           });
         });
@@ -1631,7 +1636,7 @@
       const list = group({ title, aside: items.length ? String(items.length) : null, info },
         shown.length ? shown.map(item => navRow({ leading: icon(iconOf(item.kind), 18), title: item.name, badges: [badge(SAVED_KINDS.find(entry => entry[0] === item.kind)?.[1].replace(/s$/, '') ?? '')], detail: detailOf(item), onClick: () => manage(item) })) : h('p', { class: 'empty-row', text: admin ? 'Nobody has saved anything yet.' : 'Nothing saved yet. Widgets, looks, connections and images you keep for yourself in the editor appear here.' }));
       if (present.length > 1) list.insertBefore(h('div', { class: 'group-filter' }, segmented({ label: 'Show', value: chosen.filter, options: [['all', 'All'], ...present.map(([kind, label]) => [kind, label])], onChange: next => { chosen.filter = next; draw(); } })), list.querySelector(':scope > .group-body'));
-      put(holder, message, list);
+      put(holder, message, bars, list);
     }
     put(holder, h('p', { class: 'empty-row', text: 'Loading…' }));
     refresh(load);

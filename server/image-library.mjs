@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { LogoError, logoType } from './dashboard-logo.mjs';
+import { keepTheirs } from './auth/store.mjs';
 
 export const IMAGE_KINDS = ['logo', 'background'];
 export const MAX_IMAGE_BYTES = { logo: 256 * 1024, background: 3 * 1024 * 1024 };
@@ -100,11 +101,12 @@ export function createImageLibrary({ stateDir }) {
       await saveList([...entries, entry]);
       return entry;
     }),
-    rename: (id, name) => serial(async () => {
+    rename: (id, name, seen) => serial(async () => {
       const entries = await list();
       const entry = validImageId(id) && entries.find(item => item.id === id);
       if (!entry) fail('That image does not exist.', 'IMAGE_NOT_FOUND', 404);
       const next = { ...entry, name: cleanName(name) };
+      if (seen && (seen.changedElsewhere = keepTheirs(next, seen.loaded, entry, ['name'])).length) return entry;
       await saveList(entries.map(item => (item.id === id ? next : item)));
       return next;
     }),

@@ -2511,6 +2511,22 @@ describe("someone else changed the same setting while the page was open", () => 
     expect(page.has(".notice", "Group order saved.")).toBe(false);
   });
 
+  it("a saved item renamed from an older list is not saved, and the list shows their name", async () => {
+    const item = (name) => ({ kind: "widget", id: "w1", name, detail: "pfSense", place: { type: "everyone", name: "Everyone" }, canChange: true });
+    const page = await openAdmin("#saved", {
+      "GET /studio/api/saved-items": { items: [item("Router")] },
+      "POST /studio/api/saved-items": { items: [item("Theirs")], changedElsewhere: ["name"] },
+    });
+    await vi.waitFor(() => page.one(".nav-title > span", "Router"));
+    page.one(".nav-title > span", "Router").closest("button").click();
+    page.type(page.one("dialog input[type=text]"), "Mine");
+    page.one("dialog button", "Save name").click();
+    await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Router")]));
+    expect(page.sent("POST /studio/api/saved-items")[0].body).toMatchObject({ action: "rename", name: "Mine", loaded: { name: "Router" } });
+    expect(page.has(".nav-title > span", "Theirs")).toBe(true);
+    expect(page.has(".notice", "Renamed.")).toBe(false);
+  });
+
   it("dashboard access shows the other administrator's list, with people added since", async () => {
     const view = admins({ dashboards: [dashboard("one", { name: "Home" }), dashboard("two", { name: "Lab" })] });
     const later = { ...view, users: [...view.users, person("kim", { displayName: "Kim" })] };

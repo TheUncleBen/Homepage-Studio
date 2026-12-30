@@ -174,11 +174,9 @@ const SAVES = [
   {
     endpoint: '/studio/api/saved-items', covers: 'rename, delete', load: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/saved-items', { cookie }).then(answer => answer.json),
     prepare: async f => { const s = await state(f, f.a); const have = (await f.request('/studio/api/saved-items', { cookie: f.a })).json.items; for (const name of ['Item a', 'Item b']) if (!have.some(item => item.name === name) && !(name === 'Item a' && have.some(item => /^Item (one|two|four|five)$/.test(item.name)))) await ok(f, DASH + 'library', { action: 'add', kind: 'widget', scope: 'everyone', name, panelId: s.serviceWidgets[0].id }, f.a); },
-    change: (s, tag) => { const item = s.items.find(entry => entry.name.startsWith('Item a') || entry.name.startsWith('Item one') || /^Item (two|four)/.test(entry.name)); return { path: '/studio/api/saved-items', body: { action: 'rename', place: item.place, kind: item.kind, id: item.id, name: `Item ${tag}` }, expect: { [`items.[id=${item.id}].name`]: `Item ${tag}` } }; },
+    change: (s, tag) => { const item = s.items.find(entry => entry.name.startsWith('Item a') || entry.name.startsWith('Item one') || /^Item (two|four)/.test(entry.name)); return { path: '/studio/api/saved-items', body: { action: 'rename', place: item.place, kind: item.kind, id: item.id, loaded: { name: item.name }, name: `Item ${tag}` }, expect: { [`items.[id=${item.id}].name`]: `Item ${tag}` } }; },
     other: s => { const item = s.items.find(entry => entry.name === 'Item b'); return { path: '/studio/api/saved-items', body: { action: 'delete', place: item.place, kind: item.kind, id: item.id }, expect: { [`items.[id=${item.id}]`]: undefined } }; },
-    sameField: true,
-    fault: 'Saved items (Studio settings › Saved items) are renamed with no revision check: when two administrators rename the same item, the second name silently replaces the first.',
-    faultAt: STEP.sameField,
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: '/studio/api/trusted-certificates', covers: 'add, remove', load: (f, cookie) => f.request('/studio/api/trusted-certificates', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/api/trusted-certificates', { cookie }).then(answer => answer.json),

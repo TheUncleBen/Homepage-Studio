@@ -1424,12 +1424,12 @@ export function createStudioServer(options = {}) {
         if (req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST for saved items.' });
         if (auth && !current.fresh()) return json(res, 401, { error: 'Confirm it’s you to continue.', code: 'REAUTH_REQUIRED' });
         const change = await readBody(req, 8 * 1024);
-        if (!change || typeof change !== 'object' || Object.keys(change).some(key => !['action', 'place', 'kind', 'id', 'name'].includes(key))) throw new SavedItemsError('Send a saved item change.');
+        if (!change || typeof change !== 'object' || Object.keys(change).some(key => !['action', 'place', 'kind', 'id', 'name', 'loaded'].includes(key))) throw new SavedItemsError('Send a saved item change.');
         const sameItem = item => item.kind === change.kind && item.id === change.id && item.place?.type === change.place?.type && (item.place?.id ?? null) === (change.place?.id ?? null);
         const before = (await savedItems.all()).items.find(sameItem);
         const after = await savedItems.changeAny(change);
         const owner = change.place?.type === 'person' ? { userId: change.place.id } : {};
-        if (['rename', 'delete'].includes(change.action)) await record(change.action === 'rename' ? 'saved-item-renamed' : 'saved-item-deleted', (change.action === 'rename' ? after.items.find(sameItem)?.name : null) ?? before?.name, owner);
+        if (['rename', 'delete'].includes(change.action) && !after.changedElsewhere.length) await record(change.action === 'rename' ? 'saved-item-renamed' : 'saved-item-deleted', (change.action === 'rename' ? after.items.find(sameItem)?.name : null) ?? before?.name, owner);
         return json(res, 200, after);
       }
       if (path === '/studio/api/backups' || path.startsWith('/studio/api/backups/')) {

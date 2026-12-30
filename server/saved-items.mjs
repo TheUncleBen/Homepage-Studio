@@ -20,19 +20,19 @@ async function itemsOf({ library, connections, images }, widgetName = async (typ
   return items.map((item) => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)));
 }
 
-async function change(stores, { action, kind, id, name }) {
+async function change(stores, { action, kind, id, name }, seen) {
   if (!['rename', 'delete'].includes(action)) fail('Choose rename or delete.');
   if (!SAVED_KINDS.includes(kind) || typeof id !== 'string' || !id) fail('Choose a saved item.');
   if (action === 'rename' && (typeof name !== 'string' || !name.trim())) fail('Give it a name.');
   if (kind === 'widget' || kind === 'look') {
     const entry = await stores.library.read(id);
     if (entry.kind !== kind) fail('That saved item no longer exists.', 'SAVED_ITEM_NOT_FOUND', 404);
-    return action === 'rename' ? stores.library.update(id, { name }) : stores.library.remove(id);
+    return action === 'rename' ? stores.library.update(id, { name }, seen) : stores.library.remove(id);
   }
-  if (kind === 'connection') return action === 'rename' ? stores.connections.update(id, { name }) : stores.connections.remove(id);
+  if (kind === 'connection') return action === 'rename' ? stores.connections.update(id, { name }, seen) : stores.connections.remove(id);
   const image = (await stores.images.list()).find((entry) => entry.id === id && entry.kind === kind);
   if (!image) fail('That image no longer exists.', 'SAVED_ITEM_NOT_FOUND', 404);
-  return action === 'rename' ? stores.images.rename(id, name) : stores.images.remove(id);
+  return action === 'rename' ? stores.images.rename(id, name, seen) : stores.images.remove(id);
 }
 
 export function createSavedItems({ personal, sharedLibrary, dashboards, users, widgetName }) {
@@ -92,8 +92,9 @@ export function createSavedItems({ personal, sharedLibrary, dashboards, users, w
         if (!dashboard) fail('That dashboard no longer exists.', 'SAVED_ITEM_NOT_FOUND', 404);
         stores = dashboard.stores;
       } else fail('Choose where the saved item is.');
-      await change(stores, request);
-      return this.all();
+      const seen = { loaded: request.loaded };
+      await change(stores, request, seen);
+      return { ...await this.all(), changedElsewhere: seen.changedElsewhere ?? [] };
     },
   };
 }
