@@ -357,6 +357,29 @@ describe("Snapshot restoration reload handoff", () => {
   });
 });
 
+describe("A damaged snapshot", () => {
+  it("is listed as unreadable and cannot be chosen, restored or downloaded", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    render(
+      <SnapshotEditor
+        state={{ revision: "r" }}
+        backups={[{ id: "backup-damaged", unreadable: true }]}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const row = screen.getByRole("button", { name: "Unreadable snapshot. backup-damaged" });
+    expect(row).toBeDisabled();
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Restore selected snapshot" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Download snapshot" })).toBeDisabled();
+    expect(screen.queryByText("Your first saved change will appear here.")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("Snapshot action and age", () => {
   afterEach(() => vi.useRealTimers());
 
