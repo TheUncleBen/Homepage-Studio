@@ -281,7 +281,7 @@ test('history waits for the definitions after a start; a monitor deleted from th
   assert.equal(open(), 0);
 });
 
-test('a push monitor whose job stopped during maintenance goes down once the window is over', async t => {
+test('a push monitor whose job stopped during maintenance goes down one period and grace after the window is over', async t => {
   const m = monitor({ type: 'push', push: { period: 600, grace: 60 } });
   const env = await setup(t, { monitors: [m] });
   env.engine.push(m, 'up');
@@ -291,10 +291,64 @@ test('a push monitor whose job stopped during maintenance goes down once the win
   env.tick(60e3);
   env.engine.tick();
   assert.equal(env.engine.state('m1').state, 'maintenance', 'late inside the window is not an outage');
-  env.tick(3600e3);
+  env.tick(1800e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'up');
+  env.tick(660e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'up', 'not before one period and grace after the window');
+  env.tick(1000);
   env.engine.tick();
   assert.equal(env.engine.state('m1').state, 'down');
+  assert.match(env.engine.state('m1').last_message, /No ping for 72 minutes/);
   assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident WHERE closed IS NULL').n, 1);
+});
+
+test('a push monitor that never checked in leaves Paused on Resume as No data', async t => {
+  const m = monitor({ type: 'push', push: { period: 86400, grace: 600 }, created: Date.parse('2026-11-02T10:00:00') });
+  const env = await setup(t, { monitors: [m] });
+  m.paused = true;
+  env.tick(1000);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'paused');
+  m.paused = false;
+  env.tick(60e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'unknown');
+  env.definitions.maintenance.push({ id: 'w', name: 'Patch', scope: DASH, kind: 'now', start: env.now, end: env.now + 3600e3, monitors: ['m1'], tags: [] });
+  env.tick(1000);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'maintenance');
+  env.tick(3600e3);
+  env.engine.tick();
+  assert.equal(env.engine.state('m1').state, 'unknown', 'and leaves a window as No data too');
+  assert.equal(env.engine.state('m1').last_check ?? null, null);
+  assert.deepEqual(env.transitions.map(change => change.state), ['paused', 'unknown', 'maintenance', 'unknown']);
+});
+
+test('a push monitor silent through a window or pause is judged one period and grace after it ends', async t => {
+  for (const pauseBy of ['pause', 'window']) await t.test(pauseBy, async t => {
+    const m = monitor({ type: 'push', push: { period: 3600, grace: 300 } });
+    const env = await setup(t, { monitors: [m] });
+    env.engine.push(m, 'up');
+    if (pauseBy === 'pause') m.paused = true;
+    else env.definitions.maintenance.push({ id: 'w', name: 'Patch', scope: DASH, kind: 'now', start: env.now, end: env.now + 7200e3, monitors: ['m1'], tags: [] });
+    env.tick(1000);
+    env.engine.tick();
+    env.tick(7200e3);
+    m.paused = false;
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, 'up', 'silent longer than period and grace, but only while it was not counted');
+    for (let i = 0; i < 39; i++) { env.tick(100e3); env.engine.tick(); }
+    assert.equal(env.engine.state('m1').state, 'up', 'counting starts when the window or pause ends');
+    env.tick(1000);
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, 'down');
+    env.tick(60e3);
+    env.engine.tick();
+    assert.equal(env.db.get('SELECT COUNT(*) AS n FROM incident').n, 1);
+    assert.deepEqual(env.transitions.map(change => change.state), ['up', pauseBy === 'pause' ? 'paused' : 'maintenance', 'up', 'down']);
+  });
 });
 
 test('a push monitor leaves maintenance when its window ends, from its last check-in, without waiting for the next one', async t => {
