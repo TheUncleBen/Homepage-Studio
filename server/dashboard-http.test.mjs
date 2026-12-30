@@ -470,6 +470,10 @@ test('a damaged or missing dashboard list, or a stuck save journal, gets the 503
         assert.equal(page.status, 503, `${name} ${target}: ${page.text}`);
         assert.equal(page.headers['content-type'], 'text/html; charset=utf-8', `${name} ${target}`);
         assert.match(page.text, /Error 503/, `${name} ${target}`);
+        if (target.startsWith('/studio/')) {
+          assert.match(page.text, /<h1>Studio can&#39;t load right now<\/h1>\n<p>Check the application logs and the state volume.<\/p>/, `${name} ${target}`);
+          assert.doesNotMatch(page.text, /This dashboard/, `${name} ${target}`);
+        } else assert.match(page.text, /<h1>This dashboard can&#39;t load right now<\/h1>/, `${name} ${target}`);
         const api = await request(target, 'application/json');
         assert.match(api.headers['content-type'], /^application\/json/, `${name} ${target}`);
         assert.equal(api.json?.code, code, `${name} ${target}`);
@@ -477,6 +481,42 @@ test('a damaged or missing dashboard list, or a stuck save journal, gets the 503
       const api = await request('/family/api/config', 'text/html');
       assert.match(api.headers['content-type'], /^application\/json/, name);
     } finally { await again.shutdown({ graceMs: 25 }); }
+  }
+});
+
+test('sign-in storage that is unavailable gets the Studio 503 page in a browser and JSON elsewhere', async t => {
+  const f = await fixture(t);
+  await f.create('family');
+  await fs.mkdir(path.join(f.stateDir, 'auth'), { recursive: true, mode: 0o700 });
+  await fs.writeFile(path.join(f.stateDir, 'auth', 'auth.json'), '{{', { mode: 0o600 });
+  const error = console.error;
+  console.error = () => {};
+  const again = createStudioServer({ configDir: f.configDir, stateDir: f.stateDir, rendererDir: f.rendererDir, rendererPool: f.pool, allowedHosts: HOST, buildRevision: BUILD, auth: 'on', publicOrigin: `https://${HOST}`, archiveSweepMs: 0 });
+  const port = await listen(again.server);
+  try {
+    const request = (target, accept) => new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: target, agent: false, headers: { host: HOST, accept } }, res => {
+        const chunks = []; res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => { const text = Buffer.concat(chunks).toString('utf8'); let json; try { json = JSON.parse(text); } catch {} resolve({ status: res.statusCode, headers: res.headers, text, json }); });
+      }).on('error', reject);
+    });
+    for (const target of ['/studio/auth/sign-in', '/studio/dashboards', '/studio/admin', '/family']) {
+      const page = await request(target, 'text/html,application/xhtml+xml');
+      assert.equal(page.status, 503, `${target}: ${page.text}`);
+      assert.equal(page.headers['content-type'], 'text/html; charset=utf-8', target);
+      assert.match(page.text, /<h1>Studio can&#39;t load right now<\/h1>\n<p>Check the application logs and the state volume.<\/p>/, target);
+      const api = await request(target, 'application/json');
+      assert.equal(api.status, 503, target);
+      assert.equal(api.json?.code, 'AUTH_STORAGE_UNAVAILABLE', target);
+    }
+    for (const [target, accept] of [['/studio/auth/state', '*/*'], ['/family/studio/api/state', 'text/html']]) {
+      const api = await request(target, accept);
+      assert.equal(api.status, 503, target);
+      assert.deepEqual([api.json?.error, api.json?.code], ['Sign-in storage is unavailable. Check the application logs and the state volume.', 'AUTH_STORAGE_UNAVAILABLE'], target);
+    }
+  } finally {
+    console.error = error;
+    await again.shutdown({ graceMs: 25 });
   }
 });
 

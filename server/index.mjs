@@ -147,9 +147,10 @@ function unavailablePage(req, res, status) {
   res.writeHead(status === 410 ? 410 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-length': Buffer.byteLength(page), 'content-security-policy': [].concat(policy ?? [], UNAVAILABLE_PAGE_POLICY), vary: 'Accept' });
   res.end(req.method === 'HEAD' ? undefined : page);
 }
+const STUDIO_NOT_READY = { title: 'Studio can&#39;t load right now', text: 'Check the application logs and the state volume.' };
 function notReadyPage(req, res, reason, admin = false, workerStatus = 0) {
   if (res.destroyed || res.writableEnded || res.headersSent) return;
-  const page = renderUnavailablePage(workerStatus || 503, workerStatus
+  const page = renderUnavailablePage(workerStatus || 503, reason === STUDIO_NOT_READY ? STUDIO_NOT_READY : workerStatus
     ? { title: 'This dashboard can&#39;t load right now', text: 'Try again in a moment. If it keeps happening, ask the person who runs Studio.', detail: reason }
     : reason
     ? { title: 'This dashboard can&#39;t load right now', text: admin ? 'Its stored configuration was refused for this reason. Put back a backup under Administration › Backups (after an update, the one named …-before-upgrade), or see the container log for details.' : 'Its stored configuration was refused for this reason. An administrator can put back a backup under Administration › Backups; the container log has the details.', detail: reason, admin }
@@ -1232,6 +1233,7 @@ export function createStudioServer(options = {}) {
   }
   async function handleRequest(req, res) {
     for (const [name, value] of Object.entries(responseHeaders)) res.setHeader(name, value);
+    const asked = String(req.url).split('?')[0];
     try {
       original.checkRequest(req);
       const path = req.url.split('?')[0];
@@ -1265,7 +1267,7 @@ export function createStudioServer(options = {}) {
         if (auth.ready) current = await auth.principal(req);
         if (current) req.studioSessionKey = createHash('sha256').update(JSON.stringify([current.session.id, current.user.role])).digest('hex').slice(0, 32);
         if (isAuthPath(path)) {
-          if (!auth.ready) return json(res, 503, { error: 'Sign-in storage is unavailable. Check the application logs and the state volume.', code: 'AUTH_STORAGE_UNAVAILABLE' });
+          if (!auth.ready) return wantsHtmlPage(req) ? notReadyPage(req, res, STUDIO_NOT_READY) : json(res, 503, { error: 'Sign-in storage is unavailable. Check the application logs and the state volume.', code: 'AUTH_STORAGE_UNAVAILABLE' });
           return await authRoutes.handle(req, res, current);
         }
       }
@@ -1279,7 +1281,7 @@ export function createStudioServer(options = {}) {
         return json(res, 200, { status: 'ready', version: studioVersion, checks, ...(observability ? { observability: await observability.health() } : {}), buildRevision: options.buildRevision ?? process.env.STUDIO_BUILD_REVISION ?? 'unreleased', nativeProtocol: NATIVE_PROTOCOL, upstreamCommit: UPSTREAM_COMMIT });
       }
       if (auth) {
-        if (!auth.ready) return json(res, 503, { error: 'Sign-in storage is unavailable. Check the application logs and the state volume.', code: 'AUTH_STORAGE_UNAVAILABLE' });
+        if (!auth.ready) return wantsHtmlPage(req) ? notReadyPage(req, res, STUDIO_NOT_READY) : json(res, 503, { error: 'Sign-in storage is unavailable. Check the application logs and the state volume.', code: 'AUTH_STORAGE_UNAVAILABLE' });
         if (!current) {
           const pathname = path;
           if (sharedPublic(pathname) && ['GET', 'HEAD'].includes(req.method)) {
@@ -1545,7 +1547,7 @@ export function createStudioServer(options = {}) {
       if (error instanceof DashboardError && error.code === 'DASHBOARD_NOT_FOUND' && wantsHtmlPage(req)) return unavailablePage(req, res, Number(error.status) || 404);
       const diagnostic = /^\/(?:[^/]+\/)?studio\/api\//.test(req.url.split('?')[0]);
       const status = error instanceof ConfigError && !diagnostic ? 503 : Number(error.status || error.statusCode) || 500;
-      if (status >= 500 && wantsHtmlPage(req) && !res.headersSent) return notReadyPage(req, res, null);
+      if (status >= 500 && wantsHtmlPage(req) && !res.headersSent) return notReadyPage(req, res, isAuthPath(asked) ? STUDIO_NOT_READY : null);
       json(res, status, { error: error instanceof DashboardError || error instanceof ConfigError || error instanceof PlatformError || status < 500 ? error.message : fullDiskOr(error, 'The dashboard could not be opened. Check the application logs and persistent storage.'), code: error.code || 'DASHBOARD_ERROR' });
     }
   }
