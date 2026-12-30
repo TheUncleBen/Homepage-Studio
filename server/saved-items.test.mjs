@@ -37,7 +37,7 @@ test('My account › Saved lists my items with where copies are used, and rename
   assert.deepEqual(nas.usedOn, ['Main dashboard']);
   assert.equal(JSON.stringify(items).includes('secret-key'), false, 'keys never listed');
   assert.deepEqual(items.find(item => item.kind === 'logo').usedOn, []);
-  await saved.changeMine(USER, { action: 'rename', kind: 'logo', id: logo.id, name: 'NAS logo' });
+  await saved.changeMine(USER, { action: 'rename', kind: 'logo', id: logo.id, name: 'NAS logo', loaded: { name: 'nas.png' } });
   const after = await saved.changeMine(USER, { action: 'delete', kind: 'connection', id: connection.id });
   assert.equal(after.items.find(item => item.kind === 'logo').name, 'NAS logo');
   assert.equal(after.items.some(item => item.kind === 'connection'), false);
