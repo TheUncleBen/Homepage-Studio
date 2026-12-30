@@ -29,8 +29,8 @@ const twoPages = {
   stacks: [],
 };
 
-async function mount({ board = twoPages, mode = "live", undoGate, refuse, library } = {}) {
-  let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board) };
+async function mount({ board = twoPages, mode = "live", undoGate, refuse, library, hidden = {} } = {}) {
+  let state = { revision: "r1", configurationRevision: CONFIG, board: structuredClone(board), ...hidden };
   const writes = [];
   const past = [];
   const future = [];
@@ -441,9 +441,25 @@ describe("One-click changes soon after someone else's save", () => {
         await screen.findByRole("button", { name: /^Saved clock/ });
       },
     ],
+    "Restore a hidden widget": [
+      "discovery-visibility",
+      async () => fireEvent.click(await screen.findByRole("button", { name: /^Hidden clock/ })),
+      async () => {
+        press("Widgets");
+        fireEvent.click(await screen.findByText("Hidden discovered widgets (1)"));
+      },
+    ],
   };
   const run = async (name, change) => {
-    const { writes, theirSave } = await mount({ mode: "edit", refuse: stale, library });
+    const { writes, theirSave } = await mount({
+      mode: "edit",
+      refuse: stale,
+      library,
+      hidden: {
+        hiddenDiscoveredIds: ["found"],
+        discoveredSources: [{ id: "found", title: "Hidden clock", group: "Home" }],
+      },
+    });
     const [path, choose, open] = actions[name];
     await open?.();
     theirSave(change);

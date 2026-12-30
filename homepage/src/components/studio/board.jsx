@@ -2992,12 +2992,14 @@ export default function StudioBoard({
                   onRestore={async (id) => {
                     try {
                       await savedContent(
-                        await studioRequest("/studio/api/discovery-visibility", {
-                          revision: editorData.state.revision,
-                          id,
-                          hidden: false,
-                          pageId: currentPage,
-                        }),
+                        await onNewest((revision) =>
+                          studioRequest("/studio/api/discovery-visibility", {
+                            revision,
+                            id,
+                            hidden: false,
+                            pageId: currentPage,
+                          }),
+                        ),
                       );
                     } catch (err) {
                       setEditorError(err);
