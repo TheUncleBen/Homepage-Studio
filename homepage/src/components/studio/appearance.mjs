@@ -174,6 +174,9 @@ export function appearanceTokens(settings = {}, systemDark = true) {
     "accent-soft": soft,
     "accent-line": readable(mix(base.surface, appearance.accent, 0.6), backgrounds, 3),
     "line-raised": readable(base["line-strong"], [base.raised], 3),
+    "accent-edge": [base.surface, base.raised].every((background) => contrastRatio(solid, background) >= 3)
+      ? "transparent"
+      : base["line-strong"],
     focus: readable(appearance.accent, backgrounds, 3),
   };
   return { mode: dark ? "dark" : "light", tokens };

@@ -198,7 +198,8 @@ const edgeColour = (value, dark, tokens) => {
   const lighter = /^color-mix\(in srgb, var\(--([\w-]+)\), (#[\da-f]{6}) (\d+)%\)$/.exec(picked);
   if (lighter) return blend(lighter[2], lighter[3] / 100, tokens[lighter[1]]);
   const [, first, second] = /^var\(--([\w-]+)(?:, var\(--([\w-]+)\))?\)$/.exec(picked) ?? [];
-  return picked === 'transparent' ? null : tokens[first] ?? tokens[second];
+  const colour = picked === 'transparent' ? null : tokens[first] ?? tokens[second];
+  return colour === 'transparent' ? null : colour;
 };
 const PRESETS = ACCENT_PRESETS.map(preset => preset.color);
 const edgesReadOn = (background, accents = PRESETS, edges = EDGES, modes = [true, false]) => {
@@ -235,11 +236,13 @@ test('pills in coloured notices have an edge at 3:1 in dark mode', () => {
   for (const background of ['warn-bg', 'ok-bg', 'danger-bg']) edgesReadOn(background, PRESETS, [['.notice .pill', 'box-shadow']], [true]);
 });
 
-test('in light mode the main button, switched-on switches and the accent pill under the pointer draw no edge of their own', () => {
-  for (const selector of ['.switch[aria-checked="true"]', '.check input[type="checkbox"]:checked', '.pill.accent:hover:not(:disabled)']) assert.equal(style(selector)['box-shadow'], 'inset 0 0 0 1px light-dark(transparent, var(--line-strong))', selector);
-  assert.equal(style('.primary')['border-color'], 'light-dark(var(--accent-solid), var(--line-strong))');
+test('in light mode the main button, switched-on switches and the accent pill under the pointer draw no edge of their own with a preset accent', () => {
+  for (const selector of ['.switch[aria-checked="true"]', '.check input[type="checkbox"]:checked', '.pill.accent:hover:not(:disabled)']) assert.equal(style(selector)['box-shadow'], 'inset 0 0 0 1px light-dark(var(--accent-edge), var(--line-strong))', selector);
+  assert.equal(style('.primary')['border-color'], 'light-dark(var(--accent-edge), var(--line-strong))');
+  assert.equal(app.find(rule => rule.selector === ':root').set['--accent-edge'], 'transparent');
+  for (const base of Object.keys(BASES)) for (const accent of PRESETS) assert.equal(appearanceTokens({ studioTheme: { mode: 'light', base, accent } }, false).tokens['accent-edge'], 'transparent', `${base} ${accent}`);
 });
 
-test('the same edges read at 3:1 with a typed accent colour', { todo: 'a white or yellow accent in light mode leaves the main button and switches at 2.48 to 2.70 to 1; with Ben' }, () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
+test('the same edges read at 3:1 with a typed accent colour', () => edgesReadOn('surface', ['#000000', '#ffffff', '#ffff00', '#00ff00']));
 
 test('the same edges read at 3:1 inside dialogs', () => edgesReadOn('raised'));
