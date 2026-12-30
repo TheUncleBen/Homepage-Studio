@@ -100,7 +100,7 @@ function checkShape(data) {
   return data;
 }
 
-export function createAuthStore({ stateRoot }) {
+export function createAuthStore({ stateRoot, setUpBefore = false }) {
   const directory = join(resolve(stateRoot), 'auth');
   let data, sessions, broken = null, queue = Promise.resolve(), flushTimer = null, sessionsDirty = false;
   const serial = operation => {
@@ -115,6 +115,7 @@ export function createAuthStore({ stateRoot }) {
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       await realDirectory(directory);
       const stored = await readJson(join(directory, AUTH_FILE));
+      if (stored === undefined && setUpBefore) throw new AuthError('The sign-in data (auth.json) is missing from a deployment that already has dashboards, so first-administrator setup stays closed. Restore the auth folder from a backup, or set STUDIO_ADMIN_USERNAME and the studio_admin_password secret and restart. Existing data has not been changed.', 'AUTH_DATA_MISSING', 503);
       data = stored === undefined ? emptyAuthData() : checkShape(stored);
       let storedSessions = await readJson(join(directory, SESSIONS_FILE)).catch(error => { if (error.code === 'AUTH_STORAGE_INVALID') return null; throw error; });
       if (storedSessions !== undefined && (storedSessions?.version !== 1 || !Array.isArray(storedSessions.sessions) || storedSessions.sessions.some(session => typeof session?.id !== 'string'))) {

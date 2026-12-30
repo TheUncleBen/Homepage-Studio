@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { DATA_VERSION, backupDataVersion, dropUnfinishedUpgrade } from './upgrade.mjs';
 import { ICON_CACHE_DIR } from './icon-files.mjs';
+import { SIGN_IN_MARKER } from './dashboard-paths.mjs';
 
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 export const BACKUP_DIR = 'studio-backups';
@@ -17,6 +18,7 @@ const MAX_BACKUP_PASSES = 20;
 const NAME = /^studio-backup-\d{8}-\d{6}(?:-(?:uploaded|before-restore|before-upgrade))?(?:-\d+)?\.json\.gz$/;
 export const STUDIO_PATHS = Object.freeze([
   { volume: 'config', path: 'logs', restore: 'keep' },
+  { volume: 'config', path: SIGN_IN_MARKER, restore: 'keep' },
   { volume: 'state', path: BACKUP_DIR, restore: 'keep' },
   { volume: 'state', path: RESTORE_MARKER, restore: 'remove' },
   { volume: 'state', path: 'auth/sessions.json', restore: 'remove' },

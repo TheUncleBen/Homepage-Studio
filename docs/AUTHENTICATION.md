@@ -450,6 +450,18 @@ changes** (the session policy's **Confirm it's you after**). Such an account can
 confirm it's you only at the provider. If the provider is still down when the
 time is up, run the recovery command again and open the new link.
 
+**If `auth.json` is missing** from `/app/state/auth/` on a deployment where
+sign-in once started (removed, lost, or put back by a backup made while
+sign-in was off), Studio keeps first-administrator setup closed and answers
+`503`: the recovery command can't help, because it needs that file. The
+container log says why. Restore the auth folder from a backup, or set
+`STUDIO_ADMIN_USERNAME` and the `studio_admin_password` secret
+([First start](#first-start-the-administrator)) and restart. Existing data is
+not changed. Studio knows that sign-in once started from the file
+`studio-sign-in.initialized` in the configuration folder, which backups leave
+out and restores keep. A deployment that turns sign-in on for the first time
+opens setup as usual. An `auth.json` lost before this version is not covered.
+
 ## Activity log
 
 **Administration → Activity** lists the latest 500 sign-in and administration

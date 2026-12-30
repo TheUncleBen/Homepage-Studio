@@ -8,7 +8,7 @@ import { createConfigStore, ConfigError, MAX_IMPORT_BYTES } from './config.mjs';
 import { BoardError, infoWidgetLabel } from './board.mjs';
 import { createDiscoveryClient, DiscoveryError } from './discovery.mjs';
 import { createDashboardRegistry, resolveDashboardRoute, sharedPublic } from './dashboards.mjs';
-import { DashboardError, dashboardConfigDir, dashboardStateDir, dashboardBasePath, suggestedDashboardSlug, archiveDeletesAt, archiveRetentionOf } from './dashboard-paths.mjs';
+import { DashboardError, dashboardConfigDir, dashboardStateDir, dashboardBasePath, suggestedDashboardSlug, archiveDeletesAt, archiveRetentionOf, SIGN_IN_MARKER } from './dashboard-paths.mjs';
 import { createRendererPool, RendererError } from './renderer-pool.mjs';
 import { createSavedItems, SavedItemsError } from './saved-items.mjs';
 import { createTrustedCertificates, TrustError } from './trusted-certificates.mjs';
@@ -894,7 +894,7 @@ export function createStudioServer(options = {}) {
   let registryForAuth;
   const personal = createPersonalStore({ stateRoot });
   const sharedLibrary = createLibrary({ dir: stateRoot, file: SHARED_LIBRARY_FILE, looks: false });
-  const auth = authConfig.enabled && !authConfig.blocked ? createAuthService({ config: authConfig, stateRoot, listDashboards: async () => (await registryForAuth()).dashboards, mailAccent: async () => (await platform.read()).accent, onUserRemoved: async (userId, removed = {}) => { await personal.removeUser(userId); await observability?.forgetUser(userId, removed.names ?? []); }, onAudit: (event, user) => { observability?.auditEvent(event, user); if (event.type === 'settings-changed') void observability?.refresh(); } }) : null;
+  const auth = authConfig.enabled && !authConfig.blocked ? createAuthService({ config: authConfig, stateRoot, setUpBefore: existsSync(join(configRoot, SIGN_IN_MARKER)), listDashboards: async () => (await registryForAuth()).dashboards, mailAccent: async () => (await platform.read()).accent, onUserRemoved: async (userId, removed = {}) => { await personal.removeUser(userId); await observability?.forgetUser(userId, removed.names ?? []); }, onAudit: (event, user) => { observability?.auditEvent(event, user); if (event.type === 'settings-changed') void observability?.refresh(); } }) : null;
   const siteName = () => (auth?.ready ? auth.siteName() : deploymentName);
   const platform = createPlatformStore({ configRoot });
   const backups = createBackupStore({ configRoot, stateRoot, buildRevision: options.buildRevision ?? process.env.STUDIO_BUILD_REVISION });
@@ -1033,10 +1033,10 @@ export function createStudioServer(options = {}) {
   registryForAuth = prepareRegistry;
   if (authConfig.blocked) console.error('Sign-in is locked:', authConfig.blocked);
   const restoredBy = options.restore?.by;
-  const authInitialization = auth ? auth.initialize().then(async () => {
+  const authInitialization = auth ? auth.initialize().then(() => fs.writeFile(join(configRoot, SIGN_IN_MARKER), '', { flag: 'wx', mode: 0o640 }).catch(error => { if (error.code !== 'EEXIST') throw error; })).then(async () => {
     if (options.restore?.restored) await auth.audit('backup-restored', { name: options.restore.restored, ...(restoredBy ? { by: restoredBy.id, byUsername: restoredBy.username } : {}) }, restoredBy?.ip ? { ip: restoredBy.ip } : undefined);
     return { ok: true };
-  }, error => { console.error('Sign-in storage is unavailable:', error.code || error.name); return { ok: false, code: error.code }; }) : Promise.resolve({ ok: true });
+  }, error => { console.error('Sign-in storage is unavailable:', error.code || error.name, ...(error.code === 'AUTH_DATA_MISSING' ? [error.message] : [])); return { ok: false, code: error.code }; }) : Promise.resolve({ ok: true });
 
   const acceptsHtml = req => String(req.headers.accept || '').split(',').some(entry => entry.trim().toLowerCase().split(';')[0] === 'text/html');
   function wantsNavigation(req) {

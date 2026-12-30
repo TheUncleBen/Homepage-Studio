@@ -136,9 +136,9 @@ function activeAdmins(data) {
   return data.users.filter(user => !user.disabled && user.status === 'active' && (method(user) === 'local' || user.oidc) && effectiveRole(data, user, method(user)) === 'admin');
 }
 
-export function createAuthService({ config, stateRoot, now = () => Date.now(), listDashboards = async () => [], mailAccent, onUserRemoved = async () => {}, onAudit = () => {} }) {
+export function createAuthService({ config, stateRoot, setUpBefore = false, now = () => Date.now(), listDashboards = async () => [], mailAccent, onUserRemoved = async () => {}, onAudit = () => {} }) {
   const siteName = () => (store.ready && store.read().settings.deploymentName) || config.deploymentName;
-  const store = createAuthStore({ stateRoot });
+  const store = createAuthStore({ stateRoot, setUpBefore: setUpBefore && !config.adminSeed });
   const passkeys = createPasskeys({ ...config, rpName: siteName });
   const mailer = createMailer(config.smtp, siteName, mailAccent);
   const oidc = createOidc(config.oidc, config);

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createStudioServer, NATIVE_PROTOCOL, UPSTREAM_COMMIT } from '../index.mjs';
+import { SIGN_IN_MARKER } from '../dashboard-paths.mjs';
 import { base32Decode, hotp, totpStep } from './primitives.mjs';
 import { checkHealth } from '../../scripts/healthcheck.mjs';
 import { withLoadedValues } from '../fixtures/loaded-values.mjs';
@@ -540,6 +541,81 @@ test('sign-in data that cannot be read fails closed', async t => {
     await app.shutdown({ graceMs: 0 }).catch(() => {});
   }
   assert.equal(response, 503);
+});
+
+test('a missing auth.json on a deployment that was set up before closes setup, also after a restore without one', async t => {
+  const context = await setup(t);
+  await createAdmin(context);
+  await context.app.shutdown({ graceMs: 0 });
+  const configDir = path.join(path.dirname(context.stateDir), 'config');
+  await fs.access(path.join(configDir, 'studio-dashboards.initialized'));
+  await fs.access(path.join(configDir, SIGN_IN_MARKER));
+  const authFile = path.join(context.stateDir, 'auth', 'auth.json');
+  const { createBackupStore, applyPendingRestore, parseBackup } = await import('../backups.mjs');
+  const backups = createBackupStore({ configRoot: configDir, stateRoot: context.stateDir });
+  const made = await backups.create();
+  assert.ok(!(await parseBackup(await backups.read(made.name))).files.some(file => file.path.includes(SIGN_IN_MARKER)), 'a backup lists no sign-in marker');
+  const fresh = async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'homepage-studio-auth-'));
+    t.after(() => fs.rm(directory, { recursive: true, force: true }));
+    const where = { configDir: path.join(directory, 'config'), stateDir: path.join(directory, 'state') };
+    await fs.cp(configDir, where.configDir, { recursive: true, filter: source => source === configDir || ['services.yaml', 'widgets.yaml', 'settings.yaml', 'bookmarks.yaml', 'docker.yaml', 'kubernetes.yaml', 'proxmox.yaml'].includes(path.basename(source)) });
+    return where;
+  };
+  const startAgain = async ({ configDir: configRoot = configDir, stateDir = context.stateDir, ...options } = {}) => {
+    const errors = [];
+    const error = console.error;
+    console.error = (...line) => errors.push(line.join(' '));
+    const app = createStudioServer({ configDir: configRoot, stateDir, upstream: 'http://127.0.0.1:9', allowedHosts: HOST, auth: 'on', publicOrigin: ORIGIN, ...options });
+    const port = await listen(app.server);
+    const ask = (target, method = 'GET') => new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path: target, method, agent: false, headers: { host: HOST, 'content-type': 'application/json', origin: ORIGIN, 'x-studio-request': '1' } }, res => {
+        const chunks = []; res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => { let json; try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {} resolve({ status: res.statusCode, json }); });
+      });
+      req.on('error', reject);
+      req.end(method === 'POST' ? JSON.stringify({ username: 'intruder', password: PASSWORD }) : undefined);
+    });
+    try {
+      return { state: await ask('/studio/auth/state'), setup: await ask('/studio/auth/setup/start', 'POST'), ready: await ask('/studio/application-ready'), errors };
+    } finally {
+      console.error = error;
+      await close(app.server);
+      await app.shutdown({ graceMs: 0 }).catch(() => {});
+    }
+  };
+  const closed = async (label, result) => {
+    for (const name of ['state', 'setup', 'ready']) assert.equal(result[name].status, 503, `${label} ${name}`);
+    await assert.rejects(fs.access(authFile), { code: 'ENOENT' }, label);
+    assert.ok(result.errors.some(line => line.includes('AUTH_DATA_MISSING') && line.includes('first-administrator setup stays closed')), `${label}: ${result.errors.join('\n')}`);
+  };
+  const opens = (label, result) => {
+    assert.equal(result.state.status, 200, label);
+    assert.equal(result.state.json.setupRequired, true, label);
+    assert.notEqual(result.setup.status, 503, label);
+  };
+  const locked = await fresh();
+  const lockedStart = await startAgain({ ...locked, publicOrigin: 'http://dashboard.example.test:3001', allowedHosts: 'dashboard.example.test:3001,' + HOST });
+  assert.ok(lockedStart.errors.some(line => line.startsWith('Sign-in is locked:')), lockedStart.errors.join('\n'));
+  await fs.access(path.join(locked.configDir, 'studio-dashboards.initialized'));
+  opens('first start locked for plain HTTP, then fixed', await startAgain(locked));
+  const off = await fresh();
+  await startAgain({ ...off, auth: 'off' });
+  await fs.access(path.join(off.configDir, 'studio-dashboards.initialized'));
+  const offBackup = await createBackupStore({ configRoot: off.configDir, stateRoot: off.stateDir }).create();
+  opens('dashboards made with sign-in off, then sign-in turned on', await startAgain(off));
+  await fs.rm(authFile);
+  await closed('removed', await startAgain());
+  await closed('restarted', await startAgain());
+  await fs.copyFile(path.join(off.stateDir, 'studio-backups', offBackup.name), path.join(context.stateDir, 'studio-backups', offBackup.name));
+  await backups.stageRestore(offBackup.name);
+  assert.equal((await applyPendingRestore({ configRoot: configDir, stateRoot: context.stateDir, log: { log() {}, error() {} } })).restored, offBackup.name);
+  await fs.access(path.join(configDir, SIGN_IN_MARKER));
+  await closed('restored from a backup made with sign-in off', await startAgain());
+  const seeded = await startAgain({ adminUsername: 'owner', adminPassword: PASSWORD });
+  assert.equal(seeded.state.status, 200);
+  assert.equal(seeded.state.json.setupRequired, false);
+  await fs.access(authFile);
 });
 
 test('plain HTTP with sign-in on starts locked and explains the fix', async t => {

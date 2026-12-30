@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path';
 
 export const DASHBOARD_REGISTRY_FILE = 'studio-dashboards.json';
 export const DASHBOARD_REGISTRY_MARKER = 'studio-dashboards.initialized';
+export const SIGN_IN_MARKER = 'studio-sign-in.initialized';
 export const MAX_DASHBOARDS = 64;
 export const MAX_REGISTRY_BYTES = 128 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
