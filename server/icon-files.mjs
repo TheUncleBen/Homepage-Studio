@@ -133,14 +133,17 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
   const logged = new Map();
   const waiting = [];
   let started = [];
-  let active = 0, unreachableUntil = 0, limitedUntil = 0, keptBytes = 0, reservedBytes = 0, budgetLogged = false, counting = null;
+  const pausedUntil = new Map();
+  let active = 0, keptBytes = 0, reservedBytes = 0, budgetLogged = false, counting = null;
 
   const remember = (map, key, value) => {
     map.delete(key);
     map.set(key, value);
     if (map.size > limits.remembered) map.delete(map.keys().next().value);
   };
-  const paused = () => now() < Math.max(unreachableUntil, limitedUntil);
+  const host = set => new URL(ICON_SETS[set].source).host;
+  const paused = set => now() < (pausedUntil.get(host(set)) ?? 0);
+  const pause = (set, until) => pausedUntil.set(host(set), Math.max(pausedUntil.get(host(set)) ?? 0, until));
   const keptFile = ({ set, name }) => join(keptRoot, set, `${name}.${ICON_SETS[set].extension}`);
   const markServed = icon => fs.lutimes(keptFile(icon), now() / 1000, now() / 1000).catch(() => {});
   const realFolder = async folder => {
@@ -268,7 +271,7 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     const reserve = ICON_SETS[icon.set].limit;
     let reserved = false;
     try {
-      if (paused()) return null;
+      if (paused(icon.set)) return null;
       await prepareKept();
       reservedBytes += reserve; reserved = true;
       await makeRoom();
@@ -279,11 +282,11 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     } catch (error) {
       const reason = error.reason ?? 'storage';
       if (reason === 'limited') {
-        if (now() >= limitedUntil) console.warn(`Icon downloads paused for ${Math.ceil(error.pauseMs / 1000)} seconds: the source limits downloads (${error.status}).`);
-        limitedUntil = Math.max(limitedUntil, now() + error.pauseMs);
+        if (!paused(icon.set)) console.warn(`Icon downloads from ${host(icon.set)} paused for ${Math.ceil(error.pauseMs / 1000)} seconds: the source limits downloads (${error.status}).`);
+        pause(icon.set, now() + error.pauseMs);
         return null;
       }
-      if (reason === 'unreachable') unreachableUntil = now() + limits.unreachableMs;
+      if (reason === 'unreachable') pause(icon.set, now() + limits.unreachableMs);
       else remember(remembered, key, now() + limits.rememberMs);
       if (!logged.has(key)) console.warn(`Icon download failed (${reason}): ${key}`);
       remember(logged, key, true);
@@ -297,7 +300,7 @@ export function createIconFiles({ rendererDir, stateRoot, fetch: download = glob
     const key = `${icon.set}/${icon.name}`;
     if (pending.has(key)) return pending.get(key);
     const time = now();
-    if (paused() || time < (remembered.get(key) ?? 0)) return null;
+    if (paused(icon.set) || time < (remembered.get(key) ?? 0)) return null;
     started = started.filter(at => time - at < 60000);
     if (started.length >= limits.perMinute) return null;
     started.push(time);
