@@ -7,7 +7,7 @@ import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { upgradeData, readDataVersion, confirmDataVersion, CONFIRM_AFTER_MS, DATA_VERSION, DATA_MARKER, MIGRATIONS, UpgradeError } from './upgrade.mjs';
-import { createBackupStore, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
+import { createBackupStore, parseBackup, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
 
 const quiet = { log() {}, error() {} };
 async function roots() {
@@ -186,6 +186,62 @@ test('cut-offs and failed retries never leave more than three before-upgrade bac
     await upgradeData({ ...r, buildRevision: 'new', log: quiet, migrations: [{ to: target, name: 'step', run: async () => {} }], target });
   }
   assert.equal((await beforeUpgrade(r)).length, 3);
+});
+
+async function cutOffLegacy(r, buildRevision, to = 1) {
+  await new Promise((resolve, reject) => {
+    const steps = [{ to, name: 'one', run: async ({ configRoot }) => { await fs.writeFile(join(configRoot, 'services.yaml'), 'half\n'); resolve(); return new Promise(() => {}); } }];
+    upgradeData({ ...r, buildRevision, log: quiet, migrations: steps, target: to }).catch(reject);
+  });
+  await new Promise(resolve => setTimeout(resolve, 1050));
+}
+
+test('work done after a cut-off under an image that does not read the version record is kept as a before-restore backup', async t => {
+  for (const [name, build, versioned] of [['an image from before versioning', 'new', false], ['builds without a build revision', undefined, true]]) {
+    await t.test(name, async () => {
+      const r = await legacy();
+      if (versioned) await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: 1, build: 'unreleased' }));
+      const to = versioned ? 2 : 1;
+      await cutOffLegacy(r, build, to);
+      await fs.writeFile(join(r.configRoot, 'bookmarks.yaml'), 'work done meanwhile\n');
+      const logged = [];
+      await upgradeData({ ...r, buildRevision: build, log: { log: line => logged.push(line), error() {} }, migrations: [{ to, name: 'one', run: async () => {} }], target: to });
+      assert.equal(await fs.readFile(join(r.configRoot, 'services.yaml'), 'utf8'), '- Group: []\n');
+      const store = createBackupStore(r);
+      const kept = (await store.list()).filter(item => item.kind === 'before-restore');
+      assert.equal(kept.length, 1);
+      const files = (await parseBackup(await store.read(kept[0].name))).files;
+      assert.equal(Buffer.from(files.find(file => file.path === 'bookmarks.yaml').data, 'base64').toString(), 'work done meanwhile\n');
+      assert.ok(logged.some(line => line.includes(kept[0].name)));
+    });
+  }
+});
+
+test('a versioned cut-off undone by a built image makes no before-restore backup', async () => {
+  const r = await walkVolume();
+  await cutOffAt(r, 1);
+  await upgradeData({ ...r, buildRevision: 'old', log: quiet, migrations: [], target: 1 });
+  assert.deepEqual((await createBackupStore(r).list()).filter(item => item.kind === 'before-restore'), []);
+});
+
+test('a cut-off upgrade whose backup cannot be read says so in the log', async () => {
+  const r = await walkVolume();
+  await cutOffAt(r, 1);
+  const store = createBackupStore(r);
+  for (const item of await beforeUpgrade(r)) await store.remove(item.name);
+  const errors = [];
+  await upgradeData({ ...r, buildRevision: 'old', log: { log() {}, error: line => errors.push(line) }, migrations: [], target: 1 });
+  assert.match(errors.join('\n'), /an upgrade was cut off and its backup .* can't be read/);
+});
+
+test('cut-offs undone by an older image never leave more than three before-upgrade backups', async () => {
+  const r = await walkVolume();
+  for (let round = 0; round < 5; round++) {
+    await cutOffAt(r, 1);
+    await upgradeData({ ...r, buildRevision: 'old', log: quiet, migrations: [], target: 1 });
+    await new Promise(resolve => setTimeout(resolve, 1050));
+  }
+  assert.ok((await beforeUpgrade(r)).length <= 3);
 });
 
 test('a step that keeps failing leaves at most three upgrade backups', async () => {

@@ -44,7 +44,11 @@ stopped or the node fails, the next start puts that same backup back before
 anything else and, if it is the new image, begins the upgrade again. One
 upgrade has one backup however often it is cut off, so no version runs on
 half-converted data. (An image from before this release that starts right
-after such a cut-off doesn't know this.)
+after such a cut-off doesn't know this. If one from before 10 November 2026
+ran in between, what it saved is kept as a `…-before-restore` backup when the
+new image puts the before-upgrade backup back.) If that backup can't be read,
+the log says so and the data may be half-converted: restore a backup of your
+own (see Going back).
 
 The new version counts as settled once it has kept running for four minutes
 (past Swarm's 180-second update monitor). If it converts the data and then

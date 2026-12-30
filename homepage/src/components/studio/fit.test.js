@@ -51,25 +51,21 @@ describe("standsUp", () => {
 
 describe("a name whose letters reach below the line", () => {
   afterEach(() => vi.restoreAllMocks());
-  const cut = (text, { inkBelow, past, clipInside = false, edge = clipInside ? 190 : 200 }) => {
+  const cut = (text, { inkBelow, past }) => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       measureText: () => ({ actualBoundingBoxDescent: inkBelow, fontBoundingBoxDescent: 24 }),
     });
     const root = card([{}]);
     const block = root.querySelector(".studio-block");
-    const holder = document.createElement("div");
-    if (clipInside) holder.style.overflow = "hidden";
-    holder.getBoundingClientRect = () => ({ bottom: clipInside ? 190 : 200, height: 90 });
     const name = document.createElement("span");
     name.className = "studio-value-label";
     name.style.fontSize = "10px";
     name.textContent = text;
-    holder.append(name);
-    block.append(holder);
+    block.append(name);
     block.getBoundingClientRect = () => ({ bottom: 200, height: 100 });
     vi.spyOn(document, "createRange").mockReturnValue({
       selectNodeContents() {},
-      getClientRects: () => [{ bottom: edge + past }],
+      getClientRects: () => [{ bottom: 200 + past }],
     });
     return !standsUp(root);
   };

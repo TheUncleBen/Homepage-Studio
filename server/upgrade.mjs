@@ -70,7 +70,14 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
     const store = createBackupStore({ configRoot, stateRoot, buildRevision });
     let version = NaN;
     try { version = backupDataVersion(await parseBackup(await store.read(undo), { whole: false })); } catch { }
+    if (unfinished && Number.isNaN(version)) log.error(`Studio upgrade: an upgrade was cut off and its backup ${undo} can't be read, so the data may be half-converted. Restore a backup of your own (docs/UPGRADING.md, Going back).`);
     if (version <= target) {
+      if (unfinished && (version === 0 || recorded.build === 'unreleased')) {
+        let kept;
+        try { kept = await store.create('before-restore'); }
+        catch (error) { throw new UpgradeError(`An upgrade that was cut off can't be undone, because what is there now couldn't be saved first (${error.message}). Free space in the state volume.`, 'UPGRADE_BACKUP_FAILED'); }
+        log.log(`Studio upgrade: what was there is kept as ${kept.name}.`);
+      }
       await restoreBackupFiles({ configRoot, stateRoot, name: undo });
       log.log(unfinished ? `Studio upgrade: an upgrade that was cut off was undone; put back ${undo}.` : `Studio upgrade: a newer version's upgrade was rolled back; put back ${undo}.`);
       recorded = await readDataVersion(stateRoot);
@@ -97,6 +104,7 @@ export async function upgradeData({ configRoot, stateRoot, buildRevision, log = 
   let backup, upgrade;
   try {
     backup = reuse ? { name: reuse } : await store.create('before-upgrade');
+    if (!reuse) await pruneUpgradeBackups(store, backup.name).catch(() => {});
     upgrade = { backup: backup.name, build: buildRevision ?? 'unreleased' };
     const { version, build, updatedAt, upgrade: stale, ...kept } = recorded ?? {};
     await writeDataVersion(stateRoot, from, buildRevision, { ...kept, upgrade });
