@@ -543,6 +543,26 @@ test('sign-in data that cannot be read fails closed', async t => {
   assert.equal(response, 503);
 });
 
+test('a sign-in marker that cannot be written is logged as such and keeps sign-in and the restore\'s Activity entry', async t => {
+  const { writeFile } = fs;
+  fs.writeFile = async (target, ...rest) => (path.basename(String(target)) === SIGN_IN_MARKER ? Promise.reject(Object.assign(new Error('read-only'), { code: 'EROFS' })) : writeFile(target, ...rest));
+  t.after(() => { fs.writeFile = writeFile; });
+  const errors = [];
+  const error = console.error;
+  console.error = (...line) => errors.push(line.join(' '));
+  t.after(() => { console.error = error; });
+  const context = await setup(t, { restore: { restored: 'studio-backup-20261230-101500.json.gz' } });
+  const state = await context.request('/studio/auth/state');
+  assert.equal(state.status, 200);
+  assert.equal(state.json.ready, true);
+  const { cookie } = await createAdmin(context);
+  console.error = error;
+  assert.ok(errors.some(line => line.includes(SIGN_IN_MARKER) && line.includes('EROFS')), errors.join('\n'));
+  assert.ok(!errors.some(line => line.includes('Sign-in storage is unavailable')), errors.join('\n'));
+  const { events } = (await context.request('/studio/auth/admin/audit', { cookie })).json;
+  assert.deepEqual(events.filter(event => event.type === 'backup-restored').map(event => event.name), ['studio-backup-20261230-101500.json.gz']);
+});
+
 test('a missing auth.json on a deployment that was set up before closes setup, also after a restore without one', async t => {
   const context = await setup(t);
   await createAdmin(context);

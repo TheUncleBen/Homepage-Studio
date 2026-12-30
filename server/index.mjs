@@ -1037,7 +1037,7 @@ export function createStudioServer(options = {}) {
   registryForAuth = prepareRegistry;
   if (authConfig.blocked) console.error('Sign-in is locked:', authConfig.blocked);
   const restoredBy = options.restore?.by;
-  const authInitialization = auth ? auth.initialize().then(() => fs.writeFile(join(configRoot, SIGN_IN_MARKER), '', { flag: 'wx', mode: 0o640 }).catch(error => { if (error.code !== 'EEXIST') throw error; })).then(async () => {
+  const authInitialization = auth ? auth.initialize().then(() => fs.writeFile(join(configRoot, SIGN_IN_MARKER), '', { flag: 'wx', mode: 0o640 }).catch(error => { if (error.code !== 'EEXIST') console.error('The sign-in marker could not be written:', SIGN_IN_MARKER, error.code || error.name); })).then(async () => {
     if (options.restore?.restored) await auth.audit('backup-restored', { name: options.restore.restored, ...(restoredBy ? { by: restoredBy.id, byUsername: restoredBy.username } : {}) }, restoredBy?.ip ? { ip: restoredBy.ip } : undefined);
     return { ok: true };
   }, error => { console.error('Sign-in storage is unavailable:', error.code || error.name, ...(error.code === 'AUTH_DATA_MISSING' ? [error.message] : [])); return { ok: false, code: error.code }; }) : Promise.resolve({ ok: true });
