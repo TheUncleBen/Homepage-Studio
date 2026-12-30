@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { isBuiltin, registerHooks } from 'node:module';
 import { createNotifier, requestFor, send } from './notify.mjs';
 
@@ -85,4 +86,26 @@ test('notifications need no library: only Node itself and Studio\'s mailer are l
   const request = requestFor({ type: 'apprise', url: 'http://apprise.example.com/notify/home' }, message);
   assert.equal(request.url, 'http://apprise.example.com/notify/home');
   assert.deepEqual(JSON.parse(request.body), { title: 'Plex is down', body: 'Connection refused', type: 'failure' });
+});
+
+test('test notices and Discord messages use the deployment\'s name, and no other observability text names Homepage Studio', async () => {
+  const sent = [], subjects = [];
+  const notifier = createNotifier({ db: { run: (sql, id, channel, ts, subject) => subjects.push(subject) }, siteName: () => 'Lab', sendRequest: async (url, { body }) => sent.push(JSON.parse(body)) });
+  assert.equal((await notifier.test({ id: 'c1', name: 'Chat', type: 'discord', url: 'https://discord.example.test/api/webhooks/1/x' })).ok, true);
+  await notifier.deliver({ id: 'c2', name: 'Chat', type: 'discord', url: 'https://discord.example.test/api/webhooks/1/x' }, message);
+  await notifier.test({ id: 'c3', name: 'Hook', type: 'webhook', url: 'https://hooks.example.test/x' });
+  assert.deepEqual(subjects, ['Test from Lab', 'Plex is down', 'Test from Lab']);
+  assert.deepEqual(sent.map(body => body.username), ['Lab', 'Lab', undefined]);
+  assert.equal(sent[0].content, 'Test from Lab\nIf you can read this, this channel works.');
+  assert.equal(sent[2].title, 'Test from Lab');
+  const defaults = { 'controller.mjs': "siteName = () => 'Homepage Studio'", 'engine.mjs': "config.siteName ?? 'Homepage Studio'", 'host.mjs': "siteName = 'Homepage Studio'", 'notify.mjs': "siteName = () => 'Homepage Studio'" };
+  const read = ['controller.mjs'], found = [];
+  for (const name of read) {
+    let source = readFileSync(new URL(name, import.meta.url), 'utf8');
+    for (const [, next] of source.matchAll(/(?:from |new URL\()'\.\/([\w-]+\.mjs)'/g)) if (!read.includes(next)) read.push(next);
+    if (defaults[name]) { assert.ok(source.includes(defaults[name]), `${name} keeps its default`); source = source.replace(defaults[name], ''); }
+    for (const line of source.split('\n')) if (/(['"`])[^'"`\n]*Homepage Studio/.test(line)) found.push(`${name}: ${line.trim()}`);
+  }
+  assert.ok(['notify.mjs', 'engine.mjs', 'host.mjs', 'query-worker.mjs', 'monitors.mjs'].every(name => read.includes(name)), read.join(', '));
+  assert.deepEqual(found, []);
 });

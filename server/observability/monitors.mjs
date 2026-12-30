@@ -233,19 +233,20 @@ export function createMonitoring({ db, definitions, runCheck, onEvent = () => {}
       const active = inMaintenance(monitor, t);
       if (active && record.state !== 'maintenance') attempt(() => save(monitor.id, writes => { transition(monitor, record, 'maintenance', null, t, writes); persist(monitor.id, record); }));
       if (!active && record.state === 'maintenance' && monitor.type !== 'push') due.set(monitor.id, Math.min(due.get(monitor.id) ?? t, t));
-      if (!active && (record.state === 'maintenance' || record.state === 'paused') && monitor.type === 'push' && record.last_check) attempt(() => save(monitor.id, writes => { transition(monitor, record, record.last_message ? 'down' : 'up', record.last_message ? { ok: false, cls: record.last_class, message: record.last_message } : { ok: true }, t, writes); persist(monitor.id, record); }));
+      if (!active && (record.state === 'maintenance' || record.state === 'paused') && monitor.type === 'push') attempt(() => save(monitor.id, writes => { transition(monitor, record, !record.last_check ? 'unknown' : record.last_message ? 'down' : 'up', !record.last_check ? null : record.last_message ? { ok: false, cls: record.last_class, message: record.last_message } : { ok: true }, t, writes); persist(monitor.id, record); }));
     }
     if (t - lastPrune > HOUR) { lastPrune = t; attempt(() => prune(t)); }
   }
 
   function checkPush(monitor, t) {
     const record = states.get(monitor.id);
-    const last = record?.last_check ?? monitor.created ?? t;
+    const checkedIn = record?.last_check ?? monitor.created ?? t;
+    const last = ['up', 'unknown'].includes(record?.state) ? Math.max(checkedIn, record.since ?? checkedIn) : checkedIn;
     const late = t - last > (monitor.push.period + monitor.push.grace) * 1000;
-    if (late && record?.state !== 'down' && !inMaintenance(monitor, t) && (due.get(monitor.id) ?? 0) <= t) {
+    if (late && !['down', 'maintenance', 'paused'].includes(record?.state) && !inMaintenance(monitor, t) && (due.get(monitor.id) ?? 0) <= t) {
       due.set(monitor.id, t + 60000);
       const checked = record?.last_check;
-      try { apply({ ...monitor, failures: 1 }, { ok: false, cls: 'timeout', message: `No ping for ${plural(Math.round((t - last) / 60000), 'minute')}` }, t); }
+      try { apply({ ...monitor, failures: 1 }, { ok: false, cls: 'timeout', message: `No ping for ${plural(Math.round((t - checkedIn) / 60000), 'minute')}` }, t); }
       catch (error) { states.get(monitor.id).last_check = checked; throw error; }
     }
   }

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { constants, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { createEngineHost, createQueryHost } from './host.mjs';
+import { unknownDashboard } from './query.mjs';
 import { createDefinitions, cleanMonitor, cleanMaintenance, cleanChannel, cleanView, cleanSource, cleanAlert, cleanSettings, publicChannel, publicMonitor, hashToken, newToken, DefinitionError } from './definitions.mjs';
 import { keepTheirs } from '../auth/store.mjs';
 import { STUDIO_SCOPE, SCOPE, SECRET_FIELD, serverTimeZone, severityLabel } from './model.mjs';
@@ -403,7 +404,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     if (!spec) throw new OpsError('Choose what to change.');
     if (spec.fresh && !current.fresh()) throw new OpsError('Confirm it’s you to continue.', 'REAUTH_REQUIRED', 401);
     let token = null;
-    const known = new Set([STUDIO_SCOPE, ...((await dashboardsList()) ?? []).map(entry => entry.id)]);
+    const dashboards = await dashboardsList();
+    const known = new Set([STUDIO_SCOPE, ...(dashboards ?? []).map(entry => entry.id)]);
     const result = await definitions.mutate(draft => {
       const list = draft[spec.list];
       const index = body.id ? list.findIndex(item => item.id === body.id) : -1;
@@ -441,6 +443,8 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
       const cards = [...cardTargets.values()].flatMap(key => JSON.parse(key).map(({ id, scope }) => ({ id, scope })));
       const item = spec.clean(body.item, { existing, channels: draft.channels, monitors: draft.monitors, sources: draft.sources, cards });
       if (item.scope && !known.has(item.scope)) throw new OpsError('Choose a dashboard that exists, or Studio only.', 'INVALID_SCOPE');
+      const unknown = (kind === 'alert' || kind === 'view') && dashboards ? unknownDashboard(item.query, dashboards) : null;
+      if (unknown !== null) throw new OpsError(`“dashboard:${unknown}” doesn’t match a dashboard. Use a dashboard’s current name.`, 'INVALID_SCOPE');
       if (!existing && ((kind === 'monitor' && item.type === 'push') || (kind === 'source' && item.kind === 'https'))) {
         token = newToken();
         if (kind === 'monitor') item.push.tokenHash = hashToken(token); else item.tokenHash = hashToken(token);
@@ -463,7 +467,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     let before = null, sent = 0;
     try {
       while (sent < EXPORT_MAX && !res.destroyed) {
-        const page = await queries.call('search', { ...params, limit: 500, before, budgetMs: 20000 }, 30000);
+        const page = await queries.call('search', { ...params, limit: 500, before, budgetMs: 20000, noted: false }, 30000);
         if (page?.damaged) throw new Error('a log file is damaged');
         if (!page?.events?.length) break;
         for (const event of page.events) {

@@ -926,6 +926,27 @@ test('a log alert finds a dashboard by its name as well as by its id', async t =
   assert.deepEqual(received.map(item => item.title).sort(), ['Log alert: Both', 'Log alert: By id', 'Log alert: By name', 'Log alert: Quoted']);
 });
 
+test('an alert whose dashboard was renamed is listed under Needs attention', async t => {
+  const root = temporary(t);
+  const host = engineWith(root, '');
+  t.after(() => host.stop());
+  host.start();
+  const lab = '11111111-1111-4111-8111-111111111111';
+  const alert = (id, query) => ({ id, name: id, query, threshold: 1, minutes: 5, quietMinutes: 30, channels: ['c1'] });
+  const channel = { id: 'c1', name: 'Hook', type: 'webhook', url: 'https://hooks.example.test/x' };
+  const named = async (alerts, dashboards) => {
+    await host.set('definitions', { definitions: { alerts, channels: [channel] }, dashboards, docker: {} });
+    const { attention } = await host.call('overview', { scopes: null, admin: true });
+    return attention.filter(item => item.kind === 'alert').map(item => [item.name, item.text]);
+  };
+  const alerts = [alert('By name', 'refused dashboard:Lab'), alert('By id', `refused dashboard:${lab}`), alert('Studio', 'refused dashboard:studio'), alert('Plain', 'refused')];
+  assert.deepEqual(await named(alerts, [...home, { id: lab, name: 'Lab' }]), []);
+  assert.deepEqual(await named(alerts, [...home, { id: lab, name: 'Workshop' }]), [['By name', 'Its search names a dashboard that no longer exists']]);
+  assert.deepEqual((await host.call('overview', { scopes: null, admin: false })).attention.filter(item => item.kind === 'alert'), [], 'only administrators see it');
+  assert.deepEqual(await named([alert('By name', 'refused dashboard:Workshop'), ...alerts.slice(1)], [...home, { id: lab, name: 'Workshop' }]), [], 'gone once the search is corrected');
+  assert.deepEqual(await named(alerts, home), [['By name', 'Its search names a dashboard that no longer exists'], ['By id', 'Its search names a dashboard that no longer exists']], 'and when the dashboard is deleted');
+});
+
 test('the incident timeline names a channel the notice could not be sent to, once its tries are over', async t => {
   const root = temporary(t);
   const host = engineWith(root, 'const real = setTimeout; globalThis.setTimeout = (fn, ms, ...args) => real(fn, [5000, 30000, 120000].includes(ms) ? 20 : ms, ...args);');

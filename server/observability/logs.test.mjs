@@ -728,8 +728,26 @@ test('a search that meets a damaged older log file answers from the others, and 
     assert.deepEqual([aside().filter(item => item.endsWith('.db')), files()], [['000001.db'], [2, 3]]);
     const again = ask();
     assert.equal(read(again), 2);
-    if (typeof again === 'object') assert.equal(again.partial, false);
+    if (typeof again === 'object') assert.deepEqual([again.partial, again.damaged], [true, true]);
     assert.equal(reported.length, 1);
+  });
+});
+
+test('every search over the time of a damaged log file says results are missing, until its set-aside folder is deleted', async t => {
+  for (const [name, damage] of DAMAGES) for (const method of ['search', 'facets', 'groups', 'histogram']) await t.test(`${name}: ${method}`, async t => {
+    const { storage, query, all } = await damagedOlder(t, damage);
+    const ask = (range = all) => query[method](range);
+    const lastHour = { ...all, from: Date.now() - 3600e3 };
+    assert.equal(ask().damaged, true, 'the search that meets the file');
+    assert.equal(ask().damaged, true, 'the second search over that time');
+    assert.deepEqual([ask().damaged, ask().partial], [true, true], 'the third');
+    assert.equal(ask({ ...all, to: all.from + 86400e3 + 60e3 }).damaged, true, 'a search that only touches its time');
+    assert.equal(ask(lastHour).damaged, false, 'a search over another hour');
+    const folder = storage.main.get("SELECT value FROM meta WHERE key = 'damaged-log'").value;
+    await fs.rm(path.join(storage.dir, folder), { recursive: true });
+    assert.deepEqual([ask().damaged, ask().partial], [false, false], 'none once the folder is deleted');
+    storage.retain({ logDays: 30, auditDays: 365, budgetBytes: 1e12 });
+    assert.equal(storage.main.get("SELECT value FROM meta WHERE key = 'damaged-log-spans'"), undefined);
   });
 });
 

@@ -31,7 +31,7 @@ export function send(url, { method = 'POST', headers = {}, body = '', ca, timeou
 const json = value => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
 const join = (base, path) => base.replace(/\/+$/, '') + path;
 
-export function requestFor(channel, message) {
+export function requestFor(channel, message, name) {
   const text = `${message.title}\n${message.text}`;
   switch (channel.type) {
     case 'webhook': {
@@ -43,7 +43,7 @@ export function requestFor(channel, message) {
     }
     case 'ntfy': return { url: channel.url, headers: { 'content-type': 'text/plain; charset=utf-8', title: encodeURIComponent(message.title).slice(0, 250), 'x-title': message.title.replace(/[^\x20-\x7e]/g, ' ').slice(0, 250), priority: String(message.urgent ? 5 : channel.topicPriority ?? 4), tags: message.urgent ? 'rotating_light' : 'white_check_mark', ...(channel.token ? { authorization: `Bearer ${channel.token}` } : {}) }, body: message.text };
     case 'gotify': return { url: join(channel.url, '/message'), ...json({ title: message.title, message: message.text, priority: message.urgent ? 8 : 5 }), headers: { 'content-type': 'application/json', 'x-gotify-key': channel.token } };
-    case 'discord': return { url: channel.url, ...json({ username: 'Homepage Studio', content: text.slice(0, 1900) }) };
+    case 'discord': return { url: channel.url, ...json({ username: name, content: text.slice(0, 1900) }) };
     case 'slack': return { url: channel.url, ...json({ text }) };
     case 'teams': return { url: channel.url, ...json({ type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text: message.title, weight: 'Bolder', size: 'Medium', wrap: true }, { type: 'TextBlock', text: message.text, wrap: true }] } }] }) };
     case 'telegram': return { url: `https://api.telegram.org/bot${channel.token}/sendMessage`, ...json({ chat_id: channel.chat, text: text.slice(0, 4000), disable_web_page_preview: true }) };
@@ -68,7 +68,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
       await mailer.send({ to: channel.to, ...mail });
       return;
     }
-    const request = requestFor(channel, message);
+    const request = requestFor(channel, message, siteName());
     await sendRequest(request.url, { method: request.method ?? 'POST', headers: request.headers, body: request.body, ca: ca(), mask });
   }
 
@@ -114,7 +114,7 @@ export function createNotifier({ db, smtp = null, siteName = () => 'Homepage Stu
 
   return {
     deliver,
-    test: (channel) => deliver(channel, { title: 'Test from Homepage Studio', text: 'If you can read this, this channel works.', data: { test: true } }, { retry: false }),
+    test: (channel) => deliver(channel, { title: `Test from ${siteName()}`, text: 'If you can read this, this channel works.', data: { test: true } }, { retry: false }),
     failing: () => [...streaks.entries()].filter(([, streak]) => streak >= 3).map(([id]) => id),
     get emailReady() { return Boolean(mailer); },
   };

@@ -238,7 +238,7 @@ function damageLogFile(dir) {
   writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
 }
 
-test('of the Logs page\'s requests, the first to meet a damaged log file says so, whichever kind it is', async t => {
+test('of the Logs page\'s requests, the first to meet a damaged log file says so, whichever kind it is, and so do the ones after it', async t => {
   for (const order of [['histogram', 'search', 'facets'], ['histogram', 'groups', 'facets'], ['facets', 'search', 'histogram'], ['groups', 'histogram', 'facets']]) await t.test(order.join(', '), async t => {
     const { dir, studio, api, search } = setup(t);
     await studio.start();
@@ -249,7 +249,7 @@ test('of the Logs page\'s requests, the first to meet a damaged log file says so
     const answers = [await answer(order[0])];
     assert.ok(await until(async () => (await api('overview')).value.attention.length === 1));
     for (const kind of order.slice(1)) answers.push(await answer(kind));
-    assert.deepEqual(answers.map(answer => [answer.damaged, answer.partial]), [[true, true], [false, false], [false, false]]);
+    assert.deepEqual(answers.map(answer => [answer.damaged, answer.partial]), [[true, true], [true, true], [true, true]]);
   });
 });
 
@@ -388,6 +388,17 @@ test('a sign-in line on the console is not stored as an ordinary log line', asyn
   studio.auditEvent({ type: 'sign-in-failed', ip: '192.0.2.4' }, null);
   assert.ok(await until(async () => (await search('type:auth.sign-in-failed')).length === 1 && (await search('type:studio.log ordinary')).length === 1));
   assert.deepEqual((await search('type:studio.log')).filter(event => /studio-auth|192\.0\.2\.4/.test(event.message)), []);
+});
+
+test('an alert or saved search that names no dashboard is kept when the dashboard list can\'t be read', async t => {
+  let readable = true;
+  const { api, studio } = setup(t, { listDashboards: async () => { if (!readable) throw new Error('unreadable'); return DASHBOARDS; } });
+  await studio.start();
+  const hook = (await api('config', { body: { kind: 'channel', action: 'save', item: { name: 'Hook', type: 'webhook', url: 'https://hook.example.com/x' } } })).value.item;
+  const save = async kind => (await api('config', { body: { kind, action: 'save', item: { name: `${kind} ${readable}`, query: 'refused dashboard:Nowhere', range: '1h', channels: [hook.id] } } })).status;
+  assert.deepEqual([await save('alert'), await save('view')], [400, 400]);
+  readable = false;
+  assert.deepEqual([await save('alert'), await save('view')], [200, 200]);
 });
 
 test('no answer about the settings repeats a header value or a channel secret', async t => {

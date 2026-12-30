@@ -13,7 +13,7 @@ import { createNotifier } from './notify.mjs';
 import { createDockerClient, checkContainer, statsSummary } from './docker.mjs';
 import { createMetrics, createHostSampler } from './metrics.mjs';
 import { canonicalAddress, createSyslogServer } from './syslog.mjs';
-import { createQueryRunner } from './query.mjs';
+import { createQueryRunner, unknownDashboard } from './query.mjs';
 import { cleanSettings, DEFAULT_SETTINGS } from './definitions.mjs';
 import { STUDIO_SCOPE, plural, serverTimeZone } from './model.mjs';
 import { DEFAULT_PLATFORM } from '../platform.mjs';
@@ -496,6 +496,7 @@ const handlers = {
       else if (state?.details?.warning && state.state === 'up') attention.push({ kind: 'warning', monitor: monitor.id, scope: monitor.scope, name: monitor.name, text: state.details.warning.message });
     }
     if (admin) {
+      if (dashboards.size) for (const alert of defs.alerts) if (unknownDashboard(alert.query, [...dashboards.values()]) !== null) attention.push({ kind: 'alert', name: alert.name, text: 'Its search names a dashboard that no longer exists' });
       for (const id of notifier.failing()) { const channel = defs.channels.find(item => item.id === id); if (channel) attention.push({ kind: 'channel', name: channel.name, text: 'Notifications are failing to send' }); }
       const { storage: saving, reason } = studioHealth();
       if (saving !== 'ok' || reason) attention.push({ kind: 'storage', name: 'Studio', text: reason });
