@@ -351,6 +351,49 @@ test('a push monitor silent through a window or pause is judged one period and g
   });
 });
 
+test('a push monitor behind a down parent stays Unreachable when its window or pause ends', async t => {
+  for (const pauseBy of ['pause', 'window']) await t.test(pauseBy, async t => {
+    const parent = monitor({ id: 'p', name: 'Router', type: 'push', push: { period: 600, grace: 60 } });
+    const m = monitor({ type: 'push', parent: 'p', push: { period: 600, grace: 60 } });
+    const env = await setup(t, { monitors: [parent, m] });
+    env.engine.push(parent, 'up');
+    env.engine.push(m, 'up');
+    env.tick(700e3);
+    env.engine.tick();
+    assert.equal(env.engine.state('p').state, 'down');
+    assert.equal(env.engine.state('m1').state, 'unreachable');
+    if (pauseBy === 'pause') m.paused = true;
+    else env.definitions.maintenance.push({ id: 'w', name: 'Patch', scope: DASH, kind: 'now', start: env.now, end: env.now + 3600e3, monitors: ['m1'], tags: [] });
+    env.tick(1000);
+    env.engine.tick();
+    env.tick(3600e3);
+    m.paused = false;
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, 'unreachable');
+    assert.equal(env.db.get("SELECT COUNT(*) AS n FROM incident WHERE monitor_id = 'm1'").n, 0);
+  });
+});
+
+test('a push monitor down for silence says how long it has been silent when its window or pause ends', async t => {
+  for (const pauseBy of ['pause', 'window']) await t.test(pauseBy, async t => {
+    const m = monitor({ type: 'push', push: { period: 600, grace: 60 } });
+    const env = await setup(t, { monitors: [m] });
+    env.engine.push(m, 'up');
+    env.tick(720e3);
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').last_message, 'No ping for 12 minutes');
+    if (pauseBy === 'pause') m.paused = true;
+    else env.definitions.maintenance.push({ id: 'w', name: 'Patch', scope: DASH, kind: 'now', start: env.now, end: env.now + 3600e3, monitors: ['m1'], tags: [] });
+    env.tick(1000);
+    env.engine.tick();
+    env.tick(3600e3);
+    m.paused = false;
+    env.engine.tick();
+    assert.equal(env.engine.state('m1').state, 'down');
+    assert.equal(env.db.get("SELECT cause FROM incident WHERE monitor_id = 'm1' AND closed IS NULL").cause, 'No ping for 60 minutes');
+  });
+});
+
 test('a push monitor leaves maintenance when its window ends, from its last check-in, without waiting for the next one', async t => {
   for (const [signal, wanted] of [['up', 'up'], ['down', 'down']]) await t.test(signal, async t => {
     const m = monitor({ type: 'push', push: { period: 86400, grace: 600 } });
