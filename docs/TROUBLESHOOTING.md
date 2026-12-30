@@ -38,7 +38,7 @@ Then find the symptom below. What the health endpoints mean is in
 | --- | --- |
 | A page saying **Studio needs HTTPS before anyone can sign in** (`503`) | Sign-in is on but `STUDIO_PUBLIC_ORIGIN` is `http://` on an address other than localhost. Put Studio behind an HTTPS proxy and use the `https://` origin, or set `STUDIO_AUTH=off` if your proxy already controls access ([AUTHENTICATION.md](AUTHENTICATION.md)) |
 | Every address goes to **Create the administrator** | No account exists yet. Create it now; until then every dashboard is locked |
-| `503` with `Sign-in storage is unavailable` | `/app/state/auth` can't be read, or its `auth.json` is damaged. Check the state volume's permissions (UID 1000) and the log. Studio stays closed rather than open; restore the volume from a backup if `auth.json` is damaged |
+| `503` with `Sign-in storage is unavailable` (in a browser, **Studio can't load right now**) | `/app/state/auth` can't be read, or its `auth.json` is damaged or missing ([AUTHENTICATION.md](AUTHENTICATION.md#lost-access-command-line-recovery)). Check the state volume's permissions (UID 1000) and the log. Studio stays closed rather than open; restore the volume from a backup if `auth.json` is damaged |
 | Everyone has to sign in again after a restart | The list of current sign-ins, `/app/state/auth/sessions.json`, was damaged. Studio renamed it to `sessions.json.damaged-<time>` and started a new one; accounts and settings aren't affected. Delete the renamed file when you no longer need it. A restored backup also signs everyone out |
 | A member sees **No dashboards have been shared with you yet** | Nothing is shared with them or their groups. **Administration → Dashboard access** |
 | A dashboard says it isn't available for one person but works for another | It isn't shared with that person; unshared dashboards look like missing ones on purpose |
@@ -66,6 +66,7 @@ Then find the symptom below. What the health endpoints mean is in
 | What you see | Cause and fix |
 | --- | --- |
 | `403` *Open the editor from your dashboard.* or *Open this request from your dashboard.* | An editor or widget request came from another site, or with an `Origin` that isn't `STUDIO_PUBLIC_ORIGIN`. Use the dashboard at its exact origin. A proxy that rewrites the scheme (`http` vs `https`) causes this too |
+| *The disk is full. Free space on the configuration or state volume, then try again.* | A save found no free space on a volume. Free space there, then save again |
 | `413` *This request exceeds the 2 MiB configuration limit.* | One file or request is over 2 MiB. Split large content, or keep it out of the YAML |
 | `413` on **Import dashboard**, often from the proxy itself | The proxy's body limit is below 100 MiB, or the backup really is larger ([REVERSE-PROXY.md](REVERSE-PROXY.md#request-limits)) |
 | `413` or `408` from a widget action | The body sent to a native route was over 1 MiB, or took over 30 seconds to arrive |

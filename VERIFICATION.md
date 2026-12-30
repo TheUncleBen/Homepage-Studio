@@ -306,8 +306,9 @@ on linux/amd64:
   specs, the [no-comments check](#no-comments-in-code), the
   [pinned-action check](#pinned-github-actions) with GitHub's advisories, and the
   complete native unit test suite;
-- a guard that the Firefox/WebKit selection still lists exactly the eight
-  `@cross-engine` scenarios in each engine.
+- a guard that the Firefox/WebKit selection still lists exactly the ten
+  `@cross-engine` scenarios in each engine, and that the sign-in suite's WebKit
+  project still selects exactly one test that is not skipped.
 
 These checks do not depend on the CPU architecture. The two architecture jobs
 (linux/amd64 and linux/arm64), the slowest, start at the same time as that job
@@ -385,7 +386,9 @@ Dashboards page at desktop width, and on the dashboard and Dashboards page at
 and checks that nothing runs.
 Which surfaces each review must cover, and when a review loop ends, are listed
 in [review coverage](docs/REVIEW-COVERAGE.md).
-Firefox and WebKit run the `@cross-engine` desktop scenarios. A headed browser
+Firefox and WebKit run the `@cross-engine` desktop scenarios. The sign-in suite
+also runs one page test in WebKit, chosen by its title; the guard above fails
+when a rename or a skip would leave WebKit with no test. A headed browser
 checks real hidden-document timer suspension. The full suite has a 15-minute
 aggregate budget and a 16-minute parent deadline; the sign-in suite has 10 and 11
 minutes. Individual test and action bounds are unchanged, and retries are zero.

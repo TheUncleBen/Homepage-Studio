@@ -55,7 +55,9 @@ matches out:
 
 When a search finds nothing because of the search itself (a filter name
 Studio doesn't know, a level that isn't one, or a quote left open), the
-empty result says so.
+empty result says so. A search over the time of a damaged log file that was set
+aside says that some results are missing, every time, until you delete its
+folder ([MONITORING.md](MONITORING.md#storage-and-retention)).
 
 The bars above the results show events over time, coloured by the worst in
 each bar; click one to look only at that time. Open an event to see all its fields, the events around it
@@ -139,7 +141,10 @@ stays quiet for a while. Each repeat of an event counts, at the time it
 happened. Studio looks once a minute and also finds a burst that falls between
 two looks. Alerts use the same notification channels as monitors. A search that could never find anything (a filter or level Studio
 doesn't know, or a quote left open) is refused when you save, with the
-reason.
+reason. So is an alert or saved search whose `dashboard:` filter matches no
+dashboard's id or current name. An alert whose dashboard was later renamed or
+deleted is listed under Overview › Needs attention for administrators; correct
+its search under **Log alerts**.
 
 ## Export
 

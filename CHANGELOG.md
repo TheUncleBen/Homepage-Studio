@@ -21,8 +21,10 @@ build is identified by its source commit and image digest
 - **Reload open Studio pages after the update.** A save from a page opened
   before it can be refused with *This page is out of date. Reload it and try
   again.* A script of your own that posts such changes (sign-in settings, people,
-  groups, session policies, access lists, profile, Storage or Syslog) gets the
-  same answer until it sends the loaded values too.
+  groups and their order, session policies, access lists, profile and
+  preferences, Storage or Syslog, Operations items, a dashboard's logo, saved
+  connections, widgets, looks and items) gets the same answer until it sends the
+  loaded values too.
 - **The oldest version that updates in place** is the candidate of 4 November
   2026 (`65f724c`). Older data needs a fresh install or a restore
   ([docs/UPGRADING.md](docs/UPGRADING.md)).
@@ -34,9 +36,16 @@ build is identified by its source commit and image digest
 - **When two administrators change the same setting, the first save stays.** The
   later save leaves that one setting out, saves the rest, shows the other
   person's value and says so in a notice that stays until you close it. This
-  covers sign-in settings, people, groups, session policies, Storage and Syslog,
-  a dashboard's access list and your own profile. Before, the later save won
-  without a word ([docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#in-studio)).
+  covers sign-in settings, people, groups and their order, session policies,
+  Storage and Syslog, a dashboard's access list, your own profile and
+  preferences, and saved items. It also covers monitors, maintenance windows,
+  notification channels, saved searches, log sources, log alerts and a card
+  monitor's notifications in Operations, and a dashboard's logo, saved
+  connections, saved widgets and saved looks in the editor. A save from an older
+  view never un-pauses a monitor. Where only one value is saved, such as a logo,
+  a name or the group order, nothing is saved and the notice says so. Before, the
+  later save won without a word
+  ([docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#in-studio)).
 - **Saved connections need a recent sign-in.** Adding, changing, renaming or
   deleting one, or using one in a widget, asks you to confirm it's you if you
   signed in a while ago. What you typed stays.
@@ -54,6 +63,36 @@ build is identified by its source commit and image digest
 - **Activity** also lists devices Studio signed out, with the reason, and backups
   created, downloaded, uploaded, deleted and restored, and certificates trusted
   and removed. A restore no longer replaces Activity with the backup's copy.
+- **Activity** also lists changes to dashboards, the archive retention, the
+  default look, the platform CSS and saved items, snapshot restores, and a
+  dashboard's saved connections added, changed or deleted. Entries say which
+  fields changed and name the group, policy or dashboard
+  ([docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#activity-log)).
+- **A missing `auth.json` keeps setup closed.** On a deployment where sign-in
+  once started, first-administrator setup stays closed when `auth.json` is
+  gone, also after restoring a backup made while sign-in was off. A new install,
+  or sign-in turned on for the first time, still opens it
+  ([docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#lost-access-command-line-recovery)).
+- A Studio page that can't load, for example while sign-in storage is
+  unavailable, shows **Studio can't load right now** in a browser, instead of
+  raw text or the dashboard's message.
+- A save on a full disk says *The disk is full. Free space on the configuration
+  or state volume, then try again.* instead of pointing to permissions.
+- A person whose sign-in was reset reads **Reset link expired**, and a new link
+  for them asks **New reset link?**; both used to speak of an invitation.
+- Text typed in a person's, monitor's or source's dialog stays when an action
+  such as **Unlink** or **Make a new token** leaves the dialog's subject in
+  place. With nothing typed, the dialog closes as before.
+- Unlinking your own single sign-on account in Administration ends that
+  session, as My account does.
+- In Safari, the notice after **Set as default for others** is no longer left
+  under the dialog's buttons.
+- Selects in settings rows show their arrow again. A dashboard's address draws
+  one box round its prefix and its field.
+- Fields and pills in dialogs have a slightly darker edge in Slate's light mode,
+  and pills in coloured notices a slightly lighter edge in dark mode. A very
+  light accent colour you type gets an edge on the main button, switches and
+  checkboxes in light mode.
 - **Sign out** asks first when something isn't saved yet. So do the dialogs on
   Studio's own pages before they close with something typed in them.
 - When an account's email address changes, the old address gets the security alert
@@ -112,6 +151,21 @@ build is identified by its source commit and image digest
   without a word ([docs/USING.md](docs/USING.md#saving-undo-and-redo)).
 - **Edit**, **Size** and **Stack** pressed while something is being saved open
   once the save is in; they used to do nothing.
+- One-click changes soon after someone else's save, such as **Duplicate page**,
+  deleting widgets, placing a saved widget or restoring a hidden widget from the
+  picker, go ahead on the newer dashboard. A delete changes nothing when the
+  other person changed what it would remove.
+- A new integration widget whose name is taken says which name it was saved
+  under, for example *“Plex” is already in use. This widget was saved as
+  “Plex 2”.*
+- A damaged snapshot is listed in **Snapshots & restore**, and can't be chosen,
+  restored or downloaded; before, it was hidden.
+- A Redo that is no longer possible says the step can no longer be redone; it
+  said undone.
+- On a card too small to keep a value's name whole in the chosen arrangement,
+  such as **Row**, an Auto arrangement that keeps it whole is used there.
+- The small pictures of the other sizes beside **Desktop**, **Tablet** and
+  **Phone** show the widgets' shapes without their names.
 - **Icons come from Studio itself.** The Material Design (`mdi-`), Simple Icons
   (`si-`) and selfh.st (`sh-`) sets now ship with Studio, beside the built-in
   logos. Any other icon name, such as an icon newer than Studio, is downloaded once
@@ -207,7 +261,9 @@ build is identified by its source commit and image digest
   Overview says where the old one is, with a notice for each set-aside folder.
 - **A damaged log or sign-in log file** is set aside and logging goes on in a new
   one, instead of losing every event until the next day or month. Searches answer
-  from the other files, also when the damage is in an older file.
+  from the other files, also when the damage is in an older file. Every search
+  over that file's time says that some results are missing, until you delete
+  its set-aside folder.
 - Removing a person clears their name from every healthy log file, also when one
   file is damaged.
 - Opening a **Similar together** group shows its events also when they began
@@ -217,6 +273,16 @@ build is identified by its source commit and image digest
 - Each Operations section has its own browser tab title, and the storage status
   shows its reason once.
 - A monitor that comes back during maintenance is announced when the window ends.
+- **A push monitor counts again from the end of a window or pause.** It goes
+  down only when no ping arrives within **Expect a ping every** and **Then
+  wait** from then; one that was late all through a long window used to go down
+  as it ended. It leaves *Paused* as soon as it is resumed. One that never
+  checked in shows *Not checked yet* after it, and one behind a parent that is
+  down shows *Can’t check*. A down one names how long it has been silent.
+- Test notices and Discord messages use the deployment's name.
+- An alert or saved search whose `dashboard:` filter names no dashboard is
+  refused when you save. An alert whose dashboard was renamed or deleted is
+  listed under **Needs attention**.
 - Notices give their time with the time zone.
 - **Deleting a dashboard** pauses the monitors you added for it and stops its log
   sources. They stay listed under *Removed dashboard*, so you can move them to
@@ -224,8 +290,9 @@ build is identified by its source commit and image digest
 - Warnings and worse are kept when a source sends more events than its limit.
 - **Not kept** in Overview also counts lines beyond the 1,000 held while Studio
   starts, and widget errors and syslog messages that are too large.
-- A maintenance window added for now leaves the list a day after it ends. A daily
-  or weekly window with the same **From** and **To** time is refused.
+- A maintenance window added for now, or a one-off window, leaves the list a
+  day after it ends. A daily or weekly window with the same **From** and **To**
+  time is refused.
 - Two syslog senders can't have the same address.
 - Archived dashboards are no longer offered for new monitors, sources and
   maintenance windows.
@@ -244,9 +311,14 @@ build is identified by its source commit and image digest
   starts no download. Kept icons live in `icon-cache/` in the state volume, up to
   64 MiB, where the ones shown least recently make room for new ones, and are not
   in backups. A downloaded SVG may hold only plain filled shapes; any other is
-  refused. When the source limits downloads, Studio pauses all of them for as long
-  as it asks, at most 24 hours
+  refused. When a source limits downloads, Studio pauses the downloads from that
+  host for as long as it asks, at most 24 hours; the other host goes on
   ([docs/OPERATIONS.md](docs/OPERATIONS.md#downloaded-icons)).
+- A restore cut off before it replaced anything is tried once more at the next
+  start, and never a third time.
+- When a restore brings back the record of an upgrade that was cut off, and that
+  upgrade's backup can't be read, the log names the backup instead of saying
+  nothing.
 - The `renderer`, `writer` and `configuration` health checks no longer fail with
   sign-in on; the standard check runs in their place.
 - Every workflow run checks the GitHub actions it uses against GitHub's security
@@ -497,8 +569,8 @@ build is identified by its source commit and image digest
   error over and over sets it off.
 - **Similar together** in Logs counts every repeat of the events in a group, not
   only those of the newest one.
-- A push monitor whose job stopped during maintenance goes down when the window
-  ends.
+- A push monitor whose job stopped during maintenance goes down when no ping
+  arrives within its period and grace after the window ends.
 - An outage that goes from down to unreachable and back stays one incident.
 - A paused group stays paused when a member fails.
 - Widget and connection failures have their own source in Logs, and a failed

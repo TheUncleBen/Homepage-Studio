@@ -142,7 +142,7 @@ own layout, made from the desktop one:
 
 The editing bar's **Desktop**, **Tablet** and **Phone** switch shows the board
 at that size's real width, with small pictures of the other sizes beside it
-(select one to switch to it). Under the bar a tablet or phone says whether it
+that show the widgets' shapes without their names (select one to switch to it). Under the bar a tablet or phone says whether it
 *Follows desktop until you move or resize a widget here* or is *your
 arrangement*, with **Follow desktop again** to go back to following desktop.
 A widget added later goes at the end of a size you arranged.
@@ -187,7 +187,8 @@ every widget, in one place. The panel appears in the
 first free spot on the board, and the save makes a snapshot you can go back to.
 
 Every widget is its own entry. Adding the same integration twice makes two
-independent widgets (*pfSense*, *pfSense 2*), and **Duplicate** makes an
+independent widgets (*pfSense*, *pfSense 2*); when the name you give a new
+integration widget is taken, a notice says which name it was saved under. **Duplicate** makes an
 independent copy; there is no group or service to choose, and a widget's
 name, link and status check are edited with it.
 
@@ -533,8 +534,10 @@ of being cut. A value's name in numbers, bars, legends
 and under a gauge is never cut: a long one
 wraps onto two lines, then the widget's text gets smaller, and once the name
 is at 10 px it takes as many lines as it needs. For a word too long
-for its line the text also gets smaller, down to 10 px; a word that wouldn't
-fit even then breaks inside the word. A donut shows its first value's name in the middle
+for its line the text also gets smaller, down to 10 px. If the chosen
+**Arrangement** would still break a word there and an Auto arrangement keeps
+every word whole, the widget uses that one at that size. Otherwise a word that
+wouldn't fit even then breaks inside the word. A donut shows its first value's name in the middle
 while it fits there; otherwise the legend shows it, or the line under the donut
 when the legend is off.
 
@@ -694,7 +697,8 @@ Playing slideshows, opening dialogs and exporting never make snapshots.
   minutes ago*, with the exact time and the changed files underneath (the exact
   time also shows when you hover over the age). The age keeps updating while
   the dialog is open. Snapshots made before Studio recorded this read *Saved
-  change*. **Restore selected snapshot** puts back the files, the panels and
+  change*. A damaged snapshot file is listed by its id and can't be chosen,
+  restored or downloaded. **Restore selected snapshot** puts back the files, the panels and
   their layout as they were.
 - **Download snapshot** downloads the selected snapshot as a file.
 - **Choose a backup file** stages an exported dashboard or a downloaded

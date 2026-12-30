@@ -109,17 +109,21 @@ email (Studio's own email settings), webhook (JSON, optionally signed with
 HMAC-SHA256 in `x-studio-signature`), ntfy, Gotify, Discord, Slack, Microsoft
 Teams, Telegram, Pushover, Matrix, Home Assistant and Apprise. Keys and
 addresses are never shown again after saving. **Send a test** checks a
-channel. A channel that keeps failing shows under Overview › Needs attention.
+channel with a notice titled *Test from* and the deployment's name; Discord
+shows every notice under that name. A channel that keeps failing shows under Overview › Needs attention.
 
 ## Maintenance
 
 Operations › Monitors › **Maintenance** adds a window now (for so many
 minutes), every day or every week, covering chosen monitors or every monitor
 with a tag. A daily or weekly window needs different **From** and **To** times.
-A window added for now leaves the list a day after it ends. Monitors in
-maintenance are not counted as down and send nothing.
+A window added for now, or a one-off window, leaves the list a day after it
+ends. Monitors in maintenance are not counted as down and send nothing.
 If a monitor was reported down before the window and is up when it ends, the
-"up again" notice is sent then.
+"up again" notice is sent then. A push monitor counts from the end of a window
+or pause: it goes down only when no ping arrives within **Expect a ping every**
+and **Then wait** from then. One that never checked in shows *Not checked yet*
+after it.
 Daily and weekly times are in the server's time zone: the stack's `TIMEZONE`
 (UTC unless you set it; [DEPLOY.md](DEPLOY.md)). The maintenance list names it.
 
@@ -173,8 +177,9 @@ moved, with the log files, to a `set-aside-…` folder inside the history folder
 history starts fresh and Overview says so until you delete that folder. When only
 a log file is damaged, that file alone is moved there as soon as Studio meets
 the damage: when it writes, searches or cleans up the logs, or removes a person's
-name from them. A search that skips it says that some results are missing.
-Later searches cover the other files, and when the file was the one being
+name from them. Every search over that file's time, the first one and the later
+ones, says that some results are missing, until you delete the folder.
+Searches cover the other files, and when the file was the one being
 written, the next event starts a new one. Overview says so until you delete
 that folder. An export that meets
 the damage is cut off; the next one covers the other files.

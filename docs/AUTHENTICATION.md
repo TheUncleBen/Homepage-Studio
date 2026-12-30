@@ -268,11 +268,18 @@ on this page; it keeps the last value the deployment gave it.
 **Two people changing the same setting.** The first save stays. If someone
 else changed a setting after you opened the page, your save leaves that one
 setting out, saves the rest, shows their value and says so in a notice that
-stays until you close it. This covers Sign-in settings, people, groups, session
-policies, Storage and Syslog under **Monitoring and logs**, each dashboard's
-access list, default dashboards set for others, and the profile on
-**My account**. A page opened before an update
-of Studio has to be reloaded before it can save these.
+stays until you close it. This covers Sign-in settings, people, groups and
+their order, session policies, Storage and Syslog under **Monitoring and logs**,
+each dashboard's access list, default dashboards set for others, saved items,
+and the profile and preferences on **My account**. It also covers monitors,
+maintenance windows, notification channels, saved searches, log sources, log
+alerts and a card monitor's notifications in Operations, and a dashboard's
+logo, saved connections, saved widgets and saved looks in the editor. Where
+only one value is saved, such as a logo, a name or the group order, nothing is
+saved and the notice says so. A save from an older view never un-pauses a
+monitor. A key or address that a notification channel hides once saved is not
+compared: if two people replace it, the last save stays. A page opened before
+an update of Studio has to be reloaded before it can save these.
 
 **Which provider groups Studio keeps.** Only the groups in the two lists, and
 any you add by exact name with **Groups → New group**, kind <provider> (the label
@@ -459,7 +466,8 @@ container log says why. Restore the auth folder from a backup, or set
 ([First start](#first-start-the-administrator)) and restart. Existing data is
 not changed. Studio knows that sign-in once started from the file
 `studio-sign-in.initialized` in the configuration folder, which backups leave
-out and restores keep. A deployment that turns sign-in on for the first time
+out and restores keep. If Studio can't write that file, the container log says
+so and sign-in works as usual. A deployment that turns sign-in on for the first time
 opens setup as usual. An `auth.json` lost before this version is not covered.
 
 ## Activity log
@@ -478,12 +486,14 @@ certificate; dashboards created, duplicated, renamed, given a new address,
 archived, restored and deleted (also when Studio deletes one after its archive
 time), the archive retention, the default look and the platform CSS, a
 dashboard's raw files, custom CSS or JavaScript saved, imports and exports, and
-an administrator renaming or deleting someone's saved item. Changes to groups,
+an administrator renaming or deleting someone's saved item, restoring one of a
+dashboard's snapshots, and adding, changing or deleting a dashboard's saved
+connections, with the dashboard and the connection. Changes to groups,
 session policies and access name the group, policy or dashboard, and changes
 to people, groups, session policies and settings say which fields changed.
-Editing a dashboard's widgets and pages in the editor, restoring one of its
-snapshots, a dashboard's saved connections and Operations changes are not
-listed; Operations keeps its own record. A restore leaves Activity as it is. Entries keep the names of
+Editing a dashboard's widgets and pages in the editor, each person's own
+connections and Operations changes are not listed; Operations keeps its own
+record. A restore leaves Activity as it is. Entries keep the names of
 the people they are about, also after those people are deleted. Each event is
 also written to the container log as a line starting with `studio-auth`, so
 tools such as fail2ban or CrowdSec can act on repeated failures. The log

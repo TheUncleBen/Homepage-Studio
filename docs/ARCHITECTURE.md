@@ -279,7 +279,11 @@ author's size. All included icons show without internet access.
 sets, the first two from pinned packages and `sh/` from one pinned commit of the
 author's GitHub project, and writes `sets.json`, which a test compares with the
 folders. It writes the reduced `sh/` pictures as lossless WebP with sharp, which
-Next.js brings into `homepage/node_modules`; without sharp the script stops.
+Next.js brings into `homepage/node_modules`; without sharp the script stops. It
+also stops, before writing anything, when the installed sharp is not the version
+`sets.json` records for `sh/`, because another version can give other bytes; to
+move to another version on purpose, change that entry in `sets.json` first. An
+animated `sh/` picture stops it too.
 
 Every named icon has one address, `/studio-icons/<set>/<name>.<ext>`, with the
 set `webp`, `mdi`, `si` or `sh`. `server/icon-files.mjs` answers it from the
@@ -299,10 +303,10 @@ empty 404. It is the only module that names the outside source:
   file (styles, strokes, gradients, links and references among them), and so do
   entities, more than 500 elements or more than 6 levels of nesting.
 - **Limits.** One download per name at a time, 4 at once, 60 a minute. A missing or
-  refused name is remembered for an hour (at most 5,000 names), a source that
-  can't be reached for a minute. An answer 429 or 503 pauses all downloads for the
-  time in its `Retry-After`, at most 24 hours, or for a minute without one, and is
-  logged once per pause. Any other failed name is logged once as a warning.
+  refused name is remembered for an hour (at most 5,000 names), a host that
+  can't be reached for a minute. An answer 429 or 503 pauses the downloads from
+  that host for the time in its `Retry-After`, at most 24 hours, or for a minute
+  without one, and is logged once per pause; the other host goes on. Any other failed name is logged once as a warning.
 - **Kept copies.** `icon-cache/<set>/` in the state root, at most 64 MiB in all
   (the copies served least recently, noted at most once an hour for each, are
   removed to make room), written to a

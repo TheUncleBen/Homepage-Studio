@@ -114,9 +114,9 @@ says so once after each start.
 Studio backups leave the folder out, and you can delete it while Studio is stopped:
 the icons are downloaded again when they are next shown. An icon that couldn't be
 downloaded is in the log once, as `Icon download failed (reason): set/name`. When
-the source limits downloads, Studio pauses them all for as long as it asks, at
-most 24 hours, and logs one `Icon downloads paused` line; icons it already has
-still show.
+a source limits downloads, Studio pauses the downloads from that host for as
+long as it asks, at most 24 hours, and logs one line that names the host;
+downloads from the other host go on, and icons it already has still show.
 
 ## Backups
 
