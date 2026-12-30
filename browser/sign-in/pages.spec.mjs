@@ -1988,3 +1988,14 @@ test('one box holds both parts of a dashboard address', async ({ page }) => {
   expect(look.ring).toMatch(/inset/);
   expect(look.own).toBe('none');
 });
+
+test('the field for adding a group keeps its own box beside the chips', async ({ page }) => {
+  const view = { ...admins(), oidc: { name: 'Example SSO', redirectUri: '', backchannelLogoutUri: '', refreshMinutes: 1, lastSignIn: { refreshToken: false } } };
+  view.settings.oidc.adminGroups = ['family'];
+  await open(page, '/studio/admin#sign-in', 'admin', { 'GET /studio/auth/admin/overview': view });
+  const fields = page.locator('.chips input');
+  await expect(fields.first()).toBeVisible();
+  const edges = await fields.evaluateAll(found => found.map(field => getComputedStyle(field).boxShadow));
+  expect(edges.length).toBeGreaterThan(1);
+  for (const edge of edges) expect(edge).toMatch(/^rgb\([^)]+\) 0px 0px 0px 1px inset$/);
+});
