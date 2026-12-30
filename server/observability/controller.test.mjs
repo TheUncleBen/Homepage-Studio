@@ -390,6 +390,17 @@ test('a sign-in line on the console is not stored as an ordinary log line', asyn
   assert.deepEqual((await search('type:studio.log')).filter(event => /studio-auth|192\.0\.2\.4/.test(event.message)), []);
 });
 
+test('an alert or saved search that names no dashboard is kept when the dashboard list can\'t be read', async t => {
+  let readable = true;
+  const { api, studio } = setup(t, { listDashboards: async () => { if (!readable) throw new Error('unreadable'); return DASHBOARDS; } });
+  await studio.start();
+  const hook = (await api('config', { body: { kind: 'channel', action: 'save', item: { name: 'Hook', type: 'webhook', url: 'https://hook.example.com/x' } } })).value.item;
+  const save = async kind => (await api('config', { body: { kind, action: 'save', item: { name: `${kind} ${readable}`, query: 'refused dashboard:Nowhere', range: '1h', channels: [hook.id] } } })).status;
+  assert.deepEqual([await save('alert'), await save('view')], [400, 400]);
+  readable = false;
+  assert.deepEqual([await save('alert'), await save('view')], [200, 200]);
+});
+
 test('no answer about the settings repeats a header value or a channel secret', async t => {
   const { api, studio } = setup(t);
   await studio.start();

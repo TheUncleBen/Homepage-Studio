@@ -399,3 +399,21 @@ test('the settings say which dashboards are archived, and a second syslog source
   const refused = await source('Second', '192.0.2.1');
   assert.deepEqual([refused.status, refused.json.error], [400, '“Router” already uses this sender address. Enter another address, or change that sender.']);
 });
+
+test('an alert or saved search that names no dashboard is refused, and one that names a dashboard by its id or current name is kept', async t => {
+  const context = await setup(t);
+  const { request, post } = context;
+  const admin = await createAdmin(context);
+  const { id: lab } = (await post('/studio/api/dashboards', { revision: (await request('/studio/api/dashboards', { cookie: admin.cookie })).json.revision, action: 'create', name: 'Lab', slug: 'lab' }, { cookie: admin.cookie })).json.dashboard;
+  const channel = await post('/studio/api/ops/config', { kind: 'channel', action: 'save', item: { name: 'Hook', type: 'webhook', url: 'https://hooks.example.test/x' } }, { cookie: admin.cookie });
+  assert.equal(channel.status, 200, channel.text);
+  const save = (kind, query) => post('/studio/api/ops/config', { kind, action: 'save', item: kind === 'alert' ? { name: `Alert ${query}`, query, channels: [channel.json.item.id] } : { name: `View ${query}`, query, range: '1h' } }, { cookie: admin.cookie });
+  for (const kind of ['alert', 'view']) {
+    for (const query of ['refused dashboard:Nowhere', 'refused -dashboard:Nowhere', 'refused dashboard:Lab dashboard:"Old lab"']) {
+      const refused = await save(kind, query);
+      assert.equal(refused.status, 400, `${kind}: ${query}`);
+      assert.match(refused.json.error, /^“dashboard:(Nowhere|Old lab)” doesn’t match a dashboard\. Use a dashboard’s current name\.$/);
+    }
+    for (const query of ['refused dashboard:Lab', 'refused dashboard:lab', `refused dashboard:${lab}`, 'refused dashboard:default', 'refused dashboard:"Main dashboard"', 'refused dashboard:studio', 'refused dashboard-less words']) assert.equal((await save(kind, query)).status, 200, `${kind}: ${query}`);
+  }
+});

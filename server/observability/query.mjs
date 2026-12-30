@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { GROUP_MAX_MS } from './ingest.mjs';
 import { isDamaged, openDatabase } from './sqlite.mjs';
+import { STUDIO_SCOPE } from './model.mjs';
 
 const SEVERITY_WORDS = { __proto__: null, critical: 2, crit: 2, error: 3, err: 3, errors: 3, warning: 4, warn: 4, warnings: 4, notice: 5, info: 6, debug: 7 };
 const FIELD_ALIASES = { __proto__: null, sev: 'severity', severity: 'severity', level: 'severity', source: 'source', src: 'source', resource: 'resource', res: 'resource', type: 'type', event: 'type', class: 'class', error: 'class', dashboard: 'dashboard', scope: 'dashboard', category: 'category', cat: 'category', group: 'group', panel: 'panel', id: 'id', actor: 'actor' };
@@ -22,6 +23,10 @@ export function parseQuery(text) {
     else terms.push({ kind: 'text', negate: Boolean(negate), value, phrase: quoted !== undefined });
   }
   return terms;
+}
+
+export function unknownDashboard(text, dashboards) {
+  return parseQuery(text).find(term => term.kind === 'field' && term.field === 'dashboard' && term.value !== STUDIO_SCOPE && !dashboards.some(entry => entry.id === term.value || String(entry.name ?? '').toLowerCase() === term.value.toLowerCase()))?.value ?? null;
 }
 
 export function queryProblem(text) {
