@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { keepTheirs } from './auth/store.mjs';
 
 export const MAX_LOGO_BYTES = 256 * 1024;
 const LOGO_FILE = 'studio-logo';
@@ -63,6 +64,11 @@ export function createLogoStore({ stateDir }) {
       return LOGO_TYPES.includes(value.type) && typeof value.version === 'string' ? { type: value.type, version: value.version } : null;
     } catch { return null; }
   }
+  const theirs = async (version, seen) => {
+    seen.current = await info();
+    seen.changedElsewhere = keepTheirs({ logo: version }, { logo: seen.loaded }, { logo: seen.current?.version ?? null });
+    return seen.changedElsewhere.length > 0;
+  };
   return {
     info,
     read: () => serial(async () => {
@@ -71,7 +77,7 @@ export function createLogoStore({ stateDir }) {
       const bytes = await read(LOGO_FILE);
       return bytes && logoType(bytes) === current.type ? { ...current, bytes } : null;
     }),
-    save: data => serial(async () => {
+    save: (data, seen) => serial(async () => {
       if (typeof data !== 'string') throw new LogoError('Choose an image file.');
       const match = /^data:[a-z0-9.+/-]+;base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
       if (!match) throw new LogoError('Choose an image file.');
@@ -82,11 +88,13 @@ export function createLogoStore({ stateDir }) {
       if (!type) throw new LogoError('Use a PNG, JPEG, WebP or SVG image.');
       await fs.mkdir(stateDir, { recursive: true, mode: 0o750 });
       const version = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+      if (seen && await theirs(version, seen)) return seen.current;
       await write(LOGO_FILE, bytes);
       await write(META_FILE, JSON.stringify({ type, version }) + '\n');
       return { type, version };
     }),
-    remove: () => serial(async () => {
+    remove: seen => serial(async () => {
+      if (seen && await theirs(null, seen)) return seen.current;
       for (const name of [META_FILE, LOGO_FILE]) await fs.unlink(join(stateDir, name)).catch(error => { if (error.code !== 'ENOENT') throw error; });
       return null;
     }),

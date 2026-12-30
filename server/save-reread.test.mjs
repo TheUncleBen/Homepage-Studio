@@ -128,11 +128,9 @@ const SAVES = [
     change: (s, tag) => { const { backgroundChoices, baseChoices, ...settings } = s; return { path: '/studio/api/platform', body: { ...settings, mode: NUMBER[tag] % 2 ? 'dark' : 'light', css: `.platform-${tag} { color: red; }\n` }, expect: { mode: NUMBER[tag] % 2 ? 'dark' : 'light', css: `.platform-${tag} { color: red; }\n` } }; },
   },
   {
-    endpoint: DASH + 'logo', load: state, read: async (f, cookie) => ({ logo: (await f.request('/home/studio/logo', { cookie })).buffer.toString('base64') }),
-    change: (s, tag) => ({ path: DASH + 'logo', body: { image: SVG(COLOURS[tag]) }, expect: { logo: SVG(COLOURS[tag]).split(',')[1] } }),
-    single: true,
-    fault: 'The dashboard logo is replaced with no revision check: an editor who never saw the other editor’s new logo silently replaces it.',
-    faultAt: STEP.single,
+    endpoint: DASH + 'logo', load: (f, cookie) => f.request(DASH + 'access', { cookie }).then(answer => answer.json), read: async (f, cookie) => ({ logo: (await f.request('/home/studio/logo', { cookie })).buffer.toString('base64') }),
+    change: (s, tag) => ({ path: DASH + 'logo', body: { image: SVG(COLOURS[tag]), loaded: s.dashboard.logo?.version ?? null }, expect: { logo: SVG(COLOURS[tag]).split(',')[1] } }),
+    single: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: DASH + 'images', covers: 'add', load: state, read: (f, cookie) => f.request(DASH + 'images', { cookie }).then(answer => answer.json),

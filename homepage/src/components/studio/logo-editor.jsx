@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { studioRequest } from "./api.mjs";
+import { changedElsewhere } from "./changed-elsewhere.mjs";
 import { dashboardPath } from "./dashboard-path.mjs";
 import { formatBytes, prepareImage } from "./image-upload.mjs";
 import { STUDIO_LOGO } from "./top-bar";
@@ -24,9 +25,9 @@ export default function LogoEditor({ logo, onChange }) {
     setPending(true);
     setMessage(null);
     try {
-      await studioRequest("/studio/api/logo", body);
+      const result = await studioRequest("/studio/api/logo", { ...body, loaded: logo?.version ?? null });
       await onChange();
-      setMessage({ kind: "ok", text: done });
+      setMessage({ kind: "ok", text: result?.changedElsewhere?.length ? changedElsewhere("Logo", false) : done });
     } catch (error) {
       setMessage({ kind: "error", text: error.message || "The logo could not be saved." });
     } finally {

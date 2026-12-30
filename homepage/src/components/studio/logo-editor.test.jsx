@@ -52,7 +52,7 @@ describe("dashboard logo", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Logo saved. Shrunk from 3.0 MB to 150 KB (512 × 512)."),
     );
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ image: "data:image/webp;base64,AAAA" });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ image: "data:image/webp;base64,AAAA", loaded: null });
   });
 
   it("refuses an SVG over 256 KiB without sending it, and removes the logo", async () => {
@@ -68,6 +68,22 @@ describe("dashboard logo", () => {
     expect(screen.queryByText("The Studio logo is shown instead")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Logo removed."));
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reset: true });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reset: true, loaded: "abc" });
+  });
+
+  it("an upload over a logo someone else changed is not saved, says so, and shows theirs", async () => {
+    const fetch = vi.fn(async () => reply(200, { logo: { type: "image/png", version: "theirs" }, changedElsewhere: ["logo"] }));
+    vi.stubGlobal("fetch", fetch);
+    const onChange = vi.fn(async () => {});
+    const { container } = render(<LogoEditor logo={{ type: "image/png", version: "abc" }} onChange={onChange} />);
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "logo.png", { type: "image/png" });
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } });
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Not saved. Someone else changed “Logo” while this page was open. It now shows their value. Change it again if you still want yours.",
+      ),
+    );
+    expect(JSON.parse(fetch.mock.calls[0][1].body).loaded).toBe("abc");
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

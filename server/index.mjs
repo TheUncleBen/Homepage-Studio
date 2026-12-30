@@ -715,8 +715,9 @@ function createDashboardHandlers(options = {}) {
       }
       if (path === '/studio/api/logo' && req.method === 'POST') {
         const change = await readBody(req, 512 * 1024);
-        if (Object.keys(change).some(key => !['image', 'reset'].includes(key)) || (change.reset === true) === (change.image !== undefined)) throw Object.assign(new Error('Send an image or reset the logo.'), { status: 400, code: 'INVALID_LOGO' });
-        return json(res, 200, { logo: change.reset ? await logo.remove() : await logo.save(change.image) });
+        if (Object.keys(change).some(key => !['image', 'reset', 'loaded'].includes(key)) || (change.reset === true) === (change.image !== undefined)) throw Object.assign(new Error('Send an image or reset the logo.'), { status: 400, code: 'INVALID_LOGO' });
+        const seen = { loaded: change.loaded };
+        return json(res, 200, { logo: change.reset ? await logo.remove(seen) : await logo.save(change.image, seen), changedElsewhere: seen.changedElsewhere });
       }
       const imageId = /^\/studio\/api\/images\/([^/]+)$/.exec(path)?.[1];
       if (imageId !== undefined && ['GET', 'HEAD'].includes(req.method)) {
