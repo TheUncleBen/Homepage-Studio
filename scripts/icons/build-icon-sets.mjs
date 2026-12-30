@@ -113,7 +113,8 @@ async function reducePictures(sharp, folder) {
     const file = path.join(folder, name);
     const content = await fs.readFile(file);
     try {
-      const { width, height } = await sharp(content).metadata();
+      const { width, height, pages = 1 } = await sharp(content).metadata();
+      if (pages > 1) throw new Error(`it has ${pages} frames, and only still pictures are included.`);
       if (Math.max(width, height) <= SH_SIZE) continue;
       await fs.writeFile(file, await sharp(content).resize(SH_SIZE, SH_SIZE, { fit: 'inside' }).webp({ lossless: true }).toBuffer());
       reduced++;
@@ -126,6 +127,8 @@ export async function buildSets({ sets = ['mdi', 'si', 'sh'], folder = path.join
   const sharp = sets.includes('sh') ? loadSharp(modules) : null;
   const manifestFile = path.join(folder, 'sets.json');
   const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8').catch(() => '{"sets":{}}'));
+  const recorded = manifest.sets.sh?.reduced?.version;
+  if (sharp && recorded && recorded !== sharp.versions.sharp) throw new Error(`The sh pictures were reduced with sharp ${recorded} (sets.json), but sharp ${sharp.versions.sharp} is installed, and another version can give other bytes. Nothing was written. Install sharp ${recorded}, then run this again.`);
   for (const set of sets) {
     const target = path.join(folder, `.${set}.tmp`);
     await fs.rm(target, { recursive: true, force: true });
