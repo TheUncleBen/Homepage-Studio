@@ -250,7 +250,7 @@ export async function finishInterruptedRestore({ configRoot, stateRoot, log = co
   catch (error) { if (error.code === 'ENOENT') return null; throw new BackupError(`An interrupted restore can't be finished: its note in ${BACKUP_DIR}/ is damaged.`, 'RESTORE_INTERRUPTED', 503); }
   try { await restoreBackupFiles({ configRoot, stateRoot, name, restoredAt, by, activity }); }
   catch (error) { throw new BackupError(`An interrupted restore of ${name} couldn't be finished (${error.code || error.message}).`, 'RESTORE_INTERRUPTED', 503); }
-  if (restoredAt) await dropUnfinishedUpgrade(stateRoot);
+  if (restoredAt) await dropUnfinishedUpgrade({ configRoot, stateRoot });
   log.log(`Studio restore: finished putting back ${name}, which a previous start was interrupted while restoring.`);
   return restoredAt ? { restored: name, by: by ?? null } : null;
 }
@@ -280,7 +280,7 @@ export async function applyPendingRestore({ configRoot, stateRoot, buildRevision
     await restoreBackupFiles({ configRoot, stateRoot, name: before.name, activity });
     return { restored: null, before: before.name };
   }
-  await dropUnfinishedUpgrade(stateRoot);
+  await dropUnfinishedUpgrade({ configRoot, stateRoot });
   log.log(`Studio restore: restored ${request.name}. What was there before is kept as ${before.name}.`);
   return { restored: request.name, before: before.name, by: request.by ?? null };
 }

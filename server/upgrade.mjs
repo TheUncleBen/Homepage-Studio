@@ -52,11 +52,13 @@ export function backupDataVersion(backup) {
   return Number.isSafeInteger(version) && version >= 0 ? version : NaN;
 }
 
-export async function dropUnfinishedUpgrade(stateRoot) {
+export async function dropUnfinishedUpgrade({ configRoot, stateRoot }) {
   const recorded = await readDataVersion(stateRoot);
-  if (!recorded?.upgrade) return false;
+  if (!recorded?.upgrade || !(recorded.version < DATA_VERSION)) return false;
+  let start = recorded.version;
+  try { start = Math.min(start, backupDataVersion(await parseBackup(await createBackupStore({ configRoot, stateRoot }).read(recorded.upgrade.backup), { whole: false }))); } catch { }
   const { version, build, updatedAt, upgrade, ...kept } = recorded;
-  await writeDataVersion(stateRoot, version, build, kept);
+  await writeDataVersion(stateRoot, Number.isSafeInteger(start) ? start : version, build, kept);
   return true;
 }
 

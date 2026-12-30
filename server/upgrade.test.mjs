@@ -6,7 +6,7 @@ import net from 'node:net';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { upgradeData, readDataVersion, confirmDataVersion, CONFIRM_AFTER_MS, DATA_VERSION, DATA_MARKER, MIGRATIONS, UpgradeError } from './upgrade.mjs';
+import { upgradeData, dropUnfinishedUpgrade, readDataVersion, confirmDataVersion, CONFIRM_AFTER_MS, DATA_VERSION, DATA_MARKER, MIGRATIONS, UpgradeError } from './upgrade.mjs';
 import { createBackupStore, parseBackup, applyPendingRestore, finishInterruptedRestore, RESTORE_MARKER } from './backups.mjs';
 
 const quiet = { log() {}, error() {} };
@@ -232,6 +232,20 @@ test('the kept before-restore backup brings the work back when it is restored un
   const record = await readDataVersion(r.stateRoot);
   assert.equal(record.version, 1);
   assert.equal(record.upgrade, undefined);
+});
+
+test('a restored cut-off record is dropped only for steps this image runs, and restarts from the version before that upgrade', async () => {
+  const r = await legacy();
+  const store = createBackupStore(r);
+  const { name } = await store.create('before-upgrade');
+  await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: 1, build: 'new', upgrade: { backup: name, build: 'new' } }));
+  assert.equal(await dropUnfinishedUpgrade(r), true);
+  const record = await readDataVersion(r.stateRoot);
+  assert.equal(record.version, 0);
+  assert.equal(record.upgrade, undefined);
+  await fs.writeFile(join(r.stateRoot, DATA_MARKER), JSON.stringify({ version: DATA_VERSION, build: 'newer', upgrade: { backup: name, build: 'newer' } }));
+  assert.equal(await dropUnfinishedUpgrade(r), false);
+  assert.ok((await readDataVersion(r.stateRoot)).upgrade);
 });
 
 test('a cut-off is not undone when what is there cannot be saved first', async () => {
