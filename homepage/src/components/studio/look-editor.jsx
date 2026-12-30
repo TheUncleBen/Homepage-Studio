@@ -109,7 +109,18 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
       const name = renaming.name.trim();
       if (!name || name.length > 40 || taken(name, entry.scope, entry.id)) return;
       if (entry.scope === "dashboard") onChange(saved.map((item) => (item.id === entry.id ? { ...item, name } : item)));
-      else theirs(entry, await personal.change({ action: "rename", kind: "look", scope: "me", id: entry.id, name }));
+      else
+        theirs(
+          entry,
+          await personal.change({
+            action: "rename",
+            kind: "look",
+            scope: "me",
+            id: entry.id,
+            name,
+            loaded: { name: renaming.from },
+          }),
+        );
       setRenaming(null);
     });
   const update = (entry) =>
@@ -119,7 +130,14 @@ function SavedLooks({ saved = [], look, onApply, onChange, personal, usage, onUp
       else if (
         theirs(
           entry,
-          await personal.change({ action: "update", kind: "look", scope: "me", id: entry.id, look: current }),
+          await personal.change({
+            action: "update",
+            kind: "look",
+            scope: "me",
+            id: entry.id,
+            look: current,
+            loaded: entry,
+          }),
         )
       )
         return;

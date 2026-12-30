@@ -360,6 +360,39 @@ describe("a saved look someone else changed", () => {
     );
     expect(screen.queryByText(/other widgets on this dashboard use/)).toBeNull();
   });
+
+  it("sends what the row showed when it opened, even when the list was read again", async () => {
+    const change = vi.fn(async () => ({ changedElsewhere: [] }));
+    const mine = { id: "m1", name: "Mine", scope: "me", look: { corners: "round" } };
+    const editor = (looks) => (
+      <LookEditor
+        kind="serviceWidget"
+        inheritedLook={BUILT_IN_LOOK}
+        inheritedBehaviour={BUILT_IN_BEHAVIOUR}
+        fields={fields}
+        look={{ fill: "tint" }}
+        savedLooks={[]}
+        personalLooks={{ available: true, looks, change }}
+        onLook={vi.fn()}
+        onBehaviour={vi.fn()}
+      />
+    );
+    const { rerender } = render(editor([mine]));
+    fireEvent.click(screen.getByRole("button", { name: "None picked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage saved looks" }));
+    const manage = () => within(screen.getByRole("list", { name: "Manage saved looks" }));
+    fireEvent.click(manage().getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+    expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ action: "update", loaded: mine }));
+    fireEvent.click(manage().getByRole("button", { name: "Rename" }));
+    rerender(editor([{ ...mine, name: "Their look" }]));
+    fireEvent.change(screen.getByRole("textbox", { name: "New name for Their look" }), { target: { value: "Calm" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "New name for Their look" }), { key: "Enter" });
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(2));
+    expect(change).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "rename", name: "Calm", loaded: { name: "Mine" } }),
+    );
+  });
 });
 
 describe("updating a saved look", () => {

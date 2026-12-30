@@ -54,7 +54,7 @@ function stub({ dashboard = [router], mine = [media], authEnabled = true, fail }
           connection: { id: "1111111111111111", name: body.name, url: body.url, has: { key: Boolean(body.key) } },
         };
       else if (where.endsWith("/connections") && body) value = { removed: true };
-      else value = { connections: dashboard };
+      else value = { connections: [...dashboard] };
       return { ok: status < 400, status, json: async () => value };
     }),
   );
@@ -350,6 +350,27 @@ describe("saved connections in dashboard settings", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Saved, except “Name”. Someone else changed it while this page was open. It now shows their value. Change it again if you still want yours.",
     );
+    expect(calls.find((call) => call.body?.action === "update").body.loaded).toEqual({
+      name: "Router",
+      url: "https://router.example.org",
+    });
+  });
+  it("sends the values the form opened with, even when the list was read again while it was open", async () => {
+    const dashboard = [router];
+    const calls = stub({ dashboard });
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, focusThrottleInterval: 0 }}>
+        <ConnectionsEditor onClose={() => {}} />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Router" }));
+    dashboard[0] = { ...router, name: "Their router" };
+    fireEvent.focus(window);
+    const form = await screen.findByRole("form", { name: "Change Their router" });
+    expect(within(form).getByLabelText("Name")).toHaveValue("Router");
+    fireEvent.change(within(form).getByLabelText("Address"), { target: { value: "https://main.example.org" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls.some((call) => call.body?.action === "update")).toBe(true));
     expect(calls.find((call) => call.body?.action === "update").body.loaded).toEqual({
       name: "Router",
       url: "https://router.example.org",

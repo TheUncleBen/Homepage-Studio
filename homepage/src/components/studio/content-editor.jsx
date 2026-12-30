@@ -315,6 +315,7 @@ function SavedWidgets({ library, query, catalog, onPlace, busy, canManage = true
         scope: entry.scope,
         id: entry.id,
         name: renaming.name.trim(),
+        loaded: { name: renaming.from },
       });
       setRenaming(null);
       if (result?.changedElsewhere?.length) setNotice(changedElsewhere(entry.name, false));

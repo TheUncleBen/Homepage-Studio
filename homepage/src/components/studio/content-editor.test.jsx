@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1518,7 +1518,7 @@ describe("renaming a saved widget", () => {
           scope: "dashboard",
           id: "a1",
           name: "Border",
-          loaded: { id: "a1", kind: "widget", name: "Edge", scope: "dashboard", type: "pfsense" },
+          loaded: { name: "Edge" },
         },
       ]),
     );
@@ -1561,6 +1561,46 @@ describe("renaming a saved widget", () => {
       "Not saved. Someone else changed “Edge” while this page was open. It now shows their value. Change it again if you still want yours.",
     );
     expect(await screen.findByText("Their edge")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the name the rename field opened with, even when the list was read again while it was open", async () => {
+    let theirs = false;
+    const posts = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        if (init?.body) posts.push(JSON.parse(init.body));
+        const widgets = [
+          { id: "a1", kind: "widget", name: theirs ? "Their edge" : "Edge", scope: "dashboard", type: "pfsense" },
+        ];
+        const value = init?.body
+          ? { entry: widgets[0], changedElsewhere: [] }
+          : { scopes: ["dashboard"], looks: [], widgets };
+        return new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ContentPicker
+          initial={{ category: "saved" }}
+          catalog={{ info: [], service: [] }}
+          state={{ hiddenDiscoveredIds: [] }}
+          onChoose={vi.fn()}
+          onRestore={vi.fn()}
+          onPlace={vi.fn()}
+        />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Manage saved widgets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    theirs = true;
+    fireEvent(window, new Event("online"));
+    const field = await screen.findByLabelText("New name for Their edge");
+    fireEvent.change(field, { target: { value: "Border" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ action: "rename", id: "a1", name: "Border", loaded: { name: "Edge" } });
     vi.unstubAllGlobals();
   });
 });
