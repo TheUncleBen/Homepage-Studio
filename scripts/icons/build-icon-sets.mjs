@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +19,9 @@ const PACKAGES = {
     integrity: 'sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ==',
   },
 };
-const SH = { source: ICON_SETS.sh.source.replace(/webp\/$/, ''), licence: 'CC-BY-4.0' };
+const SH_COMMIT = 'c459e84eec19880f87eb382a8c60a1594633702c';
+const SH = { source: `https://raw.githubusercontent.com/selfhst/icons/${SH_COMMIT}/`, version: SH_COMMIT, licence: 'CC-BY-4.0' };
+const SH_SIZE = 128;
 const PARALLEL = 4;
 const TRIES = 3;
 const BETWEEN_MS = 100;
@@ -66,7 +70,7 @@ export async function downloadSelfhst({ cache, target, fetch: download = fetch, 
       if (answer.status === 200) return answer.bytes;
       if (answer.status === 404) return null;
       if (answer.status === 429) throw new Error(`The source limits downloads (429). Run this again after ${answer.headers.get('retry-after') ?? 'some'} seconds; finished files are kept in ${cache}.`);
-      if (attempt === TRIES) throw new Error(`${SH.source}${file} answered ${answer.status || answer.error.message}. Run this again to go on; finished files are kept in ${cache}.`);
+      if (answer.status === 403 || attempt === TRIES) throw new Error(`${SH.source}${file} answered ${answer.status || answer.error.message}. Run this again to go on; finished files are kept in ${cache}.`);
       await pause(1000 * 2 ** attempt);
     }
   }
@@ -74,10 +78,10 @@ export async function downloadSelfhst({ cache, target, fetch: download = fetch, 
   const list = await get('index.json');
   if (!list) throw new Error(`${SH.source}index.json answered 404.`);
   const index = JSON.parse(list);
-  const names = index.filter(entry => entry.WebP === 'Yes' && validIconName(entry.Reference))
+  const names = index.filter(entry => entry.WebP === 'Yes')
     .flatMap(({ Reference, Light, Dark }) => [Reference, ...(Light === 'Yes' ? [`${Reference}-light`] : []), ...(Dark === 'Yes' ? [`${Reference}-dark`] : [])]);
-  const skipped = [];
-  const queue = [...new Set(names)];
+  const skipped = names.filter(name => !validIconName(name));
+  const queue = [...new Set(names.filter(validIconName))];
   async function take(name) {
     const file = `${name}.webp`;
     let content = await fs.readFile(path.join(cache, file)).catch(() => null);
@@ -98,7 +102,28 @@ export async function downloadSelfhst({ cache, target, fetch: download = fetch, 
   return skipped.sort();
 }
 
-export async function buildSets({ sets = ['mdi', 'si', 'sh'], folder = path.join(root, 'homepage/public/studio-icons'), cache } = {}) {
+function loadSharp(modules) {
+  try { return createRequire(realpathSync(path.join(modules, 'next/package.json')))('sharp'); }
+  catch { throw new Error('The picture library sharp could not be loaded, so nothing was written. Install the packages of the homepage folder (pnpm install in homepage), then run this again.'); }
+}
+
+async function reducePictures(sharp, folder) {
+  let reduced = 0;
+  for (const name of await fs.readdir(folder)) {
+    const file = path.join(folder, name);
+    const content = await fs.readFile(file);
+    try {
+      const { width, height } = await sharp(content).metadata();
+      if (Math.max(width, height) <= SH_SIZE) continue;
+      await fs.writeFile(file, await sharp(content).resize(SH_SIZE, SH_SIZE, { fit: 'inside' }).webp({ lossless: true }).toBuffer());
+      reduced++;
+    } catch (error) { throw new Error(`${name} could not be reduced: ${error.message}`); }
+  }
+  return reduced;
+}
+
+export async function buildSets({ sets = ['mdi', 'si', 'sh'], folder = path.join(root, 'homepage/public/studio-icons'), cache, modules = path.join(root, 'homepage/node_modules') } = {}) {
+  const sharp = sets.includes('sh') ? loadSharp(modules) : null;
   const manifestFile = path.join(folder, 'sets.json');
   const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8').catch(() => '{"sets":{}}'));
   for (const set of sets) {
@@ -108,9 +133,10 @@ export async function buildSets({ sets = ['mdi', 'si', 'sh'], folder = path.join
     try {
       let origin;
       if (set === 'sh') {
-        const skipped = await downloadSelfhst({ cache, target });
+        const skipped = await downloadSelfhst({ cache: path.join(cache, SH.version), target });
         console.log(`sh: ${skipped.length} skipped${skipped.length ? `: ${skipped.join(', ')}` : ''}`);
-        origin = { source: SH.source, version: `main at ${new Date().toISOString().slice(0, 10)}`, licence: SH.licence };
+        console.log(`sh: ${await reducePictures(sharp, target)} reduced to ${SH_SIZE} px, the others copied as they are`);
+        origin = { ...SH, reduced: { size: SH_SIZE, library: 'sharp', version: sharp.versions.sharp, quality: 'lossless' } };
       } else {
         const { source, version, licence, integrity } = PACKAGES[set];
         await buildPackage(PACKAGES[set], set, target);

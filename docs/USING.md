@@ -205,14 +205,15 @@ from Studio, never from an outside address:
 | `sonarr`, `sonarr.png` | Built-in logos, from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) | Yes |
 | `mdi-home`, `mdi-home-#ff8800` | [Material Design Icons](https://pictogrammers.com/library/mdi/), in the theme's colour or your own | Yes |
 | `si-github`, `si-github-#ff8800` | [Simple Icons](https://simpleicons.org/), in the theme's colour or your own | Yes |
-| `sh-immich`, `sh-immich-light` | [selfh.st icons](https://selfh.st/icons), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Always the WebP picture, also when the name ends in `.svg` or `.png` | No |
+| `sh-immich`, `sh-immich-light` | [selfh.st icons](https://selfh.st/icons), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Always the WebP picture, also when the name ends in `.svg` or `.png` | Yes |
 
 Included icons show without internet access. Any other icon with such a name is
 downloaded once by the Studio server, kept and shown from there, so an icon
 added to a set later shows without a Studio update. With sign-in on, only
 someone who is signed in starts a download. An icon that doesn't exist, or that
 can't be downloaded, has no picture; Studio asks again after an hour, or after a
-minute when the source couldn't be reached.
+minute when the source couldn't be reached. The included `sh-` icons are reduced
+to at most 128 px; one downloaded later keeps its author's size.
 
 An icon given as a full `https://` address is still loaded by each viewer's
 browser from that address.

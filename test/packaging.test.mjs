@@ -449,8 +449,11 @@ test('the image and the source archive carry the icon sets with their licences a
   assert.match(dockerfile, /^COPY --from=native-builder \/build\/homepage\/public\/ \.\/homepage\/public\/$/m);
   const notice = await fs.readFile(path.join(root, 'third-party/NOTICE.txt'), 'utf8');
   const { sets } = JSON.parse(await fs.readFile(path.join(root, 'homepage/public/studio-icons/sets.json'), 'utf8'));
-  assert.ok(notice.includes(`@mdi/svg ${sets.mdi.version} `) && notice.includes(`simple-icons ${sets.si.version} `));
-  for (const text of ['selfh.st/icons by selfh.st', 'https://github.com/selfhst/icons', 'https://creativecommons.org/licenses/by/4.0/', 'unchanged']) assert.ok(notice.includes(text), text);
+  assert.ok(notice.includes(`@mdi/svg ${sets.mdi.version} `) && notice.includes(`simple-icons ${sets.si.version} `) && notice.includes(`commit ${sets.sh?.version}`));
+  for (const text of ['selfh.st/icons by selfh.st', 'https://github.com/selfhst/icons', 'https://creativecommons.org/licenses/by/4.0/']) assert.ok(notice.includes(text), text);
+  const credit = /^selfh\.st icons:\n([\s\S]*?)\n\n/m.exec(notice)[1].replace(/\s+/g, ' ');
+  assert.ok(credit.includes(`Change made: the icons are reduced to at most ${sets.sh.reduced.size} px`), credit);
+  assert.doesNotMatch(credit, /unchanged/i);
   for (const file of ['mdi-LICENSE', 'Apache-2.0-LICENSE', 'simple-icons-LICENSE.md', 'simple-icons-DISCLAIMER.md', 'CC-BY-4.0-LICENSE']) {
     assert.ok(notice.includes(file), file);
     assert.ok((await fs.stat(path.join(root, 'third-party', file))).size > 500, file);

@@ -271,19 +271,25 @@ working. Redaction runs before an event reaches storage.
 Studio ships small offline copies (128 px WebP) of the
 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) logos
 (Apache-2.0, see `NOTICE`) under `/studio-icons/webp/`, about 14 MB, and the
-unchanged SVG files of Material Design Icons (`mdi/`, 3.3 MB) and Simple Icons
-(`si/`, 5.0 MB), so those show without internet access.
-`scripts/icons/build-icon-sets.mjs` makes the two sets from pinned packages and
-writes `sets.json`, which a test compares with the folders. The same script can
-add the selfh.st set (`sh/`), which is not included.
+unchanged files of Material Design Icons (`mdi/`, SVG, 3.3 MB) and Simple Icons
+(`si/`, SVG, 5.0 MB). The selfh.st icons (`sh/`, WebP, 23.6 MB) are included as
+copies reduced to at most 128 px; one that the server downloads later keeps the
+author's size. All included icons show without internet access.
+`scripts/icons/build-icon-sets.mjs` makes these three
+sets, the first two from pinned packages and `sh/` from one pinned commit of the
+author's GitHub project, and writes `sets.json`, which a test compares with the
+folders. It writes the reduced `sh/` pictures as lossless WebP with sharp, which
+Next.js brings into `homepage/node_modules`; without sharp the script stops.
 
 Every named icon has one address, `/studio-icons/<set>/<name>.<ext>`, with the
 set `webp`, `mdi`, `si` or `sh`. `server/icon-files.mjs` answers it from the
 included file, then from the kept copy, then with one download, else with an
 empty 404. It is the only module that names the outside source:
 
-- **Source.** Four fixed `https://cdn.jsdelivr.net` folders plus the checked name:
-  lower-case letters, digits, `.`, `-` and `_`, at most 100 characters, no `..`.
+- **Source.** One fixed folder for each set plus the checked name: on
+  `https://cdn.jsdelivr.net` for `webp`, `mdi` and `si`, on
+  `https://raw.githubusercontent.com` for `sh`. A name holds lower-case letters,
+  digits, `.`, `-` and `_`, at most 100 characters, no `..`.
   Redirects are refused, 10 seconds at most, no cookies or credentials.
 - **Content.** At most 256 KiB for WebP and 64 KiB for SVG, stopped while it
   arrives. The bytes decide the type: a WebP signature, or one well-formed SVG

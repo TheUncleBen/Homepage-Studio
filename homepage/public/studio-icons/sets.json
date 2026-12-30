@@ -17,6 +17,20 @@
       "files": 3478,
       "bytes": 5003221,
       "sha256": "ea7a7b72d5682e6940215b76e80c2c1639c6f706d32d789dff1c516d14dd24c3"
+    },
+    "sh": {
+      "source": "https://raw.githubusercontent.com/selfhst/icons/c459e84eec19880f87eb382a8c60a1594633702c/",
+      "version": "c459e84eec19880f87eb382a8c60a1594633702c",
+      "licence": "CC-BY-4.0",
+      "reduced": {
+        "size": 128,
+        "library": "sharp",
+        "version": "0.35.6",
+        "quality": "lossless"
+      },
+      "files": 8310,
+      "bytes": 23617834,
+      "sha256": "eb8f1c1fe2d175d98500f0dd0139f83a9b2bb9fbcfcc7675f43b49f5d4225fcb"
     }
   }
 }

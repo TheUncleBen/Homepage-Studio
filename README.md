@@ -179,10 +179,10 @@ piece can be swapped, and the guide links to the alternatives.
 - **Search and starter templates.** Search every page of a dashboard and the
   web with your own engine. A new dashboard can start from a template of
   common apps at placeholder `home.arpa` addresses, plus a clock and weather.
-- **Icons from Studio itself.** The Dashboard Icons logos, Material Design Icons
-  and Simple Icons ship with Studio and show without internet access. The server
-  downloads any other named icon once and keeps it, so a viewer's browser asks
-  only Studio.
+- **Icons from Studio itself.** The Dashboard Icons logos, Material Design Icons,
+  Simple Icons and selfh.st icons ship with Studio and show without internet
+  access. The server downloads any other named icon once and keeps it, so a
+  viewer's browser asks only Studio.
 
 ### Status
 
@@ -295,8 +295,7 @@ Homepage-derived material in `homepage/` keeps its upstream GPL terms
 ([homepage/LICENSE](homepage/LICENSE)), earlier MIT grants remain valid, and
 dependency, font and icon notices are in
 [third-party/NOTICE.txt](third-party/NOTICE.txt). The included Material Design
-Icons are under Apache-2.0 and Simple Icons under CC0-1.0; selfh.st icons, which
-Studio downloads when needed, are under CC BY 4.0. Every candidate and release
-carries the complete corresponding source (`studio-source.tar.gz`) for the
-exact image, and the dashboard's settings dialog links to the source and
-license.
+Icons are under Apache-2.0, Simple Icons under CC0-1.0 and selfh.st icons,
+reduced to at most 128 px, under CC BY 4.0. Every candidate and release carries
+the complete corresponding source (`studio-source.tar.gz`) for the exact image,
+and the dashboard's settings dialog links to the source and license.

@@ -234,7 +234,7 @@ TypeScript parser and stylesheets, also inside `<style>`, with patterns. Where
 the tests that need either parser are skipped. What it
 leaves out is listed in `outOfScope` in the script and pinned by a test:
 documentation (`docs/`, `homepage/docs/`, Markdown and text files), licenses and notices,
-`third-party/`, the included icon sets (`homepage/public/studio-icons/mdi/` and
+`third-party/`, the included SVG icon sets (`homepage/public/studio-icons/mdi/` and
 `si/`), lock files, `CODEOWNERS`, version files, images, fonts, PDF, audio, video,
 archive and WebAssembly files, keys and certificates, and the
 Portainer templates and example environment file, whose comments are
@@ -402,7 +402,9 @@ the controller streams them with representation-specific validators and does
 not compress configuration or integration responses at request time. The final
 image holds the controller, the native runtime and assets, the shared
 configuration helpers, and the GPL/AGPL, font, icon (Apache-2.0, CC0-1.0 and
-CC BY 4.0) and dependency notices; it excludes controller tests and fixtures.
+CC BY 4.0) and dependency notices; it excludes controller tests and fixtures. The
+included selfh.st icons are copies reduced to at most 128 px. Where
+`homepage/node_modules` is not installed, the tests that reduce pictures are skipped.
 
 The source guard rejects modified tracked source and ignored or untracked
 inputs within every Docker-copied subtree. Docker-excluded generated

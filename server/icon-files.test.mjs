@@ -10,7 +10,7 @@ import { ICON_CACHE_DIR, ICON_LIMITS, ICON_SETS, SVG_POLICY, createIconFiles, is
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>Home</title><path d="M10,20V14H14"/></svg>';
 const webp = (size = 40, mark = 0) => { const bytes = Buffer.alloc(size, mark); bytes.write('RIFF', 0); bytes.write('WEBP', 8); return bytes; };
-const CDN = 'https://cdn.jsdelivr.net/';
+const SOURCE_HOST = /^https:\/\/(?:cdn\.jsdelivr\.net|raw\.githubusercontent\.com)\//;
 
 async function listen(t, handler) {
   const server = http.createServer(handler);
@@ -37,7 +37,7 @@ async function fixture(t, { answer = (req, res) => { res.writeHead(404); res.end
     fetch: async (url, init) => {
       asked.push({ url: String(url), init });
       if (clock.offline) throw new TypeError('fetch failed');
-      return fetch(String(url).replace(CDN, `http://127.0.0.1:${source}/`), init);
+      return fetch(String(url).replace(SOURCE_HOST, `http://127.0.0.1:${source}/`), init);
     },
   });
   let icons = make();
@@ -87,7 +87,7 @@ test('an icon without an included copy is downloaded once from its fixed source,
     '/studio-icons/webp/newapp.webp': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/webp/newapp.webp',
     '/studio-icons/mdi/new-icon.svg': 'https://cdn.jsdelivr.net/npm/@mdi/svg@latest/svg/new-icon.svg',
     '/studio-icons/si/newbrand.svg': 'https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/newbrand.svg',
-    '/studio-icons/sh/new.app-light.webp': 'https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/new.app-light.webp',
+    '/studio-icons/sh/new.app-light.webp': 'https://raw.githubusercontent.com/selfhst/icons/main/webp/new.app-light.webp',
   };
   for (const target of Object.keys(wanted)) assert.equal((await f.get(target)).status, 200, target);
   assert.deepEqual(f.asked.map(item => item.url), Object.values(wanted));
@@ -109,6 +109,19 @@ test('an icon without an included copy is downloaded once from its fixed source,
   assert.equal((await fs.stat(path.join(f.kept, 'mdi/new-icon.svg'))).mode & 0o777, 0o640);
   assert.equal((await fs.stat(f.kept)).mode & 0o777, 0o750);
   assert.deepEqual(await fs.readdir(path.join(f.kept, 'mdi')), ['new-icon.svg']);
+});
+
+test('only selfh.st icons are asked of GitHub, only from their own folder, and every other set stays with jsDelivr', async t => {
+  const f = await fixture(t, { answer: (req, res) => sending(req.url.endsWith('.svg') ? SVG : webp())(req, res) });
+  const names = ['plain', 'a.b_c-d', 'raw.githubusercontent.com', 'main', '..', '..%2fpng%2fx', '..%2f..%2fother%2fx', '%2e%2e%2fx', 'a%2fb', 'a%3fb', 'a%23b', '@example.com', '%2f%2fexample.com', 'https:%2f%2fraw.githubusercontent.com%2fx', 'a%5c..%5cb'];
+  for (const set of Object.keys(ICON_SETS)) for (const name of names) await f.get(`/studio-icons/${set}/${name}.${ICON_SETS[set].extension}`);
+  const folders = {
+    'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/webp/': 'webp',
+    'https://cdn.jsdelivr.net/npm/@mdi/svg@latest/svg/': 'svg',
+    'https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/': 'svg',
+    'https://raw.githubusercontent.com/selfhst/icons/main/webp/': 'webp',
+  };
+  assert.deepEqual(f.asked.map(item => item.url), Object.entries(folders).flatMap(([folder, extension]) => names.slice(0, 4).map(name => `${folder}${name}.${extension}`)));
 });
 
 test('callers who want the same icon at once share one download', async t => {

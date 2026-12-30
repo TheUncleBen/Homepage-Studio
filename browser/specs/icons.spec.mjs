@@ -38,7 +38,7 @@ test('every named icon is asked of Studio only, and the included ones are drawn'
   }
   const width = address => page.locator(`img[src$="${address}"]`).first().evaluate(image => image.naturalWidth);
   await expect.poll(() => width(addresses[3])).toBeGreaterThan(0);
-  if (answers.get(addresses[2]).status() === 200) await expect.poll(() => width(addresses[2])).toBeGreaterThan(0);
-  else expect(answers.get(addresses[2]).status()).toBe(404);
+  expect(answers.get(addresses[2]).status()).toBe(200);
+  await expect.poll(() => width(addresses[2])).toBeGreaterThan(0);
   expect(answers.get(addresses[4]).status()).toBe(404);
 });
