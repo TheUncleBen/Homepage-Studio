@@ -17,6 +17,7 @@ const FIXED = [
   { name: 'protobufjs', fixed: '7.6.6', advisories: 'GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q', through: 'dockerode' },
   { name: 'semver', selector: 'semver@>=6.0.0 <6.3.2', fixed: '6.3.2', advisories: 'GHSA-rfgr-cjwv-66j6', through: 'next > styled-jsx > @babel/core' },
   { name: 'es-toolkit', fixed: '1.53.1', advisories: 'GHSA-mc5p-3gj7-h877', through: 'recharts' },
+  { name: '@grpc/grpc-js', fixed: '1.14.6', advisories: 'GHSA-f596-whhp-79r4', through: 'dockerode' },
 ];
 
 const atLeast = (version, floor) => {

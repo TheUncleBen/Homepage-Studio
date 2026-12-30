@@ -267,7 +267,8 @@ build is identified by its source commit and image digest
   certificate** for that one service
   ([docs/UPGRADING.md](docs/UPGRADING.md#services-with-self-signed-certificates)).
 - **Dependencies.** Next.js 16.4.6, `ws` 8.23.2, and `fast-xml-parser` 5.12.1,
-  `protobufjs` 7.6.6, `semver` 6.3.2 and `es-toolkit` 1.53.2 through overrides,
+  `protobufjs` 7.6.6, `semver` 6.3.2, `es-toolkit` 1.53.2 and `@grpc/grpc-js`
+  1.14.7 through overrides,
   for the advisories published after the last candidate (details in
   [docs/NATIVE-SOURCE.md](docs/NATIVE-SOURCE.md)).
 

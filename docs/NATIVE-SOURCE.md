@@ -52,6 +52,8 @@ Later reviewed corrections to the baseline:
   through `@kubernetes/client-node`.
 - `pnpm-workspace.yaml` overrides `es-toolkit` to `~1.53.1` (locked 1.53.2) for
   GHSA-mc5p-3gj7-h877, reached through `recharts`.
+- `pnpm-workspace.yaml` overrides `@grpc/grpc-js` to `^1.14.6` (locked 1.14.7)
+  for GHSA-f596-whhp-79r4, reached through `dockerode`.
 - `allowBuilds` is the single build-script policy, and it keeps the
   `protobufjs` install script disabled; nothing in the build needs it.
 - The TrueNAS WebSocket and APC UPS proxies return a fixed list of sanitized
