@@ -184,7 +184,8 @@ test('a dialog that takes focus itself shows no outline', () => {
 });
 
 const EDGED_FIELD = '.row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select)';
-const EDGES = [[EDGED_FIELD, 'box-shadow'], ['.pill', 'box-shadow'], ['.pill.accent:hover:not(:disabled)', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
+const ADDRESS = '.row-control .address-input';
+const EDGES = [[EDGED_FIELD, 'box-shadow'], [ADDRESS, 'box-shadow'], ['.pill', 'box-shadow'], ['.pill.accent:hover:not(:disabled)', 'box-shadow'], ['.primary', 'border-color'], ['.switch[aria-checked="true"]', 'box-shadow'], ['.check input[type="checkbox"]:checked', 'box-shadow']];
 const edgeLooks = accents => {
   const own = Object.fromEntries(Object.entries(app.find(rule => rule.selector === ':root').set).map(([name, value]) => [name.slice(2), value]));
   const ownLight = { ...own, ...Object.fromEntries(Object.entries(app.filter(rule => rule.selector === ':root').at(-1).set).map(([name, value]) => [name.slice(2), value])) };
@@ -204,7 +205,7 @@ const edgesReadOn = (background, accents = PRESETS) => {
     assert.ok(edge, `${selector} draws a 1 px edge inside: ${value}`);
     for (const [name, dark, tokens] of edgeLooks(accents)) {
       const behind = tokens[background];
-      const fill = selector === EDGED_FIELD ? null : edgeColour(selector === '.pill' ? 'var(--raised)' : 'var(--accent-solid)', dark, tokens);
+      const fill = [EDGED_FIELD, ADDRESS].includes(selector) ? null : edgeColour(selector === '.pill' ? 'var(--raised)' : 'var(--accent-solid)', dark, tokens);
       const drawn = edgeColour(edge, dark, tokens);
       const ratio = Math.max(drawn ? contrastRatio(drawn, behind) : 0, fill ? contrastRatio(fill, behind) : 0);
       assert.ok(ratio >= 3, `${selector} on ${behind} (${name}): ${ratio.toFixed(2)}`);
@@ -217,6 +218,11 @@ test('a select in a settings row keeps its arrow and the room for it', () => {
   assert.equal(style(EDGED_FIELD)['background-color'], 'transparent');
   assert.match(style('.row-control select')['background'], /url\(/);
   assert.equal(style('.row-item .row-main .row-control select:not([multiple])')['padding-right'], '22px');
+});
+
+test('a dashboard address draws one box round its prefix and its field', () => {
+  has(ADDRESS, { 'border-radius': '8px', 'box-shadow': style(EDGED_FIELD)['box-shadow'] });
+  has('.row-item .row-main .row-control .address-input input', { 'box-shadow': 'none' });
 });
 
 test('fields, pills, the main button and switched-on switches have an edge at 3:1 on Studio pages', () => edgesReadOn('surface'));
