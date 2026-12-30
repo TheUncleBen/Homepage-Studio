@@ -212,6 +212,13 @@ const edgesReadOn = (background, accents = PRESETS) => {
   }
 };
 
+test('a select in a settings row keeps its arrow and the room for it', () => {
+  assert.equal(style(EDGED_FIELD).background, undefined);
+  assert.equal(style(EDGED_FIELD)['background-color'], 'transparent');
+  assert.match(style('.row-control select')['background'], /url\(/);
+  assert.equal(style('.row-item .row-main .row-control select:not([multiple])')['padding-right'], '22px');
+});
+
 test('fields, pills, the main button and switched-on switches have an edge at 3:1 on Studio pages', () => edgesReadOn('surface'));
 
 test('in light mode the main button, switched-on switches and the accent pill under the pointer draw no edge of their own', () => {

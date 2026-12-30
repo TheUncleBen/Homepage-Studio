@@ -351,7 +351,8 @@ dialog .group-body { background: var(--raised); }
 .row-control > :is(.switch, .segmented, .pill, .row-value) { justify-self: end; }
 .row-item.stacked .row-control > .segmented { justify-self: start; flex-wrap: wrap; }
 .row-value { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
-.row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select) { width: 100%; min-height: 46px; padding: 0 10px; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); background: transparent; color: var(--text); font: inherit; }
+.row-control :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select) { width: 100%; min-height: 46px; padding: 0 10px; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); background-color: transparent; color: var(--text); font: inherit; }
+.row-item .row-main .row-control select:not([multiple]) { padding-right: 22px; }
 .row-control :is(input, select):focus-visible { outline: none; }
 .row-item:focus-within:has(:is(input, select, textarea):focus-visible) { background: color-mix(in srgb, var(--accent) 7%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .row-control input::placeholder { color: var(--muted); opacity: 1; }

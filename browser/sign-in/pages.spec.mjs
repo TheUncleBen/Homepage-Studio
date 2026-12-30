@@ -1960,3 +1960,18 @@ for (const [kind, name, pages] of [['short', 'Home', ['Home', 'TV', 'Net']], ['o
       }
     }
   });
+
+test('a select in a settings row shows its arrow and keeps room for it', async ({ page }) => {
+  const selects = [];
+  for (const [path, name, row] of [['/studio/account', 'account'], ['/studio/admin#people', 'admin', 'sam']]) {
+    await open(page, path, name, {});
+    if (row) await page.locator('.nav-row', { hasText: row }).click();
+    await expect(page.locator('.row-control select').first()).toBeVisible();
+    selects.push(...await page.locator('.row-control select').evaluateAll(found => found.map(select => ({ name: select.getAttribute('aria-label') || select.id, image: getComputedStyle(select).backgroundImage, right: parseFloat(getComputedStyle(select).paddingRight) }))));
+  }
+  expect(selects.length).toBeGreaterThan(1);
+  for (const select of selects) {
+    expect(select.image, select.name).not.toBe('none');
+    expect(select.right, select.name).toBeGreaterThanOrEqual(22);
+  }
+});
