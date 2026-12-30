@@ -1144,7 +1144,7 @@ export function createStudioServer(options = {}) {
     if (path !== '/studio/api/my-connections') return json(res, 404, { error: 'This editor endpoint does not exist.' });
     if (!change || typeof change !== 'object' || Object.keys(change).some(key => !CONNECTION_KEYS.includes(key))) throw new ConnectionError('Send a connection change.');
     if (change.action === 'add') { const added = await mine.add(change, { by: current.user.username }); await observability?.refreshSecrets(); return json(res, 200, { connection: publicConnection(added) }); }
-    if (change.action === 'update') { const updated = await mine.update(change.id, change); await observability?.refreshSecrets(); return json(res, 200, { connection: publicConnection(updated) }); }
+    if (change.action === 'update') { const seen = { loaded: change.loaded }; const updated = await mine.update(change.id, change, seen); await observability?.refreshSecrets(); return json(res, 200, { connection: publicConnection(updated), changedElsewhere: seen.changedElsewhere }); }
     if (change.action === 'delete') { await mine.remove(change.id); return json(res, 200, { removed: true }); }
     throw new ConnectionError('Choose add, update or delete.');
   }

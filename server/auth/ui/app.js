@@ -1628,7 +1628,7 @@
           event.preventDefault();
           busy(save, 'Saving…', async () => {
             try {
-              const result = await change({ action: 'rename', name: name.value.trim(), ...target(item), ...(admin ? { loaded: { name: item.name } } : {}) });
+              const result = await change({ action: 'rename', name: name.value.trim(), ...target(item), loaded: { name: item.name } });
               items = result.items; close.done(); draw();
               if (result.changedElsewhere?.length) { say(message, ''); sayChanged(bars, { names: [item.name] }); } else say(message, 'Renamed.', 'ok');
             }

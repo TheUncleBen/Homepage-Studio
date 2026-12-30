@@ -220,8 +220,9 @@ const SAVES = [
   {
     endpoint: DASH + 'my-connections', personal: true, covers: 'add, update', load: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json),
     prepare: async f => { if (!(await f.request(DASH + 'my-connections', { cookie: f.a })).json.connections.some(item => item.name.startsWith('Own'))) await ok(f, DASH + 'my-connections', { action: 'add', name: 'Own start', url: 'https://own.example.test' }, f.a); },
-    change: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Own')); return { path: DASH + 'my-connections', body: { action: 'update', id: entry.id, name: `Own ${tag}` }, expect: { [`connections.[id=${entry.id}].name`]: `Own ${tag}` } }; },
-    other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Own')); return { path: DASH + 'my-connections', body: { action: 'update', id: entry.id, url: `https://own-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://own-${tag}.example.test` } }; },
+    change: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Own')); return { path: DASH + 'my-connections', body: { action: 'update', id: entry.id, loaded: entry, name: `Own ${tag}` }, expect: { [`connections.[id=${entry.id}].name`]: `Own ${tag}` } }; },
+    other: (s, tag) => { const entry = s.connections.find(item => item.name.startsWith('Own')); return { path: DASH + 'my-connections', body: { action: 'update', id: entry.id, loaded: entry, url: `https://own-${tag}.example.test` }, expect: { [`connections.[id=${entry.id}].url`]: `https://own-${tag}.example.test` } }; },
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: DASH + 'my-connections', personal: true, covers: 'delete', load: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'my-connections', { cookie }).then(answer => answer.json),
@@ -320,8 +321,9 @@ const SAVES = [
   {
     endpoint: '/studio/auth/account/saved', personal: true, covers: 'rename, delete', load: (f, cookie) => f.request('/studio/auth/account/saved', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/auth/account/saved', { cookie }).then(answer => answer.json),
     prepare: async f => { for (const n of [81, 82]) await ok(f, DASH + 'my-images', { kind: 'background', name: `Kept ${n}`, image: PNG(n) }, f.a); },
-    change: (s, tag) => { const item = s.items.find(entry => entry.name === 'Kept 81' || /^Kept (one|two|four)$/.test(entry.name)); return { path: '/studio/auth/account/saved', body: { action: 'rename', kind: item.kind, id: item.id, name: `Kept ${tag}` }, expect: { [`items.[id=${item.id}].name`]: `Kept ${tag}` } }; },
+    change: (s, tag) => { const item = s.items.find(entry => entry.name === 'Kept 81' || /^Kept (one|two|four)$/.test(entry.name)); return { path: '/studio/auth/account/saved', body: { action: 'rename', kind: item.kind, id: item.id, loaded: { name: item.name }, name: `Kept ${tag}` }, expect: { [`items.[id=${item.id}].name`]: `Kept ${tag}` } }; },
     other: s => { const item = s.items.find(entry => entry.name === 'Kept 82'); return { path: '/studio/auth/account/saved', body: { action: 'delete', kind: item.kind, id: item.id }, expect: { [`items.[id=${item.id}]`]: undefined } }; },
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
 
   },
 ];

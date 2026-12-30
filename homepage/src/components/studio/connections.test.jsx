@@ -355,6 +355,32 @@ describe("saved connections in dashboard settings", () => {
       url: "https://router.example.org",
     });
   });
+  it("says so when someone else renamed one of your own connections while the form was open", async () => {
+    const calls = stub({
+      fail: {
+        path: "/my-connections",
+        status: 200,
+        value: { connection: { ...media, name: "Theirs" }, changedElsewhere: ["name"] },
+      },
+    });
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConnectionsEditor onClose={() => {}} />
+      </SWRConfig>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Change Media" }));
+    const form = screen.getByRole("form", { name: "Change Media" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "My media" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Not saved. Someone else changed “Name” while this page was open. It now shows their value. Change it again if you still want yours.",
+    );
+    expect(calls.find((call) => call.path.endsWith("/my-connections") && call.body).body.loaded).toEqual({
+      name: "Media",
+      url: "https://media.example.org",
+    });
+  });
+
   it("sends the values the form opened with, even when the list was read again while it was open", async () => {
     const dashboard = [router];
     const calls = stub({ dashboard });

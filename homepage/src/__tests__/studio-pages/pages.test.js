@@ -626,11 +626,17 @@ describe("Administration", () => {
     },
   );
   it("Unlink keeps the person's dialog open with the typed name, and closes it when nothing is typed", async () => {
-    const users = [person("robin", { role: "admin", manualRole: "admin", linked: true }), person("sam", { linked: true })];
+    const users = [
+      person("robin", { role: "admin", manualRole: "admin", linked: true }),
+      person("sam", { linked: true }),
+    ];
     const view = admins({ oidc: { name: "Authentik" }, users });
     const seen = [];
     for (const typed of ["Samuel", null]) {
-      const page = await openAdmin("#people", { "GET /studio/auth/admin/overview": view, "POST /studio/auth/admin/unlink": view });
+      const page = await openAdmin("#people", {
+        "GET /studio/auth/admin/overview": view,
+        "POST /studio/auth/admin/unlink": view,
+      });
       page.one(".nav-title > span", "sam").closest("button").click();
       await settle();
       const dialog = page.dialog();
@@ -731,7 +737,10 @@ describe("Administration", () => {
       page.one("dialog button", "Cancel").click();
       await settle();
     }
-    expect(seen).toEqual({ ana: [["Reset link expired"], "New reset link?"], mia: [["Invite expired"], "Create a new invitation link?"] });
+    expect(seen).toEqual({
+      ana: [["Reset link expired"], "New reset link?"],
+      mia: [["Invite expired"], "Create a new invitation link?"],
+    });
   });
 
   const dialogDefault = (page) => {
@@ -1026,10 +1035,22 @@ describe("Administration", () => {
         ["action: 'add', pem: text.value }); close.done()", "Add a trusted certificate: it is added"],
         ["`${item.name} is deleted.`, box), { after: close.done }", "a saved item: it is deleted"],
         ["items = result.items; close.done()", "a saved item: the new name is saved"],
-        ["{ danger: !invited, after: close.idle }", "Reset sign-in or a new link: the person is still there, so typed text keeps the dialog open"],
-        ["return done; }, { danger: true, after: close.idle }", "Unlink: the person is still there, so typed text keeps the dialog open"],
-        ["'Signed out everywhere.')) close.idle()", "Sign out everywhere: the person is still there, so typed text keeps the dialog open"],
-        ["'Account disabled and signed out.')) close.idle()", "Disable or enable the account: the person is still there, so typed text keeps the dialog open"],
+        [
+          "{ danger: !invited, after: close.idle }",
+          "Reset sign-in or a new link: the person is still there, so typed text keeps the dialog open",
+        ],
+        [
+          "return done; }, { danger: true, after: close.idle }",
+          "Unlink: the person is still there, so typed text keeps the dialog open",
+        ],
+        [
+          "'Signed out everywhere.')) close.idle()",
+          "Sign out everywhere: the person is still there, so typed text keeps the dialog open",
+        ],
+        [
+          "'Account disabled and signed out.')) close.idle()",
+          "Disable or enable the account: the person is still there, so typed text keeps the dialog open",
+        ],
         ["box, 'Person deleted.'), { after: close.done }", "Delete a person: the person is deleted"],
         ["id: user.id, ...values, loaded })), box, 'Saved.')) close.done()", "a person: saved"],
         ["'Group created.')) close.done()", "New group: created"],
@@ -1059,7 +1080,10 @@ describe("Administration", () => {
         ["channels: 'Notify' }, changedBars); close.done()", "a log alert: saved"],
         ["kind: 'alert', action: 'delete', id: existing.id }); close.done()", "Delete this alert: deleted"],
         ["resource: 'Shown as' }, changedBars); close.done()", "a log source: saved"],
-        ["kind: 'source', action: 'token', id: existing.id }); close.idle()", "Make a new token: the source is still there, so typed text keeps the dialog open"],
+        [
+          "kind: 'source', action: 'token', id: existing.id }); close.idle()",
+          "Make a new token: the source is still there, so typed text keeps the dialog open",
+        ],
         ["kind: 'source', action: 'delete', id: existing.id }); close.done()", "Delete a log source: deleted"],
       ],
     };
@@ -2525,13 +2549,25 @@ describe("someone else changed the same setting while the page was open", () => 
     });
     page.one("button", "Move down: a").click();
     await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Groups")]));
-    expect(page.sent("POST /studio/auth/admin/group")[0].body).toEqual({ action: "move", id: "a", direction: "down", loaded: ["a", "b", "c"] });
+    expect(page.sent("POST /studio/auth/admin/group")[0].body).toEqual({
+      action: "move",
+      id: "a",
+      direction: "down",
+      loaded: ["a", "b", "c"],
+    });
     expect(page.all(".reorder-list > li").map((item) => item.dataset.groupId)).toEqual(["c", "a", "b"]);
     expect(page.has(".notice", "Group order saved.")).toBe(false);
   });
 
   it("a saved item renamed from an older list is not saved, and the list shows their name", async () => {
-    const item = (name) => ({ kind: "widget", id: "w1", name, detail: "pfSense", place: { type: "everyone", name: "Everyone" }, canChange: true });
+    const item = (name) => ({
+      kind: "widget",
+      id: "w1",
+      name,
+      detail: "pfSense",
+      place: { type: "everyone", name: "Everyone" },
+      canChange: true,
+    });
     const page = await openAdmin("#saved", {
       "GET /studio/api/saved-items": { items: [item("Router")] },
       "POST /studio/api/saved-items": { items: [item("Theirs")], changedElsewhere: ["name"] },
@@ -2541,9 +2577,32 @@ describe("someone else changed the same setting while the page was open", () => 
     page.type(page.one("dialog input[type=text]"), "Mine");
     page.one("dialog button", "Save name").click();
     await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Router")]));
-    expect(page.sent("POST /studio/api/saved-items")[0].body).toMatchObject({ action: "rename", name: "Mine", loaded: { name: "Router" } });
+    expect(page.sent("POST /studio/api/saved-items")[0].body).toMatchObject({
+      action: "rename",
+      name: "Mine",
+      loaded: { name: "Router" },
+    });
     expect(page.has(".nav-title > span", "Theirs")).toBe(true);
     expect(page.has(".notice", "Renamed.")).toBe(false);
+  });
+
+  it("on the account page, a saved item renamed from an older list is not saved, and the list shows their name", async () => {
+    const item = (name) => ({ kind: "connection", id: "c1", name, detail: "media.example.org" });
+    const page = await openAccount({
+      "GET /studio/auth/account/saved": { items: [item("Media")] },
+      "POST /studio/auth/account/saved": { items: [item("Theirs")], changedElsewhere: ["name"] },
+    });
+    await vi.waitFor(() => page.one(".nav-title > span", "Media"));
+    page.one(".nav-title > span", "Media").closest("button").click();
+    page.type(page.one("dialog input[type=text]"), "Mine");
+    page.one("dialog button", "Save name").click();
+    await vi.waitFor(() => expect(bars(page)).toEqual([nothing("Media")]));
+    expect(page.sent("POST /studio/auth/account/saved")[0].body).toMatchObject({
+      action: "rename",
+      name: "Mine",
+      loaded: { name: "Media" },
+    });
+    expect(page.has(".nav-title > span", "Theirs")).toBe(true);
   });
 
   it("dashboard access shows the other administrator's list, with people added since", async () => {

@@ -55,8 +55,9 @@ export function createSavedItems({ personal, sharedLibrary, dashboards, users, w
       return { items: withCopies(await itemsOf(personStores(userId), widgetName), await copies(canSee)) };
     },
     async changeMine(userId, request, canSee) {
-      await change(personStores(userId), request ?? {});
-      return this.mine(userId, canSee);
+      const seen = { loaded: request?.loaded };
+      await change(personStores(userId), request ?? {}, seen);
+      return { ...await this.mine(userId, canSee), changedElsewhere: seen.changedElsewhere ?? [] };
     },
     async all() {
       const where = await copies();

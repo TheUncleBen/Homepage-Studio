@@ -931,6 +931,20 @@ test('Activity records each dashboard, default look, platform CSS, dashboard fil
   assert.deepEqual(dashboardLines, ['dashboard.create', 'dashboard.create', 'dashboard.update', 'dashboard.update', 'dashboard.archive', 'dashboard.restore', 'dashboard.archive', 'dashboard.delete', 'dashboard.retention', 'dashboard.retention']);
 });
 
+test('an owner renaming a Just me item from an older list keeps the name an administrator gave it, and is told', async t => {
+  const f = await setup(t, { signIn: true });
+  const cookie = await administrator(f);
+  const added = await f.post('/home/studio/api/my-connections', { action: 'add', name: 'Media', url: 'https://media.example.test' }, { cookie });
+  const connection = added.json.connection;
+  const item = (await f.request('/studio/api/saved-items', { cookie })).json.items.find(entry => entry.id === connection.id);
+  assert.equal((await f.post('/studio/api/saved-items', { action: 'rename', place: item.place, kind: item.kind, id: item.id, name: 'Named by admin' }, { cookie })).status, 200);
+  const account = await f.post('/studio/auth/account/saved', { action: 'rename', kind: 'connection', id: connection.id, name: 'Mine', loaded: { name: 'Media' } }, { cookie });
+  assert.deepEqual([account.status, account.json.changedElsewhere], [200, ['name']]);
+  const editor = await f.post('/home/studio/api/my-connections', { action: 'update', id: connection.id, name: 'Mine', url: connection.url, loaded: connection }, { cookie });
+  assert.deepEqual([editor.status, editor.json.changedElsewhere], [200, ['name']]);
+  assert.equal((await f.request('/home/studio/api/my-connections', { cookie })).json.connections[0].name, 'Named by admin');
+});
+
 test('Activity records a snapshot restore and each change to a dashboard’s saved connections, with the dashboard, the connection and the administrator', async t => {
   const f = await setup(t, { signIn: true });
   const cookie = await administrator(f);

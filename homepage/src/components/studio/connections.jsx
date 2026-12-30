@@ -331,7 +331,7 @@ function ConnectionForm({ entry, personal, onDone, onCancel }) {
               url: form.url,
               ...secrets,
               ...(form.clear.length ? { clear: form.clear } : {}),
-              ...(entry.place === "personal" ? {} : { loaded: { name: initial.name, url: initial.url } }),
+              loaded: { name: initial.name, url: initial.url },
             }
           : { action: "add", name: form.name, url: form.url, ...secrets },
       );
