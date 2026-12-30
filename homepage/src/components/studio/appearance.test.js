@@ -73,7 +73,8 @@ describe("appearance settings", () => {
       for (const mode of ["light", "dark"]) {
         const { tokens } = appearanceTokens({ studioTheme: { mode, base } });
         expect(contrastRatio(tokens["line-raised"], tokens.raised)).toBeGreaterThanOrEqual(3);
-        if (contrastRatio(tokens["line-strong"], tokens.raised) >= 3) expect(tokens["line-raised"]).toBe(tokens["line-strong"]);
+        if (contrastRatio(tokens["line-strong"], tokens.raised) >= 3)
+          expect(tokens["line-raised"]).toBe(tokens["line-strong"]);
         else moved.push(`${base} ${mode}`);
       }
     expect(moved).toEqual(["slate light"]);
