@@ -388,17 +388,25 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     if (kind === 'override') {
       const id = String(body.id ?? '');
       if (!/^card:/.test(id)) throw new OpsError('Choose a card monitor.');
+      const shape = source => ({ paused: source?.paused === true, notify: { channels: [...new Set(Array.isArray(source?.notify?.channels) ? source.notify.channels : [])], down: source?.notify?.down !== false, up: source?.notify?.up !== false, certificate: source?.notify?.certificate !== false, resendMinutes: Math.max(0, Math.min(1440, Number(source?.notify?.resendMinutes) || 0)) } });
+      let changedElsewhere = [], saved = true;
       const override = await definitions.mutate(draft => {
         const channels = Array.isArray(body.notify?.channels) ? body.notify.channels : [];
         if (channels.length > 10 || channels.some(channelId => !draft.channels.some(channel => channel.id === channelId))) throw new OpsError('Choose notification channels that exist.');
-        const value = { paused: body.paused === true, notify: { channels: [...new Set(channels)], down: body.notify?.down !== false, up: body.notify?.up !== false, certificate: body.notify?.certificate !== false, resendMinutes: Math.max(0, Math.min(1440, Number(body.notify?.resendMinutes) || 0)) } };
+        const value = shape(body), stored = shape(draft.overrides[id]), sent = { ...value }, loaded = body.loaded === undefined ? undefined : shape(body.loaded);
+        const theirs = keepTheirs(value, loaded, stored, ['paused', 'notify']);
+        changedElsewhere = theirs.filter(key => !sameValue(sent[key], loaded[key]));
+        saved = !theirs.length || differs(value, stored);
+        if (!saved) return draft.overrides[id] ?? null;
         if (!value.paused && !value.notify.channels.length) delete draft.overrides[id]; else draft.overrides[id] = value;
         return draft.overrides[id] ?? null;
       });
-      const named = await engine.call('monitor', { id, scopes: null }).catch(() => null);
-      await audit(current, 'card-monitor', 'changed', named?.monitor?.name ?? id);
+      if (saved) {
+        const named = await engine.call('monitor', { id, scopes: null }).catch(() => null);
+        await audit(current, 'card-monitor', 'changed', named?.monitor?.name ?? id);
+      }
       await refresh();
-      return { override };
+      return { override, changedElsewhere };
     }
     const spec = KINDS[kind];
     if (!spec) throw new OpsError('Choose what to change.');

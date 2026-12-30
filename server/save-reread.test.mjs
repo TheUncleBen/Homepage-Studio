@@ -240,6 +240,13 @@ const SAVES = [
   opsItem('channel', () => ({ name: 'channel start', type: 'ntfy', url: 'https://hook.example.test/start' }), (item, tag) => ['topicPriority', NUMBER[tag]]),
   opsItem('view', () => ({ name: 'view start', query: 'severity:error', range: '1h' }), (item, tag) => ['query', `severity:${tag === 'three' ? 'warn' : 'info'}`]),
   opsItem('source', () => ({ name: 'source start', kind: 'https', scope: 'default' }), (item, tag) => ['resource', `resource-${tag}`]),
+  {
+    endpoint: '/studio/api/ops/config', covers: 'override', load: opsConfig, read: opsConfig,
+    prepare: async f => { f.overrideChannel ??= (await ok(f, '/studio/api/ops/config', { kind: 'channel', action: 'save', item: { name: 'For overrides', type: 'webhook', url: 'https://overrides.example.test' } }, f.a)).item.id; },
+    change: (s, tag, f) => { const loaded = s.overrides['card:reread'] ?? null; return { path: '/studio/api/ops/config', body: { kind: 'override', id: 'card:reread', loaded, paused: loaded?.paused === true, notify: { channels: [f.overrideChannel], resendMinutes: NUMBER[tag] } }, expect: { 'overrides.card:reread.notify.resendMinutes': NUMBER[tag] } }; },
+    other: (s, tag, f) => { const loaded = s.overrides['card:reread']; return { path: '/studio/api/ops/config', body: { kind: 'override', id: 'card:reread', loaded, paused: !loaded.paused, notify: loaded.notify }, expect: { 'overrides.card:reread.paused': !loaded.paused, 'overrides.card:reread.notify.channels': [f.overrideChannel] } }; },
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
+  },
   opsItem('alert', async f => ({ name: 'alert start', query: 'severity:error', threshold: 1, minutes: 5, quietMinutes: 30, channels: [f.ops.channel ?? (await ok(f, '/studio/api/ops/config', { kind: 'channel', action: 'save', item: { name: 'For alerts', type: 'webhook', url: 'https://alerts.example.test' } }, f.a)).item.id] }), (item, tag) => ['threshold', 10 + NUMBER[tag]]),
   {
     endpoint: '/studio/api/ops/config', covers: 'monitor:pause, monitor:resume', load: opsConfig, read: opsConfig,
@@ -371,7 +378,7 @@ const EXEMPT = {
     '/studio/auth/account/link/confirm': 'Provider link ceremony.', '/studio/auth/account/link/cancel': 'Provider link ceremony.',
     '/studio/auth/admin/reset': 'One-way action on an account (new reset link), no edited field.', '/studio/auth/admin/unlink': 'One-way action on an account.', '/studio/auth/admin/delete': 'One-way action; a later edit of the deleted account answers 404.', '/studio/auth/admin/sessions/revoke': 'One-way action.',
   },
-  opsKinds: { override: 'A card monitor override needs a card monitor, which only exists once the monitoring engine has read a card with a status check; it is still stored as one whole value with no loaded-values check, unlike the items above.' },
+  opsKinds: {},
   actions: {
     '/studio/api/dashboards': { expire: 'Refused by the endpoint (“Choose a supported dashboard operation”); the archive sweep runs it inside the server.' },
     '/studio/api/service': { add: 'Goes through the same revision-checked dashboard save as the covered update.', delete: 'Goes through the same revision-checked dashboard save as the covered update.' },

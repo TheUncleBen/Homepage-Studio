@@ -427,7 +427,10 @@ describe("Make a new token", () => {
   it("keeps the source's dialog open with the typed name, and closes it when nothing is typed", async () => {
     const seen = [];
     for (const typed of ["Renamed", null]) {
-      const page = await openAdmin({ sources: [{ id: "s", name: "App", kind: "https", scope: "one" }] }, { "POST /studio/api/ops/config": { token: "new-token" } });
+      const page = await openAdmin(
+        { sources: [{ id: "s", name: "App", kind: "https", scope: "one" }] },
+        { "POST /studio/api/ops/config": { token: "new-token" } },
+      );
       const group = page.all(".group").find((node) => node.textContent.startsWith("Send logs to Studio"));
       page.one(".nav-title > span", "App", group).closest("button").click();
       await settle();
@@ -731,7 +734,19 @@ describe("someone else changed the same item while the dialog was open", () => {
   const bars = (page) => page.all(".notices .notice > span").map((node) => node.textContent);
 
   it("a monitor sends the item as its dialog got it, and the page names the field that kept their value", async () => {
-    const definition = { id: "m", name: "Router", scope: "one", type: "http", interval: 60, timeout: 10, failures: 2, retryInterval: 20, tags: [], notify: { channels: [], up: true, resendMinutes: 0 }, http: { url: "https://router.example.test" } };
+    const definition = {
+      id: "m",
+      name: "Router",
+      scope: "one",
+      type: "http",
+      interval: 60,
+      timeout: 10,
+      failures: 2,
+      retryInterval: 20,
+      tags: [],
+      notify: { channels: [], up: true, resendMinutes: 0 },
+      http: { url: "https://router.example.test" },
+    };
     const page = await open("#monitor/m", {
       "GET /studio/api/ops/config": configuration(),
       "GET /studio/api/ops/monitors/m": { ...detail(), definition },
@@ -742,19 +757,72 @@ describe("someone else changed the same item while the dialog was open", () => {
     page.type(page.field("Name", page.dialog()), "Mine");
     page.one("button", "Save", page.dialog()).click();
     await settle();
-    expect(page.sent("POST /studio/api/ops/config")[0].body).toMatchObject({ kind: "monitor", action: "save", id: "m", loaded: definition, item: { name: "Mine" } });
+    expect(page.sent("POST /studio/api/ops/config")[0].body).toMatchObject({
+      kind: "monitor",
+      action: "save",
+      id: "m",
+      loaded: definition,
+      item: { name: "Mine" },
+    });
     expect(page.has("dialog[open]")).toBe(false);
     expect(bars(page)).toEqual([nothing("Name")]);
   });
 
+  it("a card monitor's notifications send what the dialog got, and the page names the setting that kept their value", async () => {
+    const override = {
+      paused: false,
+      notify: { channels: [], down: true, up: true, certificate: true, resendMinutes: 0 },
+    };
+    const page = await open("#monitor/m", {
+      "GET /studio/api/ops/config": configuration(),
+      "GET /studio/api/ops/monitors/m": { ...detail({ card: true }), override },
+      "POST /studio/api/ops/config": {
+        override: { ...override, paused: true, notify: { ...override.notify, channels: ["c"] } },
+        changedElsewhere: ["paused"],
+      },
+    });
+    page.one("button", "Notifications").click();
+    await settle();
+    page.one("dialog [role=switch][aria-label='Notify Phone']").click();
+    page.one("dialog [role=switch][aria-label='Pause the check']").click();
+    page.one("button", "Save", page.dialog()).click();
+    await settle();
+    expect(page.sent("POST /studio/api/ops/config")[0].body).toEqual({
+      kind: "override",
+      id: "m",
+      loaded: override,
+      paused: true,
+      notify: { channels: ["c"] },
+    });
+    expect(page.has("dialog[open]")).toBe(false);
+    expect(bars(page)).toEqual([except("Pause the check")]);
+  });
+
   it("a log alert in Administration says what was saved and which field kept their value", async () => {
-    const alert = { id: "a", name: "Errors", query: "severity:error", threshold: 5, minutes: 5, quietMinutes: 30, channels: [] };
+    const alert = {
+      id: "a",
+      name: "Errors",
+      query: "severity:error",
+      threshold: 5,
+      minutes: 5,
+      quietMinutes: 30,
+      channels: [],
+    };
     const page = await open("#overview", {
       "GET /studio/api/ops/config": configuration({ alerts: [alert] }),
-      "POST /studio/api/ops/config": { item: { ...alert, query: "severity:warn", threshold: 9 }, changedElsewhere: ["query"] },
+      "POST /studio/api/ops/config": {
+        item: { ...alert, query: "severity:warn", threshold: 9 },
+        changedElsewhere: ["query"],
+      },
     });
     const holder = page.window.StudioUI.changedNotices();
-    page.document.body.append(holder, page.window.StudioOps.adminPanel(Object.assign((name, make) => make(), { shown: null }), holder));
+    page.document.body.append(
+      holder,
+      page.window.StudioOps.adminPanel(
+        Object.assign((name, make) => make(), { shown: null }),
+        holder,
+      ),
+    );
     await settle();
     page.one(".nav-title > span", "Errors").closest("button").click();
     page.type(page.field("Search", page.dialog()), "severity:info");

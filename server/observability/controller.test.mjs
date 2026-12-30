@@ -177,7 +177,7 @@ test('pausing a card\'s check is recorded with the administrator who did it', as
   const { studio, api, search } = setup(t);
   await studio.start();
   await studio.syncCards({ id: 'default' }, [{ panel: 'p1', check: 'web', url: 'http://127.0.0.1:1/', name: 'Router card' }]);
-  assert.equal((await api('config', { body: { kind: 'override', id: 'card:default:p1', paused: true } })).status, 200);
+  assert.equal((await api('config', { body: { kind: 'override', id: 'card:default:p1', loaded: null, paused: true } })).status, 200);
   const [event] = await until(async () => { const events = await search('type:ops.card-monitor.changed'); return events.length ? events : null; }) ?? [];
   assert.equal(event?.actor, 'robin');
   assert.match(event.message, /Router card/);
@@ -498,6 +498,23 @@ test('two administrators editing the same Operations item: the first change stay
   assert.equal(missing.value.error, 'This page is out of date. Reload it and try again.');
   assert.deepEqual((await save({ ...stored, name: 'Later' }, stored)).value.changedElsewhere, []);
   assert.equal((await api('config')).value.monitors.find(item => item.id === first.id).name, 'Later');
+});
+
+test('a card monitor’s notifications saved from an older dialog never un-pause it, and say which setting someone else changed', async t => {
+  const { api, studio } = setup(t);
+  await studio.start();
+  const channel = (await api('config', { body: { kind: 'channel', action: 'save', item: { name: 'Hook', type: 'webhook', url: 'https://hook.example.test' } } })).value.item;
+  const save = body => api('config', { body: { kind: 'override', id: 'card:made-up', ...body } });
+  assert.equal((await save({ loaded: null, paused: true })).status, 200);
+  const late = await save({ loaded: null, paused: false, notify: { channels: [channel.id] } });
+  assert.deepEqual([late.status, late.value.changedElsewhere], [200, []]);
+  assert.deepEqual([late.value.override.paused, late.value.override.notify.channels], [true, [channel.id]]);
+  const stored = (await api('config')).value.overrides['card:made-up'];
+  const both = await save({ loaded: null, paused: false, notify: { channels: [channel.id], resendMinutes: 30 } });
+  assert.deepEqual(both.value.changedElsewhere, ['notify']);
+  assert.deepEqual((await api('config')).value.overrides['card:made-up'], stored);
+  const missing = await save({ paused: false });
+  assert.equal(missing.status, 409);
 });
 
 test('a save from an older view that changes only a secret stores the secret and keeps the other administrator’s name', async t => {

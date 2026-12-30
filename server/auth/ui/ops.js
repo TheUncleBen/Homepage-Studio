@@ -770,7 +770,15 @@
         const paused = toggle({ checked: Boolean(override?.paused), label: 'Pause the check' });
         const rows = cfg.channels.length ? cfg.channels.map(channel => row(channel.name, toggle({ checked: chosen.has(channel.id), label: `Notify ${channel.name}`, onChange: on => { if (on) chosen.add(channel.id); else chosen.delete(channel.id); } }), { detail: CHANNEL_LABELS[channel.type] })) : [emptyRow('Add notification channels in Administration › Monitoring and logs.')];
         const save = h('button', { type: 'button', class: 'primary', text: 'Save' });
-        const work = async () => { try { await ops('config', { kind: 'override', id: m.id, paused: paused.checked, notify: { channels: [...chosen] } }); close.done(); onSaved(); } catch (error) { failure(box, error); } };
+        const work = async () => {
+          try {
+            const result = await ops('config', { kind: 'override', id: m.id, loaded: override ?? null, paused: paused.checked, notify: { channels: [...chosen] } });
+            const theirs = result.changedElsewhere ?? [];
+            const changed = [paused.checked !== Boolean(override?.paused) ? 'paused' : null, JSON.stringify([...chosen]) !== JSON.stringify(override?.notify?.channels ?? []) ? 'notify' : null].filter(Boolean);
+            if (theirs.length) sayChanged(changedBars, { names: theirs.map(key => (key === 'paused' ? 'Pause the check' : 'Notify')), rest: changed.some(key => !theirs.includes(key)) });
+            close.done(); onSaved();
+          } catch (error) { failure(box, error); }
+        };
         return saveForm(save, work, h('p', { class: 'muted small', text: 'This card’s address and check come from the card itself. Here you choose who hears when it goes down.' }), group({ title: 'Notify' }, rows), group({}, row('Pause the check', paused)), box, dialogActions(h('button', { type: 'button', onclick: close, text: 'Cancel' }), save));
       });
     }
