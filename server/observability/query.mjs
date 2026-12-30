@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { GROUP_MAX_MS } from './ingest.mjs';
 import { isDamaged, openDatabase } from './sqlite.mjs';
@@ -132,6 +132,14 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
     for (const [path, db] of segments) if (!live.has(path)) { db.close(); segments.delete(path); }
     return mainDb().all('SELECT stream, seq, file, first_ts, last_ts FROM segment WHERE last_ts IS NOT NULL AND last_ts >= ? AND first_ts <= ? ORDER BY last_ts DESC', from, to);
   }
+  function damagedOver(from, to) {
+    const folder = mainDb().get("SELECT value FROM meta WHERE key = 'damaged-log'")?.value;
+    if (!folder || !existsSync(join(dir, folder))) return false;
+    try {
+      const spans = JSON.parse(mainDb().get("SELECT value FROM meta WHERE key = 'damaged-log-spans'")?.value ?? '[]');
+      return Array.isArray(spans) && spans.some(([first, last]) => last >= from && first <= to);
+    } catch { return false; }
+  }
   function withRepeats(events) {
     if (!events.length) return events;
     const rows = mainDb().all(`SELECT id, repeat, last_ts FROM event_repeat WHERE id IN (${events.map(() => '?').join(', ')})`, ...events.map(event => event.id));
@@ -171,7 +179,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
   function deadlineFor(ms) { const end = Date.now() + ms; return () => Date.now() > end; }
 
   return {
-    search({ query = '', from, to, scopes, restricted = false, dashboards, limit = 200, before = null, budgetMs = 10000 }) {
+    search({ query = '', from, to, scopes, restricted = false, dashboards, limit = 200, before = null, budgetMs = 10000, noted = true }) {
       const terms = parseQuery(query);
       const filter = buildFilter(terms, { from: from - GROUP_MAX_MS, to, scopes, restricted, dashboards });
       const late = deadlineFor(budgetMs);
@@ -188,6 +196,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
         results.sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
         if (results.length > limit) results = results.slice(0, limit + 1);
       }
+      damaged ||= noted && damagedOver(from - GROUP_MAX_MS, to);
       partial ||= damaged;
       const more = results.length > limit;
       const events = withPersonal(withRepeats(results.slice(0, limit)));
@@ -215,6 +224,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
         }
         total += found.count;
       }
+      damaged ||= damagedOver(from - GROUP_MAX_MS, to);
       const top = map => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([value, count]) => ({ value, count }));
       return { total, partial: partial || damaged, damaged, facets: Object.fromEntries(columns.map(column => [column, top(out[column])])) };
     },
@@ -235,6 +245,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
           counts.set(index, { n: prior.n + row.n, errors: prior.errors + row.errors, warnings: prior.warnings + row.warnings });
         }
       }
+      damaged ||= damagedOver(from - GROUP_MAX_MS, to);
       const bars = [];
       for (let i = 0; i * step < to - from; i++) bars.push({ start: from + i * step, ...(counts.get(i) ?? { n: 0, errors: 0, warnings: 0 }) });
       return { step, bars, partial: partial || damaged, damaged };
@@ -280,6 +291,7 @@ export function createQueryRunner({ dir, onDamaged = () => {} }) {
         if (row) group.event = rowToEvent(row, segment);
       }
       withRepeats(list.map(group => group.event).filter(Boolean));
+      damaged ||= damagedOver(from - GROUP_MAX_MS, to);
       return { groups: list, partial: partial || damaged, damaged };
     },
     count({ query = '', from, to, scopes, restricted = false, dashboards, budgetMs = 5000 }) {

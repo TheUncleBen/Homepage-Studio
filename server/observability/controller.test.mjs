@@ -238,7 +238,7 @@ function damageLogFile(dir) {
   writeFileSync(file, readFileSync(file).fill(0x5a, 4096), { flag: 'r+' });
 }
 
-test('of the Logs page\'s requests, the first to meet a damaged log file says so, whichever kind it is', async t => {
+test('of the Logs page\'s requests, the first to meet a damaged log file says so, whichever kind it is, and so do the ones after it', async t => {
   for (const order of [['histogram', 'search', 'facets'], ['histogram', 'groups', 'facets'], ['facets', 'search', 'histogram'], ['groups', 'histogram', 'facets']]) await t.test(order.join(', '), async t => {
     const { dir, studio, api, search } = setup(t);
     await studio.start();
@@ -249,7 +249,7 @@ test('of the Logs page\'s requests, the first to meet a damaged log file says so
     const answers = [await answer(order[0])];
     assert.ok(await until(async () => (await api('overview')).value.attention.length === 1));
     for (const kind of order.slice(1)) answers.push(await answer(kind));
-    assert.deepEqual(answers.map(answer => [answer.damaged, answer.partial]), [[true, true], [false, false], [false, false]]);
+    assert.deepEqual(answers.map(answer => [answer.damaged, answer.partial]), [[true, true], [true, true], [true, true]]);
   });
 });
 

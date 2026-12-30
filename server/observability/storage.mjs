@@ -105,6 +105,10 @@ function createStream(dir, main, stream, journal) {
         const aside = noted && fs.existsSync(join(dir, noted)) ? noted : `set-aside-${Date.now()}`;
         let target = join(dir, aside, stream);
         if (fs.existsSync(join(target, file))) target += `-${Date.now()}`;
+        const span = main.get('SELECT first_ts, last_ts FROM segment WHERE stream = ? AND seq = ?', stream, seq);
+        let spans = [];
+        try { if (aside === noted) spans = JSON.parse(main.get("SELECT value FROM meta WHERE key = 'damaged-log-spans'")?.value ?? '[]'); } catch {}
+        if (span?.first_ts != null) main.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('damaged-log-spans', ?)", JSON.stringify([...(Array.isArray(spans) ? spans : []), [span.first_ts, span.last_ts]]));
         forget(seq);
         main.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('damaged', ?)", aside);
         main.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('damaged-log', ?)", aside);
@@ -247,6 +251,8 @@ export function createStorage({ dir, journal = 'WAL' }) {
     },
     retain({ logDays, auditDays, budgetBytes, now = Date.now() }) {
       const removed = [];
+      const loggedAside = main.get("SELECT value FROM meta WHERE key = 'damaged-log'")?.value;
+      if (!loggedAside || !fs.existsSync(join(dir, loggedAside))) main.run("DELETE FROM meta WHERE key = 'damaged-log-spans'");
       const newest = main.get('SELECT MAX(last_ts) AS t FROM segment')?.t ?? now;
       for (const [name, days] of [['logs', logDays], ['audit', auditDays]]) {
         const cutoff = now - days * 86400e3;

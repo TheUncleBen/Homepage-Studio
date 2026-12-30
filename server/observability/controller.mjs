@@ -463,7 +463,7 @@ export function createObservability({ stateRoot, configRoot, signIn, authConfig 
     let before = null, sent = 0;
     try {
       while (sent < EXPORT_MAX && !res.destroyed) {
-        const page = await queries.call('search', { ...params, limit: 500, before, budgetMs: 20000 }, 30000);
+        const page = await queries.call('search', { ...params, limit: 500, before, budgetMs: 20000, noted: false }, 30000);
         if (page?.damaged) throw new Error('a log file is damaged');
         if (!page?.events?.length) break;
         for (const event of page.events) {
