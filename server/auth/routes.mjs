@@ -212,7 +212,7 @@ export function createAuthRoutes(auth, { listDashboards, preferences, saved }) {
         '/studio/auth/account/sessions/revoke': () => auth.account.revokeSessions(signedIn(), body),
         '/studio/auth/account/unlink': () => auth.account.unlink(signedIn()),
         '/studio/auth/account/default-dashboard': () => auth.account.defaultDashboard(signedIn(), body),
-        '/studio/auth/account/preferences': async () => ({ preferences: await preferences.write(signedIn().user.id, body?.preferences) }),
+        '/studio/auth/account/preferences': async () => { const seen = { loaded: body?.loaded }; return { preferences: await preferences.write(signedIn().user.id, body?.preferences, seen), changedElsewhere: seen.changedElsewhere }; },
         '/studio/auth/account/saved': () => {
           if (body?.kind === 'connection') auth.requireFresh(signedIn());
           return saved.change(signedIn(), body);

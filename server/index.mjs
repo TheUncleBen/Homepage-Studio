@@ -910,7 +910,7 @@ export function createStudioServer(options = {}) {
     widgetName: async (type) => (await catalogNames())?.get(type) || infoWidgetLabel(type),
   });
   const seenBy = current => ({ id, archived }) => { const level = current.level(id); return level === 'admin' || (level !== 'none' && !archived); };
-  const authRoutes = auth ? createAuthRoutes(auth, { listDashboards: async () => (await registryForAuth()).dashboards, preferences: { read: userId => personal.forUser(userId).preferences.read(), write: (userId, value) => personal.forUser(userId).preferences.write(value) }, saved: { list: current => savedItems.mine(current.user.id, seenBy(current)), change: (current, request) => savedItems.changeMine(current.user.id, request, seenBy(current)) } }) : null;
+  const authRoutes = auth ? createAuthRoutes(auth, { listDashboards: async () => (await registryForAuth()).dashboards, preferences: { read: userId => personal.forUser(userId).preferences.read(), write: (userId, value, seen) => personal.forUser(userId).preferences.write(value, seen) }, saved: { list: current => savedItems.mine(current.user.id, seenBy(current)), change: (current, request) => savedItems.changeMine(current.user.id, request, seenBy(current)) } }) : null;
   const privateCookies = auth ? [authConfig.cookieName, authConfig.flowCookieName, authConfig.setupCookieName] : [];
   if (options.observability !== false) {
     observability = createObservability({
@@ -1092,7 +1092,8 @@ export function createStudioServer(options = {}) {
       if (read) return json(res, 200, { available: true, preferences: await person.preferences.read() });
       if (req.method !== 'POST') return json(res, 405, { error: 'Use GET or POST.' });
       const change = await readBody(req, 16 * 1024);
-      return json(res, 200, { available: true, preferences: await person.preferences.write(change?.preferences) });
+      const seen = { loaded: change?.loaded };
+      return json(res, 200, { available: true, preferences: await person.preferences.write(change?.preferences, seen), changedElsewhere: seen.changedElsewhere });
     }
     const imageId = /^\/studio\/api\/my-images\/([a-f0-9]{24})$/.exec(path)?.[1];
     if (imageId && read) {

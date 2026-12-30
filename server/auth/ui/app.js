@@ -1067,10 +1067,20 @@
       const SUGGESTS = new Set(['google', 'duckduckgo', 'bing', 'brave']);
       const DEFAULTS = { searchEngine: 'google', searchSuggestions: true, searchDescriptions: true, searchAddresses: true, searchOpens: 'same', mode: 'dashboard', motion: 'system', language: 'dashboard', clock: 'dashboard', temperature: 'dashboard' };
       const read = key => preferences[key] ?? DEFAULTS[key];
+      let shownPreferences = preferences;
       async function save(change) {
         const next = { ...preferences, ...change };
         for (const [key, entry] of Object.entries(next)) if (entry === DEFAULTS[key] || entry === '' || entry === undefined) delete next[key];
-        try { preferences = (await api('account/preferences', { preferences: next })).preferences; say(box, 'Saved.', 'ok'); return true; }
+        try {
+          const before = preferences, result = await api('account/preferences', { preferences: next, loaded: shownPreferences });
+          preferences = shownPreferences = result.preferences;
+          const theirs = result.changedElsewhere ?? [];
+          if (!theirs.length) { say(box, 'Saved.', 'ok'); return true; }
+          const labels = { searchEngine: 'Search with', searchUrl: 'Search address', searchSuggestions: 'Suggestions', searchDescriptions: 'Descriptions', searchAddresses: 'Addresses', searchOpens: 'Open results', mode: 'Light or dark', motion: 'Motion', language: 'Language', clock: 'Clock', temperature: 'Temperature' };
+          const rest = Object.keys(change).some(key => !theirs.includes(key) && change[key] !== (before[key] ?? DEFAULTS[key]));
+          say(box, ''); sayChanged(changedBars, { names: theirs.map(key => labels[key] ?? key), rest });
+          return rest;
+        }
         catch (error) { failure(box, error); return false; }
       }
       function choices(label, key, options) {

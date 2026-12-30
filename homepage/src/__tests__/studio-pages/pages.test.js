@@ -409,7 +409,26 @@ describe("My account", () => {
     const page = await openAccount(preferences({ searchEngine: "bing", motion: "reduced" }));
     page.type(page.field("Search with"), "google");
     await vi.waitFor(() => expect(page.sent("POST /studio/auth/account/preferences")).toHaveLength(1));
-    expect(page.sent("POST /studio/auth/account/preferences")[0].body).toEqual({ preferences: { motion: "reduced" } });
+    expect(page.sent("POST /studio/auth/account/preferences")[0].body).toEqual({
+      preferences: { motion: "reduced" },
+      loaded: { searchEngine: "bing", motion: "reduced" },
+    });
+  });
+
+  it("a preference someone else changed in another tab is not saved, and its control shows theirs", async () => {
+    const page = await openAccount({
+      "GET /studio/auth/account/preferences": { preferences: {}, languages: ["de", "fr"] },
+      "POST /studio/auth/account/preferences": { preferences: { motion: "full" }, changedElsewhere: ["motion"] },
+    });
+    page.one("[role=radio]", "Reduced").click();
+    await vi.waitFor(() =>
+      expect(page.all(".notices .notice > span").map((node) => node.textContent)).toEqual([
+        "Not saved. Someone else changed “Motion” while this page was open. It now shows their value. Change it again if you still want yours.",
+      ]),
+    );
+    expect(page.sent("POST /studio/auth/account/preferences")[0].body.loaded).toEqual({});
+    expect(page.one("[role=radio][aria-checked=true]", "Full")).toBeTruthy();
+    expect(page.has(".notice", "Saved.")).toBe(false);
   });
 
   it("search rows that can't apply stay hidden", async () => {

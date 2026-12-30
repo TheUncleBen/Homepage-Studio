@@ -6,6 +6,7 @@ import { createImageLibrary } from './image-library.mjs';
 import { createConnectionStore } from './connections.mjs';
 import { createLibrary } from './library.mjs';
 import { LANGUAGES } from '../homepage/src/components/studio/languages.mjs';
+import { keepTheirs, sameValue } from './auth/store.mjs';
 
 export const PEOPLE_DIR = 'people';
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -56,6 +57,15 @@ export function validatePreferences(value) {
   return out;
 }
 
+function mergePreferences(value, seen, stored) {
+  const keys = [...Object.keys(PREFERENCE_CHOICES), ...TEXT_KEYS];
+  const full = entry => entry && Object.fromEntries(keys.map(key => [key, entry[key] ?? null]));
+  const loaded = full(seen.loaded && typeof seen.loaded === 'object' && !Array.isArray(seen.loaded) ? validatePreferences(seen.loaded) : undefined);
+  const mine = full(value), sent = { ...mine };
+  seen.changedElsewhere = keepTheirs(mine, loaded, full(stored), keys).filter(key => !sameValue(sent[key], loaded[key]));
+  return validatePreferences(Object.fromEntries(Object.entries(mine).filter(([, entry]) => entry !== null)));
+}
+
 async function readPreferences(dir) {
   let handle;
   try {
@@ -102,7 +112,7 @@ export function createPersonalStore({ stateRoot }) {
         library: createLibrary({ dir }),
         preferences: {
           read: () => serial(() => readPreferences(dir)),
-          write: value => serial(async () => { const clean = validatePreferences(value); await writePreferences(dir, clean); return clean; }),
+          write: (value, seen) => serial(async () => { let clean = validatePreferences(value); if (seen) clean = mergePreferences(clean, seen, await readPreferences(dir)); await writePreferences(dir, clean); return clean; }),
         },
       };
       people.set(userId, person);

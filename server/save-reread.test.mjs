@@ -192,17 +192,15 @@ const SAVES = [
   },
   {
     endpoint: DASH + 'preferences', personal: true, load: (f, cookie) => f.request(DASH + 'preferences', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request(DASH + 'preferences', { cookie }).then(answer => answer.json),
-    change: (s, tag) => ({ path: DASH + 'preferences', body: { preferences: { ...s.preferences, mode: NUMBER[tag] % 2 ? 'dark' : 'light' } }, expect: { 'preferences.mode': NUMBER[tag] % 2 ? 'dark' : 'light' } }),
-    other: (s, tag) => ({ path: DASH + 'preferences', body: { preferences: { ...s.preferences, motion: NUMBER[tag] % 2 ? 'reduced' : 'full' } }, expect: { 'preferences.motion': NUMBER[tag] % 2 ? 'reduced' : 'full' } }),
-    fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
-    faultAt: STEP.survives,
+    change: (s, tag) => ({ path: DASH + 'preferences', body: { loaded: s.preferences, preferences: { ...s.preferences, mode: { one: 'dark', two: 'light', four: 'dark', five: 'system' }[tag] } }, expect: { 'preferences.mode': { one: 'dark', two: 'light', four: 'dark', five: 'system' }[tag] } }),
+    other: (s, tag) => ({ path: DASH + 'preferences', body: { loaded: s.preferences, preferences: { ...s.preferences, motion: NUMBER[tag] % 2 ? 'reduced' : 'full' } }, expect: { 'preferences.motion': NUMBER[tag] % 2 ? 'reduced' : 'full' } }),
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: '/studio/auth/account/preferences', personal: true, load: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json), read: (f, cookie) => f.request('/studio/auth/account/preferences', { cookie }).then(answer => answer.json),
-    change: (s, tag) => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchEngine: ENGINES[NUMBER[tag]] } }, expect: { 'preferences.searchEngine': ENGINES[NUMBER[tag]] } }),
-    other: s => ({ path: '/studio/auth/account/preferences', body: { preferences: { ...s.preferences, searchOpens: 'same' } }, expect: { 'preferences.searchOpens': 'same' } }),
-    fault: 'Personal preferences are written as a whole with no revision check: with the same account open in two places, saving one preference puts back the other place’s older value of every other preference.',
-    faultAt: STEP.survives,
+    change: (s, tag) => ({ path: '/studio/auth/account/preferences', body: { loaded: s.preferences, preferences: { ...s.preferences, searchEngine: ENGINES[NUMBER[tag]] } }, expect: { 'preferences.searchEngine': ENGINES[NUMBER[tag]] } }),
+    other: s => ({ path: '/studio/auth/account/preferences', body: { loaded: s.preferences, preferences: { ...s.preferences, searchOpens: 'same' } }, expect: { 'preferences.searchOpens': 'same' } }),
+    sameField: true, reported: answer => answer.json?.changedElsewhere?.length > 0,
   },
   {
     endpoint: DASH + 'my-images', personal: true, covers: 'add', load: state, read: (f, cookie) => f.request(DASH + 'my-images', { cookie }).then(answer => answer.json),

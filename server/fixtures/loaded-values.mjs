@@ -5,6 +5,7 @@ export async function withLoadedValues(request, target, value, cookie) {
   if (/\/studio\/api\/connections$/.test(target) && value.action === 'update') return { ...value, loaded: (await read(target)).connections?.find(item => item.id === value.id) };
   if (/\/studio\/api\/library$/.test(target) && ['rename', 'update'].includes(value.action)) { const list = await read(target); return { ...value, loaded: [...list.widgets ?? [], ...list.looks ?? []].find(item => item.id === value.id && item.scope === value.scope) }; }
   if (target === '/studio/api/saved-items' && value.action === 'rename') return { ...value, loaded: { name: (await read(target)).items?.find(item => item.kind === value.kind && item.id === value.id && item.place?.type === value.place?.type && (item.place?.id ?? null) === (value.place?.id ?? null))?.name } };
+  if (/\/studio\/(?:api|auth\/account)\/preferences$/.test(target)) return { ...value, loaded: (await read(target)).preferences };
   if (target === '/studio/auth/admin/settings') return { ...value, loaded: (await read('/studio/auth/admin/overview')).settings };
   if (target === '/studio/auth/admin/grants') return { ...value, loaded: (await read('/studio/auth/admin/overview')).grants?.[value.dashboardId] ?? [] };
   const entry = async list => (await read('/studio/auth/admin/overview'))[list]?.find(item => item.id === value.id);
