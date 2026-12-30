@@ -94,7 +94,7 @@ test('a daily or weekly window whose From and To are the same is refused, and ev
   assert.throws(() => save({ kind: 'once', start: 5000, end: 5000 }), /start before its end/);
 });
 
-test('a Now window is gone a day after it ends, and no longer counts towards the limit', async t => {
+test('a Now or one-off window is gone a day after it ends, and no longer counts towards the limit', async t => {
   const stateRoot = await setup(t);
   let clock = Date.parse('2026-12-01T10:00:00Z');
   t.mock.method(Date, 'now', () => clock);
@@ -113,10 +113,10 @@ test('a Now window is gone a day after it ends, and no longer counts towards the
   assert.deepEqual(await ids(), ['now', 'once', 'daily', 'weekly', 'running']);
   await assert.rejects(definitions.mutate(draft => { draft.maintenance.push(window('new', { kind: 'daily', from: '06:00', to: '07:00' })); }), /At most 200 maintenance/);
   clock += 2 * 3600e3;
-  assert.deepEqual(await ids(), ['once', 'daily', 'weekly', 'running']);
-  await definitions.mutate(draft => { draft.maintenance.push(window('new', { kind: 'daily', from: '06:00', to: '07:00' })); });
+  assert.deepEqual(await ids(), ['daily', 'weekly', 'running']);
+  await definitions.mutate(draft => { draft.maintenance.push(window('new', { kind: 'daily', from: '06:00', to: '07:00' }), window('new2', { kind: 'daily', from: '07:00', to: '08:00' })); });
   const stored = JSON.parse(await fs.readFile(path.join(stateRoot, 'observability.json'), 'utf8')).maintenance.map(item => item.id);
   assert.equal(stored.includes('now'), false);
+  assert.equal(stored.includes('once'), false);
   assert.equal(stored.length, 200);
-  assert.ok(stored.includes('once'));
 });

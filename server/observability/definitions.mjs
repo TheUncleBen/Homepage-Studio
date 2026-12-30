@@ -15,7 +15,7 @@ export const CHANNEL_TYPES = ['email', 'webhook', 'ntfy', 'gotify', 'discord', '
 export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'PTR', 'CAA', 'SOA'];
 export const DEFAULT_SETTINGS = { logDays: 30, auditDays: 365, budgetMB: 2048, batchSeconds: 2, metricDays: 30, syslog: { enabled: false, port: 5514, udp: true, tcp: true } };
 
-const withoutFinishedNow = value => ({ ...value, maintenance: value.maintenance.filter(window => !(window.kind === 'now' && window.end < Date.now() - 86400e3)) });
+const withoutFinishedNow = value => ({ ...value, maintenance: value.maintenance.filter(window => !((window.kind === 'now' || window.kind === 'once') && window.end < Date.now() - 86400e3)) });
 
 export class DefinitionError extends Error {
   constructor(message, code = 'INVALID_OBSERVABILITY_SETTING', status = 400) { super(message); this.code = code; this.status = status; }
